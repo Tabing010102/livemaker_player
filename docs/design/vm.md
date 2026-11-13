@@ -110,7 +110,7 @@ Cabinet 按手册移动裏画面的指定/排除对象，加载回裏，空柜�
 
 MediaPlay 回到起点；MovieStop 的零延迟删除立即生效，延迟删除保持虚拟等待；真实淡出仍记
 `unimpl:audio fade-out`。MIDI 使用文件遍历中首次 CC111，原版多点选择仍未确认。
-LCM/LMT 只读尺寸并记 `unimpl:media timeline`，PropMotion 和其它未实现指令记账后跳过。
+LCM/LMT 已经接入虚拟时钟、属性、完成事件和声音，详见 [`cinema.md`](cinema.md) §6；PropMotion 和其它未实现指令仍记账后跳过。
 声音属性单位与手册存在冲突，见 COMP-VM-09；不要仅因 Media 使用 TimeSpan 就把脚本值乘 10000。
 
 ## trace

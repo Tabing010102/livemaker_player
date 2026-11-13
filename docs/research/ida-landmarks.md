@@ -297,6 +297,10 @@ index=`19E398→D8C98`、count=`19E25C`。**手册的 100 ns 与软件路径的�
 
 `147490` 的 10 字节常量为 π/2，`12AC4` 是 fsin，`12AF0` 是 fistp。Hex-Rays 的 80 位常量和 Delphi register 调用约定均有失真，插值和循环结论已核对汇编。
 
+P4-CMINT 补核（同一 `p4_cinema` 会话，已 idb_save）：`136292` 在非循环完成时检查 AUTOSCRAP，
+自动销毁分支跳过 `1362CD` 的 event id43（PR_ONPLAYEND）入队，`1362D2` 写完成 latch；与官方手册一致。
+`171858` 再次核对：组件动作也保持 duration-1，并由返回值上报完成。仅增加上述两处英文注释，没有打开新 IDA 会话。
+
 ## 10. P4-SAVE：存档、Cabinet 与 Q6（2026-11-14）
 
 独立数据库 `tmp/ida_save/Game_runtime.exe.i64`，会话 `livemaker_save`；未操作主 IDB。

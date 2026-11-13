@@ -377,3 +377,14 @@ uv run --with pylivemaker tool/prepare_test_resources.py
   这些来自实际集成发现，证据与限制见 COMP-INT-02/03。
 - 当前验收及命令见 [`design/player.md`](design/player.md)，资源、截图、探针、DLL 副本和 IDB
   均保存在工作副本 tmp，不进入仓库。
+
+## D-P4-CMINT-01：Cinema 状态接线与透明转场（2026-11-14）
+
+- 单个 SceneCinema 管理组件的 Timeline / Playback / MotionState / 声音根轨；VM 只接虚拟时间、VFS 元数据与 IAudioHost。
+  内容呈现放在独立 ScenePresenter.Cinema / PresentationRenderer.Cinema，保持格式、调度与 GPU 的边界。
+- Motion 求值后的属性不与宿主原值二次叠乘；显式改坐标只刷新该轴锚点。表面常量统一为表空串、裏 U+0001。
+- 中间转场表面使用透明预乘 RGB，最终再合成到场景。普通源继续使用直通 alpha；两者在渲染边界明确区分。
+  时间轴加算强度不夹到255，GPU shader 在 RGB 上放大以保留 Opacity600。
+- mes-control 暴露的 PR_COUNT、确认图 LMT 完成和 ONIDLE 返回饥饿属于标题接通的必要修复；其余预览菜单动画交给后续组件任务。
+- 新增可多时间点截图及延后自动点击参数。测试产物改到工作区 tmp/p4-cmint（或 LM_TEST_OUTPUT），合成/真实资源均有隐藏窗口回归。
+- 粒子、火焰、拖影、非基础转场仅保留数据并报告；不把本次截图当作这些效果已完整实现的证据。

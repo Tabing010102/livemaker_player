@@ -693,3 +693,33 @@
 - 当前 brightness 中间值用 RGB 加法饱和，同优先级用创建顺序；这两项属于播放器策略。
   字体与图像缩放使用现代后端，不保证原版整数舍入逐像素一致。
 - 验证：SceneHierarchyClipIndependentAlphaAndBackCaptureShareGeometry、样例三页 GPU 验收。
+
+### COMP-CMINT-01：Cinema / Motion 完成、暂停和帧属性
+
+- Cinema 的 INDEX / COUNT 是帧号 / 帧数；PAUSED 停整个组件，ANIPAUSED 只停动画；REPEAT=false 保持最末帧。
+  最终帧显示完成后，AUTOSCRAP=true 自动删除且不触发 ONPLAYEND；否则非循环完成边沿触发一次。
+- 出处：官方 `graphic.html`“シネマサーフェス作成” INDEX / COUNT / REPEAT / ONPLAYEND，矩形和图像的动作源说明；
+  IDA `TLiveCinema_Update 1361B4` 的 `13627A..136346`（AUTOSCRAP 分支 `136292`、事件 id43 入队 `1362CD`、完成 latch `1362D2`）。
+  `TComponentMotion_Update 171858` 对非循环返回完成并停在 duration-1。可信等级：确认；动态逐像素原版对照未做。
+- Motion 内部旋转是度；宿主 ANGLE 为每周256、FLOATANGLE 为弧度，依据手册 graphic.html 和 P4-R 组件属性契约；写回时转换单位。
+- 验证：无头测试覆盖创建、Wait、暂停、循环、seek、MediaPlay、删除、Cabinet 的时钟与音轨，以及短声音轨跨步起止。
+  声音跨越许多完整循环时仅补首尾相关区间，超大步没有把每个循环的短声重放一遍，属于宿主策略。
+
+### COMP-CMINT-02：预览菜单的确认图完成事件
+
+- PR_COUNT 返回项目数；ONSELECT 在点击时触发，ONPLAYEND 在确认图显示至末帧后触发，参数都是 name/index。
+  AUTOSCRAP=true 时删除而不发 ONPLAYEND。出处：官方 `interface.html`“プレビューメニュー作成”；可信等级：确认。
+- mes-control `ノベルシステム/プレビューメニュー/■選択実行.lsc` 先枚举 PR_COUNT 检查可见项，ONSELECT 指向“クリック”，
+  ONPLAYEND 指向“決定”。标题按钮 SettleImagePath 是 LMT；只发 ONSELECT 会永久等待 `プレビュー選択実行中`。
+- P4-CMINT 接入 GAL/LMT 确认图的虚拟播放与完成。完整鼠标进入/离开和组动画不在本次实现范围。
+  测试验证点击与完成事件分离，并确保每帧 ONIDLE 的 Exit 不会饿死已经满足条件的根 Wait；后者是本 VM 的调度修正。
+
+### COMP-CMINT-03：Cinema 呈现和证据边界
+
+- 图像、文字、矩形、平铺使用 Timeline 求得的变换与 Alpha；Motion 的宿主所有权沿用 COMP-CM-04。
+  加算 RGB 乘 `(nativeAlpha-256)/255`，不在呈现边界夹到 511；GPU 测试验证 alpha600 的暗红像素为135而非100。
+  原版的端点/强度范围已在 COMP-CM 由 IDA 确认；超范围 DirectDraw 饱和与舍入仍待原版逐像素比较。
+- Cinema 内部两表面的 NONE/FADE/WHITE/BLACK/FLASH 使用透明预乘中间层；其它效果保留参数、报告缺口并切到目标。
+  粒子/火焰跳过，拖影只画当前帧，均显式记 `cinema-render`；文字特有对齐和抗锯齿尚未做原版画面对照。
+- 真实证据：样例白闪6帧和地图5帧由其 CREATECG 事件在正常初始化的 Player 场景重放；来源脚本和指令记录在 JSON。
+  mes-control 标题 LCM 不点击自然播放完成，再选择菜单到首句。所有窗口隐藏且自动退出；出处、复现和截图目录见 `design/cinema.md` §6。
