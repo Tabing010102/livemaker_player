@@ -141,7 +141,8 @@ public sealed class AudioTests(ITestOutputHelper output)
         Assert.Equal(72000, MidiDecoder.Decode(midi, null, out _, loopPolicy: MidiLoopPolicy.LastCc111).LoopStartFrame);
         var mixer = new AudioMixer(); mixer.Play("midi", clip, new(Loop: true)); mixer.Render(new float[192000]);
         Assert.Equal(TimeSpan.FromSeconds(.5), mixer.GetState("midi")!.Position);
-        var headless = new HeadlessAudioHost(); headless.Load("midi", "test.mid", midi, 0); headless.Play("midi", true, 0); headless.Update(2000);
+        var headless = new HeadlessAudioHost(); headless.Load("midi", "test.mid", midi, 0); headless.Play("midi", true, 0);
+        headless.SetRepeat("midi", true, 1000); headless.Update(2000);
         Assert.Equal(500, headless.GetPlayback("midi").PositionMs);
         midi[24] = 0x90;
         Assert.Equal(0, MidiDecoder.Decode(midi, null, out var inserted).LoopStartFrame); Assert.Equal(0, inserted.FirstEventSeconds);

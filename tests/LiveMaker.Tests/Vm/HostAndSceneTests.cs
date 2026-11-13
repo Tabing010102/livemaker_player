@@ -16,11 +16,11 @@ public sealed class HostAndSceneTests
         byte[] data = new byte[22 + track.Length]; "MThd"u8.CopyTo(data); BinaryPrimitives.WriteInt32BigEndian(data.AsSpan(4), 6);
         data[11] = 1; data[12] = 1; data[13] = 0xe0; "MTrk"u8.CopyTo(data.AsSpan(14));
         BinaryPrimitives.WriteInt32BigEndian(data.AsSpan(18), track.Length); track.CopyTo(data, 22);
-        Assert.Equal(new AudioDuration(1500, 250), AudioDuration.Read(data));
+        Assert.Equal(new AudioDuration(1500), AudioDuration.Read(data));
         var audio = new HeadlessAudioHost(); audio.Load("bgm", "synthetic.mid", data, 0); audio.Play("bgm", true, 0);
-        audio.Update(1750); Assert.Equal(500, audio.GetPlayback("bgm").PositionMs);
-        audio.SetPaused("bgm", true, 1750); audio.Update(10000); Assert.Equal(500, audio.GetPlayback("bgm").PositionMs);
-        audio.SetPaused("bgm", false, 10000); audio.Update(10500); Assert.Equal(1000, audio.GetPlayback("bgm").PositionMs);
+        audio.Update(1750); Assert.Equal(250, audio.GetPlayback("bgm").PositionMs);
+        audio.SetPaused("bgm", true, 1750); audio.Update(10000); Assert.Equal(250, audio.GetPlayback("bgm").PositionMs);
+        audio.SetPaused("bgm", false, 10000); audio.Update(10500); Assert.Equal(750, audio.GetPlayback("bgm").PositionMs);
     }
     [Fact]
     public void OggGranuleLengthAndWaveLengthUseSampleRates()
