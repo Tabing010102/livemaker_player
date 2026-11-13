@@ -53,6 +53,11 @@ public sealed class AudioMixer
     }
 
     public void Pause(string name, bool paused = true) { lock (gate) if (voices.TryGetValue(name, out var v)) v.Paused = paused; }
+    public void SetPan(string name, float pan)
+    {
+        if (!float.IsFinite(pan) || Math.Abs(pan) > 1) throw new ArgumentOutOfRangeException(nameof(pan));
+        lock (gate) if (voices.TryGetValue(name, out var v)) v.Pan = pan;
+    }
     public void Remove(string name) { lock (gate) voices.Remove(name); }
     public void Stop(string name, TimeSpan fadeOut = default)
     {

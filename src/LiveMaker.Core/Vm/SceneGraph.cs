@@ -25,10 +25,10 @@ public sealed class SceneObject
     {
         Name = name; Kind = kind; Order = order;
         properties[PropertyType.PR_VISIBLE] = true; properties[PropertyType.PR_ALPHA] = 255;
-        properties[PropertyType.PR_ZOOMX] = 100; properties[PropertyType.PR_ZOOMY] = 100;
-        properties[PropertyType.PR_FLOATZOOMX] = 100.0; properties[PropertyType.PR_FLOATZOOMY] = 100.0;
+        properties[PropertyType.PR_ZOOMX] = 256; properties[PropertyType.PR_ZOOMY] = 256;
+        properties[PropertyType.PR_FLOATZOOMX] = 1.0; properties[PropertyType.PR_FLOATZOOMY] = 1.0;
         properties[PropertyType.PR_FONTHEIGHT] = 24; properties[PropertyType.PR_TEXTDELAY] = 256;
-        properties[PropertyType.PR_VOLUME] = 1000; properties[PropertyType.PR_BRIGHTNESS] = 100;
+        properties[PropertyType.PR_VOLUME] = 1000; properties[PropertyType.PR_BRIGHTNESS] = 0;
     }
     private readonly Dictionary<PropertyType, LmValue> properties = [];
     public string Name { get; internal set; }
@@ -37,6 +37,7 @@ public sealed class SceneObject
     public ScriptLocation? Origin { get; internal set; }
     public string Parent { get; internal set; } = "";
     public IReadOnlyDictionary<PropertyType, LmValue> Properties => properties;
+    public long Revision { get; private set; }
     public List<MenuItem> MenuItems { get; } = [];
     public TextPlayback? TextPlayback { get; internal set; }
     public long NextTimerTick { get; internal set; }
@@ -47,7 +48,10 @@ public sealed class SceneObject
         PropertyType.PR_NAME => Name, PropertyType.PR_PARENT => Parent,
         _ => properties.GetValueOrDefault(property, PropertyDefaults.Value(property))
     };
-    public void Set(PropertyType property, LmValue value) => properties[property] = value;
+    public void Set(PropertyType property, LmValue value)
+    {
+        if (!properties.TryGetValue(property, out var previous) || !previous.Equals(value)) { properties[property] = value; Revision++; }
+    }
 }
 
 public static class PropertyDefaults

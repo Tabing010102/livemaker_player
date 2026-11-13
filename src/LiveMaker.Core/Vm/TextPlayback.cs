@@ -3,11 +3,14 @@ using LiveMaker.Core.Formats.Lsb;
 
 namespace LiveMaker.Core.Vm;
 
+public sealed record PlayedGlyph(int SourceIndex, Glyph Glyph, string? Value = null);
+
 /// <summary>One TextIns playback, with page position and a separate character/event clock.</summary>
 public sealed class TextPlayback
 {
     private readonly List<int> starts = [0];
     private readonly StringBuilder visible = new();
+    private readonly List<PlayedGlyph> played = [];
     private bool pageReported;
     internal TextPlayback(TpWord text, ScriptLocation origin, bool history, long now)
     {
@@ -21,6 +24,9 @@ public sealed class TextPlayback
     public int PageIndex { get; private set; }
     public int PageCount => starts.Count;
     public string VisibleText => visible.ToString();
+    /// <summary>Already evaluated, condition-filtered glyphs on the visible page. Hosts must not evaluate them again.</summary>
+    public IReadOnlyList<PlayedGlyph> PlayedGlyphs => played;
+    public long Revision { get; private set; }
     public bool Playing { get; private set; } = true;
     public bool AtPageBoundary { get; private set; }
     public bool Finished { get; private set; }
@@ -29,12 +35,12 @@ public sealed class TextPlayback
     public void SetPage(int index, long now)
     {
         if ((uint)index >= starts.Count) return;
-        PageIndex = index; GlyphIndex = starts[index]; visible.Clear(); Playing = true; AtPageBoundary = false;
+        PageIndex = index; GlyphIndex = starts[index]; ClearVisible(); Playing = true; AtPageBoundary = false;
         Finished = false; pageReported = false; NextGlyphAt = now;
     }
-    public void ClearVisible() => visible.Clear();
+    public void ClearVisible() { visible.Clear(); played.Clear(); Revision++; }
     internal void ShiftClock(long elapsed) => NextGlyphAt += elapsed;
-    public void Finish() { visible.Clear(); Playing = false; Finished = true; AtPageBoundary = false; }
+    public void Finish() { ClearVisible(); Playing = false; Finished = true; AtPageBoundary = false; }
     internal void Advance(LmVm vm, SceneObject owner)
     {
         if (!Playing || owner.Get(PropertyType.PR_PAUSED).AsBool() || owner.Get(PropertyType.PR_TEXTPAUSED).AsBool() || vm.Now < NextGlyphAt) return;
@@ -57,6 +63,7 @@ public sealed class TextPlayback
                 return;
             }
             GlyphIndex++;
+            string? resolved = null;
             switch (glyph)
             {
                 case CharacterGlyph character:
@@ -67,7 +74,7 @@ public sealed class TextPlayback
                 case VariableGlyph variable:
                     var text = variable.CompiledExpression is { } compiled ? vm.Expressions.Evaluator.Evaluate(compiled).AsString()
                         : vm.Expressions.Evaluator.Evaluate(variable.Expression?.Text ?? "").AsString();
-                    if (!variable.IsHistory) { visible.Append(text); added.Append(text); }
+                    if (!variable.IsHistory) { visible.Append(text); added.Append(text); resolved = text; }
                     break;
                 case ImageGlyph: visible.Append('\uFFFC'); added.Append('*'); break;
                 case ReturnGlyph { Kind: TextBreak.Line }: visible.Append('\n'); added.Append('\n'); break;
@@ -80,6 +87,7 @@ public sealed class TextPlayback
                     FlushAdded(); owner.Set(PropertyType.PR_TEXTPAUSED, true); return;
                 case UnknownGlyph unknown: vm.ReportUnimplemented("glyph", ((byte)unknown.Type).ToString(System.Globalization.CultureInfo.InvariantCulture)); break;
             }
+            if (glyph is not VariableGlyph { IsHistory: true }) { played.Add(new(GlyphIndex - 1, glyph, resolved)); Revision++; }
         }
         FlushAdded();
         if (GlyphIndex >= Text.Glyphs.Count)
