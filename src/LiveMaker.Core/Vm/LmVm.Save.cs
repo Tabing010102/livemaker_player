@@ -8,7 +8,14 @@ using static LiveMaker.Core.Vm.NativeSaveMapper;
 
 namespace LiveMaker.Core.Vm;
 
-public sealed record VmHistoryEntry(string Group, string Text, string Script, int Command, int Page, double Timestamp);
+public sealed record VmHistoryEntry(string Group, string Text, string Script, int Command, int Page, double Timestamp)
+{
+    public byte[]? RichText { get; init; }
+    public int Height { get; init; }
+    public int LayoutPages { get; init; } = 1;
+    public int SourceStart { get; init; }
+    public int SourceEnd { get; init; }
+}
 public sealed record VmReadMark(string Script, int Command, int Page);
 
 public sealed partial class LmVm
@@ -245,8 +252,7 @@ public sealed partial class LmVm
         }).ToList();
         // Validate companion text before replacing the live scene.
         var texts = extra?.Objects.Where(o => o.Text is not null).ToDictionary(o => o.Name, o => TextPlayback.Restore(o.Text!, Now), StringComparer.OrdinalIgnoreCase);
-        if (extra is null && NativeComponents(r.Record("Scene")).Any(c => c.Fields.Any(f => f.Name == "GlyphStateBytes" && ((byte[])f.Value).Length > 0)))
-            throw new InvalidDataException($"Native glyph-layout state import is not yet supported at {project.Text("Script")} [pc={project.Get<int>("PC")}]; status, captions and resources remain available.");
+        if (extra is null) texts = RestoreNativeTexts(r);
         Scene.Clear(); frames.Clear(); events.Clear(); activeEvents.Clear(); mediaStops.Clear(); Flip = null;
         RestoreVariables(r, false);
         Expressions.Database.Restore(Mapper.ReadDatabase(r.Record("Database")), false, r.Record("Database").Text("SelectedTable"));
@@ -254,8 +260,10 @@ public sealed partial class LmVm
         frames.AddRange(restored); Expressions.Variables.Depth = StackDepth;
         Width = r.Record("Scene").Get<int>("Width"); Height = r.Record("Scene").Get<int>("Height");
         RestoreScene(r.Record("Scene"), extra, texts);
-        RestoreHistory(r.Records("Histories"));
-        if (extra is not null) { historyEntries.Clear(); historyEntries.AddRange(extra.History); HistoryCount = historyEntries.Count; }
+        if (Scene.Objects.LastOrDefault(o => o.TextPlayback is { DisplayOnly: false, Playing: true }) is { TextPlayback: { } activeText } activeMessage)
+        { currentRead = new(activeText.Origin.Script, activeText.Origin.Instruction, activeText.PageIndex); readMessageBox = activeMessage.Name; }
+        RestoreHistory(r.Records("Histories"), extra is null);
+        if (extra is not null) { historyEntries.Clear(); historyEntries.AddRange(extra.History); }
         systemValues["@HistoryMaxCount"] = r.Get<int>("HistoryMaxCount");
         var queue = r.Record("Scene").Records("PendingEvents");
         for (var i = 0; i < queue.Count; i++)
@@ -369,36 +377,40 @@ public sealed partial class LmVm
                     if (table.Fields[column].Type == OperandType.String) table.Records[row][column] = saved.Rows[row][column];
         }
     }
-    private void RecordHistory(SceneObject owner, TextPlayback playback)
-    {
-        historyEntries.Add(new(owner.Name, playback.HistoryText, playback.Origin.Script, playback.Origin.Instruction, playback.PageIndex,
-            Options.CalendarEpoch.AddMilliseconds(Now).ToOADate()));
-        TrimHistory();
-    }
-    private void ClearHistory() { historyEntries.Clear(); HistoryCount = 0; }
-    private void TrimHistory()
-    {
-        var limit = Math.Max(0, systemValues["@HistoryMaxCount"].AsInt());
-        if (historyEntries.Count > limit) historyEntries.RemoveRange(0, historyEntries.Count - limit);
-        HistoryCount = historyEntries.Count;
-    }
     private List<SaveRecord> CaptureHistory(List<SaveRecord> templates)
     {
         var m = Mapper;
-        return historyEntries.GroupBy(h => h.Group).Select(g =>
+        return historyFormats.Keys.Union(historyEntries.Select(h => h.Group), StringComparer.OrdinalIgnoreCase).Select(name =>
         {
-            var original = templates.FirstOrDefault(t => t.Text("Name") == g.Key);
-            var r = original is null ? SaveDataCodec.CreateHistory() : Clone(original); m.Set(r, "Name", g.Key);
-            r["Entries"].Value = g.Select(h => m.Record("HistoryEntry", m.S("Text", h.Text), I("CommandIndex", h.Command), I("PageIndex", h.Page),
+            var g = historyEntries.Where(h => h.Group.Equals(name, StringComparison.OrdinalIgnoreCase));
+            var original = templates.FirstOrDefault(t => t.Text("Name") == name);
+            var r = original is null ? SaveDataCodec.CreateHistory() : Clone(original); m.Set(r, "Name", name);
+            var format = historyFormats.GetValueOrDefault(name);
+            if (format is not null)
+            {
+                string[] fields = ["Group_00C", "Group_010", "Group_014", "Group_018", "Group_01C", "Group_020"];
+                int[] values = [format.FontHeight, format.Border, format.Shadow, format.Width, format.Height, format.LineSpace];
+                for (var i = 0; i < fields.Length; i++) m.Set(r, fields[i], values[i]);
+            }
+            m.Set(r, "Native_03C", GetHistoryMaxCount(name));
+            r["Entries"].Value = g.Where(h => h.Script.Length == 0).Select(h => m.Record("HistoryEntry", m.S("Text", h.Text), I("CommandIndex", h.Command), I("PageIndex", h.Page),
                 new("Timestamp", SaveStorage.FixedBytes, BitConverter.GetBytes(h.Timestamp), 8))).ToList();
+            r["Formats"].Value = g.Where(h => h.Script.Length > 0).Select(h => m.Record("HistoryFormat",
+                L("Entries", [m.Record("FormatEntry", m.S("Name", h.Script), I("Native_008", h.Command), I("Native_00C", h.SourceStart),
+                    I("Native_010", h.SourceEnd), I("Native_014", h.Height), m.S("Extra", ""))]), I("CurrentIndex", h.Height))).ToList();
             return r;
         }).ToList();
     }
-    private void RestoreHistory(List<SaveRecord> groups)
+    private void RestoreHistory(List<SaveRecord> groups, bool resolveSources)
     {
         historyEntries.Clear();
+        historyFormats.Clear();
         foreach (var group in groups)
+        {
+            historyFormats[group.Text("Name")] = new(group.Get<int>("Group_00C"), group.Get<int>("Group_010"), group.Get<int>("Group_014"),
+                group.Get<int>("Group_018"), group.Get<int>("Group_01C"), group.Get<int>("Group_020"), group.Get<int>("Native_03C"));
             foreach (var entry in group.Records("Entries")) historyEntries.Add(new(group.Text("Name"), entry.Text("Text"), "", entry.Get<int>("CommandIndex"), entry.Get<int>("PageIndex"), BitConverter.ToDouble(entry.Get<byte[]>("Timestamp"))));
-        HistoryCount = historyEntries.Count;
+            if (resolveSources) RestoreNativeHistoryFormats(group);
+        }
     }
 }

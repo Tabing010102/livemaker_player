@@ -13,11 +13,22 @@ internal sealed record SavedValue(OperandType Type, double Number, string Text)
 internal sealed record SavedWait(CommandType Kind, string Target, long? Remaining, bool StopEvents);
 internal sealed record SavedFrame(string ResultVariable, SavedValue Result, bool IsEvent, string? EventKey, Dictionary<uint, bool> Branches, SavedWait? Wait,
     SavedValue[]? ResultItems = null, int[]? ResultShape = null);
-internal sealed record SavedPlayedGlyph(int Index, string? Value);
-internal sealed record SavedText(byte[] Text, ScriptLocation Origin, bool RecordHistory, int GlyphIndex, int PageIndex,
-    bool Playing, bool Boundary, bool Finished, bool Reported, double Remaining, string Visible, string History, SavedPlayedGlyph[] Played);
 internal sealed record SavedMenuItem(string Name, int Group, bool Enabled, bool Visible, bool Selected, bool Checked,
     int OriginalIndex = -1, bool Settled = false, bool Leaving = false, SavedControlAnimation? Animation = null);
+internal sealed record SavedPlayedGlyph(int Index, string? Value) { public int LayoutIndex { get; init; } public double? RevealedAgo { get; init; } }
+internal sealed record SavedText(byte[] Text, ScriptLocation Origin, bool RecordHistory, int GlyphIndex, int PageIndex,
+    bool Playing, bool Boundary, bool Finished, bool Reported, double Remaining, string Visible, string History, SavedPlayedGlyph[] Played)
+{
+    public SavedPlayedGlyph[] Prepared { get; init; } = [];
+    public TextPage[] Pages { get; init; } = [];
+    public bool RevealPage { get; init; }
+    public bool DisplayOnly { get; init; }
+    public int ScrollY { get; init; }
+    public int ViewHeight { get; init; }
+    public string PendingNativeEvents { get; init; } = "";
+    public double FadeRemaining { get; init; }
+    public bool NegativeWait { get; init; }
+}
 internal sealed record SavedObject(string Name, string Parent, long Order, ScriptLocation? Origin,
     Dictionary<PropertyType, SavedValue> Properties, SavedText? Text, SavedMenuItem[] Menu, long TimerRemaining, bool Suspended, bool MediaWasPlaying, AudioPlayback? Audio,
     SavedControl? Control = null)

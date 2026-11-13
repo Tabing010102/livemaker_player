@@ -73,7 +73,7 @@ public sealed partial class LmVm
                 r["VisibleItems"].Value = item.MenuItems.Select(i => (byte)(i.Visible ? 1 : 0)).ToArray();
                 r["CheckedItems"].Value = item.MenuItems.Select(i => (byte)(i.Checked ? 1 : 0)).ToArray();
             }
-            if (item.TextPlayback is { } text) m.Set(r, "PageIndex", text.PageIndex);
+            if (item.Kind == SceneObjectKind.Message) CaptureNativeMessage(item, r);
             return r;
         }
         foreach (var (root, name) in new[] { (scene.Record("Base0"), "\x01" + "BASE0"), (scene.Record("Base1"), "\x01" + "BASE1") })
@@ -115,6 +115,8 @@ public sealed partial class LmVm
             {
                 item.Set(PropertyType.PR_ONNOTIFY, r.Text("Script")); item.Set(PropertyType.PR_DELAY, r.Get<int>("Interval"));
             }
+            if (item.Kind == SceneObjectKind.Message) ReadNativeMessage(item, r);
+            item.TextPlayback = texts?.GetValueOrDefault(item.Name);
             if (detail is not null)
             {
                 item.RestoreProperties(detail.Properties.ToDictionary(p => p.Key, p => p.Value.Value()));

@@ -8,8 +8,9 @@ internal sealed record SavedControl(int ActiveIndex, bool Clicked, MenuPhase Pha
 public sealed partial class LmVm
 {
     private static SavedControlAnimation SaveControlAnimation(ControlAnimation a, long clock) => new(a.Source, a.Frame, a.Elapsed, a.LastUpdate - clock, a.CompletionPending, a.Finished, CaptureCinema(a.Cinema));
-    private SavedControl SaveControl(SceneObject item)
+    private SavedControl? SaveControl(SceneObject item)
     {
+        if (item.Kind is not (SceneObjectKind.Button or SceneObjectKind.Menu or SceneObjectKind.PreviewMenu or SceneObjectKind.Edit or SceneObjectKind.Slider or SceneObjectKind.Scrollbar or SceneObjectKind.Gauge)) return null;
         long clock = item.SuspendedAt ?? Now; var c = item.Control; var g = c.Gauge; var e = c.Edit;
         return new(c.ActiveIndex, c.Clicked, c.Phase, c.PhaseUntil - clock, c.LastUpdate - clock, SaveControlAnimation(c.Animation, clock),
             new(g.DisplayValue, g.LossValue, g.Initialized, g.Target, g.LastUpdate - clock, g.LossUntil - clock), e.Caret, e.Anchor, e.ScrollX);

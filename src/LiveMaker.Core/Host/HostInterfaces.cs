@@ -1,5 +1,6 @@
 using LiveMaker.Core.Archive;
 using LiveMaker.Core.Imaging;
+using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Vm;
 
 namespace LiveMaker.Core.Host;
@@ -9,7 +10,14 @@ public sealed record TextMeasureRequest(string Text, string FontName, int FontHe
     public SceneObject? Owner { get; init; }
 }
 public readonly record struct TextMetrics(int CaretX, int CaretY, int LineHeight, int Height);
-public interface ITextMeasurer { TextMetrics Measure(TextMeasureRequest request); }
+public sealed record TextPageRequest(TpWord Text, IReadOnlyList<PlayedGlyph> Glyphs, SceneObject Owner, int Start, int End);
+public interface ITextMeasurer
+{
+    TextMetrics Measure(TextMeasureRequest request);
+    /// <summary>Token indices at the beginning of overflow pages, excluding Start. Events are never executed by layout.</summary>
+    IReadOnlyList<int> PageBreaks(TextPageRequest request) => HeadlessTextMeasurer.Paginate(request);
+    IReadOnlyList<int> RowStarts(TextPageRequest request) => HeadlessTextMeasurer.Rows(request);
+}
 public interface IScreenCapture { RgbaImage? Capture(int width, int height, bool backSurface); }
 public readonly record struct AudioPlayback(double DurationMs, double PositionMs, bool Playing, bool Paused, double RepeatPositionMs);
 public interface IAudioHost
@@ -41,6 +49,56 @@ public readonly record struct DisplayMode(int Width, int Height, int BitsPerPixe
 
 public sealed class HeadlessTextMeasurer : ITextMeasurer
 {
+    internal static IReadOnlyList<int> Rows(TextPageRequest request)
+    {
+        var result = new List<int> { request.Start }; var text = new System.Text.StringBuilder(); int previousY = 0;
+        var measure = new HeadlessTextMeasurer(); var owner = request.Owner;
+        for (var i = request.Start; i < request.End; i++)
+        {
+            var token = request.Glyphs[i];
+            var value = token.Glyph switch { CharacterGlyph c => c.Character.Text, VariableGlyph { IsHistory: false } => token.Value,
+                ImageGlyph => "\uFFFC", ReturnGlyph { Kind: TextBreak.Line } => "\n", _ => "" };
+            text.Append(value);
+            var m = measure.Measure(new(text.ToString(), "", owner.Get(PropertyType.PR_FONTHEIGHT).AsInt(), owner.Get(PropertyType.PR_WIDTH).AsInt(), owner.Get(PropertyType.PR_LINESPACE).AsInt()));
+            if (m.CaretY > previousY)
+            {
+                int start = value is "\n" or "\r\n" ? i + 1 : i;
+                if (start < request.End && start > result[^1]) result.Add(start);
+            }
+            previousY = m.CaretY;
+        }
+        return result;
+    }
+    internal static IReadOnlyList<int> Paginate(TextPageRequest request)
+    {
+        var result = new List<int>();
+        var owner = request.Owner;
+        var width = owner.Get(PropertyType.PR_WIDTH).AsInt(); var height = owner.Get(PropertyType.PR_HEIGHT).AsInt();
+        if (width <= 0 || height <= 0) return result;
+        var font = Math.Max(1, Math.Abs(owner.Get(PropertyType.PR_FONTHEIGHT).AsInt()));
+        var spacing = owner.Get(PropertyType.PR_LINESPACE).AsInt();
+        float x = 0, y = 0, lineHeight = font;
+        int lineStart = request.Start;
+        for (var i = request.Start; i < request.End; i++)
+        {
+            var token = request.Glyphs[i]; var glyph = token.Glyph;
+            if (glyph is VariableGlyph { IsHistory: true }) continue;
+            var text = token.Value ?? (glyph as CharacterGlyph)?.Character.Text ?? (glyph is ImageGlyph ? "\uFFFC" : "");
+            int d = glyph switch { CharacterGlyph c => c.Decorator, VariableGlyph v => v.Decorator, _ => -1 };
+            float size = d >= 0 && d < request.Text.Decorators.Count && request.Text.Decorators[d].Unknown4 is > 0 and < 4096
+                ? request.Text.Decorators[d].Unknown4 : font;
+            var advance = text.EnumerateRunes().Sum(r => r.IsAscii ? size / 2 : size);
+            if (text.Length == 1 && (char.IsHighSurrogate(text[0]) || char.GetUnicodeCategory(text[0]) is System.Globalization.UnicodeCategory.NonSpacingMark or System.Globalization.UnicodeCategory.EnclosingMark)) advance = 0;
+            bool newline = glyph is ReturnGlyph { Kind: TextBreak.Line } || text is "\n" or "\r\n";
+            if (x > 0 && x + advance > width)
+            { y += lineHeight + spacing; x = 0; lineHeight = font; lineStart = text.Length == 1 && char.IsLowSurrogate(text[0]) ? i - 1 : i; }
+            lineHeight = Math.Max(lineHeight, size);
+            if (y > 0 && y + lineHeight > height) { result.Add(lineStart); y = 0; }
+            if (newline) { y += lineHeight + spacing; x = 0; lineHeight = font; lineStart = i + 1; }
+            else x += advance;
+        }
+        return result.Where(i => i > request.Start && i < request.End).Distinct().ToArray();
+    }
     public TextMetrics Measure(TextMeasureRequest request)
     {
         var height = Math.Max(1, Math.Abs(request.FontHeight)); var x = 0; var y = 0;

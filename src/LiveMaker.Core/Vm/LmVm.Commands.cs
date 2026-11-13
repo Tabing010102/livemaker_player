@@ -74,12 +74,16 @@ public sealed partial class LmVm
                 var message = Scene.Find(textTarget) ?? Scene.Create(textTarget, SceneObjectKind.Message);
                 var playback = new TextPlayback(command.Text!, Location!, Evaluate(command, "Hist", LmValue.From(true)).AsBool(), Now);
                 message.TextPlayback = playback; message.Set(PropertyType.PR_TEXTPAUSED, false);
-                QueueObjectEvent(message, PropertyType.PR_ONPLAYSTART, ["0"]);
+                playback.Prepare(this, message); StartTextPage(message, 0);
                 if (Evaluate(command, "Wait").AsBool()) frame.Wait = new(() => !playback.Finished, null, Evaluate(command, "StopEvent").AsBool(), CommandType.TextIns, textTarget);
                 return;
             case CommandType.TextClr:
-                Scene.Find(Evaluate(command, "Target").AsString())?.TextPlayback?.Finish(); return;
+                if (Scene.Find(Evaluate(command, "Target").AsString()) is { } clearing) ClearText(clearing); return;
             case CommandType.ClrHist: ClearHistory(); return;
+            case CommandType.FormatHist: RegisterHistory(Evaluate(command, "Name").AsString(), Evaluate(command, "Target", LmValue.Empty).AsString()); return;
+            case CommandType.CallHist:
+                ShowHistory(Evaluate(command, "Target").AsString(), Evaluate(command, "Index").AsInt(), Evaluate(command, "Count", -1).AsInt(),
+                    Evaluate(command, "CutBreak").AsBool(), Evaluate(command, "FormatName", LmValue.Empty).AsString()); return;
             case CommandType.ClrRead: readMarks.Clear(); currentRead = null; readMessageBox = ""; return;
             case CommandType.GameSave:
                 saveRequest = new(false, Evaluate(command, "No").AsInt(), Evaluate(command, "Caption").AsString(),

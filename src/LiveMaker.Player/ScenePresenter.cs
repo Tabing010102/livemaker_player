@@ -39,7 +39,7 @@ public sealed record SceneHit(SceneObject Owner, RectF Bounds, RectF? Clip, int 
             p = Vector2.Transform(p - origin, Matrix3x2.CreateRotation(-Rotation)) + origin;
         }
         if (!Inside(bounds, p)) return false;
-        if (LinkOnly && string.IsNullOrEmpty(Text?.HitTestLink(p - TextOrigin))) return false;
+        if (LinkOnly && string.IsNullOrEmpty(Text?.HitTestLink(p - TextOrigin, Owner.TextPlayback is { } playback ? Text.VisibleCount(playback.GlyphIndex) : int.MaxValue))) return false;
         if (Mask is not { } image) return true;
         int x = Math.Clamp((int)((p.X - bounds.X) / bounds.Width * image.Width), 0, image.Width - 1);
         int y = Math.Clamp((int)((p.Y - bounds.Y) / bounds.Height * image.Height), 0, image.Height - 1);
@@ -149,12 +149,17 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                     case SceneObjectKind.Message: case SceneObjectKind.Caption: case SceneObjectKind.CgCaption:
                         var layout = text.Layout(obj);
                         var textClip = Intersect(clip, bounds with { Height = height > 0 ? height : vm.Height });
-                        Add(new TextItem(layout, position)
+                        if (obj.TextPlayback is { DisplayOnly: true, ViewHeight: > 0 } view)
+                            textClip = Intersect(textClip, bounds with { Height = view.ViewHeight });
+                        var textPosition = position - new Vector2(0, obj.TextPlayback?.ScrollY ?? 0);
+                        Add(new TextItem(layout, textPosition)
                         {
-                            Clip = textClip, HoverLink = hover ? Hover?.Text?.HitTestLink(lastMouse - Hover.TextOrigin) : null,
+                            RevealProgress = obj.TextPlayback is { } playback ? layout.VisibleCount(playback.GlyphIndex) : float.PositiveInfinity,
+                            Opacities = obj.TextPlayback is { } fading ? layout.Elements.Where(e => !e.IsRuby).Select(e => fading.Opacity(Math.Max(e.Fragment.SourceIndex, e.Fragment.EndSourceIndex), vm.Now, N(PropertyType.PR_DELAY))).ToArray() : null,
+                            Clip = textClip, HoverLink = hover ? Hover?.Text?.HitTestLink(lastMouse - Hover.TextOrigin, obj.TextPlayback is { } visible ? layout.VisibleCount(visible.GlyphIndex) : int.MaxValue) : null,
                             LinkColor = VmTextMeasurer.Color(N(PropertyType.PR_FONTLINKCOLOR)), HoverLinkColor = VmTextMeasurer.Color(N(PropertyType.PR_FONTHOVERCOLOR))
                         });
-                        Hit(bounds with { Height = height > 0 ? height : Math.Max(1, layout.Size.Y) }, layout: layout, textOrigin: position);
+                        Hit(bounds with { Height = height > 0 ? height : Math.Max(1, layout.Size.Y) }, layout: layout, textOrigin: textPosition);
                         if (updateHits && vm.IsInputAvailable(obj) && obj.Get(PropertyType.PR_CAPTURELINK).AsBool() && hits.LastOrDefault()?.Owner == obj)
                             hits[^1] = hits[^1] with { LinkOnly = true };
                         break;

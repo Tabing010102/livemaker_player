@@ -50,7 +50,7 @@ public sealed partial class LmVm : IDisposable
         Expressions.ReportUnimplemented = ReportUnimplemented; Expressions.Functions.RandomState = Options.RandomSeed;
         TextMeasurer = textMeasurer ?? new HeadlessTextMeasurer(); Audio = audio ?? new HeadlessAudioHost();
         ScreenCapture = screenCapture ?? new HeadlessScreenCapture(); SystemHost = system ?? new HeadlessSystemHost();
-        Scene.Removed += item => { Audio.Stop(item.Name); StopCinemaSounds(item); StopControlAnimations(item); if (item.PreviewSelection?.Animation is { } animation) StopCinemaSounds(animation); item.TextPlayback?.Finish(); };
+        Scene.Removed += item => { Audio.Stop(item.Name); StopCinemaSounds(item); StopControlAnimations(item); if (item.PreviewSelection?.Animation is { } animation) StopCinemaSounds(animation); ClearText(item); };
         Scene.Reparented += item => { foreach (var nested in new[] { item }.Concat(Scene.DrawOrder(item.Name))) RefreshCinemaPause(nested); };
         systemValues["@SoundON"] = true; systemValues["@TextDelay"] = 50;
         systemValues["@SelIndex"] = -1; systemValues["@SelStr"] = ""; systemValues["@HistoryMaxCount"] = 100;
@@ -71,7 +71,7 @@ public sealed partial class LmVm : IDisposable
     public long Now { get; private set; }
     public long InstructionCount { get; private set; }
     public long PageCount { get; private set; }
-    public int HistoryCount { get; private set; }
+    public int HistoryCount => GetHistoryCount("");
     public int StackDepth => frames.Count == 0 ? 0 : frames.Count - 1 + (frames[0].IsEvent ? 1 : 0);
     public int PendingEventCount => events.Count;
     public VmState State { get; private set; } = VmState.Ready;
@@ -225,9 +225,21 @@ public sealed partial class LmVm : IDisposable
     {
         if (playback.VisibleText.Length == 0) return;
         PageCount++;
-        currentRead = new(playback.Origin.Script, playback.Origin.Instruction, playback.PageIndex);
-        readMessageBox = owner.Name; readMarks.Add(currentRead);
+        if (currentRead is not null && readMessageBox.Equals(owner.Name, StringComparison.OrdinalIgnoreCase))
+        { readMarks.Add(currentRead); currentRead = null; readMessageBox = ""; }
         if (playback.RecordHistory) RecordHistory(owner, playback);
         Diagnostics.Emit(new(Now, "page", playback.VisibleText, playback.Origin, owner.Name, playback.PageIndex));
+    }
+    internal void StartTextPage(SceneObject owner, int index)
+    {
+        if (owner.TextPlayback is not { DisplayOnly: false } text || (uint)index >= text.PageCount) return;
+        text.SetPage(index, Now);
+        currentRead = new(text.Origin.Script, text.Origin.Instruction, index); readMessageBox = owner.Name;
+        QueueObjectEvent(owner, PropertyType.PR_ONPLAYSTART, [readMarks.Contains(currentRead) ? "1" : "0"]);
+    }
+    private void ClearText(SceneObject owner)
+    {
+        owner.TextPlayback?.Finish();
+        if (readMessageBox.Equals(owner.Name, StringComparison.OrdinalIgnoreCase)) { currentRead = null; readMessageBox = ""; }
     }
 }

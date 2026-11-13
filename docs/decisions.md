@@ -391,6 +391,17 @@ uv run --with pylivemaker tool/prepare_test_resources.py
 - 合并 `main b738b38` 后扩展 SavedObject：Cinema / Motion 的精确时钟、锚点、完成/循环状态与预览确认图进度进入现有播放器补充条目。
   资源和音频句柄重建，完成事件不重放；非 Timer 的无效 TimerRemaining 固定为0，保证 Cabinet 保存/恢复的续行指纹稳定。
 
+## D-P4-TEXT-01：完整布局与源身份分离（2026-11-14）
+
+- 预求值 token 保存 SourceIndex 与 LayoutIndex；分页/揭示不更改原 TpWord 和翻译锚点。
+  完整显式段落排版后裁取自动页，保留 Ruby 组、跨页缩进和 source→reveal 对应。
+- 变量和条件在 TextIns 插入时求值，历史冻结结果；这是确定性播放器策略，原版变量变更导致历史错位的行为不仿制。
+- 历史核心不创建固定引擎菜单；注册格式、像素范围、DisplayOnly 作为游戏 LOG 界面的底层接口。
+- 已完成原生字形页采用有验证的源状态计数恢复，避免被现代字体改变分页阻断官方存档。
+  半页使用重建布局的严格校验；补充条目保留精确时间/Unicode，不用页首重放替代恢复。
+- 原生字形块和历史源范围现在写入 VF；通用原版运行时反向读取仍待受控实验。
+  设计、测试与已知容量边界见 [`design/text.md`](design/text.md)。
+
 ## D-P4-SAVEINT-01：原生条目与播放器续行补充（2026-11-14，待完整互通验收）
 
 - 原生 VF、Status103、v200 slot 作为结构入口；原生字段树和未知值保持可编辑/可回写。

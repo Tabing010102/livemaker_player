@@ -135,7 +135,7 @@ public sealed class SceneInput(LmVm vm, ScenePresenter presenter)
     public void Activate(SceneHit hit, Vector2 mouse)
     {
         if (!vm.IsInputAvailable(hit.Owner)) return;
-        if (hit.Text?.HitTestLink(mouse - hit.TextOrigin) is { Length: > 0 } link)
+        if (hit.Text?.HitTestLink(mouse - hit.TextOrigin, hit.Owner.TextPlayback is { } playback ? hit.Text.VisibleCount(playback.GlyphIndex) : int.MaxValue) is { Length: > 0 } link)
             vm.QueueObjectEvent(hit.Owner, PropertyType.PR_ONLINK, EventGlyph.SplitParameters(link));
         else if (hit.MenuIndex >= 0) vm.ActivateMenuItem(hit.Owner.Name, hit.MenuIndex);
         else if (hit.Owner.Kind == SceneObjectKind.Button) vm.ActivateButton(hit.Owner);

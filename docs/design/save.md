@@ -2,7 +2,7 @@
 
 ## 当前结论与验收边界
 
-**播放器自身的存档 → 新 VM 读档 → 继续运行已接通；原版槽位的完整互通尚未完成。**
+**播放器自身的存档及官方 mes-control 原版槽位 → 新 VM 读档 → 继续运行已接通；任意原版槽位的完整互通仍有边界。**
 
 输出使用原生 VF `save.dat`，有 `GAMESAVEDATA<n>`（v200）、`STATUSSAVEDATA`（Status103）和
 独立 `save:` 资源。原生条目可以由 `SaveDatFile` 完整解析、再次逐字节写回。
@@ -12,8 +12,8 @@
 
 官方 `mes-control/runimage/save.dat` 实测：18 个持久变量、已读信息、caption 和资源可导入；
 槽位 0 的执行位置是 `00000001.lsb [pc=7]`（TextIns），消息组件页号 28，
-`GlyphStateBytes` 为 4,049 字节。在更换当前 VM 场景之前明确拒绝此类无扩展的原生字形状态。
-没有把页首重放、重复发送文本事件当作成功恢复。未运行原版游戏。
+`GlyphStateBytes` 为 4,049 字节。P4-TEXT 已恢复29个原生布局页、当前页28，并通过隐藏 Player 继续到 PC12，
+没有重发已消费事件。半页字形状态要求重建布局匹配；详情见 [`text.md`](text.md)。未运行原版游戏。
 
 ## 文件与职责
 
@@ -49,7 +49,7 @@ VM 时钟不倒退。等待、打字时钟、Timer 和媒体延迟保存为相�
 
 历史现在保存已求值的独立文本，HistChar 的人名仅进入历史，不混入可见正文。
 已有变量 glyph 的值、条件过滤结果、已显示 glyph 和页游标随扩展保存，恢复不再次求值或派发已消费事件。
-这不等于实现了 FormatHist / CallHist 的完整呈现行为。
+P4-TEXT 已补齐 FormatHist / CallHist 的核心富文本和像素范围；容量等边界见文本设计。
 
 ## 原生映射与扩展内容
 
@@ -70,8 +70,8 @@ Extended payload 和标志；未变化 DB 单元保留 NUL 后 padding、原列�
   未把这些新字段冒充已经确认的原生 Motion 内部存档布局。
 
 扩展的版本/原生 SHA-256 不匹配时拒绝恢复，避免外部编辑原生槽位后误用旧续行数据。
-不在原生 `GlyphStateBytes` 中塞自定义数据；新建消息组件的原生布局块目前为空。
-这正是本任务相对“完整原版存档接入”计划的主要偏离，需协调者审阅。
+P4-TEXT 写入原生 `GlyphStateBytes`，不嵌入自定义数据；原生 MessageData/历史 Formats 保存脚本和 glyph 范围。
+已验证无 VM 补充条目恢复本播放器的半页文字。跨字体半页、冻结变量、Unicode、精确时钟及帧信息仍依赖补充条目。
 
 ## Cabinet 与表/裏
 
@@ -150,8 +150,8 @@ Cabinet 冻结/恢复、普通/持久变量与 DB、Unicode、未知字段/DB pa
 
 ## 下一步
 
-1. 对照原版 `130E48 → 15655C/153E68` 的布局重建与字形状态读取，完成页/行/展开变量节点的同构恢复。
+1. P4-TEXT 已实现原生页状态及官方完成页恢复；下一步核对不同字体、变量跨行及半页 opacity 的完整同构恢复。
 2. 逐类对齐控制/媒体/菜单字段、native Frame 标志与事件种类；原生待发事件和 Pause 批次不能只靠扩展。
-3. 实现 native GlyphState 写入后，用原版副本验证新生成槽位可读、AfterLoadScript 及音频/Timer 动态时序。
-4. Cinema / Motion / 预览确认图已由 P4-CMINT 接入可恢复状态；后续其它组件、PropMotion、FormatHist/CallHist 实现仍需要自己的状态扩展；目前未实现的行为
+3. native GlyphState 已写入；由协调者批准后用原版副本验证新生成槽位可读、AfterLoadScript 及音频/Timer 动态时序。
+4. Cinema / Motion / 预览确认图及 FormatHist/CallHist 已接入可恢复状态；后续其它组件和 PropMotion 仍需要自己的状态扩展；目前未实现的行为
     不能因属性和未知记录被保存就视为已支持。
