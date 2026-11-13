@@ -228,3 +228,32 @@ v104 起每个二进制帧的末尾有两组 `i32 count + 16*count` 的矩形表
 | `10E490` | `TLivePrevImages_LoadBinary` |
 
 按实例偏移比对：pylivemaker 的 `width`/`height` 实为 Left/Top，`src_selected` 实为 InImagePath，`unk3` 实为 OutImagePath，`unk4` 是 SettleImagePath，`unk5` 是 DisImagePath；livenyan 把 `unk3` 当作禁用图是错误的。XML 各属性到实例偏移的对应可以直接在 `10D3C8` 的汇编中查到。
+
+## 8. Cinema / Motion 运行时求值（P4-CM，2026-11-14）
+
+专用副本 `tmp/ida_cinema/Game_runtime.exe.i64`，会话 **p4_cinema**；未操作主 IDB、save 线副本或旧 GUI 会话。以下函数已重命名。语义、公式与证据等级见 [`design/cinema.md`](../design/cinema.md)。
+
+| VA | 描述性名称 / 要点 |
+| --- | --- |
+| `1473C0` / `14749C` | TCustomFrameList_InterpolateInteger / InterpolateReal；分母不同、正弦曲线、有后继时 count+1 |
+| `147608` | TCustomFrameList_FindSuccessor |
+| `1479AC` | TCustomFrameList_GetAnchoredPositions |
+| `148630` | TCustomImageFrameList_Evaluate；Opacity 零默认、负值映射在 `148A15..148A9B` |
+| `14994C` / `14AD4C` | TTileFrameList_Evaluate / TBoxFrameList_Evaluate |
+| `149318` / `14BF3C` | TImageFrameList_ApplyToComponent / TLabelFrameList_ApplyToComponent |
+| `14D100` / `14CF00` | TSoundFrameList_Evaluate / GetOrCreateRootSound；共享链根、final-1 静音 |
+| `14D750` / `14DF18` | TFilmManager_Evaluate / GetDuration |
+| `14D8EC` / `14D98C` | TFilmManager_FindActiveWipe / SurfaceAtTrackStart |
+| `147270` / `1481B8` | TCustomFrameList_SelectImageFrame / TImageFrame_GetDelay60Hz |
+| `1490D4` | TImageFrameList_LoadImageFrames；Period 用资源帧延时总和覆盖 |
+| `171858` / `1361B4` | TComponentMotion_Update / TLiveCinema_Update；非循环保持、循环重设时钟 |
+| `12B434` | TParticleMotion_Update；不同循环公式，不能代替普通组件 |
+| `148478` / `1484A8` / `1484DC` | GetStartOpacity / GetStartBlurSpan / GetStartBlurDelay；继承前驱终值 |
+| `17EAEC` / `17FEC4` | LiveProperty_GetByZeroBasedId / SetByZeroBasedId；case 为 PropertyType-1 |
+| `16A8D8` | TLiveObject_SetPriority；轨 Parameter 是 priority，不是 Order |
+| `148468` | TCustomImageFrameList_GetRotationCurve |
+| `125148` / `125150` / `12500C` | TLiveImage_GetBrightness / SetBrightness / RebuildBrightnessImage；本目标 255 默认、0–255 夹取，与手册的 -255..255 描述有差异 |
+
+关键交叉：`148468` 返回 `+140`，是旋转曲线，原解析模型 OpacityCurve 名称有误；Opacity 求值传曲线 0。`149494..1494A8` 将扩展值传给宿主 VMT+900/+896，`1810F3..181111` 确认二者是 PR_BLURSPAN/PR_BLURDELAY。`123614` 对 Alpha>255 传递 `Alpha-256` 给加算后端；600 不在求值层截断。
+
+`147490` 的 10 字节常量为 π/2，`12AC4` 是 fsin，`12AF0` 是 fistp。Hex-Rays 的 80 位常量和 Delphi register 调用约定均有失真，插值和循环结论已核对汇编。
