@@ -554,8 +554,9 @@
 - 出处：START、システムメニュー/選択時、メッセージボックス/アイドル時、文字列入力及组件字段的源/LSB 对照。
   合并 main `d33281b` 后，COMP-INT-03 的原生名字数组证据进一步确认 IM_CLICK=2、IM_LCLICK=3，读取器已修正。
 - 可信等级：上列实际命中值及 P2-INT 的枚举表确认；不再采用位掩码推定。
-- 现有差异：基线 ExpressionConstants 的 BACKSURFACE 为 `"\x02"`，SceneGraph.NormalizeRoot 又把 `"\x01"` 作为表画面。
-  本读取器输出原生字面值，未越界修改并行 Player/VM 的场景逻辑；集成协调者应统一修正并回归 Flip/Cabinet。
+- P4-CMINT 已统一 ExpressionConstants 与 SceneGraph：`BACKSURFACE="\x01"`，表画面为空串；不再把 `"\x01"` 归为表画面。
+  `SurfaceTests` 覆盖原生字面值建于裏、子组件跟随、FL_STAY / FL_OUT 与切换后删除。Flip 的搬移规则依据
+  官方 `graphic.html`：原裏移到表，FL_OUT 移走指定表对象，FL_STAY 保留指定表对象，其余移到裏。
 
 ### COMP-LSC-04：原生文本宏与样式证据界限
 

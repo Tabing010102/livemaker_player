@@ -66,7 +66,8 @@ public static class PropertyDefaults
 
 public sealed class SceneGraph
 {
-    public const string BackSurface = "\x02";
+    public const string FrontSurface = "";
+    public const string BackSurface = "\x01";
     private readonly Dictionary<string, SceneObject> objects = new(StringComparer.OrdinalIgnoreCase);
     private long nextOrder;
     public IReadOnlyCollection<SceneObject> Objects => objects.Values;
@@ -124,5 +125,5 @@ public sealed class SceneGraph
         while (Find(item.Parent) is { } parent) { x += parent.Get(PropertyType.PR_LEFT).AsInt(); y += parent.Get(PropertyType.PR_TOP).AsInt(); item = parent; }
         return (x, y);
     }
-    public static string NormalizeRoot(string parent) => parent is "\x01" or "FRONTSURFACE" ? "" : parent == "BACKSURFACE" ? BackSurface : parent;
+    public static string NormalizeRoot(string parent) => parent == "FRONTSURFACE" ? FrontSurface : parent == "BACKSURFACE" ? BackSurface : parent;
 }
