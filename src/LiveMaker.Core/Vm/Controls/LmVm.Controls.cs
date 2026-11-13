@@ -35,6 +35,8 @@ public sealed partial class LmVm
     public void HoverControl(SceneObject item, int index, bool inside, ControlPart part = ControlPart.Body)
     {
         if (Scene.Find(item.Name) != item) return;
+        if (!IsInputAvailable(item)) { item.Control.Hovered = false; return; }
+        if (item.Kind == SceneObjectKind.Button && item.Control.Hovered != inside && !item.Control.Clicked) item.Control.Animation.Restart(Now);
         item.Control.Hovered = inside; item.Control.HoverPart = part;
         if (item.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu)
             SetActiveMenuItem(item, inside ? index : -1);
@@ -68,6 +70,8 @@ public sealed partial class LmVm
         SetActiveMenuItem(menu, index);
         if (menu.Kind == SceneObjectKind.PreviewMenu && selected.Group != 0)
             SetMenuSelected(menu, selected, selected.Group < 0 ? !selected.Selected : true);
+        if (selected.Animation.MotionOwner is { } previousMotion) StopCinemaSounds(previousMotion);
+        selected.Animation.MotionOwner = null;
         selected.Settled = true; selected.Animation.Restart(Now);
         systemValues["@SelIndex"] = index; systemValues["@SelStr"] = selected.Name;
         Diagnostics.Emit(new(Now, "choice", selected.Name, Location, name));
@@ -97,6 +101,7 @@ public sealed partial class LmVm
     }
     public void PressControl(SceneObject item, int index = -1, ControlPart part = ControlPart.Body)
     {
+        if (item.Kind == SceneObjectKind.Button && !item.Control.Clicked) item.Control.Animation.Restart(Now);
         item.Control.Pressed = true; item.Control.PressedIndex = index; item.Control.PressedPart = part;
         FocusControl(item.Name);
         if (part == ControlPart.Thumb && item.Kind is SceneObjectKind.Slider or SceneObjectKind.Scrollbar)
@@ -104,6 +109,7 @@ public sealed partial class LmVm
     }
     public void ReleaseControl(SceneObject item, bool notify = true)
     {
+        if (item.Kind == SceneObjectKind.Button && !item.Control.Clicked) item.Control.Animation.Restart(Now);
         item.Control.Pressed = false; item.Control.PressedIndex = -1;
         if (item.Control.Held) { item.Control.Held = false; if (notify) QueueObjectEvent(item, PropertyType.PR_ONRELEASE); }
     }
@@ -185,7 +191,7 @@ public sealed partial class LmVm
                     break;
                 case SceneObjectKind.Edit:
                     string value = item.Get(PropertyType.PR_TEXT).AsString();
-                    if (!item.Get(PropertyType.PR_READONLY).AsBool() || key is not (8 or 46))
+                    if (item.Control.Edit.Composition.Length == 0 && (!item.Get(PropertyType.PR_READONLY).AsBool() || key is not (8 or 46)))
                         item.Set(PropertyType.PR_TEXT, item.Control.Edit.Key(value, key, Input.KeysDown.Contains(16), Input.KeysDown.Contains(17)));
                     QueueObjectEvent(item, PropertyType.PR_ONNOTIFY, [key.ToString(CultureInfo.InvariantCulture), item.Get(PropertyType.PR_TEXT).AsString()]);
                     break;
@@ -251,7 +257,7 @@ public sealed partial class LmVm
         }
         if (item.Kind == SceneObjectKind.Button)
         {
-            if (AdvanceControlAnimation(control.Animation, ControlVisual.ButtonSource(item), paused))
+            if (AdvanceControlAnimation(item, control.Animation, ControlVisual.ButtonSource(item), paused))
             { control.Clicked = false; QueueObjectEvent(item, PropertyType.PR_ONPLAYEND); }
         }
         else if (item.Kind == SceneObjectKind.PreviewMenu && item.PreviewMenu is { } menu)
@@ -259,18 +265,33 @@ public sealed partial class LmVm
             for (int i = 0; i < item.MenuItems.Count && i < menu.Buttons.Count; i++)
             {
                 var state = item.MenuItems[i];
+                if (item.PreviewSelection is { } selected && selected.Index == i && (!selected.Complete || state.Settled))
+                { state.Animation.LastUpdate = Now; continue; }
                 string source = ControlVisual.Relative(item.Get(PropertyType.PR_SOURCE).AsString(), ControlVisual.ItemSource(menu.Buttons[i], state, control.ActiveIndex == i));
-                if (AdvanceControlAnimation(state.Animation, source, paused))
+                if (AdvanceControlAnimation(item, state.Animation, source, paused, i))
                 { state.Settled = false; QueueObjectEvent(item, PropertyType.PR_ONPLAYEND, ItemParameters(item, i)); }
             }
         }
         else if (item.Kind == SceneObjectKind.Gauge) UpdateGauge(item, paused);
     }
-    private bool AdvanceControlAnimation(ControlAnimation animation, string source, bool paused)
+    private bool AdvanceControlAnimation(SceneObject owner, ControlAnimation animation, string source, bool paused, int index = -1)
     {
         long elapsed = Math.Max(0, Now - animation.LastUpdate); animation.LastUpdate = Now;
         if (!string.Equals(source, animation.Source, StringComparison.OrdinalIgnoreCase))
-        { animation.Source = source; animation.Elapsed = 0; animation.Frame = 0; animation.Finished = false; elapsed = 0; }
+        {
+            if (animation.MotionOwner is { } old) StopCinemaSounds(old);
+            animation.MotionOwner = null;
+            animation.Source = source; animation.Elapsed = 0; animation.Frame = 0; animation.Finished = false; elapsed = 0;
+            LoadControlMotion(owner, animation, index);
+        }
+        if (animation.MotionOwner is { } motion)
+        {
+            motion.Set(PropertyType.PR_PAUSED, paused); UpdateCinema(motion);
+            if (!paused) animation.Elapsed += elapsed;
+            animation.Finished = motion.Cinema!.Clock.IsComplete; animation.Frame = (int)motion.Cinema.Frame;
+            if (!animation.Finished || !animation.CompletionPending) return false;
+            animation.CompletionPending = false; return true;
+        }
         if (paused) return false;
         animation.Elapsed += elapsed;
         if (!controlFrameDurations.TryGetValue(source, out var durations))
@@ -311,4 +332,20 @@ public sealed partial class LmVm
         item.Set(PropertyType.PR_PLAYING, gauge.DisplayValue != target || gauge.LossValue != target);
     }
     private static double Approach(double value, double target, double step) => value < target ? Math.Min(target, value + step) : Math.Max(target, value - step);
+
+    private void LoadControlMotion(SceneObject owner, ControlAnimation animation, int index = -1)
+    {
+        string source = animation.Source;
+        if (!(source.EndsWith(".lmt", StringComparison.OrdinalIgnoreCase) || source.EndsWith(".lcm", StringComparison.OrdinalIgnoreCase)) || Files?.Exists(source) != true) return;
+        var target = new SceneObject(owner.Name + "\0state:" + index.ToString(CultureInfo.InvariantCulture), SceneObjectKind.Button, -100000 * (owner.Order + 1) - index);
+        var button = index >= 0 ? owner.PreviewMenu?.Buttons.ElementAtOrDefault(index) : null;
+        target.Set(PropertyType.PR_LEFT, button?.Left ?? owner.Cinema?.Anchor.X ?? owner.Get(PropertyType.PR_LEFT).AsInt());
+        target.Set(PropertyType.PR_TOP, button?.Top ?? owner.Cinema?.Anchor.Y ?? owner.Get(PropertyType.PR_TOP).AsInt());
+        LoadCinema(target, source, Files.ReadAllBytes(source)); animation.MotionOwner = target;
+    }
+    private void StopControlAnimations(SceneObject item)
+    {
+        foreach (var animation in item.MenuItems.Select(i => i.Animation).Prepend(item.Control.Animation))
+            if (animation.MotionOwner is { } motion) StopCinemaSounds(motion);
+    }
 }

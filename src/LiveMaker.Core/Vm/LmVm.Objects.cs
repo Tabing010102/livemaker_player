@@ -24,6 +24,7 @@ public sealed partial class LmVm
             SetProperty(name, parameter.Property, Expressions.Evaluator.Evaluate(parameter.Expression));
         }
         if (item.Cinema is not null) UpdateCinema(item);
+        if (kind == SceneObjectKind.Button) UpdateControl(item);
         if (kind == SceneObjectKind.Timer) item.NextTimerTick = Now + Math.Max(0, item.Get(PropertyType.PR_DELAY).AsInt());
         if (kind == SceneObjectKind.Sound)
         {
@@ -44,6 +45,8 @@ public sealed partial class LmVm
         if (!Enum.IsDefined(property)) { ReportUnimplemented("prop", ((int)property).ToString(System.Globalization.CultureInfo.InvariantCulture)); return 0; }
         var item = Scene.Find(name);
         if (item is null) return PropertyDefaults.Value(property);
+        if (item.Kind == SceneObjectKind.Button && property == PropertyType.PR_PLAYING)
+            return !item.Control.Animation.Finished && ControlVisual.ButtonSource(item).Length > 0 && !CinemaPaused(item);
         if (property == PropertyType.PR_COUNT && item.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu) return item.MenuItems.Count;
         if (item.Cinema is { } cinema)
         {
@@ -165,7 +168,7 @@ public sealed partial class LmVm
         foreach (var item in Scene.Objects.OrderBy(o => o.Order).ToArray())
         {
             if (Scene.Find(item.Name) != item) continue;
-            UpdateCinema(item);
+            if (item.Kind != SceneObjectKind.Button) UpdateCinema(item);
             UpdatePreviewSelection(item);
             if (Scene.Find(item.Name) != item) continue;
             if (Scene.InCabinet(item)) continue;

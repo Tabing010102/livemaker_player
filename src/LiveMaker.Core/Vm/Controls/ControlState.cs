@@ -26,6 +26,8 @@ public sealed class ControlState
 
 public sealed class ControlAnimation
 {
+    internal SceneObject? MotionOwner { get; set; }
+    public SceneCinema? Cinema => MotionOwner?.Cinema;
     public string Source { get; internal set; } = "";
     public int Frame { get; internal set; }
     public long Elapsed { get; internal set; }

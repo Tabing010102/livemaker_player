@@ -22,16 +22,27 @@ public sealed record SceneHit(SceneObject Owner, RectF Bounds, RectF? Clip, int 
     public RectF? Track { get; init; }
     public float ThumbLength { get; init; }
     public bool LinkOnly { get; init; }
+    public Matrix3x2? LocalTransform { get; init; }
+    public RectF? LocalBounds { get; init; }
     public bool Contains(Vector2 p)
     {
         if (Clip is { } clip && !Inside(clip, p)) return false;
-        var origin = new Vector2(Bounds.X, Bounds.Y) + RotationOrigin;
-        p = Vector2.Transform(p - origin, Matrix3x2.CreateRotation(-Rotation)) + origin;
-        if (!Inside(Bounds, p)) return false;
+        var bounds = Bounds;
+        if (LocalTransform is { } transform)
+        {
+            if (!Matrix3x2.Invert(transform, out var inverse)) return false;
+            p = Vector2.Transform(p, inverse); bounds = LocalBounds ?? Bounds;
+        }
+        else
+        {
+            var origin = new Vector2(Bounds.X, Bounds.Y) + RotationOrigin;
+            p = Vector2.Transform(p - origin, Matrix3x2.CreateRotation(-Rotation)) + origin;
+        }
+        if (!Inside(bounds, p)) return false;
         if (LinkOnly && string.IsNullOrEmpty(Text?.HitTestLink(p - TextOrigin))) return false;
         if (Mask is not { } image) return true;
-        int x = Math.Clamp((int)((p.X - Bounds.X) / Bounds.Width * image.Width), 0, image.Width - 1);
-        int y = Math.Clamp((int)((p.Y - Bounds.Y) / Bounds.Height * image.Height), 0, image.Height - 1);
+        int x = Math.Clamp((int)((p.X - bounds.X) / bounds.Width * image.Width), 0, image.Width - 1);
+        int y = Math.Clamp((int)((p.Y - bounds.Y) / bounds.Height * image.Height), 0, image.Height - 1);
         if (FlipX) x = image.Width - 1 - x;
         if (FlipY) y = image.Height - 1 - y;
         return image.Pixels[(y * image.Width + x) * 4 + 3] >= MaskLevel;
@@ -93,7 +104,9 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                 }
                 string source = obj.Get(PropertyType.PR_SOURCE).AsString();
                 bool hover = Hover?.Owner == obj;
-                if (obj.Cinema is { } cinema) AddCinema(items, cinema, cinema.Motion is null ? position : origin, cinema.Motion is null ? clip : inheritedClip);
+                bool controlMotion = obj.Kind == SceneObjectKind.Button && obj.Control.Animation.Cinema is not null;
+                if (controlMotion) AddControlMotion(items, obj, obj.Control.Animation.Cinema!, origin, inheritedClip, -1, updateHits);
+                else if (obj.Cinema is { } cinema && obj.Kind != SceneObjectKind.Button) AddCinema(items, cinema, cinema.Motion is null ? position : origin, cinema.Motion is null ? clip : inheritedClip);
                 else switch (obj.Kind)
                 {
                     case SceneObjectKind.Box:
@@ -163,6 +176,8 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                                     Add(new SpriteItem(selectedImage, new(position.X + b.Left, position.Y + b.Top, selectedImage.Width, selectedImage.Height)));
                                 continue;
                             }
+                            if (state.Animation.Cinema is { } stateCinema)
+                            { AddControlMotion(items, obj, stateCinema, position, clip, i, updateHits); continue; }
                             string imageSource = ControlVisual.ItemSource(b, state, active);
                             var image = media.Image(ControlVisual.Relative(source, imageSource), state.Animation.Frame);
                             if (image is null) continue;
@@ -175,7 +190,7 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                         }
                         break;
                 }
-                if (obj.Kind == SceneObjectKind.Button || obj.Kind is SceneObjectKind.Box or SceneObjectKind.Image or SceneObjectKind.Tile && HasMouseEvents(obj)) Hit(bounds);
+                if (obj.Kind == SceneObjectKind.Button && !controlMotion || obj.Kind is SceneObjectKind.Box or SceneObjectKind.Image or SceneObjectKind.Tile && HasMouseEvents(obj)) Hit(bounds);
                 Visit(obj.Name, position, clip);
             }
         }

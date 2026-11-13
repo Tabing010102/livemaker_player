@@ -113,7 +113,11 @@ public sealed partial class ScenePresenter
         void Draw(RectF rect, ControlPart part, int frame)
         {
             if (part != ControlPart.Thumb && obj.Control.Pressed && obj.Control.PressedPart == part) frame++;
-            if (media.StripImage(source, 7, frame) is { } image) TileImage(image, rect, 0, 0, add);
+            if (media.StripImage(source, 7, frame) is { } image)
+            {
+                if (part == ControlPart.Thumb) add(new SpriteItem(image, rect));
+                else TileImage(image, rect, 0, 0, add);
+            }
             else add(new SolidItem(rect, part == ControlPart.Thumb ? new(180, 180, 180) : new TextColor(70, 70, 70)));
             if (updateHits && vm.IsInputAvailable(obj)) hits.Add(new(obj, rect, clip) { Part = part, Track = track, ThumbLength = size });
         }

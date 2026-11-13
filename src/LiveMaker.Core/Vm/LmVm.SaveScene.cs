@@ -130,7 +130,7 @@ public sealed partial class LmVm
                 {
                     var entry = new MenuItem(i.Name, i.Group, i.OriginalIndex < 0 ? index : i.OriginalIndex)
                     { Enabled = i.Enabled, Visible = i.Visible, Selected = i.Selected, Checked = i.Checked, Settled = i.Settled, Leaving = i.Leaving };
-                    RestoreControlAnimation(entry.Animation, i.Animation); return entry;
+                    RestoreControlAnimation(item, entry.Animation, i.Animation, index); return entry;
                 }));
                 RestoreControl(item, detail.Control);
                 item.TextPlayback = texts?.GetValueOrDefault(item.Name);

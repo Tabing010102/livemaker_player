@@ -1,24 +1,29 @@
 namespace LiveMaker.Core.Vm;
 
-internal sealed record SavedControlAnimation(string Source, int Frame, long Elapsed, long LastUpdate, bool Pending, bool Finished);
+internal sealed record SavedControlAnimation(string Source, int Frame, long Elapsed, long LastUpdate, bool Pending, bool Finished, SavedCinema? Cinema = null);
 internal sealed record SavedGauge(double Display, double Loss, bool Initialized, int Target, long LastUpdate, long LossRemaining);
 internal sealed record SavedControl(int ActiveIndex, bool Clicked, MenuPhase Phase, long PhaseRemaining, long LastUpdate,
     SavedControlAnimation Animation, SavedGauge Gauge, int Caret, int Anchor, float ScrollX);
 
 public sealed partial class LmVm
 {
-    private static SavedControlAnimation SaveControlAnimation(ControlAnimation a, long clock) => new(a.Source, a.Frame, a.Elapsed, a.LastUpdate - clock, a.CompletionPending, a.Finished);
+    private static SavedControlAnimation SaveControlAnimation(ControlAnimation a, long clock) => new(a.Source, a.Frame, a.Elapsed, a.LastUpdate - clock, a.CompletionPending, a.Finished, CaptureCinema(a.Cinema));
     private SavedControl SaveControl(SceneObject item)
     {
         long clock = item.SuspendedAt ?? Now; var c = item.Control; var g = c.Gauge; var e = c.Edit;
         return new(c.ActiveIndex, c.Clicked, c.Phase, c.PhaseUntil - clock, c.LastUpdate - clock, SaveControlAnimation(c.Animation, clock),
             new(g.DisplayValue, g.LossValue, g.Initialized, g.Target, g.LastUpdate - clock, g.LossUntil - clock), e.Caret, e.Anchor, e.ScrollX);
     }
-    private void RestoreControlAnimation(ControlAnimation animation, SavedControlAnimation? saved)
+    private void RestoreControlAnimation(SceneObject owner, ControlAnimation animation, SavedControlAnimation? saved, int index = -1)
     {
         if (saved is null) return;
         animation.Source = saved.Source; animation.Frame = saved.Frame; animation.Elapsed = saved.Elapsed;
         animation.LastUpdate = Now + saved.LastUpdate; animation.CompletionPending = saved.Pending; animation.Finished = saved.Finished;
+        if (saved.Cinema is not null)
+        {
+            LoadControlMotion(owner, animation, index);
+            if (animation.MotionOwner is { } motion) RestoreCinema(motion, saved.Cinema);
+        }
     }
     private void RestoreControl(SceneObject item, SavedControl? saved)
     {
@@ -26,7 +31,7 @@ public sealed partial class LmVm
         var c = item.Control; var g = c.Gauge;
         c.ActiveIndex = saved.ActiveIndex; c.Clicked = saved.Clicked; c.Phase = saved.Phase;
         c.PhaseUntil = Now + saved.PhaseRemaining; c.LastUpdate = Now + saved.LastUpdate;
-        RestoreControlAnimation(c.Animation, saved.Animation);
+        RestoreControlAnimation(item, c.Animation, saved.Animation);
         g.DisplayValue = saved.Gauge.Display; g.LossValue = saved.Gauge.Loss; g.Initialized = saved.Gauge.Initialized; g.Target = saved.Gauge.Target;
         g.LastUpdate = Now + saved.Gauge.LastUpdate; g.LossUntil = Now + saved.Gauge.LossRemaining;
         c.Edit.Select(item.Get(Formats.Lsb.PropertyType.PR_TEXT).AsString(), saved.Anchor, saved.Caret); c.Edit.ScrollX = saved.ScrollX;
@@ -36,6 +41,9 @@ public sealed partial class LmVm
         var c = item.Control;
         c.PhaseUntil += delta; c.LastUpdate += delta; c.Animation.LastUpdate += delta;
         c.Gauge.LastUpdate += delta; c.Gauge.LossUntil += delta;
-        foreach (var entry in item.MenuItems) entry.Animation.LastUpdate += delta;
+        foreach (var entry in item.MenuItems)
+        {
+            entry.Animation.LastUpdate += delta;
+        }
     }
 }

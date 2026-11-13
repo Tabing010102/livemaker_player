@@ -31,6 +31,9 @@ Core 的实现集中在 `Vm/Controls/`，Player 的控件绘制在 `ScenePresent
 - PrevMenu 使用普通、In/Out、Dis/DisIn/DisOut、Down/DownIn/DownOut、Settle 源；
   Down 是选中状态，不是按住状态。状态源为空时回退到同状态基础图，再回退普通图。
   这是当前兼容策略，未声明精确复现原版空源转移时序。
+- 合入 `main@70e6fc4` 后，确认图沿用 P4-CMINT 的 `PreviewSelection`（GAL/LMT 完成后才自动关闭），
+  普通/悬停/按住/禁用等状态的 LMT 复用 `SceneCinema`，与 GAL 状态时钟一起保存恢复。
+  Player 复用 Cinema 呈现及逆仿射命中，不重新实现 Cinema 时间轴。
 - Menu 的 ROWCOUNT/TOPINDEX 形成可见行窗口，键盘导航使活动项进入窗口。
   九宫格的边和中心平铺；CHECKSOURCE 预留勾图宽度；SCROLLSOURCE 绘制滚动按钮、轨道、滑块。
 - Menu 的 WIDTH/HEIGHT/ORIGWIDTH/ORIGHEIGHT 根据当前字体、内容、余白和行窗口计算。

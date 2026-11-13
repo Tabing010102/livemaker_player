@@ -3,6 +3,9 @@ using LiveMaker.Core.Formats.Lpm;
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Text;
 using LiveMaker.Core.Vm;
+using LiveMaker.Core.Archive;
+using LiveMaker.Tests.Cinema;
+using LiveMaker.Tests.TestSupport;
 
 namespace LiveMaker.Tests.Vm;
 
@@ -108,6 +111,7 @@ public sealed class ControlTests
         var vm = Idle(); var edit = vm.Scene.Create("edit", SceneObjectKind.Edit); vm.FocusControl(edit.Name);
         vm.CommitEditText("中😀a\u0301\r\n"); Assert.Equal("中😀a\u0301", edit.Get(PropertyType.PR_TEXT).AsString());
         vm.SetEditComposition("组字", 1); Assert.Equal("中😀a\u0301", edit.Get(PropertyType.PR_TEXT).AsString());
+        Key(vm, 8, 0); Assert.Equal("中😀a\u0301", edit.Get(PropertyType.PR_TEXT).AsString()); vm.SetEditComposition("", 0);
         Key(vm, 8, 1); Assert.Equal("中😀", edit.Get(PropertyType.PR_TEXT).AsString());
         Key(vm, 8, 2); Assert.Equal("中", edit.Get(PropertyType.PR_TEXT).AsString());
         vm.SetProperty(edit.Name, PropertyType.PR_READONLY, true); vm.CommitEditText("ignored"); Key(vm, 8, 3);
@@ -179,6 +183,21 @@ public sealed class ControlTests
         var toolbar = vm.Scene.Create("toolbar", SceneObjectKind.PreviewMenu); toolbar.MenuItems.Add(new("save", originalIndex: 0)); toolbar.Set(PropertyType.PR_ONSELECT, "select.lsb");
         vm.Input.LeftClick = true; vm.ActivateMenuItem(toolbar.Name, 0); vm.Update(1); vm.Update(2);
         Assert.Equal(0, vm.Expressions.Evaluator.Evaluate("advanced").AsInt()); Assert.Empty(vm.Diagnostics.Errors);
+    }
+    [Fact]
+    public void ButtonClickedMotionResumesItsClockAfterSaveAndCompletesOnce()
+    {
+        using var files = GameFileSystem.Open(TestResources.FixturePath("render"));
+        files.WriteAllBytes("mem:controls/clicked.lmt", CinemaFixture.Document(111, true, 0, default, true, new CinemaFixture.Track(CinemaFixture.Box(), 6)).OriginalBytes.Span);
+        using var vm = Idle(); vm.Files = files; var events = new List<VmTraceEntry>(); vm.Diagnostics.Trace += events.Add;
+        var button = vm.Scene.Create("button", SceneObjectKind.Button); button.Set(PropertyType.PR_CLICKEDSOURCE, "mem:controls/clicked.lmt");
+        button.Set(PropertyType.PR_ONPLAYEND, "event.lsb");
+        vm.ActivateButton(button); vm.Update(1); vm.Update(51);
+        Assert.NotNull(button.Control.Animation.Cinema); Assert.True(button.Control.Clicked); Assert.True(vm.GetProperty(button.Name, PropertyType.PR_PLAYING).AsBool());
+        string before = vm.GetSaveFingerprint(); Assert.True(vm.SaveGame(0, "motion")); Assert.True(vm.LoadGame(0)); Assert.Equal(before, vm.GetSaveFingerprint());
+        vm.Update(101); vm.Update(102);
+        Assert.Single(events, e => e.Kind == "dispatch" && e.Detail == "PR_ONPLAYEND");
+        Assert.False(vm.Scene.Find("button")!.Control.Clicked); Assert.Empty(vm.Diagnostics.Errors);
     }
     private static LmVm Idle()
     {

@@ -50,7 +50,7 @@ public sealed partial class LmVm : IDisposable
         Expressions.ReportUnimplemented = ReportUnimplemented; Expressions.Functions.RandomState = Options.RandomSeed;
         TextMeasurer = textMeasurer ?? new HeadlessTextMeasurer(); Audio = audio ?? new HeadlessAudioHost();
         ScreenCapture = screenCapture ?? new HeadlessScreenCapture(); SystemHost = system ?? new HeadlessSystemHost();
-        Scene.Removed += item => { Audio.Stop(item.Name); StopCinemaSounds(item); if (item.PreviewSelection?.Animation is { } animation) StopCinemaSounds(animation); item.TextPlayback?.Finish(); };
+        Scene.Removed += item => { Audio.Stop(item.Name); StopCinemaSounds(item); StopControlAnimations(item); if (item.PreviewSelection?.Animation is { } animation) StopCinemaSounds(animation); item.TextPlayback?.Finish(); };
         Scene.Reparented += item => { foreach (var nested in new[] { item }.Concat(Scene.DrawOrder(item.Name))) RefreshCinemaPause(nested); };
         systemValues["@SoundON"] = true; systemValues["@TextDelay"] = 50;
         systemValues["@SelIndex"] = -1; systemValues["@SelStr"] = ""; systemValues["@HistoryMaxCount"] = 100;
