@@ -39,4 +39,8 @@ pylivemaker 的结构在 SystemSettings 后结束，但实际文件并未结束�
 | 样例 live.lpb | 4,623 | 674 | 3,949 |
 | 官方 ADV-TYPE1 live.lpb | 989 | 595 | 394 |
 
-`UnparsedTail` 与 `UnparsedTailOffset` 保留上述数据。它不是解析错误，也不能声称 LPB 已全部语义化。尾部结构留待有依据时继续研究；不要误把它丢弃后实现写回。
+`UnparsedTail` 与 `UnparsedTailOffset` 保留上述数据，不丢弃原字节。P2-VM 已通过 IDA 补齐尾部结构：
+`ReadFolders()` 扩展方法读取 `u32 count + (length-prefixed path, u32 disk)[]`。
+样例为 112 项，官方为 11 项，恰好消费到 EOF；当前两个样本盘号均为 0。
+读取入口为 `0x18CD67 → 0x7989C`（TFolderDiskList），对称写入口 `0x797C4`。
+布局已确认，跨盘查找语义仍未验证；没有增加 LPB 写回 API。见 COMP-VM-08。

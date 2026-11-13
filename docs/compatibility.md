@@ -312,7 +312,7 @@
 | Q1 | TpWord / ONNOTIFY | 核心已解决，COMP-0001–0006；动态状态组合继续验证 |
 | Q4 | 后端输入 | [Win32 桥接方案](decisions.md#q4)已定，候选延后刷新等边界保留 |
 | Q5 | TTC face | [内存拆分方案](decisions.md#q5)已迁入 Media，五个 face/本地化名称测试通过 |
-| Q7 | Call / 作用域 | COMP-0010–0011；Call 已确认，scope 3 等待确认 |
+| Q7 | Call / 作用域 | COMP-VM-01 补齐 0–3、同名复用/遮蔽、普通返回；非常规栈重排仍待验证 |
 | Q11 | SoundFont | [许可与分发](decisions.md#q11)已有进展，随包分发待定 |
 | Q13 | 表达式字符串 | 已解决，COMP-0007–0009；Q6 的名字表换行转换另行研究 |
 
@@ -365,3 +365,125 @@
 - 可信等级：确认播放器模型；禁则、Ruby 组揭示和扩展 Unicode 行为不作为原版语义结论。
 - 未决：TextDecorator.Unknown2..11 仍不擅自命名；集成层需有证据后映射。
   详见 [文字设计](design/text-rendering.md)。
+
+## P2-VM 语义补记（2026-11-14）
+
+### COMP-VM-01：Q7 四种作用域、同名声明和返回清理
+
+- 语义：0 全局；1 自动销毁且被调用者可见；2 仅当前调用深度的局部；3 状态变量。
+  非局部声明只查非局部，局部声明只查当前深度局部。读取优先当前深度局部，再取非局部。
+  已有非局部项会复用，初值重新执行而销毁归属不变；已有状态项不再执行初值（即使新指令 Scope 不是 3）。
+  普通返回只删除 OwnerDepth 等于返回深度的项；根层没有“返回调用者”清理。
+- 出处：官方 `calccom.html` 动作类型、`var.html` 同名变量注意；IDA `0x193074`、
+  `0x17E28C`、`0x187B3C`、`0x17E3F4`、`0x18C150`。状态标志 `+0x25` 还出现在
+  LPB 状态变量初始化 `0x18D741`、排除普通存档变量的 `0x17E49B` 和 STATUSSAVEDATA 加载链。
+- 证据：局部标志 `+0x2C` 与当前集合深度 `+0x41C` 比较；清理精确比较项 `+0x28`。
+  Scope 3 的 `+0x25` 与 LPB/状态存档共用。见追加 IDA 地图。
+- 可信等级：目标运行时的字段操作与普通查找/返回确认；Scope 3 对应“状态”较可信，完整状态存档属 Q2。
+- 实现与测试：VariableStore、ExecutionTests、VariableStoreTests。
+- 未决：DeleteStack、事件内 PCReset 的异常嵌套、递归事件/读档组合没有动态对照。当前删除帧时重排
+  剩余 OwnerDepth，以保持局部可见性；此边界是播放器策略。
+
+### COMP-VM-02：表达式运算的左类型比较与转换
+
+- 语义：比较由左操作数的 string/float/bool/int 类型决定右侧转换，`"02"==2` 为假而 `2=="02"` 为真。
+  字符串按序数比较；`++` 始终连接；整数除法向零截断、余数跟随被除数符号。
+  位运算返回整数，右移采用 x86 无符号 SHR；算术临时项在任一数值操作数为浮点时使用浮点。
+- 出处：官方 `calc.html` 数值/字符串混用与运算符；IDA `0x17AFB4` 临时类型选择、
+  `0x17B46C` 各运算分支；`0x175438→0x12AFC` 用控制字 `0x1F32` 截断；
+  `0x176B5C` 对字符串精确匹配 TRUE/FALSE，否则整数转换，`"1.5"` 不是 true。
+- 可信等级：目标汇编的选择/转换确认；Unicode 排序和 double 代替 Extended80 为播放器约定。
+- 实现与测试：ExpressionParser/Evaluator/LmValue；独立编译操作、负数除余、字符串/数值非对称比较测试。
+- 未决：80 位极端精度、非有限数、全部文本运算优先级边界未与原编辑器逐项对照。
+
+### COMP-VM-03：运行时属性常量与格式属性枚举差一
+
+- 语义：创建指令的 mask bit 0 对应格式 `PR_NAME=1`；Calc/GetProp/SetProp 中的整数常量
+  `PR_NAME=0`、`PR_TEXT=50`、`PR_TEXTPAUSED=81`。两套编号不能直接强转。
+  `LT_*` 表按 0–27 编号，Sound=17、Cinema=4、Images=8、Mes=13、Cabinet=27。
+- 出处：官方模板 `イベント.lsc` 与对应样例编译指令交叉；IDA 名表 `0x1BB4F8`、
+  组件类型名表 `0x1BAEC4`，`TLiveSound_GetComponentType_17` (`0x13524C`) 返回 17。
+- 可信等级：确认目标运行时和样例使用的编号映射。
+- 实现与测试：PropertyDefaults、ExpressionConstants、SceneObjectKind；菜单和属性往返测试。
+
+### COMP-VM-04：流程控制、Wait 和通知调度
+
+- 语义：Jump/Call 的数值标签、While 的 Start/End 是指令索引，不能以行号替代；
+  样例 While.End 的 `0xFFFFFFFF` 表示越过末尾。If/Elseif/Else 依缩进跳过分支。
+  Wait 条件真时等待，Time=0 无限，StopEvent 禁止等待期间派发。
+- 出处：官方 `sequence.html`；样例 `終了待ち.lsb` 的循环和 `音量再設定.lsb` 末尾循环；
+  IDA `0x18C5CC` 调度、`0x18C34C` 上下文、`0x171678` 查找未活动队列项。
+- 可信等级：手册 Wait/条件语义和样例索引确认；精确帧调度为推测。
+- 播放器策略：根 `NotUpdate=0` 让出；事件连续执行到等待/返回；Wait 可被后续事件嵌套打断。
+  Timer 快进不补发每个跳过周期；普通同源同种事件去重，文本通知载荷不去重。
+- 实现与测试：ExecutionTests 的 A、B(END)、C / Wait 合成时序，StopEvent 两种分支、虚拟 Timer。
+- 未决：原版渐显、嵌套等待、事件禁止和历史模式的精确逐帧交错；本任务未运行原游戏。
+
+### COMP-VM-05：文本状态、菜单参数和最小回退
+
+- 语义：ONPLAYSTART 的未读参数为 `"0"`；ONPLAYING 参数为本轮显示字符（图片为 `*`）；
+  Page/完成触发 ONPLAYEND，PR_INDEX 为页号，PR_COUNT 为页数，PR_TEXT 是已显示正文。
+  PR_TEXTDELAY=256 等速，0 无等待。菜单 ONSELECT 参数依次是选项文字/名字、零基索引。
+- 出处：官方 `text.html` 消息框属性/事件、`interface.html` 菜单；样例
+  `ノベルシステム/選択メニュー/選択.lsb` 从 ParamStr[0]/[1] 分别写选择值/编号。
+- 可信等级：上述手册规则确认；自动点击、没有 ONNOTIFY 的 PAUSE 回退是播放器扩展。
+- 实现与测试：TextPlayback、HostAndSceneTests；页段与虚拟字速测试。
+- 未决：自动装满框分页、Ruby/图片宽度、已读记录、FormatHist 的像素历史、CallHist、Q6 名字表换行。
+  当前 HistoryCount 仅未格式化页计数，未把 FormatHist 当作已实现。
+
+### COMP-VM-06：首批函数的引用参数和 TSV
+
+- 语义：Delete/Insert 修改目标；SetArray/FillMem/CopyMem/CopyArray、StringToArray 等修改传入变量。
+  AddArray 追加整个源数组；CopyMem 要求同类型同大小；空数组的标量赋值恢复第一元素。
+  TSV 首行为 `名称 [int|float|bool|char] [长度]`；省略类型为 char 80，长度按传统字节计算。
+  DBCreateTable 创建并激活，DBDirectGetStr 支持数组条件、大小写/部分匹配及缺失默认值。
+- 出处：官方 `calc.html` 各函数；样例名前表与初始化脚本。数组下标秩/范围检查另有
+  IDA `0x17DE18`；样例 ListCompo 空结果之后直接 `s=""` 验证标量恢复的需求。
+- 可信等级：手册定义确认；空数组恢复为样例需求支持的较可信行为；超限数组上限为播放器约定。
+- 实现与测试：FunctionLibrary、MemoryDatabase、EvaluationTests、MemoryDatabaseTests。
+- 未决：未使用的 DB 修改/排序函数仍走 unimpl:func；没有实现未经证实的 .ddb 格式。
+
+### COMP-VM-07：Chr 生成表达式时必须保留不完整编码字节
+
+- 语义：Chr 接收单字节值；模板以 `#` 分隔的整数序列拼出 CP932 表达式，再交给 Calc。
+  单独 Chr(149) 尚不能解码成 Unicode，连接 Chr(92) 后为 `表`；Chr(131) 加 Chr(92) 为 `ソ`。
+  完成拼接后再按 Q13 词法规则处理，不把 DBCS 尾字节当反斜杠。
+- 出处：手册 `calc.html` Chr/Ord；样例 `ノベルシステム/■関数.lsb` 指令 66–80，
+  第 75 行为 `@Result ++ Chr(__ss[__i])`，第 76 行再 Calc。
+- 可信等级：样例静态代码与运行需求确认；低代理码元暂存方案是播放器实现约定。
+- 实现与测试：LegacyChrCodec、ChrByteAssemblyProducesCp932TextBeforeCalcLexing。
+- 未决：任意非法字节串与切片函数混合不等于通用 ANSI 字节数组模拟；未完成的临时标记不能输出为文件文本。
+
+### COMP-VM-08：LPB 尾部是目录/盘号表
+
+- 语义：SystemSettings 后为 u32 count，再重复 length-prefixed string 和 u32 disk。
+- 出处：IDA `0x18CAB4` 末尾 `0x18CD67` 调 `TFolderDiskList` 的读取槽，
+  `0x7989C` 按上述布局读，`0x797C4` 对称写；类名 `0x73860`。
+- 证据：样例 112 项，恰好消费 3949 字节到 4623；官方 11 项，消费 394 字节到 989。
+  可辨识内容均为资源目录，样本盘号为 0。
+- 可信等级：布局和完整消费确认；跨盘定位细节未验证。
+- 实现与测试：新增 `LpbFolderTable.ReadFolders`，保留原有 UnparsedTail API/字节；资源门控测试。
+
+### COMP-VM-09：声音属性单位的冲突证据
+
+- 手册 `media.html` 声音 PR_COUNT 写 **100 纳秒**（COMP-MEDIA-01），但样例
+  `メッセージボックス/イベント.lsb` 第 15–18 行直接将 COUNT−INDEX 加到毫秒 Timer。
+- IDA：`0x135204/0x135218` 将 INDEX 直接转发到媒体对象 position/seek；`0x134F2C`
+  将 COUNT 直接转发到 length。软件 OGG/WAV 路径 `0x19CF04` 明确返回
+  `round(bytePosition / bytesPerSecond * 1000)`。DLL 路径 `0x19C96C/0x19C97C` 仍转发函数指针。
+- 可信等级：软件路径位置为毫秒确认；本样例统一采用毫秒较可信。所有后端 COUNT 和 MIDI 的最终单位
+  尚未逐一追到底，不能简单宣布手册全文错误。
+- 播放器决定：IAudioHost/当前 Sound 属性使用毫秒，保证脚本等待语义；音量 0–1000、平衡
+  -10000–10000 在接口边界变为 0–1/-1–1。静音头信息时间线不依赖声卡。
+- 实现与测试：HeadlessAudioHost、AudioDuration，全部 46 MIDI/175 OGG 头通过；合成 tempo-map、
+  CC111、暂停、循环和结束位置测试。CC111 多点规则继续沿用 COMP-MEDIA-02 的推测限制。
+- 未决：集成 P2-M 的 TimeSpan 时应先统一单位；后续核实 live.dll 的导出和其它媒体后端。
+
+### COMP-VM-10：表/裏、Cabinet 与媒体停止的运行时边界
+
+- 语义：Flip 的 FL_OUT 移走指定前景，FL_STAY 留下指定前景，原裏移到表；父子跟随；
+  Delete 删除切换后的裏。Cabinet 保存裏的指定/排除对象，柜内无更新/idle；加载回裏，空柜销毁。
+  MediaPlay 从头播放；MovieStop 到期停止并销毁，时间为毫秒。
+- 出处：官方 `graphic.html` Flip、`object.html` Cabinet、`media.html` MediaPlay/MediaStop。
+- 可信等级：手册规则确认；FADE 线性进度、快进时钟补偿、无头无声等待是播放器实现。
+- 实现与测试：SceneGraph、LmVm.Commands/Objects；真实音频淡出、动画、Cabinet 持久化未实现。

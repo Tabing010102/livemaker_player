@@ -228,3 +228,42 @@ v104 起每个二进制帧的末尾有两组 `i32 count + 16*count` 的矩形表
 | `10E490` | `TLivePrevImages_LoadBinary` |
 
 按实例偏移比对：pylivemaker 的 `width`/`height` 实为 Left/Top，`src_selected` 实为 InImagePath，`unk3` 实为 OutImagePath，`unk4` 是 SettleImagePath，`unk5` 是 DisImagePath；livenyan 把 `unk3` 当作禁用图是错误的。XML 各属性到实例偏移的对应可以直接在 `10D3C8` 的汇编中查到。
+
+## 8. P2-VM：Q7、表达式、LPB 和声音单位（2026-11-14）
+
+以下新增名称已在会话 `livemaker_runtime` 的原 IDB 重命名并保存，没有使用其它代理的副本。
+
+| 地址 | 新名称 / 观察 |
+| --- | --- |
+| `17E24C` | `TParamCollection_AddTyped` |
+| `17E28C` | `TParamCollection_FindForDeclaration`：CL=true 只找当前深度局部，false 只找非局部 |
+| `187B3C` | `TParamCollection_FindVisibleIndex`：优先匹配 `+2C` 局部且 `+28==collection+41C`，否则非局部 |
+| `17E3F4` | `TParamCollection_DeleteAtCallDepth`：逆序删除 `item+28==depth` |
+| `17B46C` | `TOpeData_ExecuteIntoDestination`：比较依左操作数类型，目标决定写入类型 |
+| `175438` | `TParamFloat_GetInteger_Truncate`：调用 `12AFC`，控制字 `1B9030=1F32`（向零） |
+| `176B5C` | `TParamStr_GetBoolean_TrueFalseOrInteger`：精确 TRUE/FALSE，再整数转换 |
+| `18CAB4` | `TProjectSettings_LoadLpb` |
+| `7989C` | `TFolderDiskList_LoadNamesAndFlags`：u32 count / string / u32 |
+| `797C4` | `TFolderDiskList_SaveNamesAndFlags`：与读取布局对称 |
+| `134F2C` | `TLiveSound_GetCount_FromMediaLength`：VMT +960，转媒体 VMT +40 |
+| `135204` | `TLiveSound_GetIndex_FromMediaPosition`：VMT +952，转媒体 VMT +32 |
+| `135218` | `TLiveSound_SetIndex_Seek`：转媒体 VMT +36 |
+| `13524C` | `TLiveSound_GetComponentType_17` |
+| `19CF04` | `TOggWaveItem_GetPositionMilliseconds`：字节位置 / 字节率 ×1000，取整 |
+| `19C96C` | `TOggItem_GetLength_DelegateToLiveDll`：单位尚待 live.dll 路径核对 |
+
+Q7 补证：`193074` 只有新建项才写调用深度/局部/状态标志；已有状态项在 `19310E` 跳过初值。
+状态标志 `+25` 与 `18D741` 的 LPB 状态变量和 `17E49B` 的普通存档排除路径一致。
+新建同名非局部不会遮蔽成另一个项，局部则按深度隔离。普通返回 `18C201` 在弹栈前清理该深度。
+
+LPB `18CD67` 通过 `settings+44` 对象的 VMT +5C 调目录表读取；对象为 TFolderDiskList
+（类名 `73860`）。样例/官方分别 112/11 项，剩余字节全部解释完；盘号均为 0。
+
+组件类型名表从 `1BAEC4` 起共 28 个指针：NONE、AUDIO、BOX、BUTTON、CINEMA、EDIT、FIRE、HTTP、
+IMAGES、LABEL、MAP、MEMO、MENU、MES、PARTICLE、TIMER、VIDEO、SOUND、MAPIMG、WAVE、TILE、SLIDER、
+SCROLLBAR、GAUGE、CGLABEL、PREVMENU、PROPMOTION、CABINET。Sound 的 17 另有 getter 直接证明。
+
+声音路径：TOggItem VMT=`199308`，index=`19C97C`、count=`19C96C`，均转 live.dll 指针；
+TOggWaveItem VMT=`199410`，index=`19CF04`、count=`19CEC4→19CC00`；TMidiItem VMT=`199634`，
+index=`19E398→D8C98`、count=`19E25C`。**手册的 100 ns 与软件路径的毫秒冲突不能忽略**，
+详见 COMP-VM-09。本线没有对 live.dll 建立新会话，也没有运行原游戏做动态实验。

@@ -1,6 +1,8 @@
 # 表达式源码词法层
 
-实现：`Expressions/ExpressionLexer.cs`。不做语法树构造、优先级计算或求值。
+词法实现：`Expressions/ExpressionLexer.cs`。P2-VM 新增 `ExpressionParser`，将 token 编译为
+LiveParser 三地址操作；与原编译格式共用 `ExpressionEvaluator`。执行层 API、转换规则及边界见
+[`design/vm.md`](../design/vm.md) 和 COMP-VM-02/06/07。
 
 `Tokenize(source)` 返回带 UTF-16 `Start` / `Length` 的 token；`Text` 是原始源码切片，字符串 token 的 `Value` 是解转义后的值，其它 token 的 Value 等于 Text。末尾总有 End token。词法错误带源码位置。
 
