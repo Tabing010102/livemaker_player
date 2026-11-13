@@ -441,3 +441,23 @@ TpWordState 中当前名为 `Source` 的字符串实际样本值是字体名 `�
 `MessageData.Format` 也引用同一脚本/指令，`GlyphStateBytes` 长 4049。
 播放器原生导入当前在这个布局依赖块前明确停止，尚未将其解码为可继续运行的 TextPlayback。
 字段转储与实际 CLI 失败位置保存在工作区 `tmp/p4-saveint/official-slot.txt`、`trace-official.log`。
+
+<a id="p4-text"></a>
+## P4-TEXT：原生字形状态（2026-11-14）
+
+专用会话 `p4_text`，仅打开 `tmp/ida_save/Game_runtime.exe`，以下名称已写入该副本并 `idb_save`。
+本节更新前一节的恢复边界：官方槽位已在 Player 中继续运行；未执行原版游戏。
+
+| 地址 | 名称/语义 |
+| --- | --- |
+| `15655C` / `1565E4` | `TWdPage_WriteGlyphState` / `TWdPage_ReadGlyphState` |
+| `153E68` / `153EA0` | `TWdComposite_WriteChildGlyphStates` / `TWdComposite_ReadChildGlyphStates` |
+| `154624` / `154658` | `TWdReal_WriteGlyphOpacity` / `TWdReal_ReadGlyphOpacity`，每个 real 节点i32 |
+| `15B06C` / `15B0B8` | `TWdOpeVar_WriteFirstExpandedOpacity` / `TWdOpeVar_ReadExpandedOpacity`，空展开写0，否则只写首字，读后应用全部展开字 |
+| `15670C` | `TWdPage_GetSavedOpacity`，完成列表中的节点写255，否则取节点当前透明度 |
+| `130E48` | `TLiveMes_RebuildAndApplyGlyphState`，按源重建后遍历页VMT+130读取状态 |
+
+页头：`+24` i32滚动Y、`+34` i32行、`+38` i32列、`+48` bool完成已报告、`+40`长度字符串待发事件。
+接着经 VMT+12C 写孩子；行/组合节点没有自己的字节，基类操作符为nullsub，字符/图片4字节，变量4字节。
+已完成样本29页全部无待发事件、opacity255；总长4049。页11/12分别54/42节点，合并为源码显式页11的96节点。
+证据：`tmp/p4-text/official-glyph.bin`、`official-source.txt`、`official-native/timeline-000800.png` 和 `page-001.png`。

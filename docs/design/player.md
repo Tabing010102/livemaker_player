@@ -39,15 +39,15 @@ dotnet run --project src/LiveMaker.Player -- '<Game.exe 或目录>' `
 
 ## 文字与输入
 
-`TextPlayback.PlayedGlyphs` 暴露已通过条件、已求值的当前页 glyph；变量值只在 VM 求值一次，
-历史字符不进入正文。Revision 在揭示、清屏、翻页时更新。`VmTextMeasurer` 缓存同一排版，
+`TextPlayback.PreparedGlyphs/LayoutGlyphs` 暴露已通过条件、已求值的完整页段；变量值只在 VM 求值一次，
+历史字符不进入正文。LayoutRevision 与揭示进度分开，`VmTextMeasurer` 缓存完整页段裁取后的排版，
 同时服务绘制与 PR_CARETX/Y/HEIGHT，避免脚本的消息光标与可见文字使用不同度量。
 
 转换保留字体、字号、样式、颜色、描边、阴影、Ruby、行内图片、链接、换行、DIV、缩进。
 Decorator 的解释依据 COMP-INT-02；格式模型继续保留 Unknown 字段，未更改序列化协议。
 字号 0、颜色/边宽/阴影的 -1 继承组件。字体默认用系统名称查找，TTC、缺字与缩放由 Media
-字体链处理；字形直接在输出分辨率绘制。当前按**已经揭示的前缀**排版，Ruby 组在揭示过程中
-可能重排；没有提前执行未来变量/条件，也未实现文字装满框的自动分页。
+字体链处理；字形直接在输出分辨率绘制。P4-TEXT 已实现稳定 Ruby、自动分页、逐字透明度、
+命名像素历史与只展示模式，细节和原生存档边界见 [`text.md`](text.md)。
 
 `SceneInput` 用同一 painter 顺序的命中区域分发鼠标进入/移出、移动、左右键、滚轮与链接，
 普通菜单/预览菜单把命中的原始索引换成 VM 的可用项序号。`PR_IGNOREMOUSE` 是 0…4 枚举，
