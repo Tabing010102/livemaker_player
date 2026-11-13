@@ -30,9 +30,12 @@ public sealed class LsbString
     /// <summary>Encoding is explicit; no per-string encoding detection is performed.</summary>
     public byte[] GetBytes() => IsUnmodified ? (byte[])originalBytes!.Clone() : Encoding.GetBytes(Text);
 
+    internal byte[] GetBytes(BinaryWriter writer) => writer is LsbBinaryWriter { Unicode: true }
+        ? LsbExtendedFormat.Utf8.GetBytes(Text) : GetBytes();
+
     internal void Write(BinaryWriter writer)
     {
-        var bytes = IsUnmodified ? originalBytes! : Encoding.GetBytes(Text);
+        var bytes = GetBytes(writer);
         writer.Write((uint)bytes.Length);
         writer.Write(bytes);
     }

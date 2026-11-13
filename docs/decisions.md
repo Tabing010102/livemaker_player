@@ -256,4 +256,47 @@ uv run --with pylivemaker tool/prepare_test_resources.py
 - 保留包内 Raylib/GLFW、FontStashSharp、MeltySynth 等第三方声明；系统 TTC 不随包复制，SoundFont 依 Q11 处理。
 - 依据：`tool/spike/RESULTS.md` §9；[分发研究](research/phase0-spikes.md#distribution)、
   `tmp/spike_results/native-imports.json`、NuGet 包资源清单及
-  [.NET 单文件文档](https://learn.microsoft.com/en-us/dotnet/core/deploying/single-file/overview)。
+   [.NET 单文件文档](https://learn.microsoft.com/en-us/dotnet/core/deploying/single-file/overview)。
+
+## D-P3-01 / Q12：Unicode LSB v1（2026-11-14，已采用）
+
+- 采用文件级 `LMU8` 魔数，后接原版 LSB 头；长度字符串严格 UTF-8，TWdChar 为小端 UTF-16 码元。
+- 代理对占连续两个 glyph；读取保留文件模式，默认写回沿用模式；显式转扩展不修改原模型。
+- 共用既有指令/TpWord 布局，只在读写上下文中选择编码，原版逐字节往返行为保持。
+- 定义与限制见 [`formats/lsb-extended.md`](formats/lsb-extended.md)；验收覆盖全部 15 个指令版本与 7 个 glyph 版本的独立夹具。
+
+## D-P3-02：页段样式与锚点交换协议（2026-11-14，已采用）
+
+- VNTT JSON 只使用 name/names/message；旁车保存资源相对路径、指令索引/行号、页序号、源 SHA-256 和名字映射依据。
+- Style/EndStyle 明确标记完整 Decorator、链接、速度、条件区间；Ruby/EndRuby 将注音随页导出。
+  所有控制/样式标记恰好一次；身份回填复用原 glyph，Ruby 改动复制局部表项。
+- 页哈希只包含该页 glyph 与实际引用表项，不包含全块引用计数，避免其他页的独立修改使此页无故失效。
+- 译文与锚点数量不同不能可靠推断顺序错位位置，因此整份脚本目录跳过；其他脚本照常应用。
+  其他校验按条目拒绝；离线与内存路径共用实现。
+- 纯运行时名字表由 `CreateNameTableOverride` 在源锚点验证后生成内存字节；离线名字表用 UTF-8 BOM。
+- LCM 当前只定稿文字轨目录及内存替换，没有另创 Unicode LCM 二进制；样例/官方 LCM 无文字轨，使用合成文件验证接口。
+- 协议、manifest、统计与 Phase 4 接口见 [`design/localization.md`](design/localization.md)。VNTT 验证采用严格对照 JsonScript.cs 的独立格式/字符串枚举测试。
+
+## P2-M：媒体与呈现基础设施（2026-11-14）
+
+- Media 采用独立 `AudioClip/AudioMixer` 与 `TextFragment/TextLayoutResult` API；
+  Player 接受已经按后→前顺序排列的 `PresentationList`，不引用 VM 或抢占 Core/Host 接口。
+  VM 场景树、TpWord 样式字段、声音属性单位和 IScreenCapture 由之后的集成适配器连接。
+- 混音器按消耗帧用整数相位推进，音频线程仅混音；OGG/WAV 解码和 MeltySynth MIDI
+  离线合成在回调外，优先可预测性，代价为 PCM 内存。缺 SoundFont 使用无样本缓冲的静音时间线。
+- 已迁入 TTC 拆分器、系统字体多语言 name 表索引、FontStashSharp fallback；
+  字形与场景直接在最终输出分辨率绘制，atlas 明确使用 NonPremultiplied。
+- Win32 文本输入桥接隔离在 Player，IME/完整 Unicode 队列由自有 HWND 接收，
+  不依赖 Raylib 每帧最多 16 个字符的队列。候选条延迟刷新仍沿用 Q4 边界。
+- Player 的原生边界局部启用 unsafe；新增独立 `LiveMaker.Player.Tests` 加入 slnx，
+  GPU/窗口/设备测试由 `LM_GPU_TESTS=1` 门控，默认动态跳过。
+- livenyan 生成器已复制到 `tests/fixtures/tools/gen_fixtures.py`（保留来源/GPL），
+  补帧尾两个矩形计数，删除人为 junk；只更新五个 GAL 与两个包含 bg.gal 的归档。
+  所有生成的 LSB 都逐字节核对，原有 LSB 保持不变；C 线临时修正代码已去掉。
+  这取代 `docs/formats/gal.md`“夹具问题及处理”里当时的临时方案。
+- CC111、多标记、OGG 标签和禁则的证据边界见 COMP-MEDIA-01–04；
+  NVorbis 0.10.5 单个样例的 2048 帧尾部短读显式记录为 PaddedFrames，后续需修复或升级核对。
+- 设计/API/复现说明：[`audio.md`](design/audio.md)、[`text-rendering.md`](design/text-rendering.md)、
+  [`presentation.md`](design/presentation.md)。不新增依赖包、不分发系统字体或 SoundFont。
+- 验收：全解决方案构建 0 警告/0 错误；三个资源变量 + GPU + SoundFont 下 180/180 通过，
+  无外部资源变量时 159 通过/21 跳过；OGG、MIDI 演示各 90 帧截图并自动退出。

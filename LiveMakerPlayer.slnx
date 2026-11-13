@@ -7,5 +7,6 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/LiveMaker.Tests/LiveMaker.Tests.csproj" />
+    <Project Path="tests/LiveMaker.Player.Tests/LiveMaker.Player.Tests.csproj" />
   </Folder>
 </Solution>

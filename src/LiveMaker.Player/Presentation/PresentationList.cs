@@ -1,0 +1,40 @@
+using System.Numerics;
+using LiveMaker.Core.Imaging;
+using LiveMaker.Media.Text;
+
+namespace LiveMaker.Player.Presentation;
+
+public readonly record struct RectF(float X, float Y, float Width, float Height);
+public abstract record PresentationItem
+{
+    public RectF? Clip { get; init; }
+    public int Alpha { get; init; } = 255;
+    public float Brightness { get; init; } = 1;
+}
+public sealed record SolidItem(RectF Destination, TextColor Color) : PresentationItem;
+public sealed record SpriteItem(RgbaImage Image, RectF Destination, RectF? Source = null) : PresentationItem;
+public sealed record TextItem(TextLayoutResult Layout, Vector2 Position, float RevealProgress = float.MaxValue) : PresentationItem
+{
+    public string? HoverLink { get; init; }
+    public string? PressedLink { get; init; }
+}
+/// <summary>Back-to-front order is supplied by the host; no VM or scene-tree dependency.</summary>
+public sealed record PresentationList(IReadOnlyList<PresentationItem> Items)
+{
+    public TextColor Background { get; init; } = TextColor.Black;
+}
+public enum FlipEffect { None, Fade, White, Black, Flash }
+
+public readonly record struct Viewport(float Scale, float X, float Y, float Width, float Height)
+{
+    public static Viewport Fit(int logicalWidth, int logicalHeight, int outputWidth, int outputHeight)
+    {
+        if (logicalWidth <= 0 || logicalHeight <= 0 || outputWidth <= 0 || outputHeight <= 0) throw new ArgumentOutOfRangeException(nameof(logicalWidth));
+        float scale = Math.Min((float)outputWidth / logicalWidth, (float)outputHeight / logicalHeight);
+        float width = logicalWidth * scale, height = logicalHeight * scale;
+        return new(scale, (outputWidth - width) / 2, (outputHeight - height) / 2, width, height);
+    }
+    public Vector2 ToLogical(Vector2 output) => (output - new Vector2(X, Y)) / Scale;
+    public Vector2 ToOutput(Vector2 logical) => logical * Scale + new Vector2(X, Y);
+    public bool Contains(Vector2 output) => output.X >= X && output.Y >= Y && output.X < X + Width && output.Y < Y + Height;
+}

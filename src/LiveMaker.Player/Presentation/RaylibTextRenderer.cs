@@ -1,0 +1,69 @@
+using System.Numerics;
+using FontStashSharp;
+using FontStashSharp.Interfaces;
+using LiveMaker.Core.Imaging;
+using LiveMaker.Media.Text;
+using Raylib_cs;
+using DrawingRectangle = System.Drawing.Rectangle;
+
+namespace LiveMaker.Player.Presentation;
+
+internal sealed class RaylibTextRenderer(FontProvider fonts, TextureCache images) : IFontStashRenderer, ITexture2DManager, IDisposable
+{
+    private sealed class Atlas(Texture2D texture) : IDisposable
+    {
+        public Texture2D Texture = texture;
+        public void Dispose() { if (Texture.Id != 0) { Raylib.UnloadTexture(Texture); Texture = default; } }
+    }
+    private readonly List<Atlas> atlases = [];
+    public ITexture2DManager TextureManager => this;
+    public object CreateTexture(int width, int height)
+    {
+        var atlas = new Atlas(TextureCache.Upload(new(width, height, new byte[checked(width * height * 4)])));
+        atlases.Add(atlas); return atlas;
+    }
+    public System.Drawing.Point GetTextureSize(object texture) { var t = ((Atlas)texture).Texture; return new(t.Width, t.Height); }
+    public unsafe void SetTextureData(object texture, DrawingRectangle bounds, byte[] data)
+    {
+        Rlgl.DrawRenderBatchActive();
+        fixed (byte* pixels = data) Raylib.UpdateTextureRec(((Atlas)texture).Texture, new(bounds.X, bounds.Y, bounds.Width, bounds.Height), pixels);
+    }
+    public void Draw(object texture, Vector2 position, DrawingRectangle? source, FSColor color, float rotation, Vector2 scale, float depth)
+    {
+        var t = ((Atlas)texture).Texture;
+        var r = source ?? new DrawingRectangle(0, 0, t.Width, t.Height);
+        Raylib.DrawTexturePro(t, new(r.X, r.Y, r.Width, r.Height), new(position.X, position.Y, r.Width * scale.X, r.Height * scale.Y), Vector2.Zero, rotation, new(color.R, color.G, color.B, color.A));
+    }
+
+    public void Draw(TextItem item, Viewport viewport)
+    {
+        if (Math.Abs(item.Layout.OutputScale - viewport.Scale) > .001f)
+            throw new InvalidOperationException("Re-layout text at the current output scale before rendering.");
+        foreach (var e in item.Layout.Elements)
+        {
+            float opacity = TextLayoutResult.RevealOpacity(e.RevealIndex, item.RevealProgress);
+            if (opacity <= 0) continue;
+            Vector2 position = viewport.ToOutput(item.Position + e.Position);
+            if (e.Fragment is InlineImage inline)
+            {
+                RgbaImage image = inline.Image;
+                if (inline.Link is not null && inline.Link == item.PressedLink) image = inline.DownImage ?? image;
+                else if (inline.Link is not null && inline.Link == item.HoverLink) image = inline.HoverImage ?? image;
+                Raylib.DrawTexturePro(images.Get(image), new(0, 0, image.Width, image.Height), new(position.X, position.Y, e.Size.X * viewport.Scale, e.Size.Y * viewport.Scale), Vector2.Zero, 0, new Color(255, 255, 255, (int)(255 * opacity)));
+                continue;
+            }
+            var style = e.Style!;
+            var font = fonts.GetFont(style, viewport.Scale);
+            if (style.ShadowOffset != Vector2.Zero)
+                font.DrawText(this, e.Text, position + style.ShadowOffset * viewport.Scale, Tint(style.ShadowColor, opacity));
+            if (style.OutlineWidth > 0)
+                font.DrawText(this, e.Text, position, Tint(style.OutlineColor, opacity), effect: FontSystemEffect.Stroked, effectAmount: Math.Max(1, (int)MathF.Round(style.OutlineWidth * viewport.Scale)));
+            font.DrawText(this, e.Text, position, Tint(style.Color, opacity));
+            var color = new Color(style.Color.R, style.Color.G, style.Color.B, (byte)(style.Color.A * opacity));
+            if (style.Underline) Raylib.DrawRectangleRec(new(position.X, position.Y + e.Size.Y * viewport.Scale * .9f, e.Size.X * viewport.Scale, Math.Max(1, viewport.Scale)), color);
+            if (style.Strikeout) Raylib.DrawRectangleRec(new(position.X, position.Y + e.Size.Y * viewport.Scale * .5f, e.Size.X * viewport.Scale, Math.Max(1, viewport.Scale)), color);
+        }
+    }
+    private static FSColor Tint(TextColor color, float opacity) => new(color.R, color.G, color.B, (byte)(color.A * opacity));
+    public void Dispose() { foreach (var atlas in atlases) atlas.Dispose(); atlases.Clear(); }
+}

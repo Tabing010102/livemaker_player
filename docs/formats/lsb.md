@@ -52,7 +52,7 @@ Flip.Param 固定有两个表达式，不带数组长度；Flip.Targets、Call.P
 
 `LsbString` 同时持有 `Text`、明确的 `Encoding`、`OriginalBytes`。只有文本与最初解码结果不同才重新编码；设回原文后恢复使用原始字节。因此 CP932 的重复映射、不能由编码器重建的原始字节都不会污染未编辑字段。
 
-`FromText(text, encoding)` 创建没有原始字节的 Unicode 文本，`HasOriginalBytes` / `IsUnmodified` 可区分来源。这里不做逐字符串编码探测，也不生成 UTF-8 扩展 LSB；扩展文件头与 Unicode TWdChar 留待 Q12。
+`FromText(text, encoding)` 创建没有原始字节的 Unicode 文本，`HasOriginalBytes` / `IsUnmodified` 可区分来源。不做逐字符串编码探测；Phase 3 已实现显式 `LMU8` 文件级 UTF-8 / Unicode TWdChar 格式，定义见 [`lsb-extended.md`](lsb-extended.md)。原版读写路径保持原字节往返。
 
 统一使用 `LmEncoding.GameEncoding` 后，需要注意 .NET 的 CP932 表实现细节：合法重复映射 **87 90 → U+2252（≒）** 被放在 decoder best-fit 表中，`DecoderExceptionFallback` 会拒绝它。`LsbString` 首先严格解码；仅在 CP932 解码失败时，逐逻辑字符查询默认 decoder 表中的非替代映射。未定义/截断输入仍拒绝，原始字节仍原样保存；新文本的编码仍使用调用方的严格 encoder，不允许悄悄写成替代字符。
 

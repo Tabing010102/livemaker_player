@@ -1,0 +1,58 @@
+using System.Text;
+using System.Text.Json;
+using LiveMaker.Core.Localization;
+
+namespace LiveMaker.Tests.Localization;
+
+public sealed class VnttCompatibilityTests
+{
+    [Fact]
+    public void JsonMatchesTheReadAndStringEnumerationContractOfVNTextPatch()
+    {
+        List<VnttEntry> entries = [new() { Name = "勇者", Message = "中文\n台词" },
+            new() { Names = ["甲", "乙"], Message = "多人" }, new() { Message = "选项一\\n选项二" }];
+        AssertCompatible(entries);
+        var json = JsonSerializer.SerializeToUtf8Bytes(entries, LocalizationJson.Context.ListVnttEntry);
+        Assert.False(json.AsSpan().StartsWith(new byte[] { 0xef, 0xbb, 0xbf }));
+        var text = Encoding.UTF8.GetString(json);
+        Assert.Contains("\n  {\n    \"name\": \"勇者\"", text, StringComparison.Ordinal);
+        Assert.Contains("中文", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("\\u4", text, StringComparison.Ordinal);
+    }
+
+    // Independent schema and enumeration check against JsonScript.cs lines 13-37 and 83-105.
+    // Name takes precedence over Names there; our exporter never emits both.
+    internal static void AssertCompatible(List<VnttEntry> entries)
+    {
+        using var json = JsonDocument.Parse(JsonSerializer.SerializeToUtf8Bytes(entries, LocalizationJson.Context.ListVnttEntry));
+        Assert.Equal(JsonValueKind.Array, json.RootElement.ValueKind);
+        var actual = new List<(string Type, string Text)>();
+        foreach (var item in json.RootElement.EnumerateArray())
+        {
+            Assert.Equal(JsonValueKind.Object, item.ValueKind);
+            Assert.All(item.EnumerateObject(), p => Assert.Contains(p.Name, new[] { "name", "names", "message" }));
+            Assert.Equal(JsonValueKind.String, item.GetProperty("message").ValueKind);
+            if (item.TryGetProperty("name", out var name))
+            {
+                Assert.False(item.TryGetProperty("names", out _));
+                Assert.Equal(JsonValueKind.String, name.ValueKind);
+                Assert.False(string.IsNullOrEmpty(name.GetString()));
+                actual.Add(("CharacterName", name.GetString()!));
+            }
+            else if (item.TryGetProperty("names", out var names))
+            {
+                Assert.Equal(JsonValueKind.Array, names.ValueKind);
+                Assert.True(names.GetArrayLength() > 1);
+                foreach (var n in names.EnumerateArray())
+                {
+                    Assert.Equal(JsonValueKind.String, n.ValueKind);
+                    actual.Add(("CharacterName", n.GetString()!));
+                }
+            }
+            actual.Add(("Message", item.GetProperty("message").GetString()!));
+        }
+        var expected = entries.SelectMany(e => (e.Name is { } name ? new[] { name } : e.Names?.ToArray() ?? [])
+            .Select(n => ("CharacterName", n)).Append(("Message", e.Message))).ToArray();
+        Assert.Equal(expected, actual);
+    }
+}
