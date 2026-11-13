@@ -1,0 +1,67 @@
+using System.Buffers.Binary;
+using LiveMaker.Core.Archive;
+using LiveMaker.Core.Expressions;
+using LiveMaker.Core.Formats.Lsb;
+using LiveMaker.Core.Text;
+using LiveMaker.Core.Vm;
+using LiveMaker.Media;
+using LiveMaker.Media.Audio;
+using LiveMaker.Media.Text;
+using LiveMaker.Tests.TestSupport;
+using static LiveMaker.Tests.Vm.ExecutionTests;
+
+namespace LiveMaker.Tests.Vm;
+
+public sealed class MediaHostTests
+{
+    [Fact]
+    public void MixerHostUsesMillisecondsForSeekPauseRepeatAndFade()
+    {
+        byte[] wave = new byte[44 + 8000];
+        "RIFF"u8.CopyTo(wave); BinaryPrimitives.WriteInt32LittleEndian(wave.AsSpan(4), wave.Length - 8);
+        "WAVEfmt "u8.CopyTo(wave.AsSpan(8)); BinaryPrimitives.WriteInt32LittleEndian(wave.AsSpan(16), 16);
+        wave[20] = 1; wave[22] = 1; BinaryPrimitives.WriteInt32LittleEndian(wave.AsSpan(24), 8000);
+        BinaryPrimitives.WriteInt32LittleEndian(wave.AsSpan(28), 8000); wave[32] = 1; wave[34] = 8;
+        "data"u8.CopyTo(wave.AsSpan(36)); BinaryPrimitives.WriteInt32LittleEndian(wave.AsSpan(40), 8000);
+        wave.AsSpan(44).Fill(192);
+        var host = new MixerAudioHost(new AudioMixer(), virtualClock: true);
+        host.Load("voice", "test.wav", wave, 0); host.Play("VOICE", false, 0, 100);
+        host.Update(250); Assert.Equal(1000, host.GetPlayback("Voice").DurationMs); Assert.Equal(250, host.GetPlayback("voice").PositionMs);
+        host.SetPaused("voice", true, 250); host.Update(1000); Assert.Equal(250, host.GetPlayback("voice").PositionMs);
+        host.Seek("voice", 800, 1000); host.SetRepeat("voice", true, 200); host.SetPaused("voice", false, 1000);
+        host.Update(1300); Assert.Equal(300, host.GetPlayback("voice").PositionMs);
+        host.SetVolume("voice", .25, -1); Assert.Equal(.25f, host.Mixer.GetState("VOICE")!.Volume);
+        host.FadeOut("voice", 100); host.Update(1350); Assert.True(host.GetPlayback("voice").Playing);
+        host.Update(1400); Assert.False(host.GetPlayback("voice").Playing);
+    }
+
+    [Fact]
+    public void LayoutUsesResolvedGlyphsOnceAndAgreesWithVmCaret()
+    {
+        using var files = GameFileSystem.Open(TestResources.FixturesDirectory);
+        using var fonts = new FontProvider(SystemFontCatalog.ScanSystem());
+        var measure = new VmTextMeasurer(fonts, new GameMediaCache(files, LmEncoding.Cp932));
+        var word = new TpWord();
+        word.Decorators.Add(new() { Unknown2 = uint.MaxValue, Unknown3 = uint.MaxValue, Unknown4 = 32,
+            Unknown7 = 2, Unknown8 = Str("MS Gothic"), Ruby = Str("にほん"), Unknown10 = 1, Unknown11 = 0 });
+        word.Glyphs.Add(new CharacterGlyph(Str("日")) { TextSpeed = 50 });
+        word.Glyphs.Add(new CharacterGlyph(Str("本")) { TextSpeed = 50 });
+        word.Glyphs.Add(new VariableGlyph { Expression = Str("counter = counter + 1") });
+        word.Glyphs.Add(new ReturnGlyph(TextBreak.Page));
+        word.Glyphs.Add(new CharacterGlyph(Str("次")));
+        var scripts = new MemoryScriptSource(); scripts.Add("main.lsb", Script(Variable("counter", OperandType.Integer, VariableScope.Global, "0"), ExecutionTests.Text(word, true)));
+        var vm = new LmVm(scripts, textMeasurer: measure);
+        var message = vm.Scene.Create("message", SceneObjectKind.Message);
+        message.Set(PropertyType.PR_WIDTH, 200); message.Set(PropertyType.PR_FONTCOLOR, 0xffffff);
+        vm.Start("main.lsb"); vm.Update(0); vm.Update(1);
+        Assert.Equal(1, measure.Layout(message).RevealCount);
+        vm.Update(100);
+        var layout = measure.Layout(message); Assert.Equal(3, layout.RevealCount);
+        Assert.Contains(layout.Elements, e => e.IsRuby);
+        Assert.Equal(32, layout.Elements.First(e => !e.IsRuby).Style!.Size);
+        Assert.Equal((int)MathF.Round(layout.GetCursor(3).X), vm.GetProperty("message", PropertyType.PR_CARETX).AsInt());
+        Assert.Same(layout, measure.Layout(message)); Assert.Equal(1, vm.Expressions.Evaluator.Evaluate("counter").AsInt());
+        vm.AdvanceText(message); vm.Update(101); Assert.Equal("次", message.TextPlayback!.VisibleText);
+        Assert.Equal(1, measure.Layout(message).RevealCount);
+    }
+}

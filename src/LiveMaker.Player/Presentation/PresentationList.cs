@@ -10,6 +10,7 @@ public abstract record PresentationItem
     public RectF? Clip { get; init; }
     public int Alpha { get; init; } = 255;
     public float Brightness { get; init; } = 1;
+    public float BrightnessOffset { get; init; }
 }
 public sealed record SolidItem(RectF Destination, TextColor Color) : PresentationItem;
 public sealed record SpriteItem(RgbaImage Image, RectF Destination, RectF? Source = null) : PresentationItem;
@@ -17,6 +18,8 @@ public sealed record TextItem(TextLayoutResult Layout, Vector2 Position, float R
 {
     public string? HoverLink { get; init; }
     public string? PressedLink { get; init; }
+    public TextColor? LinkColor { get; init; }
+    public TextColor? HoverLinkColor { get; init; }
 }
 /// <summary>Back-to-front order is supplied by the host; no VM or scene-tree dependency.</summary>
 public sealed record PresentationList(IReadOnlyList<PresentationItem> Items)

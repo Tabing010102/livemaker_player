@@ -1,9 +1,13 @@
 using LiveMaker.Core.Archive;
 using LiveMaker.Core.Imaging;
+using LiveMaker.Core.Vm;
 
 namespace LiveMaker.Core.Host;
 
-public sealed record TextMeasureRequest(string Text, string FontName, int FontHeight, int Width, int LineSpace = 0);
+public sealed record TextMeasureRequest(string Text, string FontName, int FontHeight, int Width, int LineSpace = 0)
+{
+    public SceneObject? Owner { get; init; }
+}
 public readonly record struct TextMetrics(int CaretX, int CaretY, int LineHeight, int Height);
 public interface ITextMeasurer { TextMetrics Measure(TextMeasureRequest request); }
 public interface IScreenCapture { RgbaImage? Capture(int width, int height, bool backSurface); }
@@ -11,12 +15,14 @@ public readonly record struct AudioPlayback(double DurationMs, double PositionMs
 public interface IAudioHost
 {
     void Load(string name, string source, ReadOnlyMemory<byte> data, long now);
-    void Play(string name, bool repeat, long now);
+    void Play(string name, bool repeat, long now, double fadeInMs = 0);
     void Stop(string name);
     void SetPaused(string name, bool paused, long now);
     void Seek(string name, double positionMs, long now);
     /// <summary>Volume is 0..1, balance is -1..1; script property units are converted by the VM.</summary>
     void SetVolume(string name, double volume, double balance);
+    void SetRepeat(string name, bool repeat, double? positionMs = null) { }
+    bool FadeOut(string name, double durationMs) => false;
     AudioPlayback GetPlayback(string name);
     void Update(long now);
 }
