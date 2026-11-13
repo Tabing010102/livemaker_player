@@ -9,7 +9,7 @@ namespace LiveMaker.Core.Formats.Lns;
 public sealed class LnsCompiler
 {
     private sealed record Style(uint Color = uint.MaxValue, uint BorderColor = uint.MaxValue, uint Size = 0,
-        byte FontStyle = 0, byte NoBreak = 0, uint ShadowColor = uint.MaxValue, string Font = "", string Ruby = "",
+        byte FontStyle = 0, uint ShadowColor = uint.MaxValue, string Font = "", string Ruby = "",
         uint Border = uint.MaxValue, uint Shadow = uint.MaxValue);
     private readonly TpWord word = new() { Version = 105, UnicodeCharacters = true };
     private readonly IReadOnlyDictionary<string, string> macros;
@@ -94,16 +94,16 @@ public sealed class LnsCompiler
             case "EVENT": Add(new EventGlyph(Text(Get("VALUE"))) { EndBatch = attributes.ContainsKey("END") }); break;
             case "WAIT": speeds.Push(speed); speed = Number("VALUE", 50); break;
             case "/WAIT": speed = speeds.TryPop(out var priorSpeed) ? priorSpeed : 50; break;
-            case "FONT": case "B": case "I": case "U": case "S": case "NOBR": case "RUBY":
+            case "FONT": case "B": case "I": case "U": case "S": case "RUBY":
                 styleStack.Add((name, style));
                 style = name switch
                 {
                     "FONT" => style with { Color = Color("COLOR", style.Color), BorderColor = Color("BCOLOR", style.BorderColor), ShadowColor = Color("SCOLOR", style.ShadowColor),
                         Size = Number("SIZE", style.Size), Font = Get("NAME", style.Font), Border = Number("BORDER", style.Border), Shadow = Number("SHADOW", style.Shadow) },
-                    "RUBY" => style with { Ruby = Get("VALUE") }, "NOBR" => style with { NoBreak = 1 },
+                    "RUBY" => style with { Ruby = Get("VALUE") },
                     _ => style with { FontStyle = (byte)(style.FontStyle | (name switch { "B" => 1, "I" => 2, "U" => 4, _ => 8 })) }
                 }; break;
-            case "/FONT": case "/B": case "/I": case "/U": case "/S": case "/NOBR": case "/RUBY":
+            case "/FONT": case "/B": case "/I": case "/U": case "/S": case "/RUBY":
                 var index = styleStack.FindLastIndex(s => s.Tag == name[1..]);
                 if (index < 0) throw new InvalidDataException($"Unmatched text tag {name}.");
                 style = styleStack[index].Style; styleStack.RemoveRange(index, styleStack.Count - index); break;
@@ -129,9 +129,9 @@ public sealed class LnsCompiler
         if (!styles.TryGetValue(style, out var index))
         {
             index = word.Decorators.Count; styles.Add(style, index);
-            // Color, font name and ruby are corpus-confirmed; remaining style slots are provisional (docs/formats/lns.md).
+            // Native font markup/read offsets were confirmed by P2-INT (COMP-INT-02).
             word.Decorators.Add(new TextDecorator { Unknown2 = style.Color, Unknown3 = style.BorderColor, Unknown4 = style.Size,
-                Unknown5 = style.FontStyle, Unknown6 = style.NoBreak, Unknown7 = style.ShadowColor, Unknown8 = Text(style.Font), Ruby = Text(style.Ruby), Unknown10 = style.Border, Unknown11 = style.Shadow });
+                Unknown5 = style.FontStyle, Unknown6 = 0, Unknown7 = style.Border, Unknown8 = Text(style.Font), Ruby = Text(style.Ruby), Unknown10 = style.Shadow, Unknown11 = style.ShadowColor });
         }
         word.Decorators[index].Count++; return index;
     }

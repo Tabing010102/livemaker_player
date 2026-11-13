@@ -111,6 +111,18 @@ public sealed class LscReaderTests
     }
 
     [Fact]
+    public void NativeFontMarkupUsesConfirmedDecoratorSlots()
+    {
+        var word = LnsCompiler.Compile("<FONT COLOR=#123456 BCOLOR=#654321 SCOLOR=#010203 SIZE=28 NAME='Test Font' BORDER=2 SHADOW=3><B>字</B></FONT>");
+        var style = Assert.Single(word.Decorators);
+        Assert.Equal(0x563412U, style.Unknown2); Assert.Equal(0x214365U, style.Unknown3);
+        Assert.Equal(28U, style.Unknown4); Assert.Equal(1, style.Unknown5); Assert.Equal(0, style.Unknown6);
+        Assert.Equal(2U, style.Unknown7); Assert.Equal("Test Font", style.Unknown8.Text);
+        Assert.Equal(3U, style.Unknown10); Assert.Equal(0x030201U, style.Unknown11);
+        Assert.Throws<InvalidDataException>(() => LnsCompiler.Compile("<NOBR>unsupported</NOBR>"));
+    }
+
+    [Fact]
     public void MutedEditorDirectivesStillSelectNonemptyProjectConstants()
     {
         var project = LprProject.Read(Encoding.UTF8.GetBytes("[Const]\nName0=EMPTY\nValue0=\nName1=PAGE\nValue1=\"sub.lsc:entry\""), new LmEncoding(65001));

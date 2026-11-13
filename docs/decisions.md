@@ -342,6 +342,8 @@ uv run --with pylivemaker tool/prepare_test_resources.py
   ADV-TYPE1 是缺少游戏专属生成脚本的模板，直接加载将准确报告缺失标签，不能作为完整测试游戏。
 - 86 个同名小说系统脚本的逐文件对照、修正项、trace 阻塞和后续样式证据边界见
   [`formats/lsc.md`](formats/lsc.md)、[`lpr.md`](formats/lpr.md)、[`lns.md`](formats/lns.md)。
+- 已合并 main `d33281b`；图形入口复用 VmProjectLoader。依据合入的 COMP-INT-02/03 校正原生字体样式槽位和 IM_LCLICK，
+  合并后构建、资源/无资源全量测试均通过，证据统一保存到工作区 `tmp/p6-lsc/`。
 
 ## P4-SAVE：原生存档与 VM 的边界（2026-11-14）
 

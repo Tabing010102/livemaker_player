@@ -26,7 +26,7 @@ pylivemaker 的 LNSCompiler 主要处理它自己输出的 `<STYLE ID>`、`<TXSP
 | CLEAR / C 宏展开 | Return(Page)，保留停页/ONPLAYEND 路径 |
 | WAIT VALUE | 后续字符速度，默认 50 ms；负数原位保存在 u32 字段 |
 | EVENT VALUE / END | Payload、EndBatch；属性中的 `\n` 转 CRLF，空 END 仍保留 |
-| FONT / B / I / U / S / NOBR / RUBY | 可嵌套样式栈、Decorator 表和引用计数 |
+| FONT / B / I / U / S / RUBY | 可嵌套样式栈、Decorator 表和引用计数 |
 | VAR / HISTCHAR | 表达式源码字符串，后者只用于历史 |
 | IMG | 图片源、hover/down 源、对齐和边距 |
 | DIV / INDENT / UNDENT | 行布局操作 |
@@ -36,17 +36,21 @@ pylivemaker 的 LNSCompiler 主要处理它自己输出的 `<STYLE ID>`、`<TXSP
 `\\`、`\{`、`\}`、`\<`、`\>` 作为转义字符处理；属性只解释支持的转义，未知反斜杠组合保留。
 富文本 `<EVENT END>` 的语义沿用既有 Q1 实现，不在读取器内执行游戏事件。
 
-## 样式字段的证据界限
+## 样式字段与合并后的证据
 
 样例 TpWord 的大多数默认 Decorator 为：
 `Unknown2=-1, Unknown3=-1, Unknown4=0, Unknown5=0, Unknown6=0, Unknown7=-1, Unknown8="", Ruby="", Unknown10=-1, Unknown11=-1`。
 实际带颜色/名字/Ruby 的记录支持 **Unknown2=COLORREF、Unknown8=字体名、Ruby=注音** 的映射。
 源码 `#RRGGBB` 转为 Windows COLORREF（红蓝换位）。
 
-其余槽位目前按布局暂定为：Unknown3=边色、Unknown4=字号、Unknown5=字体样式位、Unknown6=NOBR、
-Unknown7=阴影色、Unknown10=边宽、Unknown11=阴影位置。**这些字段没有本任务的原生编译对照，置信度低**；
-保留模型原有 Unknown 命名，并记录在 COMP-LSC-04。B/I/边框等视觉效果仍需后续核实。
-本任务没有使用 IDA、编辑器或桌面自动化。
+合并 main `d33281b` 后，P2-INT 的 COMP-INT-02 提供了原生 FONT 编译分支、字段读取和 setter 的偏移闭环。
+最终映射已据此修正并用合成 FONT/B 测试锁定：Unknown3=边色、Unknown4=字号、Unknown5=字体样式位、
+Unknown6=AA 标志、Unknown7=边宽、Unknown10=阴影位置、Unknown11=阴影色。
+1/2/4/8 分别为粗体/斜体/下划线/删除线；未指定 AA 维持默认 0。
+保留模型原有 Unknown 命名，避免影响格式往返和翻译协议。这里复用已合并的研究证据；本任务没有使用 IDA、编辑器或桌面自动化。
+
+`NOBR` 不在本语料使用范围，不能误写成 AA 标志；目前遇到该标签明确报不支持。
+全部样式的原版逐像素对照仍未完成。
 
 条件/链接已有模型承载，不等于当前 VM/Media 已执行完整条件排版；宏 `%常量名%` 等未被这 52 个块使用的扩展尚未实现。
 真实正文、样式、控制串不复制进仓库；测试只使用合成片段及环境变量指定的外部语料。

@@ -222,7 +222,7 @@ ADV-TYPE1 的 `ノベルシステム/` 有 **86 个脚本，全部找到样例�
 
 VFS 在每一层优先 `.lsb`，不存在时回退同名 `.lsc`；仍遵守翻译覆盖→散文件→归档顺序。
 `VfsScriptSource` 按实际解析出的扩展名选择二进制/源码读取，源码读取时传入 `live.lpr`，随后仍经过 Transform 和缓存。
-`LmVm.FromGame` 通过 `VmProjectLoader` 取得 LPB 或 LPR。图形宿主亦可直接复用该加载器。
+`LmVm.FromGame` 通过 `VmProjectLoader` 取得 LPB 或 LPR。合并 main `d33281b` 后，Player 的 GameApplication 也改用同一加载器。
 
 以下命令从分支仓库根目录执行：
 
@@ -241,8 +241,17 @@ dotnet run --no-build --project src/LiveMaker.Cli -- trace ../../tmp/official/ad
   包内 `メッセージボックス作成.lsc`、`変数初期化.lsc` 等是空占位，且缺少 `0000006D.lsc`。
   这是需要 LiveNovel 生成游戏专属脚本的小说系统模板；只安装编辑器或读取 LSC 不会凭空补齐游戏。
 
-全量验证：`dotnet build` 0 警告/0 错误；设置 LM_SAMPLE_GAME、LM_OFFICIAL_DIR、LM_SAMPLE_EXTRACT 后
-`dotnet test --no-build` 为 **277 通过 / 2 跳过**；移除三者后 **244 通过 / 35 跳过**。GPU 和 SoundFont 用各自的门控变量。
+以上 trace 在合并 main `d33281b` 后复验，数值相同。新增 Player 启动冒烟：
+
+```powershell
+dotnet run --no-build --project src/LiveMaker.Player -- ../../tmp/official/mes-control/runimage --hidden --no-audio --virtual-time --frames 2
+```
+
+退出码 0，640×480，16 ms / 1 条指令，无错误；仅验证 LPR 启动设置已进入图形宿主，不作为完整画面验收。
+
+合并后全量验证：`dotnet build` 0 警告/0 错误；设置 LM_SAMPLE_GAME、LM_OFFICIAL_DIR、LM_SAMPLE_EXTRACT 后
+`dotnet test --no-build` 为 **290 通过 / 4 跳过**；移除三者后 **256 通过 / 38 跳过**。GPU 和 SoundFont 用各自的门控变量。
+本线共 14 项测试。构建、两次全量测试、逐文件对照、trace 和 Player 冒烟日志均在工作区级别 `tmp/p6-lsc/`，不随 worktree 删除。
 
 复现逐文件比较：设置上述资源目录后运行：
 
@@ -254,6 +263,6 @@ dotnet run --no-build --project tests/LiveMaker.Tests -- --filter-class LiveMake
 
 - 原生编译值 BACKSURFACE 是 `"\x01"`（多份对应源/LSB 一致）。当前基线 `ExpressionConstants` 使用 `"\x02"`，
   `SceneGraph.NormalizeRoot` 又把 `"\x01"` 当表画面；读取器输出原生值，协调者应与 Player 集成线一起校正这项已有 VM 分歧。
-- TextDecorator 的部分样式位只有暂定映射，见 `lns.md`；完整渲染等价仍需原生对照。
+- TextDecorator 字段在合并后采用 P2-INT 的已确认映射，见 `lns.md`；完整渲染等价仍需原生对照。
 - 目前只有语料覆盖的源码版本；不支持将任意新 `.lns`/`.prj` 重新生成完整游戏。宏 `%常量名%` 展开、
-  更多原生富文本边界及其它 LSC 版本是后续项目，不把语料全通过等同于整个编辑器的重实现。
+  NOBR、更多原生富文本边界及其它 LSC 版本是后续项目，不把语料全通过等同于整个编辑器的重实现。

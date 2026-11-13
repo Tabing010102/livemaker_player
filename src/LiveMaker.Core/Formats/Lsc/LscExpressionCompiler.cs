@@ -13,7 +13,7 @@ public sealed class LscExpressionCompiler(IReadOnlyDictionary<string, string>? c
     {
         ["COLOR_NULL"] = -1, ["HA_LEFT"] = 0, ["HA_CENTER"] = 1, ["HA_RIGHT"] = 2,
         ["VA_TOP"] = 0, ["VA_CENTER"] = 1, ["VA_BOTTOM"] = 2,
-        ["IM_NONE"] = 0, ["IM_LCLICK"] = 8, ["IM_RCLICK"] = 4, ["IM_CLICK"] = 2, ["IM_ALL"] = 1, ["IM_DONTCARE"] = 3,
+        ["IM_NONE"] = 0, ["IM_LCLICK"] = 3, ["IM_RCLICK"] = 4, ["IM_CLICK"] = 2, ["IM_ALL"] = 1, ["IM_DONTCARE"] = 3,
         ["FL_STAY"] = 1, ["FL_OUT"] = 0,
         ["WP_NONE"] = 0, ["WP_FADE"] = 1, ["WP_BLINDV"] = 3,
         ["OT_HORIZONTAL"] = 0, ["OT_VERTICAL"] = 1,

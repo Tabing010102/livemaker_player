@@ -552,8 +552,8 @@
   WP_BLINDV=3、IM_NONE=0、IM_ALL=1、IM_RCLICK=4、IM_DONTCARE=3、VkmWheelDown=256、VkmWheelUp=257。
   IM_DONTCARE 是文字输入的 IME 模式常量，不是鼠标透过位。
 - 出处：START、システムメニュー/選択時、メッセージボックス/アイドル時、文字列入力及组件字段的源/LSB 对照。
-  IM_CLICK=2、IM_LCLICK=8 的未用组合仍属布局推定；本语料没有对应运行验证。
-- 可信等级：上列实际命中值确认；未命中值不作已确认语义。
+  合并 main `d33281b` 后，COMP-INT-03 的原生名字数组证据进一步确认 IM_CLICK=2、IM_LCLICK=3，读取器已修正。
+- 可信等级：上列实际命中值及 P2-INT 的枚举表确认；不再采用位掩码推定。
 - 现有差异：基线 ExpressionConstants 的 BACKSURFACE 为 `"\x02"`，SceneGraph.NormalizeRoot 又把 `"\x01"` 作为表画面。
   本读取器输出原生字面值，未越界修改并行 Player/VM 的场景逻辑；集成协调者应统一修正并回归 Flip/Cabinet。
 
@@ -563,8 +563,10 @@
   `<EVENT VALUE="…\n…" END>` 生成 CRLF 参数串和 EndBatch；`<CLEAR>` 为翻页，正文物理换行不直接产生 BR。
 - 出处：官方 `text.html`、两个 live.lpr 的宏定义、52 个 TextIns；首场景额外执行测试到达第一文本页。
 - 可信等级：宏、事件、换行/翻页和速度的语料行为较高；默认装饰记录、颜色/字体名/Ruby 的字段由样例佐证。
-- 未决：TextDecorator 其余字号/字体样式/边框/阴影槽位只采用暂定布局，未与原生编译产物逐字段对照；
-  `%常量名%` 宏扩展、完整条件/链接排版也不在本批文本的覆盖内。详细限制见 [`lns.md`](formats/lns.md)。
+- 合并补记：main `d33281b` 的 COMP-INT-02 已确认字号/字体样式/边框/阴影槽位，LNS 编译改用该映射；
+  Unknown6 是 AA，不是 NOBR。原先未覆盖的 NOBR 标签明确拒绝，避免生成错误语义。
+- 未决：`%常量名%` 宏扩展、完整条件/链接排版和样式的原版逐像素等价不在本批文本的覆盖内。
+  详细限制见 [`lns.md`](formats/lns.md)。
 
 ## P4-SAVE：Q2 与 Q6（2026-11-14）
 
