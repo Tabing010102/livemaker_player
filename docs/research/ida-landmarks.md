@@ -178,3 +178,53 @@ scope 3、同名遮蔽、嵌套调用与返回清理边界尚不足以关闭 Q7�
 3. 完成 Q7 scope 3 及作用域边界；补齐属性查找、LSB 读取工厂的地图。
 
 本次整理只使用已有研究与只读数据核对，没有新开 IDA 会话或操作原版游戏。
+
+## 7. 媒体格式读取链（P1-C，2026-11-14）
+
+由 P1-C 在同一 IDB（会话 `livemaker_runtime`）中识别并重命名，已保存 IDB。字段和可信等级见 [gal.md](../formats/gal.md)、[lcm.md](../formats/lcm.md)、[lmt.md](../formats/lmt.md)、[lpm.md](../formats/lpm.md)。
+
+### LCM / LMT
+
+| 地址 | 新名称 |
+| --- | --- |
+| `14DAC8` | `TFilmManager_LoadCinemaOrMotion` |
+| `14D9F0` | `TFilmManager_CreateTrackByKind` |
+| `147820` | `TCustomFrameList_LoadCommon` |
+| `1472D4` | `TCustomFrameList_GetStartFromPredecessor` |
+| `148E30` | `TCustomImageFrameList_LoadTransform` |
+| `14968C` | `TImageFrameList_LoadSource` |
+| `14C710` | `TLabelFrameList_LoadTextAndFont` |
+| `14B5E0` | `TBoxFrameList_LoadFields` |
+| `14D348` | `TSoundFrameList_LoadFields` |
+| `14CA78` | `TWipeFrameList_LoadFields` |
+| `14A57C` | `TTileFrameList_LoadFields` |
+| `14F01C` | `TParticleFrameList_LoadFields`（反编译有栈警告） |
+| `150314` | `TFireFrameList_LoadFields` |
+
+`LiveCinema` 和 `LiveMotion` 由同一读取器处理。轨道种类为 `type & 0x7F` 的 0–7，依次是图像、文字、矩形、转场、声音、平铺、粒子、火焰。LCM106 及以前，时长、起始和 period 乘 2；图像旋转在版本 <110 时是 i32×2，≥110 时是 double×2；≥109 增加 4 个 i32。文字后缀包含变长字体名，不能固定跳过 19 字节。v108 的官方 LMT 里 Opacity 原值有 600，不要夹到 255。样例第二个白闪文件的第三段存的是 Start=8，按前驱链实际为 9。
+
+### GAL
+
+| 地址 | 新名称 |
+| --- | --- |
+| `D3FA4` | `TGaleFrameList_LoadBinary` |
+| `D4388` | `TGale_ReadHeaderXmlOrBinary` |
+| `D2750` | `TGaleFrame_LoadBinaryAndRectangles` |
+| `D2B38` | `TGaleFrame_LoadXml` |
+| `D1D48` | `TGaleLayer_LoadBinary` |
+| `D1F28` | `TGaleLayer_LoadXml` |
+| `D155C` | `TGaleLayer_DecodeLegacyPlane` |
+| `D17B8` | `TGaleLayer_DecodePlaneAndBlockReferences` |
+
+v104 起每个二进制帧的末尾有两组 `i32 count + 16*count` 的矩形表，这是多帧错位的原因，不要靠扫描帧头跳过。v100–102 的头是帧数 + byte +（v102 的 BGColor），不是 pylivemaker 猜测的固定图像头。样例 392 个 GaleX 的 Frame 标签存在重复的 Count 属性。
+
+### LPM
+
+| 地址 | 新名称 |
+| --- | --- |
+| `10D3C8` | `TLivePrevImage_LoadXml` |
+| `10DB74` | `TLivePrevImage_LoadBinary` |
+| `10E180` | `TLivePrevImages_LoadXmlOrBinary` |
+| `10E490` | `TLivePrevImages_LoadBinary` |
+
+按实例偏移比对：pylivemaker 的 `width`/`height` 实为 Left/Top，`src_selected` 实为 InImagePath，`unk3` 实为 OutImagePath，`unk4` 是 SettleImagePath，`unk5` 是 DisImagePath；livenyan 把 `unk3` 当作禁用图是错误的。XML 各属性到实例偏移的对应可以直接在 `10D3C8` 的汇编中查到。
