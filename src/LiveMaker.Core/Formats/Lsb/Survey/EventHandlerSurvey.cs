@@ -1,6 +1,7 @@
 using System.Xml;
 using System.Xml.Linq;
 using LiveMaker.Core.Expressions;
+using LiveMaker.Core.Text;
 
 namespace LiveMaker.Core.Formats.Lsb.Survey;
 
@@ -31,6 +32,7 @@ public static class EventHandlerSurvey
 
     public static Dictionary<string, List<string>> ReadOfficial(ISurveyFileSource source)
     {
+        _ = LmEncoding.Cp932;
         var result = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (var file in source.Files.Where(f => f.Name.Replace('\\', '/').EndsWith("/イベント.lsc", StringComparison.Ordinal)))
         {

@@ -54,6 +54,10 @@ Flip.Param 固定有两个表达式，不带数组长度；Flip.Targets、Call.P
 
 `FromText(text, encoding)` 创建没有原始字节的 Unicode 文本，`HasOriginalBytes` / `IsUnmodified` 可区分来源。这里不做逐字符串编码探测，也不生成 UTF-8 扩展 LSB；扩展文件头与 Unicode TWdChar 留待 Q12。
 
+统一使用 `LmEncoding.GameEncoding` 后，需要注意 .NET 的 CP932 表实现细节：合法重复映射 **87 90 → U+2252（≒）** 被放在 decoder best-fit 表中，`DecoderExceptionFallback` 会拒绝它。`LsbString` 首先严格解码；仅在 CP932 解码失败时，逐逻辑字符查询默认 decoder 表中的非替代映射。未定义/截断输入仍拒绝，原始字节仍原样保存；新文本的编码仍使用调用方的严格 encoder，不允许悄悄写成替代字符。
+
+该行为以 .NET 10 实测和[官方字符编码文档的 Best-Fit Fallback 说明](https://learn.microsoft.com/dotnet/standard/base-types/character-encoding#best-fit-fallback)为依据。当前 CP932 默认 decoder 的替代字符是 U+30FB；实现通过截断的首字节取得此值并排除它，合法的 81 45（・）仍由严格路径正常解码。测试同时覆盖 87 90、混合 ASCII/ソ、截断首字节、非法尾字节和未定义字节对。
+
 LiveParser 操作数的磁盘类型：0 变量名，1 i32，2 十字节 Extended，3 u8 布尔/标志，4 字符串。所有字符串操作数直接解码，**不做源码转义处理**。
 
 `Extended80.RawBytes` 保留符号、显式整数位、15 位指数和 64 位有效数，包括非标准值及 NaN payload。`Value` 仅提供 double 近似视图；写回始终写原来的十字节。`FromDouble()` 可创建明确修改后的值，支持零、负零、double 次正规数及无穷大。
@@ -65,4 +69,4 @@ LiveParser 操作数的磁盘类型：0 变量名，1 i32，2 十字节 Extended
 - 读操作对长度、数量、剩余字节做边界检查；LSB / TpWord 要求完整消费输入，异常给出字节位置，指令异常另给索引和行号。
 - 未知指令或操作数类型拒绝解析，因为其长度无法可靠确定；未知 TpWord glyph 的规则见 `tpword.md`。
 - 样式表引用、标签目标是否存在、参数个数是否满足函数语义属于后续 VM/校验层；格式层保留原数据。
-- 编码由调用方注入；CLI / 测试暂用框架内置 `CodePagesEncodingProvider` 的 CP932，不新增包依赖。A 线合并后可统一通过 `LmEncoding` 选择编码。
+- 编码由调用方通过 `new LmEncoding(...).GameEncoding` 注入；CLI 与本格式测试已统一使用该入口，不直接注册代码页 provider。上面的重复映射兼容限定在保留原字节的 `LsbString`，没有修改 A 线的文件名/TXT 编码策略。

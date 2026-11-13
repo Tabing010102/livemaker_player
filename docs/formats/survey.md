@@ -5,29 +5,31 @@
 ```powershell
 dotnet run --project src/LiveMaker.Cli -- dump-lsb <script.lsb>
 dotnet run --project src/LiveMaker.Cli -- dump-lsb <script.lsb> --show-text --encoding 932
-dotnet run --project src/LiveMaker.Cli -- survey <解包目录>
-dotnet run --project src/LiveMaker.Cli -- survey <解包目录> --official-dir <官方包目录> --json
+dotnet run --project src/LiveMaker.Cli -- survey <Game.exe或游戏目录或解包目录>
+dotnet run --project src/LiveMaker.Cli -- survey <Game.exe> --encoding cp932 --official-dir <官方包目录> --json
 ```
 
 dump-lsb 默认隐藏字符串值和正文，显示长度、三地址码和 TpWord 数量摘要。`--show-text` 另外展开逐 glyph 的索引、字节偏移、字符/事件/变量内容及主要样式。结果不自动写入游戏目录。
 
 survey 默认输出可读文本；`--json` 使用 System.Text.Json 源生成元数据，输出便于机器检查的完整统计，保留 CJK。文件扩展名不区分大小写。
 
-## 文件来源与归档接入点
+## 文件来源与归档集成
 
-`Formats/Lsb/Survey/ISurveyFileSource` 只有 Files、OpenRead、可选 ArchiveInfo。目录实现使用相对 `/` 路径，支持忽略大小写查找。
+`Formats/Lsb/Survey/ISurveyFileSource` 提供 Files、OpenRead、可选 ArchiveInfo，以及资源引用入口 TryOpenResource。目录实现通过 `GamePath` 规范化相对路径。
 
-当前 CLI 接入目录树；它**不推断目录文件原来是否加密/压缩**，Archive 返回 null，StorageMethods 为空。归档适配器应提供：
+已合入 main `f51950d` 的 A 线实现。CLI 使用 `GameSurveyFileSource.Open(path, encoding)`，接受 EXE / DAT / EXT、游戏目录与解包目录；它拥有并释放 `GameFileSystem` 及其 VF 实例。归档存在时，清单来自真实 `VfArchive.Entries`，OpenRead 使用 `VfArchive.Read(entry)`，提供：
 
-- VF 版本、TScramble 条目数、存储字节数；
+- VF 版本、条目数、TScramble 条目数、存储/载荷字节数、归档偏移、目录大小、来源种类、EncryptionFlag 计数；
 - 每个条目的 StorageMethod；
-- 解压后读取流；已知时提供 UncompressedSize，不知道时调查读取流测量，避免少算总大小。
+- 解压后读取流；已知时提供 UncompressedSize，尚未读取的 zlib 条目为 null，调查实际读取并测量，避免漏算解压总大小。
 
-A 线尚未合入此分支，因而 VF v102 / 2,875 TScramble / 2,484 仅加密 + 391 加密 zlib 的归档验收待接上真实来源。这是本任务已知未完成的集成点，不以写死计划数字代替读取。
+样例 EXE 和游戏目录都得到 **VF v102、2,875 个条目/TScramble、Encrypted 2,484、EncryptedZlib 391**。存储总字节 349,000,135，去 TScramble 头后 348,977,135，解压后 363,905,531；EncryptionFlag 为 0 的 2,873 项、为 1 的 2 项。EXE 归档偏移 1,977,856，目录 188,965 字节。所有数字由读取结果生成。
+
+归档清单与大小统计针对原包，避免把宿主 EXE、DLL 等误算为资源条目。名字表引用通过 VFS 查找：请求 `グラフィック\\名前\\名前.txt` 可以命中归档中的 `名前.TXT`，散文件覆盖也生效；TXT/TSV 通过 `LmEncoding.ReadText` 处理 BOM。合成测试验证 UTF-8 BOM 的中文名字表可以覆盖 CP932 原表。未找到归档的目录按解包树统计，Archive 为 null、StorageMethods 为空。
 
 ## 样例完整验收
 
-`SurveyTests.SampleSurveyMatchesEveryPlannedCommandFunctionAndTextCount` 逐项断言计划附录的全部 **53 种指令及各自次数**、**81 个编译函数及各自次数**，而不只检查种类数量。
+`SurveyTests.SampleSurveyMatchesEveryPlannedCommandFunctionAndTextCount` 分别从 **EXE、游戏目录、解包目录** 逐项断言计划附录的全部 **53 种指令及各自次数**、**81 个编译函数及各自次数**，而不只检查种类数量；三种入口的脚本/文本/页段数字一致。
 
 | 指标 | 实测 |
 | --- | ---: |
@@ -58,6 +60,8 @@ PR_TEXT 的静态调查覆盖组件参数、SetProp 指令与编译 SetProp 函�
 
 `--official-dir` 按 XML 声明编码读取官方 `イベント.lsc`，提取 `@ParamStr[0] == "…"` 比较。允许原文件使用的 `&#2;` 等控制字符引用，禁用 DTD。
 
+这里保留专用 XML reader 的 `CheckCharacters=false`，因为通用 `LmEncoding.ReadXml` 的严格 XML 1.0 检查会拒绝官方 LSC 的控制字符引用；代码页注册仍由 `LmEncoding` 统一负责。
+
 - ADV-TYPE1 XML 模板：42 个名字，全部在测试中逐项断言。
 - 样例编译事件脚本：41 个，少 `REPLAYSND`。
 - 其它脚本的 `@ParamStr[0]` 比较也以候选列表呈现，不断言这些普通参数比较一定来自 ONNOTIFY。
@@ -84,6 +88,8 @@ Remove-Item Env:LM_SAMPLE_GAME,Env:LM_SAMPLE_EXTRACT,Env:LM_OFFICIAL_DIR
 dotnet test
 ```
 
-带数据：60 通过；不带数据：52 通过、8 动态跳过。所有测试资源读原路径，不复制真实游戏资产入库。
+合并 A 线并完成集成后：带数据 **115 通过**；不带数据 **102 通过、13 动态跳过**。构建 0 警告、0 错误。所有测试资源读原路径，不复制真实游戏资产入库。
+
+CLI 集成验证：`pwsh -NoProfile -File tests/LiveMaker.Tests/Lsb/VerifySurveyCli.ps1`（先构建）。覆盖 `cp932` / `932` 参数、归档元数据、显式 UTF-8 输出、默认隐藏正文、错误退出码；设置资源环境变量时，额外验证 EXE / 游戏目录 / 解包目录三个入口和官方事件表。
 
 合成 oracle：已有 livenyan 35 个 LSB，加上 pylivemaker 独立生成的 15 个 LSB（每个版本全部 64 指令）与 7 个 TpWord（所有 glyph 布局、版本字段、未知 ID）。另有原始字节修改、Extended 特殊值、Q1 参数/批次、Q13 转义、页段边界及人名交叉校验单元测试。

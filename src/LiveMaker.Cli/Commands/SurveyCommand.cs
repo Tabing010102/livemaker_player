@@ -9,15 +9,16 @@ namespace LiveMaker.Cli.Commands;
 public sealed class SurveyCommand : ICliCommand
 {
     public string Name => "survey";
-    public string Description => "Survey scripts, expressions, rich text, pages and name tables in an extracted game.";
-    public string Usage => "lmplayer survey <extracted-directory> [--encoding <name|codepage>] [--official-dir <directory>] [--json]";
+    public string Description => "Survey a game archive or extracted resources, including scripts, rich text and name tables.";
+    public string Usage => "lmplayer survey <game.exe|game-directory|extracted-directory> [--encoding <name|codepage>] [--official-dir <directory>] [--json]";
 
     public int Execute(CommandContext context, string[] arguments)
     {
         try
         {
             var options = LsbCliOptions.Parse(arguments, dump: false);
-            var report = GameSurvey.Run(new DirectorySurveyFileSource(options.Path), options.Encoding,
+            using var source = GameSurveyFileSource.Open(options.Path, options.Encoding);
+            var report = GameSurvey.Run(source, options.Encoding,
                 options.OfficialDirectory is { } official ? new DirectorySurveyFileSource(official) : null);
             if (options.Json)
             {
@@ -31,15 +32,16 @@ public sealed class SurveyCommand : ICliCommand
             return 0;
         }
         catch (ArgumentException ex) { context.Error.WriteLine($"{ex.Message}\nUsage: {Usage}"); return 2; }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Xml.XmlException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Xml.XmlException or NotSupportedException)
         { context.Error.WriteLine(ex.Message); return 1; }
     }
 
     private static void WriteText(TextWriter output, SurveyReport r)
     {
         output.WriteLine($"Files: {r.Files}; uncompressed bytes: {r.UncompressedBytes}");
-        output.WriteLine(r.Archive is { } a ? $"Archive: VF v{a.Version}; TScramble entries: {a.ScrambledEntries}; stored bytes: {a.StoredBytes}"
+        output.WriteLine(r.Archive is { } a ? $"Archive: VF v{a.Version}; source={a.SourceKind}; entries: {a.Entries}; TScramble entries: {a.ScrambledEntries}; stored bytes: {a.StoredBytes}; payload bytes: {a.PayloadBytes}; offset: {a.ArchiveOffset}; directory bytes: {a.DirectoryBytes}"
             : "Archive metadata: unavailable (directory source)");
+        if (r.Archive is { } archive) Table("Archive encryption flags", archive.EncryptionFlags);
         Table("File types", r.FileTypes); Table("Storage methods", r.StorageMethods); Table("Media signatures", r.MediaSignatures);
         Table("Audio by directory and type", r.AudioTypesByDirectory);
         output.WriteLine($"Scripts: {r.Scripts}; bytes: {r.ScriptBytes}; commands: {r.Commands}; command kinds: {r.CommandCounts.Count}; compiled functions: {r.CompiledFunctions.Count}");

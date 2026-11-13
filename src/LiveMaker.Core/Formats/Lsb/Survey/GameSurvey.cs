@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Text;
 using LiveMaker.Core.Expressions;
 using LiveMaker.Core.Localization;
+using LiveMaker.Core.Archive;
+using LiveMaker.Core.Text;
 
 namespace LiveMaker.Core.Formats.Lsb.Survey;
 
@@ -206,13 +208,14 @@ public static class GameSurvey
 
     private static void ResolveNames(SurveyReport report, ISurveyFileSource source, Encoding encoding)
     {
-        var table = source.Files.FirstOrDefault(f => f.Name.Replace('\\', '/').Equals("グラフィック/名前/名前.TXT", StringComparison.OrdinalIgnoreCase));
+        const string tableReference = "グラフィック\\名前\\名前.txt";
+        var table = source.Files.FirstOrDefault(f => GamePath.Normalize(f.Name).Equals(tableReference, StringComparison.OrdinalIgnoreCase));
         var rows = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (table is not null)
+        using var stream = source.TryOpenResource(tableReference);
+        if (stream is not null)
         {
-            report.NameTablePath = table.Name;
-            using var stream = source.OpenRead(table.Name);
-            using var reader = new StreamReader(stream, encoding, detectEncodingFromByteOrderMarks: true);
+            report.NameTablePath = table?.Name ?? tableReference.Replace('\\', '/');
+            using var reader = new StringReader(new LmEncoding(encoding).ReadText(stream, leaveOpen: true));
             var headers = reader.ReadLine()?.Split('\t') ?? [];
             var imageColumn = Array.IndexOf(headers, "画像");
             var textColumn = Array.IndexOf(headers, "文字列");

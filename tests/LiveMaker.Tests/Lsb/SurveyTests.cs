@@ -46,12 +46,40 @@ public sealed class SurveyTests
         Assert.Equal(bytes.Length + 3, report.UncompressedBytes);
     }
 
-    [Fact]
-    public void SampleSurveyMatchesEveryPlannedCommandFunctionAndTextCount()
+    [Theory]
+    [InlineData("extract")]
+    [InlineData("exe")]
+    [InlineData("directory")]
+    public void SampleSurveyMatchesEveryPlannedCommandFunctionAndTextCount(string sourceKind)
     {
-        var report = GameSurvey.Run(new DirectorySurveyFileSource(TestResources.SampleExtractDirectory), LsbFormatTests.Encoding);
+        var path = sourceKind switch
+        {
+            "extract" => TestResources.SampleExtractDirectory,
+            "exe" => Path.Combine(TestResources.SampleGameDirectory, "Game.exe"),
+            _ => TestResources.SampleGameDirectory
+        };
+        using var source = GameSurveyFileSource.Open(path, LsbFormatTests.Encoding);
+        var report = GameSurvey.Run(source, LsbFormatTests.Encoding);
         Assert.Equal(2875, report.Files);
-        Assert.Null(report.Archive);
+        if (sourceKind == "extract")
+        {
+            Assert.Null(report.Archive);
+            Assert.Empty(report.StorageMethods);
+        }
+        else
+        {
+            Assert.NotNull(report.Archive);
+            Assert.Equal(102U, report.Archive.Version);
+            Assert.Equal(2875, report.Archive.Entries);
+            Assert.Equal(2875, report.Archive.ScrambledEntries);
+            Assert.Equal(349000135, report.Archive.StoredBytes);
+            Assert.Equal(348977135, report.Archive.PayloadBytes);
+            Assert.Equal(1977856, report.Archive.ArchiveOffset);
+            Assert.Equal(188965, report.Archive.DirectoryBytes);
+            Assert.Equal("Executable", report.Archive.SourceKind);
+            AssertCounts(report.StorageMethods, "Encrypted=2484 EncryptedZlib=391");
+            AssertCounts(report.Archive.EncryptionFlags, "0=2873 1=2");
+        }
         Assert.Equal(363905531, report.UncompressedBytes);
         AssertCounts(report.FileTypes, ".lsb=261 .gal=2319 .jpg=24 .mid=46 .ogg=175 .lpm=27 .lcm=12 .lmt=2 .txt=6 .cur=1 .lpb=1 .dat=1");
         Assert.Equal(261, report.Scripts);

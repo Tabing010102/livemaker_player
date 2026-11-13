@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using LiveMaker.Core.Text;
 
 namespace LiveMaker.Cli.Commands;
 
@@ -7,8 +8,7 @@ internal sealed record LsbCliOptions(string Path, Encoding Encoding, bool ShowTe
 {
     public static LsbCliOptions Parse(string[] arguments, bool dump)
     {
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        var encoding = Encoding.GetEncoding(932);
+        var encoding = new LmEncoding().GameEncoding;
         string? path = null;
         var show = false;
         var json = false;
@@ -20,7 +20,7 @@ internal sealed record LsbCliOptions(string Path, Encoding Encoding, bool ShowTe
                 case "--encoding" when i + 1 < arguments.Length:
                     var value = arguments[++i];
                     encoding = int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var codePage)
-                        ? Encoding.GetEncoding(codePage) : Encoding.GetEncoding(value);
+                        ? new LmEncoding(codePage).GameEncoding : new LmEncoding(value).GameEncoding;
                     break;
                 case "--show-text" when dump: show = true; break;
                 case "--json" when !dump: json = true; break;
