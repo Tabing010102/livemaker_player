@@ -1,0 +1,90 @@
+using LiveMaker.Core.Expressions;
+using LiveMaker.Core.Formats.Lsb;
+using LiveMaker.Core.Vm;
+
+namespace LiveMaker.Tests.Expressions;
+
+public sealed class EvaluationTests
+{
+    [Theory]
+    [InlineData("2 + 3 * 4", "14")]
+    [InlineData("(2 + 3) * 4", "20")]
+    [InlineData("-7 / 2", "-3")]
+    [InlineData("-7 % 2", "-1")]
+    [InlineData("7 / 2.0", "3.5")]
+    [InlineData("$FF & 3", "3")]
+    [InlineData("1 << 3", "8")]
+    [InlineData("\"2\" > \"10\"", "TRUE")]
+    [InlineData("2 > \"10\"", "FALSE")]
+    [InlineData("\"02\" == 2", "FALSE")]
+    [InlineData("2 == \"02\"", "TRUE")]
+    [InlineData("3 <> 4", "TRUE")]
+    [InlineData("Not(FALSE) & TRUE", "1")]
+    [InlineData("\"ソ表\\n\\301\"", "ソ表\r\n\\301")]
+    [InlineData("\"100\" ++ 50", "10050")]
+    public void TextAndSerializedCompiledFormsAgree(string source, string expected)
+    {
+        var runtime = new ExpressionRuntime();
+        var expression = ExpressionParser.Parse(source);
+        var script = new LsbScript();
+        var command = new LsbCommand { Type = CommandType.Calc }; command.Arguments["Calc"] = expression;
+        script.Commands.Add(command);
+        var compiled = LsbScript.Read(script.Write(), System.Text.Encoding.UTF8).Commands[0].Get<LiveParser>("Calc");
+        Assert.Equal(expected, runtime.Evaluator.Evaluate(source).AsString());
+        Assert.Equal(runtime.Evaluator.Evaluate(source), runtime.Evaluator.Evaluate(compiled));
+    }
+    [Fact]
+    public void DestinationTypeAndArrayElementReferencesSurviveThreeAddressEvaluation()
+    {
+        var runtime = new ExpressionRuntime();
+        runtime.Variables.Declare("n", OperandType.Integer, VariableScope.Global, () => 50);
+        runtime.Variables.Declare("s", OperandType.String, VariableScope.Global, () => "100");
+        Assert.Equal(150, runtime.Evaluator.Evaluate("n = n + s").AsInt());
+        Assert.Equal("100150", runtime.Evaluator.Evaluate("s = s ++ n").AsString());
+        runtime.Evaluator.Evaluate("SetArray(n, 2, 3)");
+        runtime.Evaluator.Evaluate("n[1,2] = 7");
+        runtime.Evaluator.Evaluate("n[0] = n[1,2] + 3");
+        Assert.Equal(10, runtime.Evaluator.Evaluate("n").AsInt());
+        Assert.Equal(7, runtime.Evaluator.Evaluate("n[5]").AsInt());
+        Assert.Equal(6, runtime.Evaluator.Evaluate("GetArraySize(n)").AsInt());
+    }
+    [Fact]
+    public void ByteFunctionsAndMutationUseLogicalLegacyBytes()
+    {
+        var runtime = new ExpressionRuntime();
+        runtime.Variables.Declare("s", OperandType.String, VariableScope.Global, () => "あいうえお");
+        Assert.Equal(10, runtime.Evaluator.Evaluate("Length(s)").AsInt());
+        Assert.Equal(5, runtime.Evaluator.Evaluate("Pos(\"うえ\",s)").AsInt());
+        Assert.Equal(3, runtime.Evaluator.Evaluate("JPos(\"うえ\",s)").AsInt());
+        Assert.Equal("あ", runtime.Evaluator.Evaluate("FixStr(Copy(s,1,3))").AsString());
+        runtime.Evaluator.Evaluate("Delete(s,3,2)");
+        Assert.Equal("あうえお", runtime.Evaluator.Evaluate("s").AsString());
+        runtime.Evaluator.Evaluate("JInsert(\"𠀀汉\",s,2)");
+        Assert.Equal("あ𠀀汉うえお", runtime.Evaluator.Evaluate("s").AsString());
+        Assert.Equal(12, runtime.Evaluator.Evaluate("Length(s)").AsInt());
+    }
+    [Fact]
+    public void ArrayBuiltinsMutateDestinationAndPreserveEmptyRows()
+    {
+        var runtime = new ExpressionRuntime();
+        runtime.Variables.Declare("a", OperandType.String, VariableScope.Global, () => "");
+        runtime.Variables.Declare("b", OperandType.String, VariableScope.Global, () => "");
+        runtime.Evaluator.Evaluate("StringToArray(\"x\\n\\ny\\n\", a)");
+        Assert.Equal(3, runtime.Evaluator.Evaluate("GetArraySize(a)").AsInt());
+        runtime.Evaluator.Evaluate("CopyArray(b,a)");
+        runtime.Evaluator.Evaluate("TrimArray(a)");
+        Assert.Equal("x|y", runtime.Evaluator.Evaluate("ArrayToString(a,\"|\")").AsString());
+        Assert.Equal(3, runtime.Evaluator.Evaluate("GetArraySize(b)").AsInt());
+        Assert.Equal(1, runtime.Evaluator.Evaluate("IndexOfStr(a,\"Y\",FALSE)").AsInt());
+        Assert.Equal("XBCXbc", runtime.Evaluator.Evaluate("StringReplace(\"ABCabc\",\"A\",\"X\",TRUE,TRUE)").AsString());
+    }
+    [Fact]
+    public void UnknownImplementedTableFunctionReportsAndReturnsDefault()
+    {
+        var runtime = new ExpressionRuntime(); var unknown = new List<string>();
+        runtime.ReportUnimplemented = (kind, name) => unknown.Add(kind + ":" + name);
+        Assert.Equal(0, runtime.Evaluator.Evaluate("Alert(\"test\")").AsInt());
+        Assert.Equal(["func:Alert"], unknown);
+        Assert.Throws<ExpressionEvaluationException>(() => runtime.Evaluator.Evaluate("unknown + 1"));
+    }
+}

@@ -86,7 +86,7 @@ public static class ExpressionLexer
             else if (IsIdentifierStart(ch) || ch == '@')
             {
                 kind = ch == '@' ? ExpressionTokenKind.SystemVariable : ExpressionTokenKind.Identifier;
-                if (ch == '@' && (p == source.Length || !IsIdentifierStart(source[p])))
+                if (ch == '@' && (p == source.Length || !IsIdentifierPart(source[p])))
                     throw new ExpressionLexException("Expected system variable name", p);
                 while (p < source.Length && IsIdentifierPart(source[p])) p++;
             }
@@ -103,7 +103,7 @@ public static class ExpressionLexer
                 if (kind == ExpressionTokenKind.Operator && p < source.Length)
                 {
                     var pair = source.Substring(start, 2);
-                    if (pair is "++" or "==" or "!=" or "<=" or ">=" or "<<" or ">>" or "&&" or "||") p++;
+                    if (pair is "++" or "==" or "!=" or "<>" or "<=" or ">=" or "<<" or ">>" or "&&" or "||") p++;
                 }
             }
             var raw = source[start..p];

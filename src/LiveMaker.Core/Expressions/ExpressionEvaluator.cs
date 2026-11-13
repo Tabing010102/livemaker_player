@@ -1,0 +1,104 @@
+using LiveMaker.Core.Formats.Lsb;
+
+namespace LiveMaker.Core.Expressions;
+
+public interface IExpressionContext
+{
+    ValueReference? Resolve(string name);
+    LmValue Invoke(CalcFunction function, IReadOnlyList<FunctionArgument> arguments);
+}
+
+public sealed class ExpressionEvaluator(IExpressionContext context)
+{
+    private readonly Dictionary<string, LiveParser> textCache = new(StringComparer.Ordinal);
+    private int recursionDepth;
+    public LmValue Evaluate(string source)
+    {
+        if (!textCache.TryGetValue(source, out var parser))
+        {
+            parser = ExpressionParser.Parse(source);
+            if (textCache.Count < 4096) textCache[source] = parser;
+        }
+        return Evaluate(parser);
+    }
+    public LmValue Evaluate(LiveParser parser)
+    {
+        if (++recursionDepth > 64) { recursionDepth--; throw new ExpressionEvaluationException("Calc recursion limit exceeded."); }
+        try { return EvaluateCore(parser); }
+        finally { recursionDepth--; }
+    }
+    private LmValue EvaluateCore(LiveParser parser)
+    {
+        var temporaries = new Dictionary<string, ValueReference>(StringComparer.OrdinalIgnoreCase);
+        ValueReference? Resolve(string name) => temporaries.GetValueOrDefault(name) ?? context.Resolve(name);
+        FunctionArgument Argument(Operand operand) => operand is Operand.Variable variable
+            ? new(LmValue.Zero, Resolve(variable.Name.Text) ?? throw new ExpressionEvaluationException($"Unknown variable '{variable.Name.Text}'."))
+            : new(LmValue.FromOperand(operand));
+        var value = LmValue.Zero;
+        foreach (var operation in parser.Operations)
+        {
+            var arguments = operation.Operands.Select(Argument).ToArray();
+            var name = operation.Result.Text;
+            if (operation.Operator == OperatorType.ArrayAccess)
+            {
+                if (arguments.Length < 2 || arguments[0].Reference is not { } reference) throw new ExpressionEvaluationException("Invalid array access.");
+                var element = reference.Element(arguments.Skip(1).Select(a => a.Value.AsInt()).ToArray());
+                temporaries[name] = element;
+                value = element.Value;
+                continue;
+            }
+            var destination = Resolve(name);
+            value = operation.Operator == OperatorType.Function
+                ? context.Invoke(operation.Function ?? (CalcFunction)255, arguments)
+                : Calculate(operation.Operator, arguments.Select(a => a.Value).ToArray(), destination?.Value.Type);
+            if (destination is not null) destination.Set(value);
+            else if (name.Length == 0 || name.StartsWith("____", StringComparison.Ordinal))
+            {
+                var temporary = new LmVariable(value.Type); temporary.Set(value);
+                temporaries[name] = ValueReference.For(temporary);
+            }
+            else throw new ExpressionEvaluationException($"Assignment to unknown variable '{name}'.");
+            value = temporaries.GetValueOrDefault(name)?.Value ?? destination?.Value ?? value;
+        }
+        return value;
+    }
+    public static LmValue Calculate(OperatorType op, IReadOnlyList<LmValue> arguments, OperandType? destination = null)
+    {
+        var a = arguments.Count > 0 ? arguments[0] : LmValue.Zero;
+        var b = arguments.Count > 1 ? arguments[1] : LmValue.Zero;
+        if (op is OperatorType.None or OperatorType.Assign) return a;
+        if (op == OperatorType.Concat || op == OperatorType.Plus && (destination ?? a.Type) == OperandType.String)
+            return a.AsString() + b.AsString();
+        if (op is OperatorType.Equal or OperatorType.NotEqual or OperatorType.Greater or OperatorType.Less or OperatorType.GreaterOrEqual or OperatorType.LessOrEqual)
+        {
+            var comparison = a.Type switch
+            {
+                OperandType.String => string.Compare(a.AsString(), b.AsString(), StringComparison.Ordinal),
+                OperandType.Float => a.AsFloat().CompareTo(b.AsFloat()),
+                OperandType.Boolean => a.AsBool().CompareTo(b.AsBool()), _ => a.AsInt().CompareTo(b.AsInt())
+            };
+            return op switch
+            {
+                OperatorType.Equal => comparison == 0, OperatorType.NotEqual => comparison != 0, OperatorType.Greater => comparison > 0,
+                OperatorType.Less => comparison < 0, OperatorType.GreaterOrEqual => comparison >= 0, _ => comparison <= 0
+            };
+        }
+        var floating = destination == OperandType.Float || destination is null && (a.Type == OperandType.Float || b.Type == OperandType.Float);
+        if (floating && op is OperatorType.Plus or OperatorType.Minus or OperatorType.Multiply or OperatorType.Divide)
+            return op switch
+            {
+                OperatorType.Plus => a.AsFloat() + b.AsFloat(), OperatorType.Minus => a.AsFloat() - b.AsFloat(),
+                OperatorType.Multiply => a.AsFloat() * b.AsFloat(), _ => b.AsFloat() != 0 ? a.AsFloat() / b.AsFloat() : throw new DivideByZeroException()
+            };
+        var x = a.AsInt(); var y = b.AsInt();
+        return op switch
+        {
+            OperatorType.Plus => unchecked(x + y), OperatorType.Minus => unchecked(x - y), OperatorType.Multiply => unchecked(x * y),
+            OperatorType.Divide => y == -1 && x == int.MinValue ? int.MinValue : x / y,
+            OperatorType.Modulo => y == -1 && x == int.MinValue ? 0 : x % y,
+            OperatorType.Or => x | y, OperatorType.And => x & y, OperatorType.Xor => x ^ y,
+            OperatorType.ShiftLeft => x << y, OperatorType.ShiftRight => unchecked((int)((uint)x >> y)),
+            _ => throw new ExpressionEvaluationException($"Unsupported operator {op}.")
+        };
+    }
+}
