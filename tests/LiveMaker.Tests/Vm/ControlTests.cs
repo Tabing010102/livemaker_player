@@ -33,7 +33,7 @@ public sealed class ControlTests
         menu.MenuItems.AddRange([new("skip", -1, 0), new("auto", -1, 1), new("hidden", 0, 2) { Visible = false }, new("disabled", 0, 3) { Enabled = false }]);
         Key(vm, 37, 1); Assert.Equal(3, menu.Control.ActiveIndex); Assert.False(vm.ActivateMenuItem(menu.Name, 3));
         Key(vm, 39, 2); Assert.Equal(0, menu.Control.ActiveIndex);
-        Assert.True(vm.ActivateMenuItem(menu.Name, 0)); Assert.True(vm.ActivateMenuItem(menu.Name, 1));
+        Assert.True(vm.ActivateMenuItem(menu.Name, 0)); vm.Update(3); Assert.True(vm.ActivateMenuItem(menu.Name, 1)); vm.Update(4);
         Assert.All(menu.MenuItems.Take(2), m => { Assert.True(m.Selected); Assert.False(m.Checked); });
         vm.ActivateMenuItem(menu.Name, 0); Assert.False(menu.MenuItems[0].Selected); Assert.True(menu.MenuItems[1].Selected);
     }

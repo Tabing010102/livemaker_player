@@ -324,8 +324,12 @@ public sealed partial class LmVm
         extra.Objects = Scene.Objects.OrderBy(o => o.Order).Select(o => new SavedObject(o.Name, o.Parent, o.Order, o.Origin,
             o.Properties.ToDictionary(p => p.Key, p => SavedValue.From(p.Value)), o.TextPlayback?.Save(o.SuspendedAt ?? Now),
             o.MenuItems.Select(i => new SavedMenuItem(i.Name, i.Group, i.Enabled, i.Visible, i.Selected, i.Checked, i.OriginalIndex, i.Settled, i.Leaving, SaveControlAnimation(i.Animation, o.SuspendedAt ?? Now))).ToArray(),
-            o.NextTimerTick - (o.SuspendedAt ?? Now), Scene.InCabinet(o), o.MediaWasPlaying,
-            o.Kind == SceneObjectKind.Sound ? Audio.GetPlayback(o.Name) : null, SaveControl(o))).ToList();
+            o.Kind == SceneObjectKind.Timer ? o.NextTimerTick - (o.SuspendedAt ?? Now) : 0, Scene.InCabinet(o), o.MediaWasPlaying,
+            o.Kind == SceneObjectKind.Sound ? Audio.GetPlayback(o.Name) : null, SaveControl(o))
+        {
+            Cinema = CaptureCinema(o.Cinema),
+            PreviewSelection = o.PreviewSelection is { } selection ? new(selection.Index, selection.ElapsedMs, selection.Complete, CaptureCinema(selection.Cinema)) : null
+        }).ToList();
         extra.Events = events.Select(e => new SavedEvent(e.Key, e.Origin)).ToList();
         extra.History = historyEntries.ToList();
         extra.SystemValues = systemValues.ToDictionary(p => p.Key, p => SavedValue.From(p.Value));

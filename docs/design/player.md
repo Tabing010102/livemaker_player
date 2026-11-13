@@ -88,7 +88,7 @@ dotnet run --no-build --project src/LiveMaker.Player -- `
   裏画面回读、去黑边与 zoom 属性。Player 测试串行占用唯一窗口。
 
 已知后续界面缺失的角色表情图和数字字图不作为本轮完整兼容性结论；此轮目标是 Phase 2
-的标题→首句对话→翻页。Cinema/Motion 时间线由并行 P4-CM 负责，本分支未改这些目录。
+的标题→首句对话→翻页。Cinema/Motion 的后续 VM/Player 集成、真实事件截图及边界见 [`cinema.md`](cinema.md) §6。
 
 ### 本轮结果（2026-11-14）
 

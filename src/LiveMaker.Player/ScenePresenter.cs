@@ -93,7 +93,8 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                 }
                 string source = obj.Get(PropertyType.PR_SOURCE).AsString();
                 bool hover = Hover?.Owner == obj;
-                switch (obj.Kind)
+                if (obj.Cinema is { } cinema) AddCinema(items, cinema, cinema.Motion is null ? position : origin, cinema.Motion is null ? clip : inheritedClip);
+                else switch (obj.Kind)
                 {
                     case SceneObjectKind.Box:
                         if (source.Length > 0 && !source.StartsWith('$')) Sprite(source);
@@ -155,6 +156,13 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                             var state = obj.MenuItems[i]; if (!state.Visible) continue;
                             var b = menu.Buttons[i];
                             bool active = obj.Control.ActiveIndex == i;
+                            if (obj.PreviewSelection is { } selection && selection.Index == i && (!selection.Complete || state.Settled))
+                            {
+                                if (selection.Cinema is { } selectedCinema) AddCinema(items, selectedCinema, position, clip);
+                                else if (media.Image(selection.Source, selection.FrameIndex) is { } selectedImage)
+                                    Add(new SpriteItem(selectedImage, new(position.X + b.Left, position.Y + b.Top, selectedImage.Width, selectedImage.Height)));
+                                continue;
+                            }
                             string imageSource = ControlVisual.ItemSource(b, state, active);
                             var image = media.Image(ControlVisual.Relative(source, imageSource), state.Animation.Frame);
                             if (image is null) continue;

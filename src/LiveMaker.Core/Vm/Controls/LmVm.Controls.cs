@@ -63,15 +63,17 @@ public sealed partial class LmVm
     {
         if (Scene.Find(name) is not { } menu || !IsInputAvailable(menu) || (uint)index >= menu.MenuItems.Count) return false;
         var selected = menu.MenuItems[index];
+        if (menu.PreviewSelection is { Complete: false }) return false;
         if (!selected.Enabled || !selected.Visible) return false;
         SetActiveMenuItem(menu, index);
         if (menu.Kind == SceneObjectKind.PreviewMenu && selected.Group != 0)
             SetMenuSelected(menu, selected, selected.Group < 0 ? !selected.Selected : true);
-        selected.Settled = true; selected.Animation.Restart(Now); selected.Animation.CompletionPending = true;
+        selected.Settled = true; selected.Animation.Restart(Now);
         systemValues["@SelIndex"] = index; systemValues["@SelStr"] = selected.Name;
         Diagnostics.Emit(new(Now, "choice", selected.Name, Location, name));
         QueueObjectEvent(menu, PropertyType.PR_ONSELECT, ItemParameters(menu, index));
-        if (menu.Get(PropertyType.PR_AUTOSCRAP).AsBool()) CloseMenu(name);
+        if (menu.Kind == SceneObjectKind.PreviewMenu) StartPreviewSelection(menu, index);
+        else if (menu.Get(PropertyType.PR_AUTOSCRAP).AsBool()) CloseMenu(name);
         return true;
     }
     private static void SetMenuSelected(SceneObject menu, MenuItem selected, bool value)
@@ -252,7 +254,7 @@ public sealed partial class LmVm
             if (AdvanceControlAnimation(control.Animation, ControlVisual.ButtonSource(item), paused))
             { control.Clicked = false; QueueObjectEvent(item, PropertyType.PR_ONPLAYEND); }
         }
-        else if (item.Kind == SceneObjectKind.PreviewMenu && control.PreviewMenu is { } menu)
+        else if (item.Kind == SceneObjectKind.PreviewMenu && item.PreviewMenu is { } menu)
         {
             for (int i = 0; i < item.MenuItems.Count && i < menu.Buttons.Count; i++)
             {

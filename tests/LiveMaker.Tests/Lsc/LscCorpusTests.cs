@@ -59,21 +59,18 @@ public sealed class LscCorpusTests(ITestOutputHelper output)
         else
         {
             Assert.Empty(vm.Diagnostics.Errors); Assert.True(vm.InstructionCount > 1000);
-            Assert.Contains(vm.Diagnostics.Unimplemented, u => u.Kind == "media" && u.Name.Contains("タイトル", StringComparison.Ordinal));
+            Assert.True(vm.PageCount > 0);
+            Assert.DoesNotContain(vm.Diagnostics.Unimplemented, u => u.Kind == "media" && u.Name.StartsWith("timeline:", StringComparison.Ordinal));
         }
     }
 
     [Fact]
-    public void MesControlScenarioCanDisplayDialogueAfterTitleBootstrap()
+    public void MesControlDefaultTraceDisplaysDialogue()
     {
         using var files = GameFileSystem.Open(Path.Combine(TestResources.OfficialDirectory, "mes-control", "runimage"));
         var vm = LmVm.FromGame(files, new() { InstantText = true });
         var pages = new List<VmTraceEntry>(); vm.Diagnostics.Trace += entry => { if (entry.Kind == "page") pages.Add(entry); };
         long now = 0;
-        for (; now < 10000; now += 16) { if (now % 160 == 0) vm.AutoInput(); vm.Update(now); }
-        Assert.Empty(vm.Diagnostics.Errors);
-        // The headless baseline has no Cinema title-menu hit testing. Enter its first scenario explicitly.
-        vm.Start("00000001.lsc");
         for (; now < 60000 && pages.Count == 0 && vm.State != VmState.Faulted; now += 16)
         { if (now % 160 == 0) vm.AutoInput(); vm.Update(now); }
         output.WriteLine($"Scenario: {vm.State}, {vm.InstructionCount} instructions, {pages.Count} pages, {vm.Location}");

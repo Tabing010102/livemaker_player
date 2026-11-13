@@ -55,6 +55,7 @@ public sealed partial class LmVm
                 m.Set(r, "Index", (int)Audio.GetPlayback(item.Name).PositionMs);
                 m.Set(r, "PlayState", Audio.GetPlayback(item.Name).Playing);
             }
+            if (item.Kind == SceneObjectKind.Cinema && item.Cinema is { } cinema) m.Set(r, "Index", (int)cinema.Frame);
             if (r.Fields.Any(f => f.Name == "Children"))
                 r["Children"].Value = Scene.Children(item.Name).Where(o => !NonVisual(o)).Select(Capture).ToList();
             if (item.Kind == SceneObjectKind.Menu)
@@ -149,9 +150,22 @@ public sealed partial class LmVm
                 item.NextTimerTick = Now + item.Get(PropertyType.PR_DELAY).AsInt();
                 if (item.Kind == SceneObjectKind.Menu) item.MenuItems.AddRange(EventGlyph.SplitParameters(item.Get(PropertyType.PR_TEXT).AsString()).Select((n, index) => new MenuItem(n, originalIndex: index)));
             }
+            RestoreCinema(item, detail?.Cinema);
+            if (detail?.PreviewSelection is { } selection && (uint)selection.Index < item.MenuItems.Count)
+            {
+                StartPreviewSelection(item, selection.Index);
+                if (item.PreviewSelection is { } restoredSelection)
+                {
+                    restoredSelection.ElapsedMs = selection.ElapsedMs; restoredSelection.Complete = selection.Complete;
+                    if (restoredSelection.Animation is { } animation) RestoreCinema(animation, selection.Cinema);
+                }
+            }
         }
         foreach (var item in Scene.Objects)
+        {
             if (Scene.InCabinet(item)) item.SuspendedAt = Now;
+            RefreshCinemaPause(item);
+        }
         focusedControl = Scene.Find(scene.Text("FocusedComponent"));
         Input.Reset();
     }

@@ -8,12 +8,12 @@ using Raylib_cs;
 namespace LiveMaker.Player.Presentation;
 
 /// <summary>Opaque scene targets at output resolution, with straight-alpha source textures.</summary>
-public sealed class PresentationRenderer : IDisposable
+public sealed partial class PresentationRenderer : IDisposable
 {
     private readonly TextureCache textures = new();
     private readonly RaylibTextRenderer text;
     private readonly Shader shader;
-    private readonly int brightnessLocation, opacityLocation, brightnessOffsetLocation;
+    private readonly int brightnessLocation, opacityLocation, brightnessOffsetLocation, gainLocation, transformLocation;
     private RenderTexture2D from, to, final;
     private PresentationList scene = new([]);
     private FlipEffect effect;
@@ -29,7 +29,21 @@ public sealed class PresentationRenderer : IDisposable
     {
         LogicalWidth = logicalWidth; LogicalHeight = logicalHeight;
         text = new(fonts, textures);
-        shader = Raylib.LoadShaderFromMemory(null!, """
+        shader = Raylib.LoadShaderFromMemory("""
+            #version 330
+            in vec3 vertexPosition;
+            in vec2 vertexTexCoord;
+            in vec4 vertexColor;
+            uniform mat4 mvp;
+            uniform mat4 itemTransform;
+            out vec2 fragTexCoord;
+            out vec4 fragColor;
+            void main() {
+                fragTexCoord = vertexTexCoord;
+                fragColor = vertexColor;
+                gl_Position = mvp * itemTransform * vec4(vertexPosition, 1.0);
+            }
+            """, """
             #version 330
             in vec2 fragTexCoord;
             in vec4 fragColor;
@@ -37,16 +51,19 @@ public sealed class PresentationRenderer : IDisposable
             uniform float brightness;
             uniform float brightnessOffset;
             uniform float opacity;
+            uniform float gain;
             out vec4 finalColor;
             void main() {
                 vec4 c = texture(texture0, fragTexCoord) * fragColor;
-                finalColor = vec4(clamp(c.rgb * brightness + brightnessOffset, 0.0, 1.0), c.a * opacity);
+                finalColor = vec4(clamp(c.rgb * brightness + brightnessOffset, 0.0, 1.0) * gain, c.a * opacity);
             }
             """);
         if (!Raylib.IsShaderValid(shader)) throw new InvalidOperationException("Brightness shader failed.");
         brightnessLocation = Raylib.GetShaderLocation(shader, "brightness");
         opacityLocation = Raylib.GetShaderLocation(shader, "opacity");
         brightnessOffsetLocation = Raylib.GetShaderLocation(shader, "brightnessOffset");
+        gainLocation = Raylib.GetShaderLocation(shader, "gain");
+        transformLocation = Raylib.GetShaderLocation(shader, "itemTransform");
         Resize(outputWidth, outputHeight);
     }
 
@@ -74,6 +91,7 @@ public sealed class PresentationRenderer : IDisposable
     public void Render(TimeSpan now, bool drawToWindow = true)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
+        PrepareCinemaTransitions(scene);
         Raylib.BeginTextureMode(to);
         Raylib.ClearBackground(Color.Black);
         // Letterbox bars always remain opaque black.
@@ -104,7 +122,7 @@ public sealed class PresentationRenderer : IDisposable
 
     private void DrawItem(PresentationItem item)
     {
-        int alpha = Math.Clamp(item.Alpha, 0, 511);
+        long alpha = Math.Max(item.Alpha, 0);
         float opacity = (alpha > 255 ? alpha - 256 : alpha) / 255f;
         if (opacity == 0) return;
         RectF clip = Intersect(item.Clip ?? new(0, 0, LogicalWidth, LogicalHeight), new(0, 0, LogicalWidth, LogicalHeight));
@@ -113,7 +131,11 @@ public sealed class PresentationRenderer : IDisposable
         Raylib.BeginScissorMode((int)MathF.Ceiling(c.X), (int)MathF.Ceiling(c.Y), Math.Max(0, (int)MathF.Floor(c.X + c.Width) - (int)MathF.Ceiling(c.X)), Math.Max(0, (int)MathF.Floor(c.Y + c.Height) - (int)MathF.Ceiling(c.Y)));
         Raylib.SetShaderValue(shader, brightnessLocation, Math.Max(0, item.Brightness), ShaderUniformDataType.Float);
         Raylib.SetShaderValue(shader, brightnessOffsetLocation, item.BrightnessOffset, ShaderUniformDataType.Float);
-        Raylib.SetShaderValue(shader, opacityLocation, opacity, ShaderUniformDataType.Float);
+        Raylib.SetShaderValue(shader, opacityLocation, alpha > 255 ? 1f : opacity, ShaderUniformDataType.Float);
+        Raylib.SetShaderValue(shader, gainLocation, alpha > 255 ? opacity : 1f, ShaderUniformDataType.Float);
+        var t = Matrix3x2.CreateTranslation(-Viewport.X, -Viewport.Y) * Matrix3x2.CreateScale(1 / Viewport.Scale)
+            * item.Transform * Matrix3x2.CreateScale(Viewport.Scale) * Matrix3x2.CreateTranslation(Viewport.X, Viewport.Y);
+        Raylib.SetShaderValueMatrix(shader, transformLocation, Matrix4x4.Transpose(new Matrix4x4(t.M11, t.M12, 0, 0, t.M21, t.M22, 0, 0, 0, 0, 1, 0, t.M31, t.M32, 0, 1)));
         Raylib.BeginShaderMode(shader);
         Blend(alpha > 255);
         switch (item)
@@ -124,6 +146,7 @@ public sealed class PresentationRenderer : IDisposable
                 var destination = sprite.Destination with { X = sprite.Destination.X + sprite.RotationOrigin.X, Y = sprite.Destination.Y + sprite.RotationOrigin.Y };
                 Raylib.DrawTexturePro(textures.Get(sprite.Image), new(source.X, source.Y, source.Width, source.Height), OutputRect(destination), sprite.RotationOrigin * Viewport.Scale, sprite.Rotation * 180 / MathF.PI, Color.White); break;
             case TextItem words: text.Draw(words, Viewport); break;
+            case CinemaTransitionItem cinema: DrawCinemaTransition(cinema); break;
         }
         Raylib.EndBlendMode(); Raylib.EndShaderMode(); Raylib.EndScissorMode();
     }
@@ -155,6 +178,7 @@ public sealed class PresentationRenderer : IDisposable
 
     public RgbaImage CaptureScene(PresentationList value)
     {
+        PrepareCinemaTransitions(value);
         var target = Raylib.LoadRenderTexture(OutputWidth, OutputHeight);
         try
         {
@@ -194,6 +218,6 @@ public sealed class PresentationRenderer : IDisposable
     public void Dispose()
     {
         if (disposed) return;
-        disposed = true; text.Dispose(); textures.Dispose(); ReleaseTargets(); Raylib.UnloadShader(shader);
+        disposed = true; text.Dispose(); textures.Dispose(); ReleaseTargets(); ReleaseCinemaTransitions(); Raylib.UnloadShader(shader);
     }
 }

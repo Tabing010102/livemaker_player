@@ -26,6 +26,11 @@ public sealed class CinemaPlayback
         IsComplete = false;
     }
 
+    internal void Restore(TimeSpan position, bool complete)
+    {
+        Seek(position); IsComplete = complete;
+    }
+
     /// <summary>Returns a document frame. Callers detect the completion edge to queue ONPLAYEND.</summary>
     public long Advance(TimeSpan delta, CinemaTimeline timeline)
     {

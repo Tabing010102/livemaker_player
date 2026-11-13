@@ -28,6 +28,7 @@ public sealed record GameOptions(string Game)
     public bool NoAudio { get; init; }
     public bool VirtualTime { get; init; }
     public bool AutoClick { get; init; }
+    public long AutoClickAfterMs { get; init; }
     public int FrameMs { get; init; } = 16;
     public int ClickMs { get; init; } = 160;
     public long ExitMs { get; init; } = 60000;
@@ -36,6 +37,7 @@ public sealed record GameOptions(string Game)
     public int Height { get; init; }
     public string? ScreenshotDirectory { get; init; }
     public long? ScreenshotMs { get; init; }
+    public IReadOnlyList<long> CaptureTimesMs { get; init; } = [];
     public int ExitAfterPages { get; init; }
     public Action<GameFrame>? FrameDriver { get; init; }
 }
@@ -63,6 +65,7 @@ public static class GameApplication
                   [--soundfont file.sf2] [--no-audio] [--width N] [--height N] [--save-dir DIR]
                   [--hidden] [--virtual-time] [--frames N] [--exit-ms N] [--auto-click] [--click-ms N]
                   [--capture-dir DIR] [--screenshot-ms N] [--exit-after-pages N]
+                  [--capture-times N,N,...] [--auto-click-after-ms N]
                 Captures: title.png at first menu, page-NNN.png at completed visible pages, time-N.png.
                 --virtual-time consumes decoded audio offline. Default timeout: 60000 ms; 0 disables it.
                 --demo uses the media demonstration options (--demo --help).
@@ -85,8 +88,10 @@ public static class GameApplication
                     "--virtual-time" => options with { VirtualTime = true }, "--auto-click" => options with { AutoClick = true },
                     "--frames" => options with { Frames = Number() }, "--exit-ms" => options with { ExitMs = Number() },
                     "--frame-ms" => options with { FrameMs = Number() }, "--click-ms" => options with { ClickMs = Number() },
+                    "--auto-click-after-ms" => options with { AutoClickAfterMs = Number() },
                     "--width" => options with { Width = Number() }, "--height" => options with { Height = Number() },
                     "--capture-dir" => options with { ScreenshotDirectory = Value() }, "--screenshot-ms" => options with { ScreenshotMs = Number() },
+                    "--capture-times" => options with { CaptureTimesMs = Value().Split(',').Select(s => long.Parse(s, CultureInfo.InvariantCulture)).ToArray() },
                     "--exit-after-pages" => options with { ExitAfterPages = Number() },
                     _ => throw new ArgumentException($"Unknown option: {args[i]}")
                 };
@@ -140,7 +145,8 @@ public static class GameApplication
             if (pageScene.Items.OfType<TextItem>().Any(t => ReferenceEquals(t.Layout, text.Layout(owner)) && t.Layout.RevealCount > 0)) pages.Enqueue((entry, pageScene));
         };
         var captures = new List<GameCapture>();
-        var clock = Stopwatch.StartNew(); long nextClick = 0; bool titleTaken = false, timedTaken = false; int pageCount = 0;
+        var clock = Stopwatch.StartNew(); long nextClick = options.AutoClickAfterMs; bool titleTaken = false, timedTaken = false; int pageCount = 0;
+        var captureTimes = new Queue<long>(options.CaptureTimesMs.Order());
         FlipState? lastFlip = null;
         Raylib.SetTargetFPS(options.VirtualTime ? 0 : 60);
         renderer.Render(TimeSpan.Zero);
@@ -173,6 +179,8 @@ public static class GameApplication
             {
                 pageCount++; Save("page", $"page-{pageCount:D3}.png", page.Entry.Detail, page.Scene);
             }
+            while (captureTimes.TryPeek(out var captureTime) && now >= captureTime)
+            { captureTimes.Dequeue(); Save("timeline", $"timeline-{captureTime:D6}.png", ""); }
             if (!timedTaken && options.ScreenshotMs is { } when && now >= when)
             { Save("time", $"time-{when}.png", ""); timedTaken = true; if (options.ExitAfterPages == 0) break; }
             if (scripted.CaptureName is { } captureName) Save("script", Path.GetFileName(captureName) + ".png", "");

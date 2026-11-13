@@ -22,7 +22,6 @@ public sealed class ControlState
     public ControlAnimation Animation { get; } = new();
     public GaugeState Gauge { get; } = new();
     public EditState Edit { get; } = new();
-    public LpmDocument? PreviewMenu { get; internal set; }
 }
 
 public sealed class ControlAnimation

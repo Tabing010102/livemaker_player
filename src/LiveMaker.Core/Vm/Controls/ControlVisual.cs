@@ -29,9 +29,7 @@ public static class ControlVisual
     public static string Relative(string owner, string resource)
     {
         if (resource.Length == 0) return "";
-        if (resource.StartsWith("mem:", StringComparison.OrdinalIgnoreCase) || resource.StartsWith("save:", StringComparison.OrdinalIgnoreCase)) return resource;
-        var slash = owner.Replace('/', '\\').LastIndexOf('\\');
-        return GamePath.Normalize((slash < 0 ? "" : owner[..(slash + 1)]) + resource);
+        return SceneCinema.ResolveResource(owner, resource);
     }
     private static string First(params string[] sources) => sources.FirstOrDefault(s => s.Length > 0) ?? "";
 }

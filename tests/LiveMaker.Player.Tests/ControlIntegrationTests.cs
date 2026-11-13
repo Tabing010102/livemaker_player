@@ -133,7 +133,9 @@ public sealed class ControlIntegrationTests
         driver.Click("セーブ処理"); driver.Await("セーブメニュー"); driver.Wait(320); driver.Capture("dialogue-save");
         driver.RightClick("セーブメニュー"); driver.Await("メニュー"); driver.Wait(320); driver.Capture("dialogue-save-return");
         driver.Click("メニュー"); driver.Await("サウンド設定"); driver.Wait(320); driver.Capture("dialogue-system");
-        driver.Click("- キャンセル -"); driver.Await("ログ"); driver.Click("ログ"); driver.Wait(5000); driver.Capture("dialogue-log"); driver.Finish();
+        driver.Click("- キャンセル -"); driver.Await("ログ"); driver.Wait(320); driver.Click("ログ");
+        driver.AwaitObject("履歴用メッセージボックス"); driver.Wait(320); driver.Capture("dialogue-log");
+        driver.RightClick("メニュー背景"); driver.Await("メニュー"); driver.Wait(320); driver.Capture("dialogue-log-return"); driver.Finish();
         var result = GameApplication.Execute(new(game)
         {
             Hidden = true, VirtualTime = true, NoAudio = true, ExitMs = 180000, FrameDriver = driver.Update,
@@ -160,12 +162,16 @@ public sealed class ControlIntegrationTests
                 if (point is { } release) { frame.Input.Apply(Mouse(release, up: true), frame.Now); return true; }
                 var hit = Find(frame, name);
                 if (hit is null || (frame.Vm.Flip?.Progress(frame.Now) ?? 1) < 1) return false;
-                point = Center(hit); frame.Input.Apply(Mouse(point.Value, down: true), frame.Now); return false;
+                point = Center(hit);
+                if (frame.Presenter.HitTest(point.Value, 1) is not { } actual || actual.Owner != hit.Owner || actual.MenuIndex != hit.MenuIndex) { point = null; return false; }
+                frame.Input.Apply(Mouse(point.Value, down: true), frame.Now); return false;
             }));
         }
         private static SceneHit? Find(GameFrame frame, string name) => frame.Presenter.Hits.LastOrDefault(h => frame.Vm.IsInputAvailable(h.Owner) &&
+            h.Owner.Get(PropertyType.PR_IGNOREMOUSE).AsInt() is not (1 or 2 or 3) &&
             (h.Owner.Name == name || h.MenuIndex >= 0 && h.Owner.MenuItems[h.MenuIndex].Name.StartsWith(name, StringComparison.Ordinal) && h.Owner.MenuItems[h.MenuIndex].Enabled));
         public void Await(string name) => steps.Enqueue(("await " + name, frame => Find(frame, name) is not null && (frame.Vm.Flip?.Progress(frame.Now) ?? 1) >= 1));
+        public void AwaitObject(string name) => steps.Enqueue(("await object " + name, frame => frame.Vm.Scene.Find(name) is { } item && frame.Vm.IsInputAvailable(item)));
         public void RightClick(string name)
         {
             Vector2? point = null;

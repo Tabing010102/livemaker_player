@@ -47,7 +47,7 @@ public sealed class PresentationTests
         Pixel(image, 80, 340, 0, 228, 48);
         Pixel(image, 150, 340, 120, 80, 65);
         Pixel(image, 220, 340, 255, 255, 255); Pixel(image, 260, 340, 40, 60, 80);
-        string png = Path.Combine(GameIntegrationTests.Scratch("presentation"), "hidden-presentation.png"); renderer.SavePng(png);
+        string png = Path.Combine(TestArtifacts.DirectoryFor("presentation"), "hidden-presentation.png"); renderer.SavePng(png);
         Assert.Equal(image.Pixels, StandardImageCodec.Decode(File.ReadAllBytes(png)).Pixels);
 
         var blue = new PresentationList([]) { Background = new(0, 0, 200) };
@@ -78,7 +78,7 @@ public sealed class PresentationTests
         var textImage = renderer.Capture();
         Assert.True(textImage.Pixels.Where((_, i) => i % 4 != 3).Count(v => v != 0) > 1000);
         Assert.All(textImage.Pixels.Where((_, i) => i % 4 == 3), a => Assert.Equal(255, a));
-        renderer.SavePng(Path.Combine(GameIntegrationTests.Scratch("presentation"), "hidden-text.png"));
+        renderer.SavePng(Path.Combine(TestArtifacts.DirectoryFor("presentation"), "hidden-text.png"));
 
         if (OperatingSystem.IsWindows())
         {

@@ -99,7 +99,7 @@ vm.Update(16);
 只缓存元数据；合成器负责自己的像素缓存。字符串属性/样式保存下来不表示 Core 已完成渲染。
 
 Cabinet 按手册移动裏画面的指定/排除对象，加载回裏，空柜删除；柜内不更新、无 idle，声音暂停，
-恢复时补偿虚拟计时。仅为运行时容器，不含 GameSave/LoadCabinet 的磁盘持久化。
+恢复时补偿虚拟计时。P4-SAVEINT 已补磁盘持久化；Cinema / Motion 续行由 P4-CMINT 扩展，见 `save.md` 和 `cinema.md`。
 
 | 接口 | 无头实现 | 集成注意 |
 | --- | --- | --- |
@@ -110,7 +110,7 @@ Cabinet 按手册移动裏画面的指定/排除对象，加载回裏，空柜�
 
 MediaPlay 回到起点；MovieStop 的零延迟删除立即生效，延迟删除保持虚拟等待；真实淡出仍记
 `unimpl:audio fade-out`。MIDI 使用文件遍历中首次 CC111，原版多点选择仍未确认。
-LCM/LMT 只读尺寸并记 `unimpl:media timeline`，PropMotion 和其它未实现指令记账后跳过。
+LCM/LMT 已经接入虚拟时钟、属性、完成事件和声音，详见 [`cinema.md`](cinema.md) §6；PropMotion 和其它未实现指令仍记账后跳过。
 声音属性单位与手册存在冲突，见 COMP-VM-09；不要仅因 Media 使用 TimeSpan 就把脚本值乘 10000。
 
 ## trace
