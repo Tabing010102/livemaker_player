@@ -388,6 +388,8 @@ uv run --with pylivemaker tool/prepare_test_resources.py
 - mes-control 暴露的 PR_COUNT、确认图 LMT 完成和 ONIDLE 返回饥饿属于标题接通的必要修复；其余预览菜单动画交给后续组件任务。
 - 新增可多时间点截图及延后自动点击参数。测试产物改到工作区 tmp/p4-cmint（或 LM_TEST_OUTPUT），合成/真实资源均有隐藏窗口回归。
 - 粒子、火焰、拖影、非基础转场仅保留数据并报告；不把本次截图当作这些效果已完整实现的证据。
+- 合并 `main b738b38` 后扩展 SavedObject：Cinema / Motion 的精确时钟、锚点、完成/循环状态与预览确认图进度进入现有播放器补充条目。
+  资源和音频句柄重建，完成事件不重放；非 Timer 的无效 TimerRemaining 固定为0，保证 Cabinet 保存/恢复的续行指纹稳定。
 
 ## D-P4-SAVEINT-01：原生条目与播放器续行补充（2026-11-14，待完整互通验收）
 

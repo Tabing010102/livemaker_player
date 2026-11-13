@@ -171,6 +171,16 @@ mes-control 的标题链还依赖预览菜单：PR_COUNT 必须返回项目数�
 修正事件 Exit 的调度让出条件，防止每帧 ONIDLE 返回后反复抢占而使已满足条件的根 Wait 永远得不到执行。
 默认 trace 现可从项目入口选“はじめから”，无需直接跳到第一场景。
 
+### 存读档与 main 合并
+
+已合并 `main b738b38`（P4-SAVEINT）。BACKSURFACE/FRONTSURFACE 以 SceneGraph 常量为唯一运行时来源，
+保留 `"\x02"` 作为旧播放器后台别名；原生 `"\x01"` 始终归裏。合并保留 Cabinet 的输入/计时冻结及空柜回收。
+`LmVm.CinemaSave.cs` 接入源生成的存档扩展，保存亚帧时钟、当前帧、完成/循环标志、锚点和音轨游标；
+预览确认图也保存选择、进度与完成状态。读档不重新派发完成事件或已跨越的声音事件，活动声音从当前偏移恢复。
+原生 Cinema 的已确认 Index 字段同时写入当前帧；其它精确状态使用播放器扩展，原版互通边界沿用 `save.md`。
+四组新 VM 续行测试比较保存前后和后续更新指纹，覆盖中途、终态、循环及 Cabinet 冻结。
+修正续行指纹的非 Timer 对象 TimerRemaining：该无意义字段固定为0，避免 Cabinet 自身在恢复前后产生时钟差异。
+
 ### 证据与复现
 
 证据全部写入工作区 `tmp/p4-cmint/`（测试支持 `LM_TEST_OUTPUT` 指定输出根），不随 worktree 删除：
@@ -192,3 +202,18 @@ dotnet run --project src/LiveMaker.Player -- '<workspace>/tmp/official/mes-contr
   --capture-times 1000,2500,5000,10000,18000 --exit-after-pages 1 --exit-ms 40000 `
   --capture-dir '<workspace>/tmp/p4-cmint/mes-control'
 ```
+
+### 合并后的验收结果
+
+合并基线为 `main b738b38`。日志在同一证据根：
+
+| 命令 / 条件 | 结果 |
+| --- | --- |
+| `dotnet build` | 0 警告、0 错误（`build.log`） |
+| 三个资源变量 + `LM_GPU_TESTS=1` + `LM_SOUNDFONT=.../GeneralUser-GS-1.471.sf2`，`dotnet test --no-build` | **328 通过、0 跳过、0 失败**（`test-all.log`） |
+| 上述五个变量全部移除，`dotnet test --no-build` | **282 通过、46 跳过、0 失败**（`test-no-resources.log`） |
+| mes-control 默认 trace（只指定 `--show-text` / 独立 `--save-dir`） | 20,000 指令、23 页、0 异常、0 预算疑似循环；9,696 ms 到首句（`mes-trace.log`） |
+| 隐藏 Player 的延后点击验收 | 标题自然播放、选择“はじめから”、28,096 ms 到首句；窗口自动退出 |
+| `git diff --check` | 通过 |
+
+默认 trace 仍报告既有 FormatHist、无头音频淡出和全局 wipe4；不再报告 LCM/LMT timeline 缺口。
