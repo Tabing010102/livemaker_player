@@ -1,0 +1,157 @@
+using System.Text;
+using LiveMaker.Core.Archive;
+using LiveMaker.Core.Expressions;
+using LiveMaker.Core.Formats.Lns;
+using LiveMaker.Core.Formats.Lpr;
+using LiveMaker.Core.Formats.Lsb;
+using LiveMaker.Core.Formats.Lsc;
+using LiveMaker.Core.Text;
+using LiveMaker.Core.Vm;
+
+namespace LiveMaker.Tests.Lsc;
+
+public sealed class LscReaderTests
+{
+    internal static byte[] Xml(string commands) => Encoding.UTF8.GetBytes("<?xml version=\"1.0\" encoding=\"utf-8\"?><Page><Version>200</Version><Command>" + commands + "</Command></Page>");
+
+    [Fact]
+    public void XmlDeclarationConstantsAliasesAndSeparatedArraysAreCompiled()
+    {
+        var project = LprProject.Read(Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes("[Const]\nName0=色\nValue0=$123456\n")).ToArray());
+        var script = LscReader.Read(Xml("""
+            <Item Command="ImgNew"><Name>"中文"</Name><PR_COLOR>色</PR_COLOR><PR_PARAM1>7</PR_PARAM1><PR_PADDINGRIGHT>3</PR_PADDINGRIGHT></Item>
+            <Item Command="Call"><Page>other.lsc:entry</Page><Params>"first"&#2;2 + 3</Params><Calc>TRUE</Calc></Item>
+            """), new LmEncoding(932), project);
+        var evaluator = new ExpressionRuntime().Evaluator;
+        Assert.Equal("中文", evaluator.Evaluate(script.Commands[0].Components[0].Expression).AsString());
+        Assert.Equal(0x123456, evaluator.Evaluate(script.Commands[0].Components.Single(p => p.Property == PropertyType.PR_COLOR).Expression).AsInt());
+        Assert.Contains(script.Commands[0].Components, p => p.Property == PropertyType.PR_PADDING_RIGHT);
+        var args = script.Commands[1].Get<List<LiveParser>>("Params");
+        Assert.Equal(2, args.Count); Assert.Equal(5, evaluator.Evaluate(args[1]).AsInt());
+        Assert.Equal(script.Write(), LsbScript.Read(script.Write(), LmEncoding.Cp932).Write());
+    }
+
+    [Fact]
+    public void StructuredLoopsPatchBreakAndContinueAndPreserveSourceOrdinals()
+    {
+        var script = LscReader.Read(Xml("""
+            <Item Command="VarNew" NotUpdate="1"><Name>i</Name><Type>1</Type></Item>
+            <Item Command="VarNew" NotUpdate="1"><Name>sum</Name><Type>1</Type></Item>
+            <Item Command="While" NotUpdate="1"><Init>i = 0</Init><Calc>i &lt; 5</Calc><Loop>i = i + 1</Loop></Item>
+            <Item Command="Continue" Indent="1" NotUpdate="1"><Calc>i == 1</Calc></Item>
+            <Item Command="Calc" Indent="1" NotUpdate="1"><Calc>sum = sum + i</Calc></Item>
+            <Item Command="Break" Indent="1" NotUpdate="1"><Calc>i == 3</Calc></Item>
+            <Item Command="Exit" NotUpdate="1"><Calc>TRUE</Calc></Item>
+            """));
+        var memory = new MemoryScriptSource(); memory.Add("main.lsc", script); var vm = new LmVm(memory); vm.Start("main.lsc");
+        for (var now = 0; now < 20 && vm.State != VmState.Completed; now++) vm.Update(now);
+        Assert.Empty(vm.Diagnostics.Errors); Assert.Equal(VmState.Completed, vm.State);
+        Assert.Equal(5, vm.Expressions.Evaluator.Evaluate("sum").AsInt());
+        Assert.Equal(2U, script.Commands.Single(c => c.Type == CommandType.While).LineNumber);
+        var tail = script.Commands.Single(c => c.Type == CommandType.WhileLoop);
+        Assert.Equal((uint)tail.Index, script.Commands.Single(c => c.Type == CommandType.Continue).Get<uint>("Start"));
+    }
+
+    [Fact]
+    public void TextSourceUsesMaximumCommandIdAndXorBeforeCp932Decoding()
+    {
+        var lines = new[] { "LiveMakerB101", "1", "0", "0", "", "Calc\t0\t0\t1\t0\tx = \"ソ\\\\path\"" };
+        lines[^1] = Convert.ToHexString(LmEncoding.Cp932.GetBytes(lines[^1]).Select(b => (byte)(b ^ 0x77)).ToArray());
+        var script = LscReader.Read(LmEncoding.Cp932.GetBytes(string.Join("\r\n", lines)));
+        var runtime = new ExpressionRuntime(); runtime.Variables.Declare("x", OperandType.String, VariableScope.Global, () => "");
+        Assert.Equal("ソ\\path", runtime.Evaluator.Evaluate(Assert.Single(script.Commands).Get<LiveParser>("Calc")).AsString());
+    }
+
+    [Fact]
+    public void RichTextExpandsProjectMacrosAndPreservesEventsStylesAndEscapes()
+    {
+        var word = LnsCompiler.Compile("{E \"A B\" C}<B>字<RUBY VALUE=じ>中</RUBY></B><WAIT VALUE=0>文<CLEAR>\\<\\{<EVENT VALUE=\"\" END>",
+            new Dictionary<string, string> { ["E"] = "<EVENT VALUE=\"TEST\\n%1\\n%2\\n%10\" END>" });
+        var events = word.Glyphs.OfType<EventGlyph>().ToArray();
+        Assert.True(events[0].EndBatch); Assert.Equal(new[] { "TEST", "A B", "C" }, events[0].Parameters);
+        Assert.True(events[1].IsBatchBoundaryOnly);
+        Assert.Contains(word.Glyphs, g => g is ReturnGlyph { Kind: TextBreak.Page });
+        Assert.Equal("字中文<{", string.Concat(word.Glyphs.OfType<CharacterGlyph>().Select(c => c.Character.Text)));
+        Assert.Contains(word.Decorators, d => d.Ruby.Text == "じ");
+        Assert.Equal(0U, word.Glyphs.OfType<CharacterGlyph>().Single(c => c.Character.Text == "文").TextSpeed);
+        Assert.Equal(word.Write(), TpWord.Read(word.Write(), Encoding.UTF8, true).Write());
+        Assert.Throws<InvalidDataException>(() => LnsCompiler.Compile("{A}", new Dictionary<string, string> { ["A"] = "{A}" }));
+        Assert.Throws<InvalidDataException>(() => LnsCompiler.Compile("{MISSING}"));
+    }
+
+    [Fact]
+    public void ProjectSettingsUseActiveDefinitionsAndDetectConstantCycles()
+    {
+        var project = LprProject.Read(Encoding.UTF8.GetBytes("""
+            [Setting]
+            ScrSizeX=640
+            ScrSizeY=480
+            StartPage=main.lsc
+            [Const]
+            Name0=X
+            Value0=2 + 3
+            [ConstChange]
+            Name0=X
+            Value0=99
+            [StatusVar]
+            Name0=Status
+            Type0=1
+            Value0=X * 2
+            """), new LmEncoding(65001));
+        Assert.Equal(new Operand.Integer(10), Assert.Single(project.ToProject().SystemSettings).Value);
+        Assert.Throws<InvalidDataException>(() => new LscExpressionCompiler(new Dictionary<string, string> { ["X"] = "Y", ["Y"] = "X" }).Compile("X"));
+    }
+
+    [Fact]
+    public void NativeConcatenationBindsBelowArithmetic()
+    {
+        var evaluator = new ExpressionRuntime().Evaluator;
+        Assert.Equal("name2", evaluator.Evaluate("\"name\" ++ 5 - 3").AsString());
+        Assert.Equal("name8", evaluator.Evaluate("\"name\" ++ 2 + 3 * 2").AsString());
+    }
+
+    [Fact]
+    public void NativeFontMarkupUsesConfirmedDecoratorSlots()
+    {
+        var word = LnsCompiler.Compile("<FONT COLOR=#123456 BCOLOR=#654321 SCOLOR=#010203 SIZE=28 NAME='Test Font' BORDER=2 SHADOW=3><B>字</B></FONT>");
+        var style = Assert.Single(word.Decorators);
+        Assert.Equal(0x563412U, style.Unknown2); Assert.Equal(0x214365U, style.Unknown3);
+        Assert.Equal(28U, style.Unknown4); Assert.Equal(1, style.Unknown5); Assert.Equal(0, style.Unknown6);
+        Assert.Equal(2U, style.Unknown7); Assert.Equal("Test Font", style.Unknown8.Text);
+        Assert.Equal(3U, style.Unknown10); Assert.Equal(0x030201U, style.Unknown11);
+        Assert.Throws<InvalidDataException>(() => LnsCompiler.Compile("<NOBR>unsupported</NOBR>"));
+    }
+
+    [Fact]
+    public void MutedEditorDirectivesStillSelectNonemptyProjectConstants()
+    {
+        var project = LprProject.Read(Encoding.UTF8.GetBytes("[Const]\nName0=EMPTY\nValue0=\nName1=PAGE\nValue1=\"sub.lsc:entry\""), new LmEncoding(65001));
+        var script = LscReader.Read(Xml("""
+            <Item Command="IFDEF" Mute="1"><Const>EMPTY</Const></Item>
+            <Item Command="Terminate"/>
+            <Item Command="ENDIF" Mute="1"/>
+            <Item Command="IFDEF" Mute="1"><Const>PAGE</Const></Item>
+            <Item Command="Call"><Page>PAGE</Page></Item>
+            <Item Command="ENDIF" Mute="1"/>
+            """), project: project);
+        Assert.Equal("sub.lsc:entry", Assert.Single(script.Commands).Get<LabelReference>("Page").Page.Text);
+    }
+
+    [Fact]
+    public void VfsSourceFallbackKeepsBinaryPriorityAndRunsLprProject()
+    {
+        var directory = Path.Combine(AppContext.BaseDirectory, "lsc-test-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(directory);
+        try
+        {
+            File.WriteAllBytes(Path.Combine(directory, "main.lsc"), Xml("<Item Command=\"Terminate\"/>"));
+            File.WriteAllText(Path.Combine(directory, "live.lpr"), "[Setting]\nScrSizeX=320\nScrSizeY=240\nStartPage=main.lsc");
+            using var files = GameFileSystem.Open(directory);
+            Assert.EndsWith(".lsc", files.Resolve("MAIN.LSB")!.Path, StringComparison.OrdinalIgnoreCase);
+            var vm = LmVm.FromGame(files); vm.Update(0); Assert.Equal(VmState.Terminated, vm.State); Assert.Equal(320, vm.Width);
+            File.WriteAllBytes(Path.Combine(directory, "main.lsb"), LscReader.Read(Xml("<Item Command=\"Exit\"/>")).Write());
+            Assert.EndsWith(".lsb", files.Resolve("main.lsc")!.Path, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(CommandType.Exit, Assert.Single(new VfsScriptSource(files, new()).Load("main.lsc").Commands).Type);
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+}
