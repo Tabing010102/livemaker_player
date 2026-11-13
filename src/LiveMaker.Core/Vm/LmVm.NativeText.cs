@@ -24,6 +24,7 @@ public sealed partial class LmVm
     ];
     private static void ReadNativeMessage(SceneObject owner, SaveRecord record)
     {
+        owner.Set(PropertyType.PR_INDEX, record.Get<int>("PageIndex"));
         foreach (var (field, property) in NativeMessageProperties) owner.Set(property, Value(record[field]));
         foreach (var (field, property) in NativeWordProperties) owner.Set(property, Value(record.Record("TextPlayback")[field]));
     }
@@ -55,8 +56,16 @@ public sealed partial class LmVm
         var mapper = Mapper;
         foreach (var (field, property) in NativeMessageProperties) mapper.Set(record, field, owner.Get(property));
         foreach (var (field, property) in NativeWordProperties) mapper.Set(record.Record("TextPlayback"), field, owner.Get(property));
+        var data = record.Record("MessageData"); data["Pages"].Value = new List<SaveRecord>();
+        foreach (var name in new[] { "CommandIndices", "PageIndices", "Timestamps" })
+            data.Fields[data.Fields.FindIndex(f => f.Name == name)] = new(name, SaveStorage.FixedBytes, Array.Empty<byte>(), 0);
         if (owner.TextPlayback is not { DisplayOnly: false, Finished: false } text)
-        { record["GlyphStateBytes"].Value = Array.Empty<byte>(); return; }
+        {
+            record["GlyphStateBytes"].Value = Array.Empty<byte>();
+            mapper.Set(record, "PageIndex", -1); mapper.Set(record, "Native_104", ""); mapper.Set(record, "Native_100", 0);
+            data.Record("Format")["Entries"].Value = new List<SaveRecord>(); mapper.Set(data.Record("Format"), "CurrentIndex", 0);
+            return;
+        }
         mapper.Set(record, "PageIndex", text.PageIndex);
         mapper.Set(record, "Native_104", text.Origin.Script); mapper.Set(record, "Native_100", text.Origin.Instruction);
         mapper.Set(record, "Native_0FC", text.RecordHistory); mapper.Set(record, "Native_120", true);

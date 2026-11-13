@@ -1,4 +1,5 @@
 using LiveMaker.Core.Archive;
+using LiveMaker.Core.Expressions;
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Formats.SaveDat;
 using LiveMaker.Core.Text;
@@ -25,9 +26,9 @@ public sealed class TextHistoryTests
         using var vm = new LmVm(scripts); var owner = vm.Scene.Create("message", SceneObjectKind.Message);
         vm.SetProperty(owner.Name, PropertyType.PR_WIDTH, 24); vm.SetProperty(owner.Name, PropertyType.PR_HEIGHT, 24);
         vm.Start("main.lsb"); vm.Update(0); Assert.Equal(5, owner.TextPlayback!.PageCount);
-        vm.Update(1); Assert.Empty(vm.ReadMarks); vm.Update(10);
+        vm.Update(1); Assert.Empty(vm.ReadMarks); vm.Update(20);
         Assert.Single(vm.ReadMarks); Assert.Equal("AB", owner.TextPlayback.VisibleText);
-        vm.AdvanceText(owner); vm.Update(11); Assert.Equal(1, owner.TextPlayback.PageIndex); Assert.Equal("C", owner.TextPlayback.VisibleText);
+        vm.AdvanceText(owner); vm.Update(21); Assert.Equal(1, owner.TextPlayback.PageIndex); Assert.Equal("C", owner.TextPlayback.VisibleText);
         for (var i = 0; i < 4; i++) { vm.Update(100 + i * 100); vm.AdvanceText(owner); }
         vm.Update(500); Assert.Equal(VmState.Completed, vm.State); Assert.Equal(5, vm.ReadMarks.Count);
     }
@@ -49,6 +50,65 @@ public sealed class TextHistoryTests
         Assert.Equal(-1, vm.GetProperty(view.Name, PropertyType.PR_INDEX).AsInt());
         var fingerprint = vm.GetSaveFingerprint(); vm.SaveGame(0, "history"); vm.LoadGame(0);
         Assert.Equal(fingerprint, vm.GetSaveFingerprint()); Assert.Equal(48, vm.GetHistoryCount("named"));
+    }
+    [Fact]
+    public void HeadlessAutomaticPagesNeverSplitUnicodeSurrogatePairs()
+    {
+        var word = new TpWord(); foreach (var c in "A😀B") word.Glyphs.Add(new CharacterGlyph(Str(c.ToString())));
+        var scripts = new MemoryScriptSource(); scripts.Add("main.lsb", Script(ExecutionTests.Text(word, true)));
+        using var vm = new LmVm(scripts, new() { InstantText = true }); var owner = vm.Scene.Create("message", SceneObjectKind.Message);
+        owner.Set(PropertyType.PR_WIDTH, 24); owner.Set(PropertyType.PR_HEIGHT, 24);
+        vm.Start("main.lsb"); vm.Update(0); vm.Update(1); Assert.Equal("A", owner.TextPlayback!.VisibleText);
+        vm.AdvanceText(owner); vm.Update(2); Assert.Equal("😀", owner.TextPlayback.VisibleText);
+        vm.AdvanceText(owner); vm.Update(3); Assert.Equal("B", owner.TextPlayback.VisibleText);
+        Assert.Equal(3, vm.HistoryCount); Assert.Empty(vm.Diagnostics.Errors);
+    }
+    [Fact]
+    public void NegativeWaitIgnoresZeroRateButMinusOneSkipsItAndFadeDelaysTheEndEvent()
+    {
+        var word = new TpWord(); word.Glyphs.Add(new CharacterGlyph(Str("A")) { TextSpeed = unchecked((uint)-100) }); word.Glyphs.Add(new CharacterGlyph(Str("B")));
+        var scripts = new MemoryScriptSource(); scripts.Add("main.lsb", Script(ExecutionTests.Text(word, true)));
+        using var vm = new LmVm(scripts); var owner = vm.Scene.Create("message", SceneObjectKind.Message);
+        vm.SetProperty(owner.Name, PropertyType.PR_TEXTDELAY, 0); vm.SetProperty(owner.Name, PropertyType.PR_DELAY, 50);
+        vm.Start("main.lsb"); vm.Update(0); vm.Update(1); vm.Update(49);
+        Assert.Equal("A", owner.TextPlayback!.VisibleText); Assert.True(owner.TextPlayback.Playing);
+        vm.Update(100); Assert.Equal("AB", owner.TextPlayback.VisibleText); Assert.Empty(vm.ReadMarks);
+        vm.Update(150); Assert.Single(vm.ReadMarks);
+        vm.SetProperty(owner.Name, PropertyType.PR_TEXTDELAY, -1); vm.SetProperty(owner.Name, PropertyType.PR_INDEX, 0);
+        vm.Update(151); Assert.Equal("AB", owner.TextPlayback.VisibleText); Assert.True(owner.TextPlayback.Playing);
+        vm.Update(200); Assert.False(owner.TextPlayback.Playing);
+    }
+    [Fact]
+    public void ScriptOwnedActivationAdvancesOnlyOnceAndReportsAlreadyReadOnRestart()
+    {
+        var word = new TpWord();
+        foreach (var c in "ABC") { word.Glyphs.Add(new CharacterGlyph(Str(c.ToString()))); word.Glyphs.Add(new ReturnGlyph(TextBreak.Page)); }
+        var scripts = new MemoryScriptSource(); scripts.Add("main.lsb", Script(ExecutionTests.Text(word, true)));
+        scripts.Add("start.lsb", Script(Calc("wasRead = @ParamStr[0]")));
+        var advance = Calc("SetProp(\"message\",44,GetProp(\"message\",44)+1)"); advance.Indent = 1;
+        scripts.Add("idle.lsb", Script(Command(CommandType.If, ("Calc", ExpressionParser.Parse("@LClick"))), advance));
+        using var vm = new LmVm(scripts); var owner = vm.Scene.Create("message", SceneObjectKind.Message);
+        vm.Expressions.Variables.Declare("wasRead", OperandType.String, VariableScope.Global, () => "");
+        vm.SetProperty(owner.Name, PropertyType.PR_ONPLAYSTART, "start.lsb"); vm.SetProperty(owner.Name, PropertyType.PR_ONIDLE, "idle.lsb");
+        vm.Start("main.lsb"); vm.Update(0); vm.Update(1); vm.Update(2);
+        Assert.Equal("0", vm.Expressions.Evaluator.Evaluate("wasRead").AsString());
+        vm.Input.LeftClick = true; vm.AdvanceText(owner); vm.Update(3); vm.Update(4);
+        Assert.Equal(1, owner.TextPlayback!.PageIndex);
+        vm.SetProperty(owner.Name, PropertyType.PR_INDEX, 0); vm.Update(5); vm.Update(6);
+        Assert.Equal("1", vm.Expressions.Evaluator.Evaluate("wasRead").AsString());
+    }
+    [Fact]
+    public void NativeMessageStateRestoresWithoutVmSupplement()
+    {
+        var word = new TpWord(); foreach (var c in "ABCD") word.Glyphs.Add(new CharacterGlyph(Str(c.ToString())) { TextSpeed = 100 });
+        var scripts = new MemoryScriptSource(); scripts.Add("main.lsb", Script(ExecutionTests.Text(word, true)));
+        using var vm = new LmVm(scripts); vm.Start("main.lsb"); vm.Update(0); vm.Update(100);
+        Assert.Equal("AB", vm.Scene.Find("message")!.TextPlayback!.VisibleText);
+        vm.SaveGame(0, "partial"); vm.Saves!.File.Entries.RemoveAll(e => e.Name == "LMPLAYER_VM_0");
+        using var fresh = new LmVm(scripts); fresh.AttachSaves(vm.Saves!); Assert.True(fresh.LoadGame(0));
+        Assert.Equal("AB", fresh.Scene.Find("message")!.TextPlayback!.VisibleText);
+        fresh.Update(100); Assert.Equal("ABCD", fresh.Scene.Find("message")!.TextPlayback!.VisibleText);
+        Assert.Empty(fresh.Diagnostics.Errors);
     }
     [Fact]
     public void OfficialGlyphStreamMatchesSourceNodes()
@@ -78,5 +138,44 @@ public sealed class TextHistoryTests
         var pages = NativeGlyphState.ReadCompleted(bytes, counts.Sum(), new LmEncoding().GameEncoding);
         Assert.Equal(bytes, NativeGlyphState.Write(pages, new LmEncoding().GameEncoding));
         Assert.True(pages[28].Reported);
+    }
+    [Theory]
+    [InlineData("auto")]
+    [InlineData("read-skip")]
+    [InlineData("control-all")]
+    public void SampleNovelSystemOwnsAutoAndSkipAndRetainsHistoryAfterSave(string mode)
+    {
+        using var files = GameFileSystem.Open(TestResources.SampleGameDirectory);
+        using var vm = LmVm.FromGame(files);
+        long now = 0;
+        SceneObject? message = null;
+        for (; now < 40000; now += 16)
+        {
+            if (now % 160 == 0) vm.AutoInput(); vm.Update(now);
+            message = vm.Scene.Objects.FirstOrDefault(o => o.TextPlayback is { Origin.Script: "00000001.lsb", AtPageBoundary: true } && !vm.Scene.InCabinet(o));
+            if (message is not null) break;
+        }
+        Assert.NotNull(message); Assert.Empty(vm.Diagnostics.Errors);
+        vm.Input.LeftDown = false; vm.Input.KeysDown.Clear();
+        long before = vm.PageCount;
+        switch (mode)
+        {
+            case "auto":
+                vm.Expressions.Evaluator.Evaluate("自動送り = TRUE"); vm.Expressions.Evaluator.Evaluate("自動送りフラグ = TRUE");
+                vm.Expressions.Evaluator.Evaluate("StatusAutoTextWait = 1"); break;
+            case "read-skip":
+                vm.Expressions.Evaluator.Evaluate("StatusSkipRead = TRUE"); vm.Expressions.Evaluator.Evaluate("既読スキップ使用済み = FALSE");
+                vm.SetProperty(message.Name, PropertyType.PR_INDEX, message.TextPlayback!.PageIndex); break;
+            default: vm.Input.KeysDown.Add(17); break;
+        }
+        long stop = now + 15000;
+        for (now += 16; now < stop && vm.PageCount < before + 2; now += 16) vm.Update(now);
+        Assert.Empty(vm.Diagnostics.Errors); Assert.True(vm.PageCount >= before + 2, $"Mode {mode} stalled at {vm.Location}.");
+        Assert.NotEmpty(vm.ReadMarks); Assert.True(vm.HistoryCount > 0);
+        Assert.DoesNotContain(vm.Diagnostics.Unimplemented, u => u.Name == "FormatHist");
+        var history = vm.History.ToArray(); var read = vm.ReadMarks.ToHashSet();
+        vm.SaveGame(0, mode); vm.LoadGame(0);
+        Assert.Equal(history.Select(h => (h.Group, h.Text, h.Height)), vm.History.Select(h => (h.Group, h.Text, h.Height)));
+        Assert.True(read.SetEquals(vm.ReadMarks));
     }
 }

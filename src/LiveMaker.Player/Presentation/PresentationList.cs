@@ -17,6 +17,7 @@ public sealed record SolidItem(RectF Destination, TextColor Color) : Presentatio
 public sealed record SpriteItem(RgbaImage Image, RectF Destination, RectF? Source = null) : PresentationItem;
 public sealed record TextItem(TextLayoutResult Layout, Vector2 Position, float RevealProgress = float.MaxValue) : PresentationItem
 {
+    public IReadOnlyList<float>? Opacities { get; init; }
     public string? HoverLink { get; init; }
     public string? PressedLink { get; init; }
     public TextColor? LinkColor { get; init; }

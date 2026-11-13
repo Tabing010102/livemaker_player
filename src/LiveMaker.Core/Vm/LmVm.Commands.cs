@@ -78,7 +78,7 @@ public sealed partial class LmVm
                 if (Evaluate(command, "Wait").AsBool()) frame.Wait = new(() => !playback.Finished, null, Evaluate(command, "StopEvent").AsBool(), CommandType.TextIns, textTarget);
                 return;
             case CommandType.TextClr:
-                Scene.Find(Evaluate(command, "Target").AsString())?.TextPlayback?.Finish(); return;
+                if (Scene.Find(Evaluate(command, "Target").AsString()) is { } clearing) ClearText(clearing); return;
             case CommandType.ClrHist: ClearHistory(); return;
             case CommandType.FormatHist: RegisterHistory(Evaluate(command, "Name").AsString(), Evaluate(command, "Target", LmValue.Empty).AsString()); return;
             case CommandType.CallHist:

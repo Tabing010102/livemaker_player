@@ -12,7 +12,7 @@ internal sealed record SavedValue(OperandType Type, double Number, string Text)
 }
 internal sealed record SavedWait(CommandType Kind, string Target, long? Remaining, bool StopEvents);
 internal sealed record SavedFrame(string ResultVariable, SavedValue Result, bool IsEvent, string? EventKey, Dictionary<uint, bool> Branches, SavedWait? Wait);
-internal sealed record SavedPlayedGlyph(int Index, string? Value) { public int LayoutIndex { get; init; } }
+internal sealed record SavedPlayedGlyph(int Index, string? Value) { public int LayoutIndex { get; init; } public double? RevealedAgo { get; init; } }
 internal sealed record SavedText(byte[] Text, ScriptLocation Origin, bool RecordHistory, int GlyphIndex, int PageIndex,
     bool Playing, bool Boundary, bool Finished, bool Reported, double Remaining, string Visible, string History, SavedPlayedGlyph[] Played)
 {
@@ -23,6 +23,8 @@ internal sealed record SavedText(byte[] Text, ScriptLocation Origin, bool Record
     public int ScrollY { get; init; }
     public int ViewHeight { get; init; }
     public string PendingNativeEvents { get; init; } = "";
+    public double FadeRemaining { get; init; }
+    public bool NegativeWait { get; init; }
 }
 internal sealed record SavedMenuItem(string Name, int Group, bool Enabled, bool Visible, bool Selected, bool Checked);
 internal sealed record SavedObject(string Name, string Parent, long Order, ScriptLocation? Origin,

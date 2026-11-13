@@ -88,8 +88,10 @@ public sealed class HeadlessTextMeasurer : ITextMeasurer
             float size = d >= 0 && d < request.Text.Decorators.Count && request.Text.Decorators[d].Unknown4 is > 0 and < 4096
                 ? request.Text.Decorators[d].Unknown4 : font;
             var advance = text.EnumerateRunes().Sum(r => r.IsAscii ? size / 2 : size);
+            if (text.Length == 1 && (char.IsHighSurrogate(text[0]) || char.GetUnicodeCategory(text[0]) is System.Globalization.UnicodeCategory.NonSpacingMark or System.Globalization.UnicodeCategory.EnclosingMark)) advance = 0;
             bool newline = glyph is ReturnGlyph { Kind: TextBreak.Line } || text is "\n" or "\r\n";
-            if (x > 0 && x + advance > width) { y += lineHeight + spacing; x = 0; lineHeight = font; lineStart = i; }
+            if (x > 0 && x + advance > width)
+            { y += lineHeight + spacing; x = 0; lineHeight = font; lineStart = text.Length == 1 && char.IsLowSurrogate(text[0]) ? i - 1 : i; }
             lineHeight = Math.Max(lineHeight, size);
             if (y > 0 && y + lineHeight > height) { result.Add(lineStart); y = 0; }
             if (newline) { y += lineHeight + spacing; x = 0; lineHeight = font; lineStart = i + 1; }

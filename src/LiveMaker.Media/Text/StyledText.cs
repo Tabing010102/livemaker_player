@@ -34,6 +34,7 @@ public readonly record struct TextMargins(float Left = 0, float Top = 0, float R
 public abstract record TextFragment
 {
     public int SourceIndex { get; init; } = -1;
+    public int EndSourceIndex { get; init; } = -1;
     public int ConditionId { get; init; } = -1;
     public string? Link { get; init; }
     public TimeSpan CharacterDelay { get; init; }
@@ -88,8 +89,22 @@ public sealed class TextLayoutResult(IReadOnlyList<PositionedTextElement> elemen
     public float OutputScale { get; } = outputScale;
     public Vector2 Size { get; } = size;
     public int RevealCount => Carets.Count - 1;
-    public int VisibleCount(int tokenCursor) => Elements.Where(e => !e.IsRuby && e.Fragment.SourceIndex < tokenCursor)
+    public int VisibleCount(int tokenCursor) => Elements.Where(e => !e.IsRuby && Math.Max(e.Fragment.SourceIndex, e.Fragment.EndSourceIndex) < tokenCursor)
         .Select(e => e.RevealIndex + 1).DefaultIfEmpty(0).Max();
+    public TextLayoutResult SliceTokens(int start, int end)
+    {
+        var body = Elements.Where(e => !e.IsRuby && e.Fragment.SourceIndex >= start && e.Fragment.SourceIndex < end).ToArray();
+        if (body.Length == 0) return new([], [], [Vector2.Zero], OutputScale, new(Size.X, 0));
+        int first = body[0].RevealIndex, last = body[^1].RevealIndex + 1;
+        var lines = Lines.Where(l => l.StartIndex < last && l.EndIndex > first).ToArray();
+        float top = lines[0].Y;
+        var elements = Elements.Where(e => e.RevealIndex >= first && e.RevealIndex < last)
+            .Select(e => e with { Position = e.Position - new Vector2(0, top), RevealIndex = e.RevealIndex - first }).ToArray();
+        var carets = Carets.Skip(first).Take(last - first + 1).Select(p => p - new Vector2(0, top)).ToArray();
+        carets[^1] = body[^1].Position + new Vector2(body[^1].Size.X, -top);
+        return new(elements, lines.Select(l => l with { Y = l.Y - top, StartIndex = Math.Max(0, l.StartIndex - first), EndIndex = Math.Min(last, l.EndIndex) - first }).ToArray(),
+            carets, OutputScale, new(Size.X, lines[^1].Y + lines[^1].Height - top));
+    }
     public Vector2 GetCursor(int visibleElements) => Carets[Math.Clamp(visibleElements, 0, RevealCount)];
     public string? HitTestLink(Vector2 point, int visibleElements = int.MaxValue) => Elements.LastOrDefault(e =>
         !e.IsRuby && e.RevealIndex < visibleElements && point.X >= e.Position.X && point.Y >= e.Position.Y &&

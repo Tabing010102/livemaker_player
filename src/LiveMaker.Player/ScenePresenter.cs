@@ -101,7 +101,8 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                         Add(new TextItem(layout, textPosition)
                         {
                             RevealProgress = obj.TextPlayback is { } playback ? layout.VisibleCount(playback.GlyphIndex) : float.PositiveInfinity,
-                            Clip = textClip, HoverLink = hover ? Hover?.Text?.HitTestLink(lastMouse - Hover.TextOrigin) : null,
+                            Opacities = obj.TextPlayback is { } fading ? layout.Elements.Where(e => !e.IsRuby).Select(e => fading.Opacity(Math.Max(e.Fragment.SourceIndex, e.Fragment.EndSourceIndex), vm.Now, N(PropertyType.PR_DELAY))).ToArray() : null,
+                            Clip = textClip, HoverLink = hover ? Hover?.Text?.HitTestLink(lastMouse - Hover.TextOrigin, obj.TextPlayback is { } visible ? layout.VisibleCount(visible.GlyphIndex) : int.MaxValue) : null,
                             LinkColor = VmTextMeasurer.Color(N(PropertyType.PR_FONTLINKCOLOR)), HoverLinkColor = VmTextMeasurer.Color(N(PropertyType.PR_FONTHOVERCOLOR))
                         });
                         Hit(bounds with { Height = height > 0 ? height : Math.Max(1, layout.Size.Y) }, layout: layout, textOrigin: textPosition);

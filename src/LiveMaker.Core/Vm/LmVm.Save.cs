@@ -256,6 +256,8 @@ public sealed partial class LmVm
         frames.AddRange(restored); Expressions.Variables.Depth = StackDepth;
         Width = r.Record("Scene").Get<int>("Width"); Height = r.Record("Scene").Get<int>("Height");
         RestoreScene(r.Record("Scene"), extra, texts);
+        if (Scene.Objects.LastOrDefault(o => o.TextPlayback is { DisplayOnly: false, Playing: true }) is { TextPlayback: { } activeText } activeMessage)
+        { currentRead = new(activeText.Origin.Script, activeText.Origin.Instruction, activeText.PageIndex); readMessageBox = activeMessage.Name; }
         RestoreHistory(r.Records("Histories"), extra is null);
         if (extra is not null) { historyEntries.Clear(); historyEntries.AddRange(extra.History); }
         systemValues["@HistoryMaxCount"] = r.Get<int>("HistoryMaxCount");

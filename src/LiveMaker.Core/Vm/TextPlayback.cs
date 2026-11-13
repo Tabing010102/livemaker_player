@@ -22,6 +22,9 @@ public sealed class TextPlayback
     private bool pageReported;
     private bool revealPage;
     private string pendingNativeEvents = "";
+    private readonly Dictionary<int, double> revealedAt = [];
+    private double fadeUntil;
+    private bool negativeWait;
     internal TextPlayback(TpWord text, ScriptLocation origin, bool history, long now)
     { Text = text; Origin = origin; RecordHistory = history; NextGlyphAt = now; }
     public TpWord Text { get; }
@@ -33,6 +36,18 @@ public sealed class TextPlayback
     public IReadOnlyList<TextPage> Pages => pages;
     public IReadOnlyList<PlayedGlyph> PreparedGlyphs => prepared;
     public IEnumerable<PlayedGlyph> PageGlyphs => pages.Count == 0 || Finished ? [] : prepared.Skip(pages[PageIndex].Start).Take(pages[PageIndex].End - pages[PageIndex].Start);
+    public IEnumerable<PlayedGlyph> LayoutGlyphs
+    {
+        get
+        {
+            if (pages.Count == 0 || Finished) return [];
+            if (DisplayOnly) return prepared;
+            int start = pages[PageIndex].Start, end = pages[PageIndex].End;
+            while (start > 0 && prepared[start - 1].Glyph is not ReturnGlyph { Kind: TextBreak.Page or TextBreak.Clear }) start--;
+            while (end < prepared.Count && (end == 0 || prepared[end - 1].Glyph is not ReturnGlyph { Kind: TextBreak.Page or TextBreak.Clear })) end++;
+            return prepared.Skip(start).Take(end - start);
+        }
+    }
     public string VisibleText => visible.ToString();
     public string HistoryText => history.ToString();
     public IReadOnlyList<PlayedGlyph> PlayedGlyphs => played;
@@ -47,6 +62,8 @@ public sealed class TextPlayback
     public int ScrollY { get; private set; }
     public int ViewHeight { get; private set; }
     public double NextGlyphAt { get; private set; }
+    public float Opacity(int token, long now, int delay) => token >= GlyphIndex ? 0 :
+        DisplayOnly || delay <= 0 || !revealedAt.TryGetValue(token, out var time) ? 1 : (float)Math.Clamp((now - time) / delay, 0, 1);
     internal void Prepare(LmVm vm, SceneObject owner)
     {
         if (pages.Count > 0) return;
@@ -149,6 +166,15 @@ public sealed class TextPlayback
         if (column != state.Column) throw new InvalidDataException("Native glyph column is outside the rebuilt layout.");
         result.RestoreVisible(cursor); result.pageReported = state.Reported; result.Playing = !state.Reported;
         result.AtPageBoundary = state.Reported; result.pendingNativeEvents = state.PendingEvents;
+        int delay = Math.Max(0, owner.Get(PropertyType.PR_DELAY).AsInt());
+        var nodes = result.NativeNodes(page).ToArray();
+        for (var i = 0; i < nodes.Length; i++)
+            if (nodes[i].LayoutIndex < cursor && state.Opacity[i] < 255)
+            {
+                double time = vm.Now - state.Opacity[i] * delay / 255.0;
+                foreach (var token in result.prepared.Where(t => t.SourceIndex == nodes[i].SourceIndex)) result.revealedAt[token.LayoutIndex] = time;
+                result.fadeUntil = Math.Max(result.fadeUntil, time + delay);
+            }
         return result;
     }
     private IEnumerable<PlayedGlyph> NativeNodes(TextPage page) => prepared.Skip(page.Start).Take(page.End - page.Start)
@@ -163,7 +189,8 @@ public sealed class TextPlayback
             int row = cursor == page.End ? rows.Count : Math.Max(0, rows.TakeWhile(r => r <= cursor).Count() - 1);
             int column = row == rows.Count ? 0 : prepared.Skip(rows[row]).Take(cursor - rows[row]).Select(p => p.SourceIndex).Distinct().Count();
             native.Add(new(0, row, column, i < PageIndex || i == PageIndex && pageReported,
-                i == PageIndex ? pendingNativeEvents : "", NativeNodes(page).Select(p => p.LayoutIndex < cursor ? 255 : 0).ToArray()));
+                i == PageIndex ? pendingNativeEvents : "", NativeNodes(page).Select(p => p.LayoutIndex < cursor
+                    ? i == PageIndex ? (int)(255 * Opacity(p.LayoutIndex, owner.SuspendedAt ?? vm.Now, owner.Get(PropertyType.PR_DELAY).AsInt())) : 255 : 0).ToArray()));
         }
         return NativeGlyphState.Write(native, vm.Expressions.Encoding.GameEncoding);
     }
@@ -194,7 +221,9 @@ public sealed class TextPlayback
             }
             else if (token.Glyph is not EventGlyph && token.Glyph is not ReturnGlyph { Kind: not TextBreak.Line }) result.Glyphs.Add(token.Glyph);
         }
-        return result;
+        var frozen = TpWord.Read(result.Write(true), LsbExtendedFormat.Utf8, true);
+        foreach (var glyph in frozen.Glyphs) glyph.Condition = -1;
+        return frozen;
     }
     public void SetPage(int index, long now)
     {
@@ -202,20 +231,22 @@ public sealed class TextPlayback
         PageIndex = index; GlyphIndex = pages[index].Start; ClearVisible(); Playing = true; AtPageBoundary = false;
         Finished = false; pageReported = false; revealPage = false; NextGlyphAt = now; LayoutRevision++;
     }
-    public void ClearVisible() { visible.Clear(); history.Clear(); played.Clear(); Revision++; }
-    public void RevealPage(long now) { revealPage = true; NextGlyphAt = now; }
+    public void ClearVisible() { visible.Clear(); history.Clear(); played.Clear(); revealedAt.Clear(); fadeUntil = 0; Revision++; }
+    public void RevealPage(long now) { revealPage = true; NextGlyphAt = now; revealedAt.Clear(); fadeUntil = 0; }
+    internal void SetDelayRate(int rate, long now) { if (rate < 0 || rate == 0 && !negativeWait) NextGlyphAt = now; }
     internal SavedText Save(long now) => new(Text.Write(unicodeCharacters: true), Origin, RecordHistory, GlyphIndex, PageIndex,
         Playing, AtPageBoundary, Finished, pageReported, NextGlyphAt - now, VisibleText, HistoryText,
-        played.Select(p => new SavedPlayedGlyph(p.SourceIndex, p.Value) { LayoutIndex = p.LayoutIndex }).ToArray())
+        played.Select(p => new SavedPlayedGlyph(p.SourceIndex, p.Value) { LayoutIndex = p.LayoutIndex, RevealedAgo = revealedAt.TryGetValue(p.LayoutIndex, out var at) ? now - at : null }).ToArray())
         { Prepared = prepared.Select(p => new SavedPlayedGlyph(p.SourceIndex, p.Value) { LayoutIndex = p.LayoutIndex }).ToArray(), Pages = pages.ToArray(), RevealPage = revealPage,
-            DisplayOnly = DisplayOnly, ScrollY = ScrollY, ViewHeight = ViewHeight, PendingNativeEvents = pendingNativeEvents };
+            DisplayOnly = DisplayOnly, ScrollY = ScrollY, ViewHeight = ViewHeight, PendingNativeEvents = pendingNativeEvents, FadeRemaining = Math.Max(0, fadeUntil - now), NegativeWait = negativeWait };
     internal static TextPlayback Restore(SavedText state, long now)
     {
         var result = new TextPlayback(TpWord.Read(state.Text, LsbExtendedFormat.Utf8, unicodeCharacters: true), state.Origin, state.RecordHistory, now)
         {
             GlyphIndex = state.GlyphIndex, PageIndex = state.PageIndex, Playing = state.Playing, AtPageBoundary = state.Boundary,
             Finished = state.Finished, pageReported = state.Reported, NextGlyphAt = now + state.Remaining, revealPage = state.RevealPage,
-            DisplayOnly = state.DisplayOnly, ScrollY = state.ScrollY, ViewHeight = state.ViewHeight, pendingNativeEvents = state.PendingNativeEvents
+            DisplayOnly = state.DisplayOnly, ScrollY = state.ScrollY, ViewHeight = state.ViewHeight, pendingNativeEvents = state.PendingNativeEvents,
+            fadeUntil = now + state.FadeRemaining, negativeWait = state.NegativeWait
         };
         foreach (var glyph in state.Prepared) result.prepared.Add(RestoreGlyph(glyph));
         result.pages.AddRange(state.Pages);
@@ -223,11 +254,19 @@ public sealed class TextPlayback
         if ((uint)state.GlyphIndex > result.prepared.Count || (uint)state.PageIndex >= result.pages.Count)
             throw new InvalidDataException("Saved text cursor is outside the resolved text.");
         result.visible.Append(state.Visible); result.history.Append(state.History);
-        foreach (var glyph in state.Played) result.played.Add(RestoreGlyph(glyph));
+        foreach (var glyph in state.Played)
+        {
+            result.played.Add(RestoreGlyph(glyph));
+            if (glyph.RevealedAgo is { } ago) result.revealedAt[glyph.LayoutIndex] = now - ago;
+        }
         return result;
         PlayedGlyph RestoreGlyph(SavedPlayedGlyph glyph) => new(glyph.Index, result.Text.Glyphs[glyph.Index], glyph.Value) { LayoutIndex = glyph.LayoutIndex };
     }
-    internal void ShiftClock(long elapsed) => NextGlyphAt += elapsed;
+    internal void ShiftClock(long elapsed)
+    {
+        NextGlyphAt += elapsed; fadeUntil += elapsed;
+        foreach (int key in revealedAt.Keys) revealedAt[key] += elapsed;
+    }
     public void Finish() { ClearVisible(); Playing = false; Finished = true; AtPageBoundary = false; LayoutRevision++; }
     internal void Advance(LmVm vm, SceneObject owner)
     {
@@ -241,7 +280,9 @@ public sealed class TextPlayback
         var end = pages[PageIndex].End;
         while (GlyphIndex < end && vm.Now >= NextGlyphAt)
         {
-            var token = prepared[GlyphIndex++]; var glyph = token.Glyph;
+            var token = prepared[GlyphIndex]; var glyph = token.Glyph;
+            if (vm.Now < fadeUntil && (glyph is EventGlyph || glyph is ReturnGlyph { Kind: not TextBreak.Line })) { FlushAdded(); return; }
+            GlyphIndex++;
             if (glyph is EventGlyph)
             {
                 FlushAdded(); var batch = new List<EventGlyph>();
@@ -268,14 +309,20 @@ public sealed class TextPlayback
                 case UnknownGlyph unknown: vm.ReportUnimplemented("glyph", ((byte)unknown.Type).ToString(CultureInfo.InvariantCulture)); break;
             }
             played.Add(token); Revision++;
+            if (!vm.Options.InstantText && !revealPage && glyph is CharacterGlyph or ImageGlyph or VariableGlyph { IsHistory: false })
+            {
+                revealedAt[token.LayoutIndex] = Math.Min(vm.Now, NextGlyphAt);
+                fadeUntil = Math.Max(fadeUntil, revealedAt[token.LayoutIndex] + Math.Max(0, owner.Get(PropertyType.PR_DELAY).AsInt()));
+            }
             if (!vm.Options.InstantText && !revealPage && glyph is RealGlyph real)
             {
                 var rate = owner.Get(PropertyType.PR_TEXTDELAY).AsInt(); var speed = unchecked((int)real.TextSpeed);
+                negativeWait = speed < 0;
                 NextGlyphAt += speed < 0 ? (rate < 0 ? 0 : -(double)speed) : speed * Math.Max(0, rate) / 256.0;
             }
         }
         FlushAdded();
-        if (GlyphIndex >= end) FinishPage();
+        if (GlyphIndex >= end && vm.Now >= NextGlyphAt && vm.Now >= fadeUntil) FinishPage();
         void Append(string value) { visible.Append(value); history.Append(value); added.Append(value); }
         void FlushAdded() { if (added.Length > 0) { vm.QueueObjectEvent(owner, PropertyType.PR_ONPLAYING, [added.ToString()]); added.Clear(); } }
         void ReportPage() { if (!pageReported) { pageReported = true; vm.ReportPage(owner, this); } }

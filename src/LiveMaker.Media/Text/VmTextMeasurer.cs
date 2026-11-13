@@ -29,8 +29,12 @@ public sealed class VmTextMeasurer(FontProvider fonts, GameMediaCache media, str
         if (cache.TryGetValue(owner, out var old) && old.ObjectRevision == owner.Revision && old.Playback == playback && old.TextRevision == (playback?.LayoutRevision ?? 0) && old.Scale == OutputScale) return old.Layout;
         var style = Style(owner);
         var width = Math.Max(1, owner.Get(PropertyType.PR_WIDTH).AsInt());
-        var fragments = playback is null ? [new TextRun(owner.Get(PropertyType.PR_TEXT).AsString(), style)] : Fragments(playback.Text, playback.PageGlyphs, style);
+        var fragments = playback is null ? [new TextRun(owner.Get(PropertyType.PR_TEXT).AsString(), style)] : Fragments(playback.Text, playback.LayoutGlyphs, style);
         var result = new TextLayout(fonts).Layout(fragments, new(width, LineSpacing: owner.Get(PropertyType.PR_LINESPACE).AsInt(), OutputScale: OutputScale));
+        if (playback is { DisplayOnly: false, Finished: false } && playback.Pages.Count > 0)
+        {
+            var page = playback.Pages[playback.PageIndex]; result = result.SliceTokens(page.Start, page.End);
+        }
         cache.AddOrUpdate(owner, new(owner.Revision, playback, playback?.LayoutRevision ?? 0, OutputScale, result));
         return result;
     }

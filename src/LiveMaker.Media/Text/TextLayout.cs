@@ -51,7 +51,7 @@ public sealed class TextLayout(ITextMetrics metrics)
                         var size = metrics.Measure(text, atom.Style!, options.OutputScale);
                         carets[reveal] = new(tx, top);
                         var fragment = atom.Fragment is TextRun { SourceIndices: { } indices } && sourceOffset < indices.Count
-                            ? atom.Fragment with { SourceIndex = indices[sourceOffset] } : atom.Fragment;
+                            ? atom.Fragment with { SourceIndex = indices[sourceOffset], EndSourceIndex = indices[Math.Min(indices.Count - 1, sourceOffset + text.Length - 1)] } : atom.Fragment;
                         elements.Add(new(fragment, text, atom.Style, new(tx, top), new(size.Advance, size.Height), reveal));
                         sourceOffset += text.Length;
                         tx += size.Advance; reveal++; carets.Add(new(tx, top));
@@ -112,7 +112,7 @@ public sealed class TextLayout(ITextMetrics metrics)
                         foreach (string text in TextElements(run.Text))
                         {
                             var indexedFragment = run.SourceIndices is { } indices && sourceOffset < indices.Count
-                                ? run with { SourceIndex = indices[sourceOffset], SourceIndices = null } : run;
+                                ? run with { SourceIndex = indices[sourceOffset], EndSourceIndex = indices[Math.Min(indices.Count - 1, sourceOffset + text.Length - 1)], SourceIndices = null } : run;
                             sourceOffset += text.Length;
                             if (text is "\r" or "\n" or "\r\n") { Flush(true); carets[reveal] = new(left + indent, y); continue; }
                             var size = metrics.Measure(text, run.Style, options.OutputScale);

@@ -40,7 +40,7 @@ public sealed class SceneInput(LmVm vm, ScenePresenter presenter)
     }
     public void Activate(SceneHit hit, Vector2 mouse)
     {
-        if (hit.Text?.HitTestLink(mouse - hit.TextOrigin) is { Length: > 0 } link)
+        if (hit.Text?.HitTestLink(mouse - hit.TextOrigin, hit.Owner.TextPlayback is { } playback ? hit.Text.VisibleCount(playback.GlyphIndex) : int.MaxValue) is { Length: > 0 } link)
             vm.QueueObjectEvent(hit.Owner, PropertyType.PR_ONLINK, EventGlyph.SplitParameters(link));
         else if (hit.MenuIndex >= 0)
             vm.SelectMenu(hit.Owner.Name, hit.Owner.MenuItems.Take(hit.MenuIndex).Count(m => m.Enabled && m.Visible));

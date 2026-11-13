@@ -92,7 +92,7 @@ public sealed partial class LmVm
             }
             top += entry.Height;
         }
-        if (pixels) format!.Apply(owner);
+        if (pixels) { int height = owner.Get(PropertyType.PR_HEIGHT).AsInt(); format!.Apply(owner); owner.Set(PropertyType.PR_HEIGHT, height); }
         owner.TextPlayback = TextPlayback.Display(this, owner, text, scroll, pixels ? count : 0);
     }
     private static void AppendHistoryWord(TpWord text, VmHistoryEntry entry)
@@ -111,6 +111,11 @@ public sealed partial class LmVm
             glyph.Condition = -1;
             if (glyph is CharacterGlyph c && c.Decorator >= 0) c.Decorator += decorators;
             if (glyph is RealGlyph r && r.Link >= 0) r.Link += links;
+            else if (glyph is RealGlyph { LinkName.Text.Length: > 0 } named)
+            {
+                named.Link = text.Links.Count;
+                text.Links.Add(new(0, named.LinkName!, LsbString.FromText("", LsbExtendedFormat.Utf8)));
+            }
             text.Glyphs.Add(glyph);
         }
     }

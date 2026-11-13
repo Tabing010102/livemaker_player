@@ -21,6 +21,7 @@ public sealed record GameOptions(string Game)
 {
     public string? Language { get; init; }
     public string? SaveDirectory { get; init; }
+    public int? LoadSlot { get; init; }
     public string Encoding { get; init; } = "cp932";
     public string? SoundFont { get; init; } = Environment.GetEnvironmentVariable("LM_SOUNDFONT");
     public string? Font { get; init; }
@@ -54,7 +55,7 @@ public static class GameApplication
                   [--soundfont file.sf2] [--no-audio] [--width N] [--height N] [--save-dir DIR]
                   [--hidden] [--virtual-time] [--frames N] [--exit-ms N] [--auto-click] [--click-ms N]
                   [--capture-dir DIR] [--screenshot-ms N] [--exit-after-pages N]
-                  [--capture-times N,N,...] [--auto-click-after-ms N]
+                  [--capture-times N,N,...] [--auto-click-after-ms N] [--load-slot N]
                 Captures: title.png at first menu, page-NNN.png at completed visible pages, time-N.png.
                 --virtual-time consumes decoded audio offline. Default timeout: 60000 ms; 0 disables it.
                 --demo uses the media demonstration options (--demo --help).
@@ -72,6 +73,7 @@ public static class GameApplication
                 {
                     "--lang" => options with { Language = Value() }, "--encoding" => options with { Encoding = Value() },
                     "--save-dir" => options with { SaveDirectory = Value() },
+                    "--load-slot" => options with { LoadSlot = Number() },
                     "--font" => options with { Font = Value() }, "--soundfont" => options with { SoundFont = Value() },
                     "--hidden" => options with { Hidden = true }, "--no-audio" => options with { NoAudio = true },
                     "--virtual-time" => options with { VirtualTime = true }, "--auto-click" => options with { AutoClick = true },
@@ -121,6 +123,7 @@ public static class GameApplication
         vm.AttachSaves(new(encoding, saveDirectory, files.GameDirectory));
         if (project is not null) vm.LoadProject(project);
         vm.Start(project?.InitialScript.Text ?? "ゲームメイン.lsb");
+        if (options.LoadSlot is { } slot && !vm.LoadGame(slot)) throw new InvalidDataException($"Save slot {slot} is unavailable.");
         var presenter = new ScenePresenter(vm, media, text, fonts); capture.Presenter = presenter;
         var input = new SceneInput(vm, presenter);
         media.Diagnostic = source => vm.ReportUnimplemented("resource", source);

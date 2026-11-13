@@ -98,7 +98,8 @@ public sealed partial class LmVm
             item.MenuItems.Clear(); item.MenuItems.AddRange(EventGlyph.SplitParameters(value.AsString()).Select(s => new MenuItem(s)));
         }
         if (property == PropertyType.PR_INDEX && item.TextPlayback is not null) StartTextPage(item, value.AsInt());
-        if (property == PropertyType.PR_TEXT && value.AsString().Length == 0) item.TextPlayback?.Finish();
+        if (property == PropertyType.PR_TEXT && value.AsString().Length == 0) ClearText(item);
+        if (property == PropertyType.PR_TEXTDELAY) item.TextPlayback?.SetDelayRate(value.AsInt(), Now);
         if (property is PropertyType.PR_PAUSED or PropertyType.PR_DELAY && item.Kind == SceneObjectKind.Timer) item.NextTimerTick = Now + Math.Max(0, item.Get(PropertyType.PR_DELAY).AsInt());
         if (item.Kind == SceneObjectKind.Sound)
         {
