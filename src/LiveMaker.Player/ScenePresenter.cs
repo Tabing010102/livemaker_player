@@ -21,12 +21,14 @@ public sealed record SceneHit(SceneObject Owner, RectF Bounds, RectF? Clip, int 
     public ControlPart Part { get; init; }
     public RectF? Track { get; init; }
     public float ThumbLength { get; init; }
+    public bool LinkOnly { get; init; }
     public bool Contains(Vector2 p)
     {
         if (Clip is { } clip && !Inside(clip, p)) return false;
         var origin = new Vector2(Bounds.X, Bounds.Y) + RotationOrigin;
         p = Vector2.Transform(p - origin, Matrix3x2.CreateRotation(-Rotation)) + origin;
         if (!Inside(Bounds, p)) return false;
+        if (LinkOnly && string.IsNullOrEmpty(Text?.HitTestLink(p - TextOrigin))) return false;
         if (Mask is not { } image) return true;
         int x = Math.Clamp((int)((p.X - Bounds.X) / Bounds.Width * image.Width), 0, image.Width - 1);
         int y = Math.Clamp((int)((p.Y - Bounds.Y) / Bounds.Height * image.Height), 0, image.Height - 1);
@@ -139,6 +141,8 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                             LinkColor = VmTextMeasurer.Color(N(PropertyType.PR_FONTLINKCOLOR)), HoverLinkColor = VmTextMeasurer.Color(N(PropertyType.PR_FONTHOVERCOLOR))
                         });
                         Hit(bounds with { Height = height > 0 ? height : Math.Max(1, layout.Size.Y) }, layout: layout, textOrigin: position);
+                        if (updateHits && vm.IsInputAvailable(obj) && obj.Get(PropertyType.PR_CAPTURELINK).AsBool() && hits.LastOrDefault()?.Owner == obj)
+                            hits[^1] = hits[^1] with { LinkOnly = true };
                         break;
                     case SceneObjectKind.Menu:
                         DrawMenu(obj, bounds, clip, Add, updateHits);

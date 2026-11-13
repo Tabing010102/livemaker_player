@@ -22,13 +22,17 @@ public sealed class SceneInput(LmVm vm, ScenePresenter presenter)
         vm.Input.KeysDown.Clear(); foreach (var key in input.DownKeys) vm.Input.KeysDown.Add(VirtualKey(key));
         foreach (var key in input.PressedKeys) vm.Input.KeysClicked.Add(VirtualKey(key));
         foreach (var key in input.ReleasedKeys) vm.Input.KeysReleased.Add(VirtualKey(key));
-        if (leftCapture is { } captured && !vm.IsInputAvailable(captured.Owner)) { vm.ReleaseControl(captured.Owner); leftCapture = null; }
+        if (leftCapture is { } captured && !vm.IsInputAvailable(captured.Owner)) { vm.ReleaseControl(captured.Owner, notify: false); leftCapture = null; }
         if (rightCapture is { } right && !vm.IsInputAvailable(right.Owner)) rightCapture = null;
         var hit = input.MouseInside ? presenter.HitTest(input.Mouse) : null;
         presenter.Hover = hit;
         if (hit?.Owner != previous?.Owner)
         {
-            if (previous is not null) { vm.HoverControl(previous.Owner, -1, false); vm.QueueObjectEvent(previous.Owner, PropertyType.PR_ONMOUSEOUT); }
+            if (previous is not null)
+            {
+                vm.HoverControl(previous.Owner, -1, false);
+                if (vm.IsInputAvailable(previous.Owner)) vm.QueueObjectEvent(previous.Owner, PropertyType.PR_ONMOUSEOUT);
+            }
             if (hit is not null) vm.QueueObjectEvent(hit.Owner, PropertyType.PR_ONMOUSEIN);
         }
         if (hit is not null)
@@ -101,6 +105,7 @@ public sealed class SceneInput(LmVm vm, ScenePresenter presenter)
         nextPointerRepeat = now + Math.Max(1, vm.Input.RepeatDelayMs);
         if (hit.Part == ControlPart.Thumb)
             grabOffset = Axis(hit, point) - (Vertical(hit.Owner) ? hit.Bounds.Y : hit.Bounds.X);
+        else if (hit.MenuIndex >= 0) vm.ActivateMenuItem(hit.Owner.Name, hit.MenuIndex);
         else if (hit.Track is not null) Step(hit, point);
         else if (hit.Owner.Kind == SceneObjectKind.Edit)
         {
@@ -121,8 +126,7 @@ public sealed class SceneInput(LmVm vm, ScenePresenter presenter)
                 var hit = inside ? presenter.HitTest(point, 1) : null;
                 if (hit?.Owner == captured.Owner && hit.MenuIndex == captured.MenuIndex && vm.IsInputAvailable(captured.Owner))
                 {
-                    if (captured.MenuIndex >= 0) vm.ActivateMenuItem(captured.Owner.Name, captured.MenuIndex);
-                    else if (captured.Owner.Kind == SceneObjectKind.Button) vm.ActivateButton(captured.Owner);
+                    if (captured.Owner.Kind == SceneObjectKind.Button) vm.ActivateButton(captured.Owner);
                 }
             }
         }

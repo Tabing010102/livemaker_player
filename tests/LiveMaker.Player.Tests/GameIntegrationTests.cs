@@ -78,7 +78,7 @@ public sealed class GameIntegrationTests
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root is not null && !File.Exists(Path.Combine(root.FullName, "AGENTS.md"))) root = root.Parent;
-        var path = Path.Combine(root?.FullName ?? throw new InvalidOperationException("Workspace not found."), "tmp", "p4-saveint", name);
+        var path = Path.Combine(Environment.GetEnvironmentVariable("LM_EVIDENCE_DIR") ?? Path.Combine(root?.FullName ?? throw new InvalidOperationException("Workspace not found."), "tmp", "player-tests"), name);
         Directory.CreateDirectory(path); return path;
     }
 }

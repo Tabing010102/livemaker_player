@@ -63,15 +63,17 @@ public sealed partial class ScenePresenter
         var size = vm.GetControlSize(obj);
         var bounds = initial with { Width = size.Width, Height = size.Height };
         DrawBox(obj, bounds, add); DrawMenuFrame(obj, bounds, add);
-        var content = Intersect(clip, bounds);
+        var border = vm.GetMenuInsets(obj);
+        var inner = new RectF(bounds.X + border.Left, bounds.Y + border.Top, Math.Max(0, bounds.Width - border.Left - border.Right), Math.Max(0, bounds.Height - border.Top - border.Bottom));
+        var content = Intersect(clip, inner);
         int top = Array.FindIndex(visible, i => i >= N(PropertyType.PR_TOPINDEX));
         top = Math.Clamp(top < 0 ? visible.Length : top, 0, Math.Max(0, visible.Length - rows));
         for (int row = 0; row < rows; row++)
         {
             int index = visible[top + row]; var state = obj.MenuItems[index];
             bool active = obj.Control.ActiveIndex == index;
-            float y = bounds.Y + my + row * rowHeight;
-            var rect = new RectF(bounds.X, y, bounds.Width - scrollWidth, rowHeight);
+            float y = inner.Y + my + row * rowHeight;
+            var rect = new RectF(inner.X, y, inner.Width - scrollWidth, rowHeight);
             if (active && N(PropertyType.PR_HOVERCOLOR) != -1) add(new SolidItem(rect, VmTextMeasurer.Color(N(PropertyType.PR_HOVERCOLOR))) { Clip = content });
             var line = layouts[index];
             if (active)
@@ -85,15 +87,15 @@ public sealed partial class ScenePresenter
             }
             float available = rect.Width - 2 * mx - checkWidth;
             float lineWidth = line.Lines.Select(l => l.Width).DefaultIfEmpty(0).Max();
-            float x = bounds.X + mx + checkWidth + (N(PropertyType.PR_HALIGN) == 1 ? (available - lineWidth) / 2 : N(PropertyType.PR_HALIGN) == 2 ? available - lineWidth : 0);
+            float x = inner.X + mx + checkWidth + (N(PropertyType.PR_HALIGN) == 1 ? (available - lineWidth) / 2 : N(PropertyType.PR_HALIGN) == 2 ? available - lineWidth : 0);
             add(new TextItem(line, new(x, y)) { Clip = content });
             if (state.Checked && media.StripImage(obj.Get(PropertyType.PR_CHECKSOURCE).AsString(), 2, active ? 1 : 0) is { } mark)
-                add(new SpriteItem(mark, new(bounds.X + mx, y + (rowHeight - mark.Height) / 2, mark.Width, mark.Height)) { Clip = content });
+                add(new SpriteItem(mark, new(inner.X + mx, y + (rowHeight - mark.Height) / 2, mark.Width, mark.Height)) { Clip = content });
             if (updateHits && vm.IsInputAvailable(obj)) hits.Add(new(obj, rect, content, index));
         }
         if (scrolling)
         {
-            var area = new RectF(bounds.X + bounds.Width - scrollWidth, bounds.Y + my, scrollWidth, Math.Max(0, bounds.Height - 2 * my));
+            var area = new RectF(inner.X + inner.Width - scrollWidth, inner.Y + my, scrollWidth, Math.Max(0, inner.Height - 2 * my));
             DrawMenuScroll(obj, area, content, top, rows, visible.Length, add, updateHits);
         }
     }
