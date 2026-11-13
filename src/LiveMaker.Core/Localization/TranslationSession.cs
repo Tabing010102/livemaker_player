@@ -35,19 +35,21 @@ public sealed class TranslationSession(GameFileSystem files, VfsScriptSource scr
         // Parse before swapping the mount so a half-written manifest leaves the active language intact.
         var package = language is null ? null : TranslationPackage.Load(files.LanguageDirectory(language));
         var previousNamePath = Package?.Manifest.NameTablePath ?? NameTable.DefaultPath;
+        var previousScripts = scripts.CachedScripts.ToDictionary(p => p.Key, p => p.Value, StringComparer.OrdinalIgnoreCase);
         files.SetLanguage(language); Package = package; scripts.ClearCache(); scripts.Transform = null;
         Report = package is null ? new() : RuntimeTranslation.Install(package, files, scripts, encoding);
         if (package is not null) Report.Diagnostics.AddRange(package.LoadReport.Diagnostics);
         if (vm is null) return;
-        RefreshNames(vm, package?.Manifest.NameTablePath ?? previousNamePath);
-        vm.RefreshLocalization();
+        var names = RefreshNames(vm, package?.Manifest.NameTablePath ?? previousNamePath);
+        vm.RefreshLocalization(previousScripts, names);
     }
 
     public void Reload(LmVm? vm = null) => Select(Language, vm);
 
-    private void RefreshNames(LmVm vm, string path)
+    private Dictionary<string, string> RefreshNames(LmVm vm, string path)
     {
-        if (!files.Exists(path)) return;
+        var changed = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (!files.Exists(path)) return changed;
         using var stream = files.OpenRead(path);
         var replacement = NameTable.Parse(encoding.ReadText(stream), path);
         // Match image keys rather than assuming a particular game's DB table name.
@@ -57,7 +59,12 @@ public sealed class TranslationSession(GameFileSystem files, VfsScriptSource scr
             if (image < 0 || text < 0) continue;
             foreach (var row in table.Records)
                 if (replacement.Resolve(row[image].AsString()) is { } name)
-                    row[text] = name + (row[text].AsString().EndsWith("\r\n", StringComparison.Ordinal) ? "\r\n" : "");
+                {
+                    var old = row[text].AsString();
+                    var value = name + (old.EndsWith("\r\n", StringComparison.Ordinal) ? "\r\n" : "");
+                    changed[old] = value; row[text] = value;
+                }
         }
+        return changed;
     }
 }

@@ -74,6 +74,27 @@ public sealed class RuntimeSessionTests
     }
 
     [Fact]
+    public void MovedConsumedEventIsNotReplayedAfterReloadAndSaveResume()
+    {
+        using var tmp = new LocalizationTemporaryDirectory(); string game = Path.Combine(tmp.Path, "game"), root = Path.Combine(tmp.Path, "translations"), lang = Path.Combine(root, "zh");
+        Directory.CreateDirectory(game);
+        var script = Fixture("ABC"); var word = script.Commands[0].Text!;
+        word.Glyphs.Insert(1, new EventGlyph(Str("FIRST"))); word.Glyphs.Insert(3, new EventGlyph(Str("SECOND")));
+        File.WriteAllBytes(Path.Combine(game, "main.lsb"), script.Write(LsbFileFormat.Utf8));
+        var notify = Fixture(); notify.Commands.Add(Calc("events = events + 1")); File.WriteAllBytes(Path.Combine(game, "notify.lsb"), notify.Write(LsbFileFormat.Utf8));
+        var catalog = ScriptLocalization.Export(script, "main.lsb"); catalog.Entries[0] = catalog.Entries[0] with { Message = "中{{LV:Event:1}}间{{LV:Event:0}}文" }; Write(lang, catalog);
+        using var files = GameFileSystem.Open(game, translationsDirectory: root); var scripts = new VfsScriptSource(files, new()); var session = new TranslationSession(files, scripts, new());
+        using var vm = new LmVm(scripts, new() { InstantText = true }) { Files = files };
+        vm.Expressions.Variables.Declare("events", OperandType.Integer, VariableScope.Global, () => 0);
+        var owner = vm.Scene.Create("message", SceneObjectKind.Message); vm.SetProperty(owner.Name, PropertyType.PR_ONNOTIFY, "notify.lsb");
+        vm.Start("main.lsb"); vm.Update(0); vm.Update(1); Assert.Equal(1, vm.Expressions.Evaluator.Evaluate("events").AsInt());
+        session.Select("zh", vm); vm.SaveGame(0, "reloaded"); vm.LoadGame(0);
+        for (int now = 2; now < 10; now++) vm.Update(now);
+        Assert.Equal("中间文", vm.Scene.Find("message")!.TextPlayback!.VisibleText);
+        Assert.Equal(2, vm.Expressions.Evaluator.Evaluate("events").AsInt()); Assert.Empty(vm.Diagnostics.Errors);
+    }
+
+    [Fact]
     public void LanguageMountClearsGeneratedNamesAndImageFallbackOnSwitch()
     {
         using var tmp = new LocalizationTemporaryDirectory(); var root = Path.Combine(tmp.Path, "translations"); var game = Path.Combine(tmp.Path, "game"); Directory.CreateDirectory(game);

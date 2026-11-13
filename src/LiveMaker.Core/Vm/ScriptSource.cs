@@ -12,6 +12,7 @@ public sealed class VfsScriptSource(GameFileSystem files, LmEncoding encoding) :
     private readonly Dictionary<string, LsbScript> cache = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Allows runtime translation to transform a freshly loaded script before it is cached.</summary>
     public Func<string, LsbScript, LsbScript>? Transform { get; set; }
+    public IReadOnlyDictionary<string, LsbScript> CachedScripts => cache;
     public void ClearCache() => cache.Clear();
     public LsbScript Load(string path)
     {

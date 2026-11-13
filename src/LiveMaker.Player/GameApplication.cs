@@ -13,6 +13,7 @@ using LiveMaker.Media.Text;
 using LiveMaker.Player.Audio;
 using LiveMaker.Player.Input;
 using LiveMaker.Player.Presentation;
+using LiveMaker.Player.Overlay;
 using Raylib_cs;
 
 namespace LiveMaker.Player;
@@ -20,6 +21,8 @@ namespace LiveMaker.Player;
 public sealed record GameOptions(string Game)
 {
     public string? Language { get; init; }
+    public string? TranslationsDirectory { get; init; }
+    public IReadOnlyList<LocalizationAction> LocalizationActions { get; init; } = [];
     public string? SaveDirectory { get; init; }
     public int? LoadSlot { get; init; }
     public string Encoding { get; init; } = "cp932";
@@ -42,7 +45,10 @@ public sealed record GameOptions(string Game)
     public int ExitAfterPages { get; init; }
 }
 public sealed record GameCapture(string Kind, string Path, long TimeMs, string Text, int TextElements, int TextPixels);
-public sealed record GameRunResult(VmState State, long TimeMs, long Instructions, int Width, int Height, IReadOnlyList<GameCapture> Captures, IReadOnlyList<string> Selections, IReadOnlyList<string> Errors, IReadOnlyList<string> Missing);
+public sealed record GameRunResult(VmState State, long TimeMs, long Instructions, int Width, int Height, IReadOnlyList<GameCapture> Captures, IReadOnlyList<string> Selections, IReadOnlyList<string> Errors, IReadOnlyList<string> Missing)
+{
+    public IReadOnlyList<string> LocalizationChanges { get; init; } = [];
+}
 
 public static class GameApplication
 {
@@ -56,6 +62,8 @@ public static class GameApplication
                   [--hidden] [--virtual-time] [--frames N] [--exit-ms N] [--auto-click] [--click-ms N]
                   [--capture-dir DIR] [--screenshot-ms N] [--exit-after-pages N]
                   [--capture-times N,N,...] [--auto-click-after-ms N] [--load-slot N]
+                  [--translations DIR] [--l10n-actions FILE.json]
+                Localization: F6 menu, F7 language, F8 font, F9 reload, F10 layout bounds.
                 Captures: title.png at first menu, page-NNN.png at completed visible pages, time-N.png.
                 --virtual-time consumes decoded audio offline. Default timeout: 60000 ms; 0 disables it.
                 --demo uses the media demonstration options (--demo --help).
@@ -72,6 +80,8 @@ public static class GameApplication
                 options = args[i] switch
                 {
                     "--lang" => options with { Language = Value() }, "--encoding" => options with { Encoding = Value() },
+                    "--translations" => options with { TranslationsDirectory = Value() },
+                    "--l10n-actions" => options with { LocalizationActions = JsonSerializer.Deserialize<List<LocalizationAction>>(File.ReadAllText(Value()), new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? [] },
                     "--save-dir" => options with { SaveDirectory = Value() },
                     "--load-slot" => options with { LoadSlot = Number() },
                     "--font" => options with { Font = Value() }, "--soundfont" => options with { SoundFont = Value() },
@@ -98,24 +108,19 @@ public static class GameApplication
         if (options.FrameMs <= 0 || options.ClickMs <= 0 || options.Frames <= 0 || options.ExitMs < 0 || options.ExitAfterPages < 0) throw new ArgumentOutOfRangeException(nameof(options));
         var encoding = new LmEncoding(options.Encoding);
         var saveDirectory = options.SaveDirectory ?? VmSaveStore.DefaultDirectory(options.Game);
-        using var files = GameFileSystem.Open(options.Game, options.Language, saveDirectory, encoding: encoding.GameEncoding);
+        using var files = GameFileSystem.Open(options.Game, options.Language, saveDirectory, encoding: encoding.GameEncoding, translationsDirectory: options.TranslationsDirectory);
         var project = VmProjectLoader.Load(files, encoding);
         var scripts = new VfsScriptSource(files, encoding);
-        TranslationPackage? language = null;
-        LocalizationReport? translationReport = null;
+        var translations = new TranslationSession(files, scripts, encoding);
+        translations.Select(options.Language);
         var warnings = new List<string>();
-        if (options.Language is not null)
-        {
-            language = TranslationPackage.Load(GamePath.GetContainedPath(files.GameDirectory, "translations/" + options.Language));
-            translationReport = RuntimeTranslation.Install(language, files, scripts, encoding);
-            warnings.AddRange(language.LoadReport.Diagnostics.Select(w => w.ToString()));
-        }
         int width = project?.Width ?? 800, height = project?.Height ?? 600;
         using var window = new PlayerWindow(width, height, options.Width > 0 ? options.Width : width, options.Height > 0 ? options.Height : height, options.Hidden);
-        using var fonts = new FontProvider(SystemFontCatalog.ScanSystem(), language?.Manifest.Fonts);
+        var fontCatalog = SystemFontCatalog.ScanSystem();
+        using var fonts = new FontProvider(fontCatalog, translations.Package?.Manifest.Fonts);
         using var renderer = new PresentationRenderer(width, height, window.FramebufferWidth, window.FramebufferHeight, fonts);
         var media = new GameMediaCache(files, encoding.GameEncoding);
-        var text = new VmTextMeasurer(fonts, media, options.Font ?? language?.Manifest.Fonts.FirstOrDefault()) { OutputScale = renderer.Viewport.Scale };
+        var text = new VmTextMeasurer(fonts, media, options.Font ?? translations.Package?.Manifest.Fonts.FirstOrDefault()) { OutputScale = renderer.Viewport.Scale };
         var audio = new MixerAudioHost(new AudioMixer(), options.SoundFont, options.VirtualTime || options.NoAudio);
         using var output = audio.VirtualClock ? null : new RaylibAudioOutput(audio.Mixer);
         var capture = new RendererScreenCapture { Renderer = renderer };
@@ -124,8 +129,10 @@ public static class GameApplication
         if (project is not null) vm.LoadProject(project);
         vm.Start(project?.InitialScript.Text ?? "ゲームメイン.lsb");
         if (options.LoadSlot is { } slot && !vm.LoadGame(slot)) throw new InvalidDataException($"Save slot {slot} is unavailable.");
+        if (options.LoadSlot is not null) translations.Reload(vm);
         var presenter = new ScenePresenter(vm, media, text, fonts); capture.Presenter = presenter;
         var input = new SceneInput(vm, presenter);
+        var localization = new LocalizationOverlay(translations, files, vm, fonts, text, fontCatalog, options.Font, options.LocalizationActions);
         media.Diagnostic = source => vm.ReportUnimplemented("resource", source);
         var pages = new Queue<(VmTraceEntry Entry, PresentationList Scene)>();
         var selections = new List<string>();
@@ -146,13 +153,13 @@ public static class GameApplication
         {
             long now = options.VirtualTime ? (long)frame * options.FrameMs : clock.ElapsedMilliseconds;
             if (options.ExitMs > 0 && now > options.ExitMs) break;
-            var actual = window.ReadInput();
+            var actual = localization.Update(window.ReadInput(), now);
             if (actual.PressedKeys.Contains((int)KeyboardKey.Escape)) break;
             input.Apply(actual);
-            if (options.AutoClick && now >= nextClick) { input.AutoClick(); nextClick = now + options.ClickMs; }
+            if (options.AutoClick && !localization.Visible && now >= nextClick) { input.AutoClick(); nextClick = now + options.ClickMs; }
             renderer.Resize(window.FramebufferWidth, window.FramebufferHeight); text.OutputScale = renderer.Viewport.Scale;
             vm.Update(now);
-            var scene = presenter.Build();
+            var scene = localization.Compose(presenter.Build(), presenter);
             if (vm.Flip is { } flip && !ReferenceEquals(flip, lastFlip))
             {
                 var effect = flip.Wipe switch { 1 => FlipEffect.Fade, 12 => FlipEffect.White, 13 => FlipEffect.Black, 14 => FlipEffect.Flash, _ => FlipEffect.None };
@@ -191,8 +198,9 @@ public static class GameApplication
                 captures.Add(new(kind, path, now, value, capturedScene.Items.OfType<TextItem>().Sum(t => t.Layout.RevealCount), textPixels));
             }
         }
-        if (translationReport is not null) warnings.AddRange(translationReport.Diagnostics.Select(w => w.ToString()));
+        warnings.AddRange(localization.Warnings);
+        warnings.AddRange(translations.Report.Diagnostics.Select(w => w.ToString()));
         return new(vm.State, vm.Now, vm.InstructionCount, width, height, captures, selections, vm.Diagnostics.Errors.Select(e => e.Detail).ToArray(),
-            warnings.Concat(vm.Diagnostics.Unimplemented.Select(i => i.Kind + ":" + i.Name)).ToArray());
+            warnings.Concat(vm.Diagnostics.Unimplemented.Select(i => i.Kind + ":" + i.Name)).Distinct(StringComparer.Ordinal).ToArray()) { LocalizationChanges = localization.Changes };
     }
 }

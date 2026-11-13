@@ -15,10 +15,17 @@ public sealed class GameMediaCache(GameFileSystem files, Encoding encoding)
     private readonly Dictionary<string, LpmDocument> menus = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> missing = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> revisions = new(StringComparer.OrdinalIgnoreCase);
+    private long translationRevision = files.TranslationRevision;
+    private void CheckLanguage()
+    {
+        if (translationRevision == files.TranslationRevision) return;
+        images.Clear(); menus.Clear(); missing.Clear(); revisions.Clear(); translationRevision = files.TranslationRevision;
+    }
     public Action<string>? Diagnostic { get; set; }
     public int DecodedImages { get; private set; }
     public RgbaImage? Image(string source, int index = 0)
     {
+        CheckLanguage();
         if (source.Length == 0 || source.StartsWith('$')) return null;
         var key = GamePath.ParseReference(source).Path;
         byte[]? current = null;
@@ -43,6 +50,7 @@ public sealed class GameMediaCache(GameFileSystem files, Encoding encoding)
     }
     public LpmDocument? Menu(string source)
     {
+        CheckLanguage();
         if (source.Length == 0 || !files.Exists(source)) return null;
         var key = GamePath.ParseReference(source).Path;
         if (!menus.TryGetValue(key, out var menu)) menus[key] = menu = LpmReader.Read(files.ReadAllBytes(source), encoding);

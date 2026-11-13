@@ -108,13 +108,13 @@ public sealed class TraceCommand : ICliCommand
             foreach (var missing in vm.Diagnostics.Unimplemented.OrderByDescending(m => m.Count).ThenBy(m => m.Kind, StringComparer.Ordinal).ThenBy(m => m.Name, StringComparer.Ordinal))
                 context.Output.WriteLine($"  unimpl:{missing.Kind} {missing.Name} count={missing.Count} first={missing.FirstLocation}");
             if (vm.Diagnostics.Unimplemented.Count == 0) context.Output.WriteLine("  (none)");
-            if (translation is not null) foreach (var diagnostic in translation.Diagnostics) context.Error.WriteLine(diagnostic);
+            if (translation is not null) foreach (var diagnostic in translation.Diagnostics.Distinct()) context.Error.WriteLine(diagnostic);
             if (saveAt is not null && !verifiedSave) { context.Error.WriteLine("Save verification step was not reached."); return 1; }
             return vm.State == VmState.Faulted ? 1 : 0;
         }
         catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException)
         { context.Error.WriteLine($"{ex.Message}\nUsage: {Usage}"); return 2; }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or System.Text.Json.JsonException)
         { context.Error.WriteLine(ex.Message); return 1; }
     }
     private static long Positive(string text) => long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var value) && value > 0

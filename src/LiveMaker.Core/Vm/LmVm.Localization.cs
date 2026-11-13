@@ -1,11 +1,12 @@
 using LiveMaker.Core.Formats.Lsb;
+using LiveMaker.Core.Formats.Lsb.Survey;
 
 namespace LiveMaker.Core.Vm;
 
 public sealed partial class LmVm
 {
     /// <summary>Rebinds active frames and text without executing instructions, expressions or notifications again.</summary>
-    public void RefreshLocalization()
+    public void RefreshLocalization(IReadOnlyDictionary<string, LsbScript>? previousScripts = null, IReadOnlyDictionary<string, string>? names = null)
     {
         foreach (var frame in frames)
         {
@@ -20,7 +21,25 @@ public sealed partial class LmVm
             {
                 var script = scripts.Load(playback.Origin.Script);
                 if ((uint)playback.Origin.Instruction < script.Commands.Count && script.Commands[playback.Origin.Instruction].Text is { } word)
-                    playback.Relocalize(this, owner, word);
+                    playback.Relocalize(this, owner, word, names);
+            }
+            else if (owner.Origin is { } origin && previousScripts?.TryGetValue(origin.Script, out var old) == true
+                && (uint)origin.Instruction < old.Commands.Count)
+            {
+                var current = scripts.Load(origin.Script);
+                if ((uint)origin.Instruction >= current.Commands.Count) continue;
+                string? Literal(LsbCommand command) => command.Components.FirstOrDefault(c => c.Property == PropertyType.PR_TEXT) is { } property
+                    ? (LiteralAssignments.Result(property.Expression) as Operand.String)?.Value.Text : null;
+                var before = Literal(old.Commands[origin.Instruction]); var after = Literal(current.Commands[origin.Instruction]);
+                if (before is not null && after is not null && owner.Get(PropertyType.PR_TEXT).AsString() == before && before != after)
+                {
+                    var flags = owner.MenuItems.Select(m => (m.Enabled, m.Visible, m.Selected, m.Checked)).ToArray();
+                    SetProperty(owner.Name, PropertyType.PR_TEXT, after);
+                    for (int i = 0; i < flags.Length && i < owner.MenuItems.Count; i++)
+                    {
+                        var item = owner.MenuItems[i]; (item.Enabled, item.Visible, item.Selected, item.Checked) = flags[i];
+                    }
+                }
             }
         }
     }
