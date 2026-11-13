@@ -61,7 +61,7 @@ dotnet build src/LiveMaker.Core/LiveMaker.Core.csproj --no-restore
   Bcl.AsyncInterfaces、Win32.Registry、System.Security.AccessControl：MIT（各包 nuspec）。
 
 出处：[StbImageWriteSharp README](https://github.com/StbSharp/StbImageWriteSharp#license)，
-其余许可字段来自对应版本的 NuGet 包。后端最终选择等待 D007 的 spike 结论。
+其余许可字段来自对应版本的 NuGet 包。后端选择及 Phase 0 验证见 D007。
 
 ## D004：CLI 命令发现（2026-11-14，已采用）
 
@@ -124,24 +124,136 @@ uv run --with pylivemaker tool/prepare_test_resources.py
 工作区已有 `tmp/Game_runtime.exe`；已核实长度为 1,977,856 字节，SHA-256 与
 `Game.exe` 的对应前缀相同，可直接供 IDA 使用。
 
-## D007：后端选型（待填）
+<a id="d007"></a>
+## D007：后端选型（2026-11-14，已采用）
 
-- 状态：等待协调者合并 S2 技术验证结论。
-- 当前包引用：Raylib-cs 8.1.0。
-- 待记录：窗口、离屏纹理、着色器、音频回调结果，以及 Q4 对最终后端选择的影响。
+- 选择 **Raylib-cs 8.1.0 / raylib 6.0**，窗口、渲染和单条 PCM 输出留在 Player。
+  Windows 编辑框使用平台文本输入桥接（Q4），Core/Media 保持平台无关。
+- Windows x64 / .NET 10 / RTX 5060 / OpenGL 3.3 / WASAPI 上，窗口、离屏纹理、shader、
+  黑边缩放、加算、隐藏截图与 C# 原生音频回调均通过；九个自动场景退出码均为 0，Release 构建无警告或错误。
+- 裸 `GetCharPressed()` 不满足无损文本输入，桥接工作量纳入 Player。SDL3 的五方面接口已作文档/源码评估，
+  尚未运行验证；若以后需要统一跨平台 IME，再重新评估后端。
+- 依据：`tool/spike/RESULTS.md` §1、§3–§6；入库摘要见
+  [Phase 0 spike](research/phase0-spikes.md)。证据为 `tmp/spike_results/run-summary.json`、
+  `build.log`、`render-{visible,hidden}.json`、`audio-sine.json`、`ime-burst.json`。
+  这些是已完成的 spike，不表示 Player 功能已全部移植。
 
-## Q1：带前缀文本事件的派发规则（待填）
+<a id="q1"></a>
+## Q1：带前缀文本事件的派发规则（2026-11-14，已解决）
 
-- 状态：等待协调者合并 S3 的 IDA 研究。
-- 待记录：`\x01` 前缀的处理、ONNOTIFY 派发路径、来源地址及证据。
-- 对应语义应同时登记在 `compatibility.md`。
+- 事件模型采用“原始字节 + 去前缀载荷 + `EndBatch`”。`\x01` 是 `<EVENT END>` 的磁盘编码，
+  加载时剥离；它结束当前连续事件批次，不表示引擎内置事件。
+- 播放器按顺序收集事件，等已显示文字渐显结束后提交非空载荷到 ONNOTIFY 脚本队列。
+  空 END 只保留批次边界。参数复现 Delphi `TStrings.SetTextStr`，不能简单按 CRLF Split 后保留尾空项。
+- PAUSE、WAIT、MOTION 等仍交给游戏小说系统；原版无 ONNOTIFY 时不派发。
+  计划中的最小内置兜底属于播放器额外策略，不算已证实的原版行为。
+- 依据：官方 `text.html` 的 EVENT/END、模板事件脚本，以及
+  **`tmp/Game_runtime.exe`（ImageBase `0x10000`）** 的加载 `0x15A4C0`、播放 `0x1559DC`、
+  通知 `0x130830` → 队列 `0x17150C` → 调度 `0x18C34C`。
+  详见 [Q1/Q13 研究](research/ida-q1-q13.md#q1) 和 [COMP-0001 起](compatibility.md#comp-0001)。
+- 数据核对：再次执行 `tmp/notes/verify_q1_q13_data.py`，所有断言通过，三份派生报告 SHA-256 均未改变。
+  历史返回、快进、读档恢复的全部状态组合仍需后续验证，不影响 END 用途的确认。
 
-## Q4：中文 IME（待填）
+<a id="q4"></a>
+## Q4：中文 IME（2026-11-14，方案已解决）
 
-- 状态：等待协调者合并 S2 技术验证结论。
-- 待记录：组合文本、候选框位置、提交文本路径与后端约束。
+- 决定在 Player 实现 Win32 文本输入适配器：获取 HWND、子类化 WndProc、维护完整提交队列，
+  读取 IMM 组字和光标，关闭前恢复窗口过程。原生 `GetCharPressed()` 每帧最多保留 **16 个字符**；
+  一次送入 34 个 Unicode scalars 时只保留前 16 个，桥接保留全部 34 个。
+- 普通提交从 WM_CHAR/WM_UNICHAR 收集并处理代理对；自绘组字从 GCS_RESULTSTR 接收结果，
+  不再把对应 WM_CHAR 重复入队。组字文本与提交文本分开，`ImmGetCompositionStringW` 长度按字节处理。
+- 使用 CFS_RECT/CFS_EXCLUDE 定位，逻辑 caret 经黑边、缩放、DPI 转为客户区坐标。
+  本机微软拼音仅移动 caret 时，已显示的候选条不会立即移动；下一次组字编辑才刷新。
+  API 成功及回读坐标正确不等于候选 UI 已移动；无输入时的实时定位仍待后续验证。
+- 真实微软拼音“你好”提交与组字已验证；非 BMP 字符通过 Unicode 注入验证。
+  多 DPI、窗口缩放、长句、其它 IME 与真实扩展汉字候选尚未覆盖。
+- 依据：`tool/spike/RESULTS.md` §6；[输入研究](research/phase0-spikes.md#ime)。证据：
+  `tmp/spike_results/ime-{inject,burst,pinyin}.json/.jsonl`、`ime-pinyin-custom-refresh.json/.jsonl`、
+  `ime-custom-refresh-{first,second}-position.png`，延迟对照 `ime-custom-{first,second}-position.png`。
 
-## Q5：TTC 字体 face 选择（待填）
+<a id="q5"></a>
+## Q5：TTC 字体 face 选择（2026-11-14，方案已解决）
 
-- 状态：等待协调者合并 S2 技术验证结论。
-- 待记录：FontStashSharp 的 TTC 处理、face 选择能力及所需适配。
+- FontStashSharp.PlatformAgnostic 1.6.2 默认 loader 对本机 `msgothic.ttc`、`msyh.ttc` 均报
+  `stbtt_InitFont failed`；`CreateFont(data, 0)` 中 0 是 sfnt 偏移，默认 loader 没有按 face 求偏移。
+- 采用“系统字体名称 → TTC 路径/face index → 内存独立 sfnt → AddFont”的加载链，按需缓存选中 face。
+  后续将 **`tool/spike/TtcSplitter.cs` 移植到 `LiveMaker.Media`**，系统 TTC 仅在原位置读取。
+- 拆分保留该 face 各表，重写相对单字体的表偏移、4 字节补齐，删除失效 DSIG，
+  重算表校验和及 `head.checkSumAdjustment`（整文件和 `0xB1B0AFBA`）。
+- 两个 TTC 共五个 face 全部通过校验和、原 TTC glyph index 对照、缺字检查、PNG 非空及 RGBA 往返检查。
+  其它 TTC、CFF、可变字体与完整 Unicode 排版仍需后续覆盖。
+- 依据：`tool/spike/RESULTS.md` §7；[TTC 研究](research/phase0-spikes.md#ttc)。证据：
+  `tmp/spike_results/fonts.json`、`msgothic-face-{0,1,2}.png`、`msyh-face-{0,1}.png`。
+
+<a id="d008"></a>
+## D008：指定帧截图与离屏 alpha（2026-11-14，已采用）
+
+- 图像回归采用隐藏窗口创建真实 GL 上下文，渲染到指定帧后回读最终离屏纹理，
+  翻转 OpenGL Y 方向、导出 PNG、重新解码断言像素。spike 在第 60 帧验证黑边、shader、加算、方向；
+  可见/隐藏两份 PNG 的 SHA-256 相同。测试环境仍需要桌面会话与 GPU。
+- 不透明场景目标采用 `BlendMode.CustomSeparate`：RGB 为 `SRC_ALPHA/ONE_MINUS_SRC_ALPHA`，
+  alpha 为 `ONE/ONE_MINUS_SRC_ALPHA`。默认混合把目标 alpha 降至约 0.75，后续合成二次变暗；
+  修正后亮度块由 `52,41,40` 变为预期 `70,55,53`。
+- 后续透明中间纹理须明确直通/预乘 alpha 约定；本次不透明场景结果不能代替所有合成路径验证。
+- 依据：`tool/spike/RESULTS.md` §4；[渲染研究](research/phase0-spikes.md#render)。证据：
+  `tmp/spike_results/render-visible.png/.json`、`render-hidden.png/.json` 及 console 日志。
+
+<a id="d009"></a>
+## D009：音频回调、格式与缓冲（2026-11-14，已采用）
+
+- 软件混音器向一条 Raylib AudioStream 输出 **48 kHz / float32 / 交错双声道**。
+  采用 `SetAudioStreamCallback`、静态 `[UnmanagedCallersOnly]` Cdecl 回调，
+  `delegate* unmanaged[Cdecl]<void*, uint, void>` 的 uint 为帧数，缓冲样本数为 `frames * 2`。
+  不依赖 UI 每帧推送供数。
+- `SetAudioStreamBufferSizeDefault(1024)` 是请求值：半缓冲 21.33 ms、双缓冲 42.67 ms。
+  本机 WASAPI period 为 1440 帧（30 ms），推送式子缓冲会至少扩大到该 period；
+  **回调路径直接供数，绕过推送双缓冲**，本次实际每次请求 480 帧（10 ms）。不能把双缓冲时长当实测输出延迟。
+- 5 秒正弦收到 500 次回调、240,000 帧，回调耗时 P95 0.0167 ms、最大 0.0284 ms；
+  无异常或超预算回调。未测物理播放延迟，亦无公共 underrun 计数。
+- 播放位置按实际消耗的 PCM 帧推进；MIDI spike 是离线合成后回调读出，未验证回调内即时合成。
+- 依据：`tool/spike/RESULTS.md` §5、§8 与 raylib 6.0 `raudio.c`；
+  [音频研究](research/phase0-spikes.md#audio)。证据：`tmp/spike_results/audio-sine.json`、
+  `audio-midi.json`、`audio-sine-console.log`、`midi-console.log`。
+
+<a id="d010"></a>
+## D010：MIDI 合成与循环（2026-11-14，已采用，循环待实现）
+
+- 采用 MeltySynth 2.4.1。GeneralUser GS 1.471 下，DS-ba04 的 74.560625 秒 PCM 用时 1.5411 秒，
+  **48.38 倍实时**（不含 JIT 预热、音色库加载）；RMS 0.084747、peak 0.562326、削波样本 0。
+  独立 tempo-map 与库时长相差 0.256 ms；音色库加载约 64.4 ms。
+- 全部 46 个 MIDI 中 **43 个含 CC111 循环点标记，共 46 条事件**，循环支持是样例必需项。
+  实现要保存并使用循环点；多标记、起点选择与控制器状态恢复等精确行为再按原版核对。
+  本次 `Play(..., false)` 未启用循环，Meta06 标记也不能全部当循环点。
+- block size 为 64，到时间线尾 EndOfSequence 仍为 false，补两个 block 后才为 true；
+  不以 block 级 sequencer position 代替声音对象的消耗帧位置。尾音策略与时间线长度分开处理。
+- 依据：`tool/spike/RESULTS.md` §8；[MIDI 研究](research/phase0-spikes.md#midi)。证据：
+  `tmp/spike_results/midi.json`、`midi-survey.json`、`audio-midi.json`、`sample-midi.wav`。
+  性能限本机单曲；未与原版 Windows MIDI 音色逐采样或听感对照。
+
+<a id="q11"></a>
+## D011 / Q11：SoundFont 来源与分发（2026-11-14，部分确定）
+
+- 首先支持用户指定或独立下载音色库。已验证 **GeneralUser GS 1.471**，是否随播放器分发待定。
+- 文件为 31,281,186 字节；固定镜像提交 `8fe2798d527f1dfa2d58baf78ac7b1820a575703`；
+  SHA-256 `F45B6B4A68B6BF3D792FCBB6D7DE24DC701A0F89C5900A21EF3AAECE993B839A`。
+- 作者 License v2.0 允许私人/商业音乐创作、用于软件项目及修改音色库或包装；网站转载可链接作者页面
+  或自托管，不直链作者下载文件。原文同时披露部分历史采样来源无法完全确认。
+  这是自定义许可，不能沿用 MeltySynth 的 MIT 或播放器 GPL 标签；若随包分发，保留完整许可和来源。
+- 依据：`tool/spike/RESULTS.md` §8“SoundFont 与许可”；
+  `tmp/soundfonts/GeneralUser-GS-1.471-LICENSE.txt`、同前缀 README、`tmp/spike_results/midi.json`，
+  [固定镜像](https://github.com/ROCKNIX/generaluser-gs/tree/8fe2798d527f1dfa2d58baf78ac7b1820a575703)。
+
+<a id="d012"></a>
+## D012：原生库发布边界（2026-11-14，方案已采用，发布待验）
+
+- 发布指定 `win-x64`，保持 Raylib-cs 8.1.0 与 raylib 6.0 配对；包内已有
+  `runtimes/win-x64/native/raylib.dll`，无需另下 GLFW，不混用其它 RID 的库。
+- 当前 DLL 为 PE `0x8664`，静态导入 KERNEL32/USER32/GDI32/WINMM/SHELL32；未发现独立 VC runtime
+  静态导入，仍依赖操作系统图形、音频与驱动。Windows 系统 DLL 不复制到分发包。
+- 自包含单文件若要包含 native，需 `IncludeNativeLibrariesForSelfExtract=true`；
+  Windows 默认释放到 `%TEMP%/.net`，可用 `DOTNET_BUNDLE_EXTRACT_BASE_DIR` 指定位置。
+  本次仅核对发布文档，尚未做自包含 publish 运行验证。
+- 保留包内 Raylib/GLFW、FontStashSharp、MeltySynth 等第三方声明；系统 TTC 不随包复制，SoundFont 依 Q11 处理。
+- 依据：`tool/spike/RESULTS.md` §9；[分发研究](research/phase0-spikes.md#distribution)、
+  `tmp/spike_results/native-imports.json`、NuGet 包资源清单及
+  [.NET 单文件文档](https://learn.microsoft.com/en-us/dotnet/core/deploying/single-file/overview)。
