@@ -65,19 +65,57 @@ public sealed class SaveDatFile
 
     public void Write(string path)
     {
-        using var writer = new VfWriter(path, new VfWriterOptions
+        path = Path.GetFullPath(path);
+        if (File.Exists(path)) throw new IOException($"Output already exists: {path}");
+        var pending = Entries.Select(entry => (Entry: entry, Bytes: entry.GetBytes())).ToArray();
+        var changed = pending.Where(item => !CanCopyRaw(item.Entry, item.Bytes)).ToArray();
+        var stagingPath = path + "." + Guid.NewGuid().ToString("N") + ".stage.dat";
+        try
         {
-            Version = ArchiveVersion, NameEncoding = Encoding, IncludeTrailer = IncludeTrailer
-        });
-        foreach (var entry in Entries)
-        {
-            var data = entry.GetBytes();
-            if (entry.OriginalEntry is { } original && entry.Compression == original.CompressionMethod &&
-                data.AsSpan().SequenceEqual(entry.OriginalDecoded))
-                writer.AddRaw(original, entry.OriginalStored!);
-            else
-                writer.Add(entry.Name, data, entry.Compression, entry.OriginalEntry?.Unknown ?? 0);
+            // VfWriter.Add accepts filesystem-relative names; native save: names are archive keys.
+            // Stage only changed payloads through that writer, then reuse its exact storage metadata
+            // with the native key through AddRaw. This avoids duplicating VF compression/CRC logic.
+            if (changed.Length != 0)
+            {
+                using var stagingWriter = new VfWriter(stagingPath);
+                for (var i = 0; i < changed.Length; i++)
+                {
+                    var (entry, bytes) = changed[i];
+                    var name = entry.Name;
+                    if (name.StartsWith("save:", StringComparison.OrdinalIgnoreCase)) name = name[5..];
+                    GamePath.Normalize(name);
+                    stagingWriter.Add(i.ToString(CultureInfo.InvariantCulture), bytes, entry.Compression,
+                        entry.OriginalEntry?.Unknown ?? 0, entry.OriginalEntry?.EncryptionFlag);
+                }
+                stagingWriter.Write();
+            }
+            using var staging = changed.Length == 0 ? null : VfArchive.Open(stagingPath);
+            using var writer = new VfWriter(path, new VfWriterOptions
+            {
+                Version = ArchiveVersion, NameEncoding = Encoding, IncludeTrailer = IncludeTrailer
+            });
+            var nextChanged = 0;
+            foreach (var (entry, bytes) in pending)
+            {
+                if (CanCopyRaw(entry, bytes)) writer.AddRaw(entry.OriginalEntry!, entry.OriginalStored!);
+                else
+                {
+                    var stored = staging!.Entries[nextChanged++];
+                    var metadata = new VfEntry(staging, entry.Name,
+                        entry.OriginalEntry?.RawNameBytes.ToArray() ?? Encoding.GetBytes(entry.Name),
+                        stored.Offset, stored.StoredSize, stored.CompressionMethod, stored.Unknown, stored.Checksum, stored.EncryptionFlag);
+                    writer.AddRaw(metadata, staging.ReadRaw(stored));
+                }
+            }
+            writer.Write();
         }
-        writer.Write();
+        finally
+        {
+            if (File.Exists(stagingPath)) File.Delete(stagingPath);
+        }
     }
+
+    private static bool CanCopyRaw(SaveDatEntry entry, byte[] data) =>
+        entry.OriginalEntry is { } original && entry.Compression == original.CompressionMethod &&
+        data.AsSpan().SequenceEqual(entry.OriginalDecoded);
 }

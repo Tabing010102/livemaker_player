@@ -71,13 +71,13 @@ internal sealed partial class SaveStreamReader
                 E(r, "Native_0E8"); E(r, "Native_0F2"); E(r, "Native_0FC");
                 Fields(r, "iisbi", "Native_108 Native_114 Native_118 Native_11C Native_120");
                 break;
-            case 15: Fields(r, "sibbb", "Script Interval Enabled Repeat Native_028"); break;
+            case 15: Fields(r, "sibbb", "Script Interval Native_020 Native_021 Native_028"); break;
             case 16:
                 CustomImage(r);
-                Fields(r, "sbbbiiiibssbbb", "Source Native_168 Native_180 Native_169 Native_16C Native_170 Position Native_17C PlayState Native_184 Native_188 Native_190 Native_192 Native_191");
+                Fields(r, "sbbbiiiibssbbb", "Source Native_168 Native_180 Native_169 Native_16C Native_170 Native_178 Index PlayState Native_184 Native_188 Native_190 Native_192 Native_191");
                 break;
             case 17:
-                Fields(r, "sbbbbbiiiibsbbi", "Source Native_024 Native_044 Native_02C Native_04C Native_04D Native_030 Native_034 Position Native_040 PlayState Native_048 Native_04E Native_04F Native_028");
+                Fields(r, "sbbbbbiiiibsbbi", "Source Native_024 Native_044 Native_02C Native_04C Native_04D Native_030 Native_034 Native_03C Index PlayState Native_048 Native_04E Native_04F Native_028");
                 break;
             case 18:
                 Fields(r, "sssiissbbsbsi", "Source InImage Native_354 Native_0D4 Native_0D8 Native_0E0 Native_0E4 Native_0DC Native_0DD Native_10C Native_0DE Native_0E8 Native_108");
@@ -105,7 +105,7 @@ internal sealed partial class SaveStreamReader
                 Blob(r, "EnabledItems"); Blob(r, "VisibleItems"); Blob(r, "CheckedItems");
                 break;
             case 26:
-                Fields(r, "sieii eib".Replace(" ", "", StringComparison.Ordinal), "Target Property Value Duration MotionType StartValue Elapsed Native_042");
+                Fields(r, "sieiieib", "Target Property TargetValue Duration MotionType InitialValue Native_034 Native_042");
                 break;
         }
     });
@@ -114,7 +114,7 @@ internal sealed partial class SaveStreamReader
     {
         Fields(r, "iiiiiib", "Native_018 Native_01C Native_020 Native_024 Native_028 Native_02C Native_07C");
         Fields(r, "iiii", "Native_090 Native_094 Native_098 Native_09C");
-        Fields(r, "iiiibb i".Replace(" ", "", StringComparison.Ordinal), "Native_080 Native_084 Native_088 Native_08C Native_0A0 Native_030 Native_038");
+        Fields(r, "iiiibbi", "Native_080 Native_084 Native_088 Native_08C Native_0A0 Native_030 Native_038");
         X(r, "Native_040_Rect", 16);
         B(r, "Native_074");
         Fields(r, "ssssssssssbsssss", "Native_078 Native_050 Native_054 Native_058 Native_05C Native_060 Native_064 Native_068 Native_06C Native_070 Native_0A1 Native_0A4 Native_0A8 Native_0AC Native_0B0 Native_0B4");
@@ -159,7 +159,7 @@ internal sealed partial class SaveStreamReader
 
     private SaveRecord Decorator() => Build("Decorator", r =>
     {
-        Fields(r, "iiiisii b".Replace(" ", "", StringComparison.Ordinal), "Native_010 Native_018 Native_01C Native_020 FontName Native_028 Native_02C Native_030");
+        Fields(r, "iiiisiib", "Native_010 Native_018 Native_01C Native_020 FontName Native_028 Native_02C Native_030");
         // This native structure is explicitly written as 212 bytes, including padding.
         X(r, "Native_034_StyleBlock", 212);
         Fields(r, "ii", "Native_108 Native_10C");
@@ -194,7 +194,7 @@ internal sealed partial class SaveStreamReader
     {
         R(r, "TextPlayback", Build("TpWordState", x =>
         {
-            Fields(x, "iiisiiiii b".Replace(" ", "", StringComparison.Ordinal), "Native_02C Native_030 Native_004 Source Native_00C Native_014 Native_018 Native_088 Native_028 Native_038");
+            Fields(x, "iiisiiiiib", "Native_02C Native_030 Native_004 Source Native_00C Native_014 Native_018 Native_088 Native_028 Native_038");
             Fields(x, "iiiiib", "Native_03C Native_040 Native_044 Native_048 Native_05C Native_060");
             X(x, "Native_070", 8);
             Fields(x, "ibiii", "Native_07C Native_080 Native_08C Native_090 Native_094");
@@ -209,7 +209,7 @@ internal sealed partial class SaveStreamReader
             R(x, "Format", HistoryFormat());
         }));
         Fields(r, "bisiiissssssssbbibsisb", "Native_118 Native_11C Native_10C PageIndex Native_0CC Native_0D0 Native_0D4 Native_0D8 Native_0DC Native_0E0 Native_0E4 Native_0E8 Native_0EC OnNotify Native_0F4 Native_0F5 Native_0F8 Native_0FC Native_104 Native_100 Native_114 Native_120");
-        Blob(r, "CommandStateBytes");
+        Blob(r, "GlyphStateBytes");
     }
 
     private SaveRecord HistoryFormat() => Build("HistoryFormat", r =>
@@ -220,7 +220,7 @@ internal sealed partial class SaveStreamReader
 
     private SaveRecord History() => Build("History", r =>
     {
-        Fields(r, "siiiiii", "Name Native_00C Native_010 Native_014 Native_018 Native_01C Native_020");
+        Fields(r, "siiiiii", "Name Group_00C Group_010 Group_014 Group_018 Group_01C Group_020");
         List(r, "Entries", () => Build("HistoryEntry", x =>
         {
             Fields(x, "sii", "Text CommandIndex PageIndex");

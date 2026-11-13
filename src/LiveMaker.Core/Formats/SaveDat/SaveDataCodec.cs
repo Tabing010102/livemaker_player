@@ -212,7 +212,17 @@ internal sealed partial class SaveStreamReader(ReadOnlyMemory<byte> data, SaveRe
             R(r, "Project", Project());
             Variables(r);
             Fields(r, "issis", "HistoryMaxCount SystemString_41C SaveCaption SystemInt_428 SystemString_424");
-            if (version >= 139) List(r, "MemoryStreams", () => Build("Stream", x => Blob(x, "Data")), 4);
+            if (version >= 139) List(r, "VariableStack", () => Build("PushedVariables", x =>
+            {
+                List(x, "Variables", () => Build("PushedVariable", variable =>
+                {
+                    // PushVar buffers are concatenated directly, without a byte-length prefix.
+                    var type = I(variable, "Type");
+                    if (type is < 1 or > 4) throw new InvalidDataException($"Unknown pushed variable type {type}.");
+                    S(variable, "Name");
+                    R(variable, "Value", Parameter((byte)type));
+                }));
+            }), 4);
             R(r, "Database", Database(status: false));
         });
         End();
@@ -263,7 +273,7 @@ internal sealed partial class SaveStreamReader(ReadOnlyMemory<byte> data, SaveRe
 
     private SaveRecord Project() => Build("Project", r =>
     {
-        Fields(r, "sibb is".Replace(" ", "", StringComparison.Ordinal), "Script PC Flag18 Suspended Flag28 Sender");
+        Fields(r, "sibbis", "Script PC Flag18 Suspended Flag28 Sender");
         Strings(r, "Parameters");
         R(r, "BaseFrame", Stack());
         List(r, "Frames", Stack);
@@ -278,7 +288,7 @@ internal sealed partial class SaveStreamReader(ReadOnlyMemory<byte> data, SaveRe
 
     private SaveRecord Stack() => Build("Frame", r =>
     {
-        Fields(r, "sibb i".Replace(" ", "", StringComparison.Ordinal), "Script PC Suspended Flag1C Flag10");
+        Fields(r, "sibbi", "Script PC Suspended Flag1C Flag10");
         Strings(r, "Parameters");
         S(r, "Sender");
         Blob(r, "CommandStateBytes");
