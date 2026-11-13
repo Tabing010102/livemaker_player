@@ -1,0 +1,144 @@
+using LiveMaker.Media.Audio;
+using LiveMaker.Tests.TestSupport;
+
+namespace LiveMaker.Tests.Audio;
+
+public sealed class AudioTests(ITestOutputHelper output)
+{
+    [Fact]
+    public void MixesStereoResamplesAndClampsAfterSumming()
+    {
+        var mixer = new AudioMixer(4);
+        mixer.Play("a", new(2, 1, [0, 1]));
+        mixer.Play("b", new(4, 2, [.1f, .2f, .1f, .2f, .1f, .2f, .1f, .2f]));
+        var pcm = new float[8]; mixer.Render(pcm);
+        Assert.Equal(new float[] { .1f, .2f, .6f, .7f, 1, 1, 1, 1 }, pcm);
+        Assert.False(mixer.GetState("a")!.Playing);
+        Assert.Equal(TimeSpan.FromSeconds(1), mixer.GetState("a")!.Position);
+    }
+
+    [Fact]
+    public void FadesPauseSeekAndLoopAreSampleAccurate()
+    {
+        var mixer = new AudioMixer(4);
+        mixer.Play("a", new(4, 1, [1, 1, 1, 1], 2), new(true, 1, TimeSpan.FromSeconds(1)));
+        var pcm = new float[8]; mixer.Render(pcm);
+        Assert.Equal(new float[] { 0, 0, .25f, .25f, .5f, .5f, .75f, .75f }, pcm);
+        Assert.Equal(TimeSpan.FromSeconds(.5), mixer.GetState("a")!.Position);
+        mixer.Pause("a"); mixer.Render(pcm);
+        Assert.All(pcm, x => Assert.Equal(0, x));
+        Assert.Equal(TimeSpan.FromSeconds(.5), mixer.GetState("a")!.Position);
+        mixer.Pause("a", false); mixer.Seek("a", TimeSpan.Zero);
+        mixer.Stop("a", TimeSpan.FromSeconds(.5)); mixer.Render(pcm);
+        Assert.Equal(new float[] { 1, 1, .5f, .5f, 0, 0, 0, 0 }, pcm);
+        Assert.False(mixer.GetState("a")!.Playing);
+    }
+
+    [Fact]
+    public void RationalPositionDoesNotDriftAndChunkingDoesNotChangeOutput()
+    {
+        var clip = new AudioClip(44100, 1, Enumerable.Range(0, 441).Select(i => i / 441f).ToArray(), 17);
+        var a = new AudioMixer(); var b = new AudioMixer();
+        a.Play("a", clip, new(true)); b.Play("a", clip, new(true));
+        var large = new float[96000]; var small = new float[96000];
+        a.Render(large);
+        for (int i = 0; i < small.Length; i += 200) b.Render(small.AsSpan(i, 200));
+        Assert.Equal(large, small);
+        Assert.Equal(a.GetState("a"), b.GetState("a"));
+        long frame = 17 + (44100 - 441) % (441 - 17);
+        Assert.Equal((long)((Int128)frame * TimeSpan.TicksPerSecond / 44100), a.GetState("a")!.Position.Ticks);
+    }
+
+    [Fact]
+    public async Task ControlAndCallbackCanRunConcurrently()
+    {
+        var mixer = new AudioMixer();
+        var clip = AudioClip.Silence(44100, 44100);
+        var render = Task.Run(() => { var buffer = new float[960]; for (int i = 0; i < 1000; i++) mixer.Render(buffer); }, TestContext.Current.CancellationToken);
+        for (int i = 0; i < 1000; i++) { mixer.Play("a", clip); mixer.Pause("a"); mixer.Seek("a", TimeSpan.Zero); mixer.Remove("a"); }
+        await render;
+    }
+
+    [Fact]
+    public void MidiTempoMapAndCc111WorkWithoutSoundFont()
+    {
+        // 480 PPQN: CC111 at 0.5s, tempo changes to 1s/quarter, ending at 1.5s.
+        byte[] midi = [.. "MThd"u8, 0, 0, 0, 6, 0, 0, 0, 1, 1, 224,
+            .. "MTrk"u8, 0, 0, 0, 23, 0, 0x90, 60, 100, 0x83, 0x60, 0xb0, 111, 97,
+            0, 0xff, 0x51, 3, 15, 66, 64, 0x83, 0x60, 0x80, 60, 0, 0, 0xff, 0x2f, 0];
+        // Track byte count includes the final meta event.
+        midi[21] = (byte)(midi.Length - 22);
+        var clip = MidiDecoder.Decode(midi, null, out var meta);
+        Assert.Equal(1.5, meta.Seconds);
+        Assert.Equal(.5, Assert.Single(meta.LoopMarkers).Seconds);
+        Assert.Equal(24000, clip.LoopStartFrame);
+        Assert.True(clip.IsSilent);
+        var mixer = new AudioMixer(); mixer.Play("midi", clip);
+        mixer.Render(new float[144000]);
+        Assert.Equal(clip.Duration, mixer.GetState("midi")!.Position);
+        Assert.False(mixer.GetState("midi")!.Playing);
+    }
+
+    [Fact]
+    public void AllOfficialWaveAndOggFilesDecode()
+    {
+        string root = TestResources.OfficialDirectory;
+        var waves = Directory.GetFiles(root, "*.wav", SearchOption.AllDirectories);
+        Assert.Equal(18, waves.Length);
+        var formats = new HashSet<WaveFormat>();
+        foreach (string path in waves) { var clip = WaveDecoder.Decode(File.ReadAllBytes(path), out var format); formats.Add(format); Assert.True(clip.FrameCount > 0); }
+        Assert.All(formats, f => { Assert.Equal(1, f.Encoding); Assert.Equal(22050, f.SampleRate); Assert.Contains(f.BitsPerSample, new[] { 8, 16 }); });
+        foreach (var format in formats) output.WriteLine(format.ToString());
+        DecodeOggs(root, 11);
+    }
+
+    [Fact]
+    public void AllSampleOggsAndMidiTimelinesDecode()
+    {
+        string root = TestResources.SampleExtractDirectory;
+        DecodeOggs(root, 175);
+        var files = Directory.GetFiles(root, "*.mid", SearchOption.AllDirectories);
+        Assert.Equal(46, files.Length);
+        int marked = 0, markers = 0;
+        foreach (string path in files)
+        {
+            var clip = MidiDecoder.Decode(File.ReadAllBytes(path), null, out var info);
+            Assert.True(clip.FrameCount > 0);
+            if (info.LoopMarkers.Count > 0) marked++;
+            markers += info.LoopMarkers.Count;
+            if (info.LoopMarkers.Count > 1) output.WriteLine($"{Path.GetFileName(path)}: {string.Join(", ", info.LoopMarkers)}");
+        }
+        Assert.Equal(43, marked); Assert.Equal(46, markers);
+    }
+
+    [Fact]
+    public void SampleMidiSynthesizesWithConfiguredSoundFont()
+    {
+        string root = TestResources.SampleExtractDirectory;
+        string? sf = Environment.GetEnvironmentVariable("LM_SOUNDFONT");
+        if (sf is null || !File.Exists(sf)) Assert.Skip("Set LM_SOUNDFONT to a SoundFont file.");
+        string path = Directory.GetFiles(root, "DS-ba04.mid", SearchOption.AllDirectories).Single();
+        var clip = MidiDecoder.Decode(File.ReadAllBytes(path), sf, out _);
+        var mixer = new AudioMixer(); mixer.Play("midi", clip);
+        var pcm = new float[480000]; mixer.Render(pcm);
+        Assert.Contains(pcm, s => Math.Abs(s) > .001);
+        Assert.Equal(TimeSpan.FromSeconds(5), mixer.GetState("midi")!.Position);
+    }
+
+    private void DecodeOggs(string root, int expected)
+    {
+        var files = Directory.GetFiles(root, "*.ogg", SearchOption.AllDirectories);
+        Assert.Equal(expected, files.Length);
+        int tagged = 0;
+        foreach (string path in files)
+        {
+            using var stream = File.OpenRead(path);
+            var clip = OggDecoder.Decode(stream, out var info);
+            if (info.PaddedFrames > 0) output.WriteLine($"{Path.GetRelativePath(root, path)}: padded {info.PaddedFrames} frames");
+            Assert.True(clip.FrameCount > 0);
+            Assert.Equal(info.Frames, clip.FrameCount);
+            if (info.Tags.Keys.Any(k => k.Contains("LOOP", StringComparison.OrdinalIgnoreCase))) tagged++;
+        }
+        output.WriteLine($"OGG count={files.Length}, loop-tagged={tagged}");
+    }
+}
