@@ -44,6 +44,10 @@ public static class GamePath
             prefix = reference[..(colon + 1)].ToLowerInvariant();
             reference = reference[(colon + 1)..];
         }
+        if (reference.Length >= 3 && char.IsAsciiLetter(reference[0]) && reference[1] == ':' && reference[2] is '/' or '\\')
+        {
+            throw new ArgumentException("A game reference cannot contain an absolute drive path.", nameof(reference));
+        }
         var labelIndex = reference.IndexOf(':', StringComparison.Ordinal);
         var label = labelIndex < 0 ? null : reference[(labelIndex + 1)..];
         var path = Normalize(labelIndex < 0 ? reference : reference[..labelIndex]);

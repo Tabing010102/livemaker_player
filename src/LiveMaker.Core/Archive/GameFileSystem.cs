@@ -1,0 +1,247 @@
+using System.Collections.Concurrent;
+using System.Text;
+
+namespace LiveMaker.Core.Archive;
+
+public enum GameFileLayer
+{
+    Translation,
+    Loose,
+    Archive,
+    Memory,
+    Save,
+}
+
+public sealed record ResolvedGameFile(string Path, string? Label, GameFileLayer Layer,
+    string? PhysicalPath = null, VfEntry? ArchiveEntry = null);
+
+/// <summary>Translation files, loose files and VF data, plus isolated mem: and save: mounts.</summary>
+public sealed class GameFileSystem : IDisposable
+{
+    private readonly ConcurrentDictionary<string, byte[]> memory = new(StringComparer.OrdinalIgnoreCase);
+    private bool disposed;
+
+    private GameFileSystem(string directory, VfArchive? archive, string? language, string? saveDirectory)
+    {
+        GameDirectory = System.IO.Path.GetFullPath(directory);
+        Archive = archive;
+        if (language != null)
+        {
+            if (language.Length == 0 || language is "." or ".." || language.IndexOfAny(['/', '\\', ':', '\0']) >= 0)
+            {
+                throw new ArgumentException("Language must be a single directory name.", nameof(language));
+            }
+            TranslationFilesDirectory = GamePath.GetContainedPath(GameDirectory, $"translations\\{language}\\files");
+        }
+        SaveDirectory = saveDirectory == null ? null : System.IO.Path.GetFullPath(saveDirectory);
+        if (SaveDirectory != null)
+        {
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            if (string.Equals(System.IO.Path.TrimEndingDirectorySeparator(SaveDirectory),
+                    System.IO.Path.TrimEndingDirectorySeparator(GameDirectory), comparison) ||
+                GameDirectory.StartsWith(System.IO.Path.TrimEndingDirectorySeparator(SaveDirectory) + System.IO.Path.DirectorySeparatorChar, comparison) ||
+                SaveDirectory.StartsWith(System.IO.Path.TrimEndingDirectorySeparator(GameDirectory) + System.IO.Path.DirectorySeparatorChar, comparison))
+            {
+                throw new ArgumentException("Save directory must be separate from the game directory tree.", nameof(saveDirectory));
+            }
+        }
+    }
+
+    public string GameDirectory { get; }
+    public string? TranslationFilesDirectory { get; }
+    public string? SaveDirectory { get; }
+    public VfArchive? Archive { get; }
+
+    /// <summary>Owns any opened archive. A directory with only loose files is also supported.</summary>
+    public static GameFileSystem Open(string source, string? language = null, string? saveDirectory = null,
+        Encoding? encoding = null, long volumeSize = VfArchive.DefaultVolumeSize)
+    {
+        var isDirectory = Directory.Exists(source);
+        var directory = isDirectory ? source : System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(source))!;
+        var archive = isDirectory ? VfArchive.TryOpenDirectory(source, encoding, volumeSize) : VfArchive.Open(source, encoding, volumeSize);
+        try
+        {
+            return new GameFileSystem(directory, archive, language, saveDirectory);
+        }
+        catch
+        {
+            archive?.Dispose();
+            throw;
+        }
+    }
+
+    public bool Exists(string reference) => Resolve(reference) != null;
+
+    public ResolvedGameFile? Resolve(string reference)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        var parsed = GamePath.ParseReference(reference);
+        var (prefix, path) = SplitPrefix(parsed.Path);
+        var candidates = Candidates(path).ToArray();
+        if (prefix == "mem:")
+        {
+            return candidates.Where(memory.ContainsKey)
+                .Select(candidate => new ResolvedGameFile(prefix + candidate, parsed.Label, GameFileLayer.Memory)).FirstOrDefault();
+        }
+        if (prefix == "save:")
+        {
+            return FindPhysical(SaveDirectory, candidates, parsed.Label, GameFileLayer.Save, prefix);
+        }
+        var physical = FindPhysical(TranslationFilesDirectory, candidates, parsed.Label, GameFileLayer.Translation) ??
+            FindPhysical(GameDirectory, candidates, parsed.Label, GameFileLayer.Loose);
+        if (physical != null)
+        {
+            return physical;
+        }
+        foreach (var candidate in candidates)
+        {
+            if (Archive?.FindEntry(candidate) is { } entry)
+            {
+                return new ResolvedGameFile(entry.Name, parsed.Label, GameFileLayer.Archive, ArchiveEntry: entry);
+            }
+        }
+        return null;
+    }
+
+    public byte[] ReadAllBytes(string reference)
+    {
+        var resolved = Resolve(reference) ?? throw new FileNotFoundException("Game resource not found.", reference);
+        return resolved.Layer switch
+        {
+            GameFileLayer.Memory => memory[SplitPrefix(resolved.Path).Path].ToArray(),
+            GameFileLayer.Archive => Archive!.Read(resolved.ArchiveEntry!),
+            _ => File.ReadAllBytes(resolved.PhysicalPath!),
+        };
+    }
+
+    public Stream OpenRead(string reference)
+    {
+        var resolved = Resolve(reference) ?? throw new FileNotFoundException("Game resource not found.", reference);
+        return resolved.Layer switch
+        {
+            GameFileLayer.Memory => new MemoryStream(memory[SplitPrefix(resolved.Path).Path], writable: false),
+            GameFileLayer.Archive => new MemoryStream(Archive!.Read(resolved.ArchiveEntry!), writable: false),
+            _ => File.OpenRead(resolved.PhysicalPath!),
+        };
+    }
+
+    /// <summary>Only mem: and an explicitly mounted player save directory accept writes.</summary>
+    public void WriteAllBytes(string reference, ReadOnlySpan<byte> data)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        var parsed = GamePath.ParseReference(reference);
+        if (parsed.Label != null)
+        {
+            throw new ArgumentException("A writable resource cannot have a script label.", nameof(reference));
+        }
+        var (prefix, path) = SplitPrefix(parsed.Path);
+        if (path.Length == 0)
+        {
+            throw new ArgumentException("A writable resource needs a filename.", nameof(reference));
+        }
+        if (prefix == "mem:")
+        {
+            memory[path] = data.ToArray();
+            return;
+        }
+        if (prefix != "save:")
+        {
+            throw new UnauthorizedAccessException("Game files are read-only. Use mem: or save: for player-owned data.");
+        }
+        if (SaveDirectory == null)
+        {
+            throw new InvalidOperationException("No player save directory has been mounted.");
+        }
+        var target = ResolvePhysicalPath(SaveDirectory, path, allowMissing: true)!;
+        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(target)!);
+        File.WriteAllBytes(target, data.ToArray());
+    }
+
+    public bool RemoveMemoryFile(string path)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        var parsed = GamePath.ParseReference(path);
+        var (prefix, relative) = SplitPrefix(parsed.Path);
+        if (prefix != "mem:" || parsed.Label != null)
+        {
+            throw new ArgumentException("Expected a mem: resource without a label.", nameof(path));
+        }
+        return memory.TryRemove(relative, out _);
+    }
+
+    public void Dispose()
+    {
+        if (!disposed)
+        {
+            disposed = true;
+            Archive?.Dispose();
+            memory.Clear();
+        }
+    }
+
+    private static ResolvedGameFile? FindPhysical(string? root, IEnumerable<string> candidates,
+        string? label, GameFileLayer layer, string prefix = "")
+    {
+        if (root == null)
+        {
+            return null;
+        }
+        foreach (var candidate in candidates)
+        {
+            var path = ResolvePhysicalPath(root, candidate);
+            if (path != null)
+            {
+                var relative = System.IO.Path.GetRelativePath(root, path).Replace('/', '\\');
+                return new ResolvedGameFile(prefix + relative, label, layer, path);
+            }
+        }
+        return null;
+    }
+
+    private static string? ResolvePhysicalPath(string root, string relative, bool allowMissing = false)
+    {
+        var normalized = GamePath.Normalize(relative);
+        if (normalized.Length == 0)
+        {
+            return null;
+        }
+        // Resolve each segment ordinally even on case-sensitive hosts; enumerate afresh for live overrides.
+        var current = root;
+        foreach (var segment in normalized.Split('\\'))
+        {
+            var matches = Directory.Exists(current)
+                ? Directory.EnumerateFileSystemEntries(current)
+                    .Where(path => string.Equals(System.IO.Path.GetFileName(path), segment, StringComparison.OrdinalIgnoreCase))
+                    .Take(2).ToArray()
+                : [];
+            if (matches.Length > 1)
+            {
+                throw new IOException($"Ambiguous case-insensitive game path: {relative}");
+            }
+            if (matches.Length == 0 && !allowMissing)
+            {
+                return null;
+            }
+            current = matches.Length == 0 ? System.IO.Path.Combine(current, segment) : matches[0];
+            GamePath.GetContainedPath(root, System.IO.Path.GetRelativePath(root, current));
+        }
+        return allowMissing || File.Exists(current) ? current : null;
+    }
+
+    private static IEnumerable<string> Candidates(string path)
+    {
+        yield return path;
+        if (path.EndsWith(".gal", StringComparison.OrdinalIgnoreCase))
+        {
+            yield return path[..^4] + ".png";
+            yield return path[..^4] + ".jpg";
+            yield return path[..^4] + ".bmp";
+        }
+    }
+
+    private static (string Prefix, string Path) SplitPrefix(string path)
+    {
+        var colon = path.IndexOf(':', StringComparison.Ordinal);
+        return colon < 0 ? ("", path) : (path[..(colon + 1)], path[(colon + 1)..]);
+    }
+}

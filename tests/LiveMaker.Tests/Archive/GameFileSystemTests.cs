@@ -1,0 +1,118 @@
+using System.Text;
+using LiveMaker.Core.Archive;
+using LiveMaker.Tests.TestSupport;
+
+namespace LiveMaker.Tests.Archive;
+
+public sealed class GameFileSystemTests
+{
+    [Fact]
+    public void LayerPriorityAndExtensionFallbackAreAppliedPerLayer()
+    {
+        using var directory = new ArchiveTemporaryDirectory();
+        var game = directory.File("game");
+        Directory.CreateDirectory(game);
+        using (var writer = new VfWriter(Path.Combine(game, "Game.dat")))
+        {
+            writer.Add("ui\\名前.GAL", "archive"u8);
+            writer.Add("script\\■選択実行.lsb", "script"u8);
+            writer.Add("名前.TXT", "names"u8);
+            writer.Write();
+        }
+        using var vfs = GameFileSystem.Open(game, language: "zh-Hans");
+        Assert.Equal("archive"u8.ToArray(), vfs.ReadAllBytes(".\\ui/名前.gal"));
+        Assert.Equal("names"u8.ToArray(), vfs.ReadAllBytes("名前.txt"));
+        Directory.CreateDirectory(Path.Combine(game, "UI"));
+        File.WriteAllText(Path.Combine(game, "UI", "名前.jpg"), "loose", Encoding.UTF8);
+        Assert.Equal(GameFileLayer.Loose, vfs.Resolve("ui/名前.gal")!.Layer);
+        Assert.EndsWith(".jpg", vfs.Resolve("ui/名前.gal")!.Path, StringComparison.Ordinal);
+        var translated = Path.Combine(game, "translations", "zh-Hans", "files", "Ui");
+        Directory.CreateDirectory(translated);
+        File.WriteAllText(Path.Combine(translated, "名前.PNG"), "translated", Encoding.UTF8);
+        var resolved = vfs.Resolve("./UI/名前.gal")!;
+        Assert.Equal(GameFileLayer.Translation, resolved.Layer);
+        Assert.Equal("Ui\\名前.PNG", resolved.Path);
+        File.WriteAllText(Path.Combine(translated, "名前.GAL"), "translated-gal", Encoding.UTF8);
+        Assert.EndsWith(".GAL", vfs.Resolve("UI/名前.gal")!.Path, StringComparison.Ordinal);
+        var script = vfs.Resolve("script/■選択実行.lsc:カウントダウン終了")!;
+        Assert.Equal("script\\■選択実行.lsb", script.Path);
+        Assert.Equal("カウントダウン終了", script.Label);
+        Assert.Equal("script"u8.ToArray(), vfs.ReadAllBytes(".\\script\\■選択実行.LSC:カウントダウン終了"));
+    }
+
+    [Fact]
+    public void LooseDirectoryWorksWithoutArchiveAndRefreshesOverrides()
+    {
+        using var directory = new ArchiveTemporaryDirectory();
+        File.WriteAllText(directory.File("a.txt"), "loose", Encoding.UTF8);
+        using var vfs = GameFileSystem.Open(directory.Path);
+        Assert.Null(vfs.Archive);
+        Assert.Equal(GameFileLayer.Loose, vfs.Resolve("./A.TXT")!.Layer);
+        Assert.False(vfs.Exists("missing"));
+        File.WriteAllText(directory.File("screen.BMP"), "bmp", Encoding.UTF8);
+        Assert.Equal("screen.BMP", vfs.Resolve("screen.gal")!.Path);
+        using var stream = vfs.OpenRead("a.txt");
+        Assert.True(stream.CanRead);
+        Assert.False(stream.CanWrite);
+    }
+
+    [Fact]
+    public void MemoryAndSaveMountsAreIsolatedAndCopyTheirInput()
+    {
+        using var directory = new ArchiveTemporaryDirectory();
+        var game = directory.File("game");
+        Directory.CreateDirectory(game);
+        var saves = directory.File("player-saves");
+        File.WriteAllText(Path.Combine(game, "original.txt"), "original", Encoding.UTF8);
+        using var vfs = GameFileSystem.Open(game, saveDirectory: saves);
+        var bytes = "memory"u8.ToArray();
+        vfs.WriteAllBytes("mem:Folder/Picture.gal", bytes);
+        bytes[0] = 0;
+        Assert.Equal("memory"u8.ToArray(), vfs.ReadAllBytes("MEM:.\\FOLDER/picture.GAL"));
+        using (var memory = vfs.OpenRead("mem:folder/picture.gal"))
+        {
+            Assert.False(memory.CanWrite);
+        }
+        vfs.WriteAllBytes("save:Slots/Save0.bin", "save"u8);
+        vfs.WriteAllBytes("SAVE:slots/save0.BIN", "updated"u8);
+        Assert.Equal("updated"u8.ToArray(), vfs.ReadAllBytes("save:SLOTS/SAVE0.bin"));
+        Assert.Single(Directory.GetFiles(saves, "*", SearchOption.AllDirectories));
+        Assert.False(vfs.Exists("slots/save0.bin"));
+        Assert.False(vfs.Exists("save:original.txt"));
+        Assert.Throws<UnauthorizedAccessException>(() => vfs.WriteAllBytes("original.txt", "changed"u8));
+        Assert.Equal("original", File.ReadAllText(Path.Combine(game, "original.txt"), Encoding.UTF8));
+        Assert.True(vfs.RemoveMemoryFile("mem:folder/picture.gal"));
+        Assert.False(vfs.Exists("mem:folder/picture.gal"));
+    }
+
+    [Fact]
+    public void SaveMountMustBeExplicitAndPathsStayInsideTheirRoot()
+    {
+        using var directory = new ArchiveTemporaryDirectory();
+        using var vfs = GameFileSystem.Open(directory.Path);
+        Assert.Throws<InvalidOperationException>(() => vfs.WriteAllBytes("save:a", "a"u8));
+        Assert.Throws<ArgumentException>(() => GameFileSystem.Open(directory.Path, saveDirectory: directory.Path));
+        Assert.Throws<ArgumentException>(() => GameFileSystem.Open(directory.Path, saveDirectory: directory.File("data")));
+        Assert.Throws<ArgumentException>(() => vfs.WriteAllBytes("mem:../outside", []));
+        Assert.Throws<ArgumentException>(() => vfs.WriteAllBytes("save:../outside", []));
+        Assert.Throws<ArgumentException>(() => vfs.ReadAllBytes("../outside"));
+        Assert.Throws<ArgumentException>(() => vfs.ReadAllBytes("C:\\outside"));
+        Assert.Throws<ArgumentException>(() => vfs.WriteAllBytes("mem:a:label", []));
+        Assert.Throws<ArgumentException>(() => GameFileSystem.Open(directory.Path, language: "../../escape"));
+        Assert.Equal("a\\c", GamePath.Normalize(".\\.\\a/b/../c"));
+        Assert.Equal(new GameReference("mem:a.lsb", "label"), GamePath.ParseReference("MEM:./a.lsc:label"));
+    }
+
+    [Fact]
+    public void SampleReferenceNormalizesCaseAndSeparatesEventLabel()
+    {
+        using var vfs = GameFileSystem.Open(TestResources.SampleGameDirectory);
+        var names = vfs.Resolve("グラフィック/名前/名前.txt")!;
+        Assert.Equal(GameFileLayer.Archive, names.Layer);
+        Assert.EndsWith("名前.TXT", names.Path, StringComparison.Ordinal);
+        var reference = vfs.Resolve("ノベルシステム\\選択メニュー\\■選択実行.lsc:カウントダウン終了");
+        Assert.NotNull(reference);
+        Assert.Equal("カウントダウン終了", reference.Label);
+        Assert.EndsWith(".lsb", reference.Path, StringComparison.Ordinal);
+    }
+}
