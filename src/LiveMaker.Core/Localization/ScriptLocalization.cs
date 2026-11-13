@@ -24,12 +24,16 @@ public static class ScriptLocalization
             if (unit.Page is { } page)
             {
                 report.TextPages++;
+                if (!page.NeedsPlaceholders) report.PagesWithoutPlaceholders++;
+                if (unit.Word!.Glyphs.Skip(page.Body.Start).Take(page.Body.Length).OfType<CharacterGlyph>().Select(c => c.Decorator).Distinct().Take(2).Count() > 1)
+                    report.PagesWithMultipleDecorators++;
                 if (unit.Codec!.MarkedStyles) report.PagesWithStyleMarkers++;
                 if (unit.Codec.HasRuby) report.PagesWithRuby++;
                 foreach (var name in page.Names)
                 {
                     keys.Add(name.Key);
                     LocalizationReport.Count(report.NameKeys, name.Key);
+                    LocalizationReport.Count(report.NameCrossChecks, name.CrossCheck.ToString());
                     if (name.CrossCheck != NameCrossCheck.Match)
                         report.Warn("name-history", path, entries.Count, $"{name.Key}: {name.CrossCheck}; HistChar: {string.Join(", ", name.HistoryKeys)}");
                     var value = names is null ? NameTable.FallbackName(name.Key) : names.Resolve(name.Key);

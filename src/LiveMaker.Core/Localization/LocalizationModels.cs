@@ -51,9 +51,11 @@ public sealed class LocalizationReport
 {
     public int Scripts { get; set; }
     public int TextPages { get; set; }
+    public int PagesWithoutPlaceholders { get; set; }
     public int NamedPages { get; set; }
     public int MultipleNamePages { get; set; }
     public int PagesWithStyleMarkers { get; set; }
+    public int PagesWithMultipleDecorators { get; set; }
     public int PagesWithRuby { get; set; }
     public int CinemaSegments { get; set; }
     public int Accepted { get; set; }
@@ -61,6 +63,7 @@ public sealed class LocalizationReport
     public int Rejected { get; set; }
     public Dictionary<string, int> NameKeys { get; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, int> FoundNameKeys { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, int> NameCrossChecks { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, int> PropertyKinds { get; } = new(StringComparer.Ordinal);
     public List<TextResource> Resources { get; } = [];
     public List<LocalizationDiagnostic> Diagnostics { get; } = [];
