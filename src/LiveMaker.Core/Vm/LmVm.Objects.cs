@@ -1,8 +1,6 @@
 using LiveMaker.Core.Expressions;
 using LiveMaker.Core.Formats.Gal;
 using LiveMaker.Core.Formats.Image;
-using LiveMaker.Core.Formats.Lcm;
-using LiveMaker.Core.Formats.Lmt;
 using LiveMaker.Core.Formats.Lpm;
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Host;
@@ -25,6 +23,7 @@ public sealed partial class LmVm
             if (parameter.Property == PropertyType.PR_NAME || parameter.Expression.Operations.Count == 0) continue;
             SetProperty(name, parameter.Property, Expressions.Evaluator.Evaluate(parameter.Expression));
         }
+        if (item.Cinema is not null) UpdateCinema(item);
         if (kind == SceneObjectKind.Timer) item.NextTimerTick = Now + Math.Max(0, item.Get(PropertyType.PR_DELAY).AsInt());
         if (kind == SceneObjectKind.Sound)
         {
@@ -43,6 +42,16 @@ public sealed partial class LmVm
         if (!Enum.IsDefined(property)) { ReportUnimplemented("prop", ((int)property).ToString(System.Globalization.CultureInfo.InvariantCulture)); return 0; }
         var item = Scene.Find(name);
         if (item is null) return PropertyDefaults.Value(property);
+        if (property == PropertyType.PR_COUNT && item.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu) return item.MenuItems.Count;
+        if (item.Cinema is { } cinema)
+        {
+            if (property == PropertyType.PR_PLAYING) return !cinema.Clock.IsComplete && !cinema.Clock.Paused;
+            if (cinema.Motion is null)
+            {
+                if (property == PropertyType.PR_INDEX) return (int)cinema.Frame;
+                if (property == PropertyType.PR_COUNT) return (int)cinema.Timeline.DurationFrames;
+            }
+        }
         if (item.Kind == SceneObjectKind.Sound)
         {
             var playback = Audio.GetPlayback(name);
@@ -99,9 +108,11 @@ public sealed partial class LmVm
             if (property is PropertyType.PR_REPEAT or PropertyType.PR_REPEATPOS)
                 Audio.SetRepeat(name, item.Get(PropertyType.PR_REPEAT).AsBool(), item.Properties.ContainsKey(PropertyType.PR_REPEATPOS) ? item.Get(PropertyType.PR_REPEATPOS).AsFloat() : null);
         }
+        SetCinemaProperty(item, property, value);
     }
     private void LoadObjectSource(SceneObject item, string source)
     {
+        StopCinemaSounds(item); item.Cinema = null;
         if (source.Length == 0 || source.StartsWith('$')) return;
         if (Files?.Exists(source) != true) { ReportUnimplemented("resource", source); return; }
         var bytes = Files.ReadAllBytes(source);
@@ -112,19 +123,19 @@ public sealed partial class LmVm
         if (item.Kind == SceneObjectKind.PreviewMenu)
         {
             var menu = LpmReader.Read(bytes, Expressions.Encoding.GameEncoding);
+            item.PreviewMenu = menu; item.PreviewSelection = null;
             item.MenuItems.Clear(); item.MenuItems.AddRange(menu.Buttons.Select(b => new MenuItem(b.Name, b.Group)));
             item.Set(PropertyType.PR_WIDTH, menu.Width); item.Set(PropertyType.PR_HEIGHT, menu.Height); return;
+        }
+        if (bytes.AsSpan().StartsWith("LiveCinema"u8) || bytes.AsSpan().StartsWith("LiveMotion"u8))
+        {
+            LoadCinema(item, source, bytes); return;
         }
         if (!imageSizes.TryGetValue(source, out var size))
         {
             if (bytes.AsSpan().StartsWith("Gale"u8))
             {
                 var gal = GalDecoder.Decode(bytes, Expressions.Encoding.GameEncoding); size = (gal.Width, gal.Height, gal.Frames.Count);
-            }
-            else if (bytes.AsSpan().StartsWith("LiveCinema"u8) || bytes.AsSpan().StartsWith("LiveMotion"u8))
-            {
-                var cinema = bytes.AsSpan().StartsWith("LiveCinema"u8) ? LcmReader.Read(bytes, Expressions.Encoding.GameEncoding) : LmtReader.Read(bytes, Expressions.Encoding.GameEncoding);
-                size = (cinema.Width, cinema.Height, 1); ReportUnimplemented("media", "timeline:" + source);
             }
             else if (item.Kind is SceneObjectKind.Image or SceneObjectKind.Tile or SceneObjectKind.Button or SceneObjectKind.Box)
             {
@@ -141,6 +152,9 @@ public sealed partial class LmVm
         foreach (var stopped in mediaStops.Where(p => p.Value <= Now).Select(p => p.Key).ToArray()) { Scene.Delete(stopped); mediaStops.Remove(stopped); }
         foreach (var item in Scene.Objects.OrderBy(o => o.Order).ToArray())
         {
+            if (Scene.Find(item.Name) != item) continue;
+            UpdateCinema(item);
+            UpdatePreviewSelection(item);
             if (Scene.Find(item.Name) != item) continue;
             if (Scene.InCabinet(item)) continue;
             if (!item.Get(PropertyType.PR_PAUSED).AsBool())
@@ -174,7 +188,7 @@ public sealed partial class LmVm
         Input.LeftDown = !Input.LeftDown;
         if (!Input.LeftDown) return;
         Input.LeftClick = true; Input.KeysClicked.Add(13); Input.KeysRepeated.Add(13);
-        var menu = Scene.Objects.LastOrDefault(o => o.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu && o.Get(PropertyType.PR_VISIBLE).AsBool()
+        var menu = Scene.Objects.LastOrDefault(o => o.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu && Scene.InPrimary(o) && o.Get(PropertyType.PR_VISIBLE).AsBool()
             && (o.Kind == SceneObjectKind.Menu || o.Get(PropertyType.PR_HANDLEKEY).AsBool())
             && !o.Get(PropertyType.PR_PAUSED).AsBool() && o.MenuItems.Any(i => i.Enabled && i.Visible) && o.Get(PropertyType.PR_ONSELECT).AsString().Length != 0);
         if (menu is not null) { SelectMenu(menu.Name, choice); return; }
@@ -195,13 +209,15 @@ public sealed partial class LmVm
     public bool SelectMenu(string name, int choice)
     {
         if (Scene.Find(name) is not { } menu) return false;
+        if (menu.PreviewSelection is { Complete: false }) return false;
         var available = menu.MenuItems.Select((item, index) => (item, index)).Where(p => p.item.Enabled && p.item.Visible).ToArray();
         if (available.Length == 0) return false;
         var selected = available[Math.Clamp(choice, 0, available.Length - 1)]; selected.item.Selected = true;
         systemValues["@SelIndex"] = selected.index; systemValues["@SelStr"] = selected.item.Name;
         Diagnostics.Emit(new(Now, "choice", selected.item.Name, Location, name));
         QueueObjectEvent(menu, PropertyType.PR_ONSELECT, [selected.item.Name, selected.index.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
-        if (menu.Get(PropertyType.PR_AUTOSCRAP).AsBool()) CloseMenu(name);
+        if (menu.Kind == SceneObjectKind.PreviewMenu) StartPreviewSelection(menu, selected.index);
+        else if (menu.Get(PropertyType.PR_AUTOSCRAP).AsBool()) CloseMenu(name);
         return true;
     }
     private void CloseMenu(string name)

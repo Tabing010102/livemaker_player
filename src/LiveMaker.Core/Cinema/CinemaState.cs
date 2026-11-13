@@ -54,4 +54,7 @@ public enum CinemaSoundEventKind { Stop, Start }
 public sealed record CinemaSoundEvent(long AtFrame, CinemaSoundEventKind Kind, CinemaSoundState Sound);
 public sealed record CinemaSnapshot(long ElapsedFrame, long Frame, bool IsComplete, long Cycle,
     IReadOnlyList<CinemaElement> Elements, IReadOnlyList<CinemaSoundState> Sounds,
-    IReadOnlyList<CinemaWipeState> Wipes);
+    IReadOnlyList<CinemaWipeState> Wipes)
+{
+    public int PrimarySurface { get; init; }
+}

@@ -104,7 +104,7 @@ public sealed class CinemaTimeline
             }
         }
         return new(elapsedFrame, frame, !repeat && elapsedFrame >= DurationFrames, cycle,
-            elements.OrderBy(e => e.Priority).ThenBy(e => e.TrackIndex).ToArray(), sounds.Values.ToArray(), wipes);
+            elements.OrderBy(e => e.Priority).ThenBy(e => e.TrackIndex).ToArray(), sounds.Values.ToArray(), wipes) { PrimarySurface = SurfaceAt(frame) };
     }
 
     /// <summary>Events in (afterFrame, throughFrame]. Use -1 as the initial cursor to include frame zero.</summary>

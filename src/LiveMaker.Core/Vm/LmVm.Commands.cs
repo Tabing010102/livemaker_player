@@ -89,12 +89,17 @@ public sealed partial class LmVm
                 else
                 {
                     mediaStops[stopTarget] = Now + stopTime;
-                    if (!Audio.FadeOut(stopTarget, stopTime)) ReportUnimplemented("audio", "fade-out");
+                    if (Scene.Find(stopTarget)?.Cinema is { } stoppingCinema)
+                    {
+                        foreach (var sound in stoppingCinema.Sounds.Values) Audio.FadeOut(sound, stopTime);
+                    }
+                    else if (!Audio.FadeOut(stopTarget, stopTime)) ReportUnimplemented("audio", "fade-out");
                     if (Evaluate(command, "Wait").AsBool()) frame.Wait = new(() => Scene.Find(stopTarget) is not null, Now + stopTime, Evaluate(command, "StopEvent").AsBool());
                 }
                 return;
             case CommandType.MediaPlay:
                 var playTarget = Evaluate(command, "Target").AsString();
+                if (Scene.Find(playTarget) is { Cinema: not null } cinemaTarget) { RestartCinema(cinemaTarget); return; }
                 Audio.Seek(playTarget, 0, Now); Audio.Play(playTarget, Scene.Find(playTarget)?.Get(PropertyType.PR_REPEAT).AsBool() ?? false, Now); return;
             case CommandType.Flip:
                 BeginFlip(frame, command); return;
