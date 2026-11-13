@@ -82,7 +82,7 @@ public sealed partial class LmVm : IDisposable
     {
         encoding ??= new();
         var vm = new LmVm(new VfsScriptSource(files, encoding), options, encoding) { Files = files };
-        if (files.Exists("live.lpb")) { vm.LoadProject(LpbProject.Read(files.ReadAllBytes("live.lpb"), encoding.GameEncoding)); vm.Start(vm.Project!.InitialScript.Text); }
+        if (VmProjectLoader.Load(files, encoding) is { } project) { vm.LoadProject(project); vm.Start(project.InitialScript.Text); }
         else vm.Start("ゲームメイン.lsb");
         return vm;
     }

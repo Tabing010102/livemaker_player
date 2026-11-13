@@ -89,7 +89,7 @@ public static class GameApplication
         if (options.FrameMs <= 0 || options.ClickMs <= 0 || options.Frames <= 0 || options.ExitMs < 0 || options.ExitAfterPages < 0) throw new ArgumentOutOfRangeException(nameof(options));
         var encoding = new LmEncoding(options.Encoding);
         using var files = GameFileSystem.Open(options.Game, options.Language, encoding: encoding.GameEncoding);
-        var project = files.Exists("live.lpb") ? LpbProject.Read(files.ReadAllBytes("live.lpb"), encoding.GameEncoding) : null;
+        var project = VmProjectLoader.Load(files, encoding);
         var scripts = new VfsScriptSource(files, encoding);
         TranslationPackage? language = null;
         var warnings = new List<string>();

@@ -246,6 +246,7 @@ public sealed class GameFileSystem : IDisposable
     private static IEnumerable<string> Candidates(string path)
     {
         yield return path;
+        if (path.EndsWith(".lsb", StringComparison.OrdinalIgnoreCase)) yield return path[..^4] + ".lsc";
         if (path.EndsWith(".gal", StringComparison.OrdinalIgnoreCase))
         {
             yield return path[..^4] + ".png";
