@@ -368,3 +368,51 @@ Q6：`1848BE` 是 DBLoadTsvFile case 107；`18497D` 调表 VMT `+0x80 = 10B360`�
 
 完整结论和可信范围见 COMP-INT-01…03。保留原来的 sub_* 名字，不把静态间接证据包装成
 原版动态对照。未访问其它代理的 cinema/save IDA 副本。
+
+<a id="p4-research"></a>
+## 12. P4-R：组件、历史、PropMotion、截图与资源（2026-11-14）
+
+完整语义和可信等级见 [Phase 4 总索引](phase4-semantics.md)。**本节是专用 PE 离线 x86 静态复核，
+不是已在 IDA 重命名的记录**。`idb_open` 受 4-worker 上限阻塞，专用 GUI 也未注册；
+未取得自有 database ID，未操作其它会话，未执行 `idb_save`。
+专用副本由旧 `tmp/ida_research/` 整理到工作区 `tmp/p4-research/ida/Game_runtime.exe` / `.i64`；
+SHA-256 与本文 §1 相同，ImageBase=`10000`。该 `.i64` 仍为复制时的基线，新增名称待写入。
+原始指令、地址/字节和解码脚本保存在 `tmp/p4-research/`，不随 worktree 删除。
+
+| VA | 待复核/命名的用途 | 证据或范围 |
+| --- | --- | --- |
+| `194984` | TComFormatHist_Execute | Name 查消息框；Target 注册历史格式 |
+| `10EE94` / `10F000` | History_ResetFormat / GetOrAddNamedFormat | 六个几何项清零 / 命名项定位 |
+| `194A1A..194A69` | FormatHist_CopySixLayoutValues（函数内块） | 字高、边、影、框宽高、行距；不是复制整个组件 |
+| `11035C` | TLiveNewHistory_DisplayRange（补证） | 设消息模式2/页-1，历史展示不走普通正文更新 |
+| `135AD0` / `135B10` | ReadState_SetCandidate / CommitCandidate | script/command/page/messageBox；核名、查重、提交 |
+| `130103..130156` | Mes_CommitReadBeforeOnPlayEnd（函数内块） | 页面完成后提交，再排 ONPLAYEND |
+| `193E20` | TComPropMotion_Execute | Name/Target/Prop/real Value/ms Time/type/paused |
+| `144094` / `1440F8` | TLivePropMotion_CaptureInitial / Update | 首次更新捕获；先求值再累加；结束或目标消失移除 |
+| `14408C` / `144090` / `1443F0` | PropMotion_GetPaused / SetPaused / GetPlaying | Playing 为 paused 的反值 |
+| `14428C` | PropMotion_HalfPi（80位常量） | `35 C2 68 21 A2 DA 0F C9 FF 3F`；不要照错反编译浮点值 |
+| `13EB34` / `13DB08` | Menu_HandleKeys / Navigate | click 确认/取消；repeat 上下/翻页；端点不循环 |
+| `139FEC` | PrevMenu_HandleRepeatKeys | 可见项文件顺序、四箭头循环；另检查 enabled 才确认 |
+| `16C740` / `1374A8` / `13756C` | Control_GetVisible / PrevMenu_GetEnabled / GetVisible | 项 `+30`；菜单 `+EC/+F0` 标志数组；键盘筛选交叉 |
+| `1385E8`，尤其 `138CE7` | PrevMenu_SetActiveItem | 先写活动 index，再选择正常/禁用/ON视觉；完整回退仍待核 |
+| `12D460` / `12CF10` | Button_HandleRepeatKeys / Activate | Enter/Space 的 repeat 触发，再派通用键盘事件 |
+| `141C90` / `14274C` | Slider_HandleRepeatKeys / Scrollbar_HandleRepeatKeys | 垂直增方向相反，均 SmallChange、夹到范围 |
+| `140D8C` | Slider_SetUserValueAndNotify | 比较旧值，setter 后通知 ParamStr[0] 新值 |
+| `1C4470` / `1C4480` | Slider / Scrollbar key tables | `{39,37,38,40}` / `{39,37,40,38}` |
+| `170E94` / `170EA4` / `16E194` | GetKeyClick / GetKeyRepeat / QueueAllRepeatKeys | 非消费读取；遍历全部本次键号 |
+| `185D49..185E38` | SaveScreen_CreateAndCaptureSurface（builtin块） | 单帧24bpp，选表/裏，强制绘制后 BitBlt |
+| `185E38..185EC7` | SaveScreen_ResolveSizeAndResample（builtin块） | 宽高分别0回原值，≤0失败 |
+| `185FAF` / `18609A` / `D4F68` | SaveScreen_GaleXWrite call sites / GaleX writer | CompType=1 raw planes，CompLevel=70；不是JPEG |
+| `13F048` / `13F184..13F204` | ImageSource_Load / MissingImagePlaceholder | 先清旧帧；缺图单帧8×8、零填充、透明色0 |
+| `18EBF4` / `79708` | Project_EnsureResourceAvailable / FindAncestorFolderDisk | 缺失时向父目录查盘号，仅条件满足才换盘 |
+| `197750` / `197960` | Resource_Exists / ReadResource | 缓存→散文件→归档→附加目录；最终错误 |
+| `10E28F..10E2B6` | Lpm_ReadAndResolveBgFile（读取器内块） | 字符串 `10E448`，经 `7A674` 后存列表+20；消费者未追完 |
+| `19E114→D8290` / `D7AD4` | MidiItem_Play / MidiPlayer_Update | 常规循环路径从首事件重新播放 |
+| `D7BC7..D7BFC` | Midi_RepeatFromFirstEvent（函数内块） | all-notes-off、游标0、位置=首事件时间 |
+| `D77CC` | Midi_AllNotesOff | 16通道 CC123；不是 Reset All Controllers |
+| `D7D40` / `D84D8` | Midi_ApplyEvent / EmitControllerState | 所有CC进入通道×128状态表；已查主链无CC111特判 |
+| `D8290` / `D7E88` | Midi_SeekReplayNonNotes / CheckLoopList | seek跳note事件；TLoops其他写入者仍需追踪 |
+| `1BA30C` | Wipe_Names（补证） | 全39项顺序见转场文档，0–38，不是0–4五种枚举 |
+
+“待命名”是建议描述，不代表函数已被 IDA 识别为这些名称；函数内块和数据表不得误建为独立函数。
+CC111、BGFile、DifferenceOnly 的整体未决状态保留，不以某一条指令或字符串缺席替代完整调用链。
