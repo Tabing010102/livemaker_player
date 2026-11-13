@@ -5,6 +5,10 @@ namespace LiveMaker.Core.Vm;
 
 public sealed record FlipState(int Wipe, long StartMs, long DurationMs, bool Reverse, IReadOnlyList<string> Targets)
 {
+    public int Parameter0 { get; init; }
+    public int Parameter1 { get; init; }
+    public string Source { get; init; } = "";
+    public bool DifferenceOnly { get; init; }
     public double Progress(long now) => DurationMs <= 0 ? 1 : Math.Clamp((now - StartMs) / (double)DurationMs, 0, 1);
 }
 
@@ -67,6 +71,7 @@ public sealed partial class LmVm
                 return;
             case CommandType.GetProp: SetVariable(command.Get<LsbString>("VarName").Text, GetProperty(Evaluate(command, "ObjName").AsString(), PropertyDefaults.FromRuntimeId(Evaluate(command, "ObjProp").AsInt()))); return;
             case CommandType.SetProp: SetProperty(Evaluate(command, "ObjName").AsString(), PropertyDefaults.FromRuntimeId(Evaluate(command, "ObjProp").AsInt()), Evaluate(command, "Value")); return;
+            case CommandType.PropMotion: CreatePropertyMotion(command); return;
             case CommandType.ObjDel:
                 foreach (var name in EventGlyph.SplitParameters(Evaluate(command, "Name").AsString())) Scene.Delete(name); return;
             case CommandType.TextIns:
@@ -159,8 +164,14 @@ public sealed partial class LmVm
             else if (item.Parent.Length == 0 && targets.Contains(item.Name, StringComparer.OrdinalIgnoreCase) != stay) Scene.Reparent(item, SceneGraph.BackSurface);
         }
         if (Evaluate(command, "Delete").AsBool()) foreach (var item in Scene.Children(SceneGraph.BackSurface).ToArray()) Scene.Delete(item.Name);
-        Flip = new(wipe, Now, wipe == 0 ? 0 : time, Evaluate(command, "Reverse").AsBool(), targets);
-        if (wipe is not (0 or 1 or 12 or 13 or 14)) ReportUnimplemented("wipe", wipe.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var parameters = command.Arguments.TryGetValue("Param", out var parameterValue) && parameterValue is List<LiveParser> list ? list : [];
+        Flip = new(wipe, Now, wipe == 0 ? 0 : time, Evaluate(command, "Reverse").AsBool(), targets)
+        {
+            Parameter0 = parameters.Count > 0 ? Expressions.Evaluator.Evaluate(parameters[0]).AsInt() : 0,
+            Parameter1 = parameters.Count > 1 ? Expressions.Evaluator.Evaluate(parameters[1]).AsInt() : 0,
+            Source = Evaluate(command, "Source", LmValue.Empty).AsString(), DifferenceOnly = Evaluate(command, "DifferenceOnly").AsBool()
+        };
+        if (wipe is < 0 or > 38) ReportUnimplemented("wipe", wipe.ToString(System.Globalization.CultureInfo.InvariantCulture));
         if (wipe != 0 && time > 0) frame.Wait = new(() => Now < Flip.StartMs + Flip.DurationMs, Now + time, Evaluate(command, "StopEvent").AsBool(), CommandType.Flip);
     }
     private static SceneObjectKind? ObjectKind(CommandType command) => command switch

@@ -42,6 +42,11 @@ public sealed partial class LmVm
         if (!Enum.IsDefined(property)) { ReportUnimplemented("prop", ((int)property).ToString(System.Globalization.CultureInfo.InvariantCulture)); return 0; }
         var item = Scene.Find(name);
         if (item is null) return PropertyDefaults.Value(property);
+        if (item.PropertyMotion is { } motion)
+        {
+            if (property == PropertyType.PR_PLAYING) return !item.Get(PropertyType.PR_PAUSED).AsBool();
+            if (property == PropertyType.PR_NAME && motion.Anonymous) return "";
+        }
         if (property == PropertyType.PR_COUNT && item.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu) return item.MenuItems.Count;
         if (item.Cinema is { } cinema)
         {
@@ -85,6 +90,7 @@ public sealed partial class LmVm
     {
         if (!Enum.IsDefined(property)) { ReportUnimplemented("prop", ((int)property).ToString(System.Globalization.CultureInfo.InvariantCulture)); return; }
         if (Scene.Find(name) is not { } item) return;
+        if (property.ToString().Contains("SOURCE", StringComparison.Ordinal)) RecordResourceRequest(value.AsString(), Location ?? item.Origin);
         if (property == PropertyType.PR_NAME) { Scene.Rename(item, value.AsString()); return; }
         if (property == PropertyType.PR_PARENT) { Scene.Reparent(item, value.AsString()); return; }
         item.Set(property, value);
@@ -115,7 +121,13 @@ public sealed partial class LmVm
     {
         StopCinemaSounds(item); item.Cinema = null;
         if (source.Length == 0 || source.StartsWith('$')) return;
-        if (Files?.Exists(source) != true) { ReportUnimplemented("resource", source); return; }
+        if (Files?.Exists(source) != true)
+        {
+            if (item.Kind == SceneObjectKind.Sound) Audio.Stop(item.Name);
+            else if (item.Kind == SceneObjectKind.PreviewMenu) { item.PreviewMenu = null; item.PreviewSelection = null; item.MenuItems.Clear(); }
+            else ResetMissingImage(item);
+            ReportMissingResource(source); return;
+        }
         var bytes = Files.ReadAllBytes(source);
         if (item.Kind == SceneObjectKind.Sound)
         {
@@ -132,6 +144,7 @@ public sealed partial class LmVm
         {
             LoadCinema(item, source, bytes); return;
         }
+        if (source.StartsWith("mem:", StringComparison.OrdinalIgnoreCase) || source.StartsWith("save:", StringComparison.OrdinalIgnoreCase)) imageSizes.Remove(source);
         if (!imageSizes.TryGetValue(source, out var size))
         {
             if (bytes.AsSpan().StartsWith("Gale"u8))

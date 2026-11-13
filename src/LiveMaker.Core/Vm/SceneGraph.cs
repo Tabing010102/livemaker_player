@@ -8,7 +8,7 @@ public enum SceneObjectKind
 {
     Box = 2, Button = 3, Cinema = 4, Edit = 5, Image = 8, Caption = 9, Menu = 12, Message = 13,
     Timer = 15, Movie = 16, Sound = 17, Tile = 20, Slider = 21, Scrollbar = 22, Gauge = 23,
-    CgCaption = 24, PreviewMenu = 25, Cabinet = 27
+    CgCaption = 24, PreviewMenu = 25, PropMotion = 26, Cabinet = 27
 }
 public sealed class MenuItem(string name, int group = 0)
 {
@@ -29,7 +29,7 @@ public sealed class SceneObject
         properties[PropertyType.PR_ZOOMX] = 256; properties[PropertyType.PR_ZOOMY] = 256;
         properties[PropertyType.PR_FLOATZOOMX] = 1.0; properties[PropertyType.PR_FLOATZOOMY] = 1.0;
         properties[PropertyType.PR_FONTHEIGHT] = 24; properties[PropertyType.PR_TEXTDELAY] = 256;
-        properties[PropertyType.PR_VOLUME] = 1000; properties[PropertyType.PR_BRIGHTNESS] = 0;
+        properties[PropertyType.PR_VOLUME] = 1000; properties[PropertyType.PR_BRIGHTNESS] = 255;
     }
     private readonly Dictionary<PropertyType, LmValue> properties = [];
     public string Name { get; internal set; }
@@ -42,6 +42,7 @@ public sealed class SceneObject
     public List<MenuItem> MenuItems { get; } = [];
     public TextPlayback? TextPlayback { get; internal set; }
     public SceneCinema? Cinema { get; internal set; }
+    public PropertyMotion? PropertyMotion { get; internal set; }
     public LpmDocument? PreviewMenu { get; internal set; }
     public PreviewSelection? PreviewSelection { get; internal set; }
     public long NextTimerTick { get; internal set; }
@@ -54,11 +55,12 @@ public sealed class SceneObject
     };
     public void Set(PropertyType property, LmValue value)
     {
+        if (property == PropertyType.PR_BRIGHTNESS) value = Math.Clamp(value.AsInt(), 0, 255);
         if (!properties.TryGetValue(property, out var previous) || !previous.Equals(value)) { properties[property] = value; Revision++; }
     }
     internal void RestoreProperties(IReadOnlyDictionary<PropertyType, LmValue> restored)
     {
-        properties.Clear(); foreach (var (key, value) in restored) properties[key] = value; Revision++;
+        properties.Clear(); foreach (var (key, value) in restored) Set(key, value); Revision++;
     }
 }
 

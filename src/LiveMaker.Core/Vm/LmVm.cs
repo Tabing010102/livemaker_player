@@ -91,12 +91,14 @@ public sealed partial class LmVm : IDisposable
     public void Update(long now, int? instructionBudget = null)
     {
         if (now < Now) throw new ArgumentOutOfRangeException(nameof(now), "VM time must be monotonic.");
+        var deltaMs = now - Now;
         Now = now; InstructionBudgetExhausted = false;
         if (State is VmState.Faulted or VmState.Terminated or VmState.Ready) return;
         try
         {
             Audio.Update(now);
             UpdateObjects();
+            UpdatePropertyMotions(deltaMs);
             var remaining = instructionBudget ?? Options.InstructionsPerUpdate;
             if (remaining < 1) throw new ArgumentOutOfRangeException(nameof(instructionBudget));
             var permitDispatch = Current?.Wait is not null || !frames.Any(f => f.IsEvent);
