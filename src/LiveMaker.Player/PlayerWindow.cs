@@ -7,7 +7,8 @@ using Raylib_cs;
 namespace LiveMaker.Player;
 
 public sealed record PlayerInput(Vector2 Mouse, bool MouseInside, bool LeftPressed, bool LeftReleased, bool RightPressed,
-    float Wheel, IReadOnlyList<int> PressedKeys, IReadOnlyList<int> ReleasedKeys, IReadOnlyList<int> DownKeys, string Text, string Composition, int CompositionCursor);
+    float Wheel, IReadOnlyList<int> PressedKeys, IReadOnlyList<int> ReleasedKeys, IReadOnlyList<int> DownKeys, string Text, string Composition, int CompositionCursor,
+    bool RightDown = false, bool RightReleased = false);
 
 public sealed class PlayerWindow : IDisposable
 {
@@ -53,7 +54,8 @@ public sealed class PlayerWindow : IDisposable
             while ((codepoint = Raylib.GetCharPressed()) != 0) if (Rune.IsValid(codepoint)) builder.Append(new Rune(codepoint).ToString());
             committed = builder.ToString();
         }
-        return new(Viewport.ToLogical(output), Viewport.Contains(output), Raylib.IsMouseButtonPressed(MouseButton.Left), Raylib.IsMouseButtonReleased(MouseButton.Left), Raylib.IsMouseButtonPressed(MouseButton.Right), Raylib.GetMouseWheelMove(), pressed, released, down, committed, composition, cursor);
+        return new(Viewport.ToLogical(output), Viewport.Contains(output), Raylib.IsMouseButtonPressed(MouseButton.Left), Raylib.IsMouseButtonReleased(MouseButton.Left), Raylib.IsMouseButtonPressed(MouseButton.Right), Raylib.GetMouseWheelMove(), pressed, released, down, committed, composition, cursor,
+            Raylib.IsMouseButtonDown(MouseButton.Right), Raylib.IsMouseButtonReleased(MouseButton.Right));
     }
 
     public void SetTextCaret(Vector2 logical, float height)

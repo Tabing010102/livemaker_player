@@ -13,7 +13,7 @@ public sealed class PresentationRenderer : IDisposable
     private readonly TextureCache textures = new();
     private readonly RaylibTextRenderer text;
     private readonly Shader shader;
-    private readonly int brightnessLocation, opacityLocation;
+    private readonly int brightnessLocation, opacityLocation, brightnessOffsetLocation;
     private RenderTexture2D from, to, final;
     private PresentationList scene = new([]);
     private FlipEffect effect;
@@ -35,16 +35,18 @@ public sealed class PresentationRenderer : IDisposable
             in vec4 fragColor;
             uniform sampler2D texture0;
             uniform float brightness;
+            uniform float brightnessOffset;
             uniform float opacity;
             out vec4 finalColor;
             void main() {
                 vec4 c = texture(texture0, fragTexCoord) * fragColor;
-                finalColor = vec4(c.rgb * brightness, c.a * opacity);
+                finalColor = vec4(clamp(c.rgb * brightness + brightnessOffset, 0.0, 1.0), c.a * opacity);
             }
             """);
         if (!Raylib.IsShaderValid(shader)) throw new InvalidOperationException("Brightness shader failed.");
         brightnessLocation = Raylib.GetShaderLocation(shader, "brightness");
         opacityLocation = Raylib.GetShaderLocation(shader, "opacity");
+        brightnessOffsetLocation = Raylib.GetShaderLocation(shader, "brightnessOffset");
         Resize(outputWidth, outputHeight);
     }
 
@@ -110,6 +112,7 @@ public sealed class PresentationRenderer : IDisposable
         var c = OutputRect(clip);
         Raylib.BeginScissorMode((int)MathF.Ceiling(c.X), (int)MathF.Ceiling(c.Y), Math.Max(0, (int)MathF.Floor(c.X + c.Width) - (int)MathF.Ceiling(c.X)), Math.Max(0, (int)MathF.Floor(c.Y + c.Height) - (int)MathF.Ceiling(c.Y)));
         Raylib.SetShaderValue(shader, brightnessLocation, Math.Max(0, item.Brightness), ShaderUniformDataType.Float);
+        Raylib.SetShaderValue(shader, brightnessOffsetLocation, item.BrightnessOffset, ShaderUniformDataType.Float);
         Raylib.SetShaderValue(shader, opacityLocation, opacity, ShaderUniformDataType.Float);
         Raylib.BeginShaderMode(shader);
         Blend(alpha > 255);
@@ -147,8 +150,24 @@ public sealed class PresentationRenderer : IDisposable
     }
 
     public unsafe RgbaImage Capture()
+        => CaptureTarget(final);
+
+    public RgbaImage CaptureScene(PresentationList value)
     {
-        var image = Raylib.LoadImageFromTexture(final.Texture);
+        var target = Raylib.LoadRenderTexture(OutputWidth, OutputHeight);
+        try
+        {
+            Raylib.BeginTextureMode(target); Raylib.ClearBackground(Color.Black);
+            Raylib.DrawRectangleRec(new(Viewport.X, Viewport.Y, Viewport.Width, Viewport.Height), ColorOf(value.Background) with { A = 255 });
+            foreach (var item in value.Items) DrawItem(item);
+            Raylib.EndTextureMode();
+            return CaptureTarget(target);
+        }
+        finally { Raylib.UnloadRenderTexture(target); }
+    }
+    private static unsafe RgbaImage CaptureTarget(RenderTexture2D target)
+    {
+        var image = Raylib.LoadImageFromTexture(target.Texture);
         try
         {
             Raylib.ImageFlipVertical(ref image);
