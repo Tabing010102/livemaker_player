@@ -47,10 +47,10 @@ public sealed partial class LmVm
         if (menu.PreviewSelection is not { Complete: false } selection) return;
         if (selection.Animation is { } animation)
         {
-            animation.Set(PropertyType.PR_PAUSED, menu.Get(PropertyType.PR_PAUSED).AsBool() || Scene.InCabinet(menu));
+            animation.Set(PropertyType.PR_PAUSED, CinemaPaused(menu));
             UpdateCinema(animation);
         }
-        if (!menu.Get(PropertyType.PR_PAUSED).AsBool() && !Scene.InCabinet(menu)) selection.ElapsedMs += Now - selection.LastUpdate;
+        if (!CinemaPaused(menu)) selection.ElapsedMs += Now - selection.LastUpdate;
         selection.LastUpdate = Now;
         if (selection.Cinema is { } cinema ? !cinema.Clock.IsComplete : selection.ElapsedMs < selection.FrameDelays.Sum(d => (long)d)) return;
         selection.Complete = true;

@@ -17,7 +17,13 @@ internal sealed record SavedText(byte[] Text, ScriptLocation Origin, bool Record
     bool Playing, bool Boundary, bool Finished, bool Reported, double Remaining, string Visible, string History, SavedPlayedGlyph[] Played);
 internal sealed record SavedMenuItem(string Name, int Group, bool Enabled, bool Visible, bool Selected, bool Checked);
 internal sealed record SavedObject(string Name, string Parent, long Order, ScriptLocation? Origin,
-    Dictionary<PropertyType, SavedValue> Properties, SavedText? Text, SavedMenuItem[] Menu, long TimerRemaining, bool Suspended, bool MediaWasPlaying, AudioPlayback? Audio);
+    Dictionary<PropertyType, SavedValue> Properties, SavedText? Text, SavedMenuItem[] Menu, long TimerRemaining, bool Suspended, bool MediaWasPlaying, AudioPlayback? Audio)
+{
+    public SavedCinema? Cinema { get; init; }
+    public SavedPreviewSelection? PreviewSelection { get; init; }
+}
+internal sealed record SavedCinema(long PositionTicks, long Frame, bool Complete, bool HasLooped, int AnchorX, int AnchorY, long SoundCursor);
+internal sealed record SavedPreviewSelection(int Index, long ElapsedMs, bool Complete, SavedCinema? Cinema);
 internal sealed record SavedEvent(string? Key, ScriptLocation? Origin);
 internal sealed record SavedDbStrings(string Table, string[][] Rows);
 internal sealed class VmSaveSupplement

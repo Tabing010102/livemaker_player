@@ -90,7 +90,7 @@ public sealed partial class LmVm
         }
         if (item.PreviewSelection?.Animation is { Cinema: { } preview } animation)
         {
-            animation.Set(PropertyType.PR_PAUSED, item.Get(PropertyType.PR_PAUSED).AsBool() || Scene.InCabinet(item));
+            animation.Set(PropertyType.PR_PAUSED, CinemaPaused(item));
             RefreshCinemaPause(animation); preview.LastUpdate = Now;
         }
     }

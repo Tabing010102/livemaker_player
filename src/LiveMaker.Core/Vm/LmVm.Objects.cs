@@ -109,6 +109,7 @@ public sealed partial class LmVm
                 Audio.SetRepeat(name, item.Get(PropertyType.PR_REPEAT).AsBool(), item.Properties.ContainsKey(PropertyType.PR_REPEATPOS) ? item.Get(PropertyType.PR_REPEATPOS).AsFloat() : null);
         }
         SetCinemaProperty(item, property, value);
+        if (property is PropertyType.PR_PAUSED or PropertyType.PR_ANIPAUSED) RefreshCinemaPause(item);
     }
     private void LoadObjectSource(SceneObject item, string source)
     {

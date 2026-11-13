@@ -78,7 +78,7 @@ public sealed class CinemaPresentationTests
         {
             Hidden = true, VirtualTime = true, NoAudio = true, AutoClick = true, AutoClickAfterMs = 20000,
             CaptureTimesMs = [1000, 2500, 5000, 10000, 18000], ExitAfterPages = 1, ExitMs = 40000,
-            ScreenshotDirectory = directory
+            ScreenshotDirectory = directory, SaveDirectory = TestArtifacts.DirectoryFor("mes-control-saves")
         });
         File.WriteAllText(Path.Combine(directory, "result.json"), JsonSerializer.Serialize(result, JsonOptions));
         Assert.Empty(result.Errors); Assert.Contains("はじめから", result.Selections);
