@@ -96,3 +96,49 @@ Core 的实现集中在 `Vm/Controls/`，Player 的控件绘制在 `ScenePresent
 合成测试覆盖原始索引、独立 checked/selected、组、通知、键盘方向/repeat、Unicode 编辑、Gauge 尾条、
 祖先裁剪、mask 阈值、变换、捕获、轨道拖动与九宫格平铺。样例测试通过实际脚本界面操作，
 同时记录截图、对象属性和命中区；具体结果见本轮验收报告。
+
+### 历史联调覆盖与证据
+
+| 工程 | 隐藏 Player 输入流程 | 证据目录（工作区相对路径） |
+| --- | --- | --- |
+| 样例 | 标题 → 首句 SAVE/返回 → SISTEM/返回 → 继续台词 → LOG → 最旧/方向键/滚轮/最新 → 返回原台词 | `tmp/p4-ui/dialogue/` |
+| mes-control | 标题「はじめから」→ 台词 → SYSTEM →「シナリオ回想」→ 最旧/方向键/滚轮/最新 → 系统菜单 → 返回原台词 | `tmp/p4-ui/official-history/` |
+
+- `*-log.png`、`*-log-oldest.png`、`*-log-keyboard.png`、`*-log-wheel.png`、`*-log-latest.png`
+  对应真实拖动/按键/滚轮后的视口。JSON 记录 VALUE、DisplayOnly、ScrollY、正文源/页/glyph、历史格式和已读数。
+- `*-log-return.png` 与进入前的正文检查点逐项一致；往返不增加页完成、已读或历史数。
+  每张历史/返回截图还检查实际文字像素，输入脚本受单步20秒及整体180秒虚拟时间上限约束。
+- 样例推进到后续台词时保留三项角色图层诊断：
+  `runimage\グラフィック\キャラ\ダミー.gal`、`グラフィック\キャラ\コマンド\0.gal`、
+  `グラフィック\キャラ\立ち\表情\立ち【顔色】ダミー.gal`。
+  前两项直接出现于 `00000537.lsb` / `00000AD8.lsb`，第三项由 `00000537.lsb` 拼接；
+  样例归档中没有这些精确路径。测试仅容许这三项资源诊断，仍拒绝新增指令/函数/资源缺口。
+- mes-control 后续台词保留 `wipe:3`、`wipe:4` 的既有非基础转场降级，详见 Cinema 呈现边界；
+  测试仅容许这两项。两套流程的具体诊断均保存在各自 `ui-result.json`。
+- 原版鼠标细节、精确逐像素对照、现代 IME 候选窗口以及原生存档完整反向互通仍沿用相关研究/设计中的未决边界。
+
+### 最终验收（2026-11-14）
+
+合并基线为 `main@3bc553e`，最终实现提交为 `6333b81`（此前合入 SAVEINT、CMINT、TEXT）。
+全部命令在 `wt/p4-ui` 执行，隐藏窗口自动退出，未调用桌面自动化或运行原版游戏。
+
+| 检查 | 结果 | 日志（`tmp/p4-ui/` 下） |
+| --- | --- | --- |
+| `dotnet build` | 0 警告、0 错误 | `build-final.log` |
+| 三个资源变量 + `LM_GPU_TESTS=1` + `LM_SOUNDFONT`，`dotnet test --no-build` | 363 通过、0 失败、0 跳过 | `test-all-final.log` |
+| 清除上述五个变量，`dotnet test --no-build` | 307 通过、0 失败、56 跳过 | `test-no-resources-final.log` |
+
+资源变量分别为 `LM_SAMPLE_GAME`、`LM_SAMPLE_EXTRACT`、`LM_OFFICIAL_DIR`；SoundFont 使用工作区的
+`tmp/soundfonts/GeneralUser-GS-1.471.sf2`。测试设置 `LM_TEST_OUTPUT`、`LM_EVIDENCE_DIR`、`TEMP`、`TMP`
+到 `tmp/p4-ui/`，无资源轮使用其 `without-resources/` 子目录隔离合成产物。
+
+历史验收汇总为 `history-acceptance.json`，与两套截图/对象 JSON 对应：
+
+| 工程 | VALUE（最新 → 最旧 → 向下键 → 滚轮 → 最新） | 返回前后页完成数 / 已读数 / 历史像素 |
+| --- | --- | --- |
+| 样例 | 146 → 0 → 22 → 76 → 146 | 6 / 8 / 700，逐项一致 |
+| mes-control | 128 → 0 → 23 → 80 → 128 | 10 / 58 / 562，逐项一致 |
+
+所有历史视口均为 `DisplayOnly=true`，返回正文的源位置、页、glyph 和可见文本一致。
+VALUE 是全历史像素偏移，`ScrollY` 相对于本次拼接的首条记录，因此两者不必相等。
+两套流程的 `Errors` 均为空；`Missing` 仅包含上一节列出的角色资源与既有转场诊断。
