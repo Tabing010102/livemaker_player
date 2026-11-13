@@ -261,8 +261,8 @@ dotnet run --no-build --project tests/LiveMaker.Tests -- --filter-class LiveMake
 
 ## 8. 后续集成注意
 
-- 原生编译值 BACKSURFACE 是 `"\x01"`（多份对应源/LSB 一致）。当前基线 `ExpressionConstants` 使用 `"\x02"`，
-  `SceneGraph.NormalizeRoot` 又把 `"\x01"` 当表画面；读取器输出原生值，协调者应与 Player 集成线一起校正这项已有 VM 分歧。
+- 原生编译值 BACKSURFACE 是 `"\x01"`（多份对应源/LSB 一致）。P4-CMINT 已同步修正
+  `ExpressionConstants` / `SceneGraph.NormalizeRoot`；表画面为空串，裏的组件在 Flip 后进入表。
 - TextDecorator 字段在合并后采用 P2-INT 的已确认映射，见 `lns.md`；完整渲染等价仍需原生对照。
 - 目前只有语料覆盖的源码版本；不支持将任意新 `.lns`/`.prj` 重新生成完整游戏。宏 `%常量名%` 展开、
   NOBR、更多原生富文本边界及其它 LSC 版本是后续项目，不把语料全通过等同于整个编辑器的重实现。

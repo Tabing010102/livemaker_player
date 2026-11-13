@@ -117,10 +117,7 @@ public sealed class CinemaCorpusTests(ITestOutputHelper output)
     {
         get
         {
-            var directory = new DirectoryInfo(AppContext.BaseDirectory);
-            while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "LiveMakerPlayer.slnx"))) directory = directory.Parent;
-            Assert.NotNull(directory);
-            string path = Path.Combine(directory.FullName, "tmp", "cinema"); Directory.CreateDirectory(path); return path;
+            return TestArtifacts.DirectoryFor("cinema-corpus");
         }
     }
 

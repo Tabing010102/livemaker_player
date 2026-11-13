@@ -24,7 +24,7 @@ public sealed class GameIntegrationTests
         var result = GameApplication.Execute(new(game)
         {
             Hidden = true, VirtualTime = true, AutoClick = true, ExitAfterPages = 3, ExitMs = 35000,
-            ScreenshotDirectory = Scratch("player-acceptance"), SaveDirectory = Scratch("player-saves")
+            ScreenshotDirectory = TestArtifacts.DirectoryFor("player-acceptance"), SaveDirectory = TestArtifacts.DirectoryFor("player-saves")
         });
         Assert.Empty(result.Errors); Assert.DoesNotContain(result.State, new[] { VmState.Faulted, VmState.Terminated });
         Assert.Equal((800, 600), (result.Width, result.Height));
@@ -47,7 +47,7 @@ public sealed class GameIntegrationTests
     public void SceneHierarchyClipIndependentAlphaAndBackCaptureShareGeometry()
     {
         RequireGpu();
-        var directory = Scratch("empty-game");
+        var directory = TestArtifacts.DirectoryFor("empty-game");
         using var files = GameFileSystem.Open(directory);
         using var window = new PlayerWindow(100, 100, 200, 240, true);
         using var fonts = new FontProvider(SystemFontCatalog.ScanSystem());
@@ -73,12 +73,5 @@ public sealed class GameIntegrationTests
     private static void RequireGpu()
     {
         if (Environment.GetEnvironmentVariable("LM_GPU_TESTS") != "1") Assert.Skip("Set LM_GPU_TESTS=1 for GPU integration tests.");
-    }
-    internal static string Scratch(string name)
-    {
-        var root = new DirectoryInfo(AppContext.BaseDirectory);
-        while (root is not null && !File.Exists(Path.Combine(root.FullName, "AGENTS.md"))) root = root.Parent;
-        var path = Path.Combine(root?.FullName ?? throw new InvalidOperationException("Workspace not found."), "tmp", "p4-saveint", name);
-        Directory.CreateDirectory(path); return path;
     }
 }

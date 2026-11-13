@@ -133,4 +133,87 @@ dotnet build
 dotnet test
 ```
 
-未设置资源变量时，外部语料与真实图像测试动态跳过；合成测试继续运行。VM/Player/Audio 的接线由后续集成任务负责。
+未设置资源变量时，外部语料与真实图像测试动态跳过；合成测试继续运行。
+
+## 6. VM / Player 接入（P4-CMINT，2026-11-14）
+
+### 组件、属性与声音
+
+- `SceneObject.Cinema` 保存 `SceneCinema`：共享不可变 Timeline、独立 Playback、当前 Snapshot、MotionState、捕获锚点和声音句柄。
+  `PR_SOURCE` 按文件签名识别 LCM/LMT，独立 Cinema 指令与 ImgNew 等组件共用加载入口。清空、替换或删除源会停止旧音轨。
+- `LmVm.Cinema.cs` 在 `Update(now)` 中推进；只使用传入的虚拟毫秒。Cinema 的 `PR_INDEX` / `PR_COUNT` 是 60 Hz 帧，
+  `PR_PLAYING` 由完成与暂停状态得到；Index 写入会 seek，MediaPlay 回到片头。源图的 GAL 延时用于内部帧选择。
+- Motion 使用宿主本地锚点，每次脚本显式写 LEFT 或 TOP 只刷新对应轴；逐帧写回的坐标不会累计成新的锚点。
+  拥有的 Alpha、缩放、中心、裁剪等不再叠乘宿主原值。角度求值用度，属性 getter 写回 ANGLE 的 256/周和 FLOATANGLE 的弧度。
+- 非循环保持末帧；结束边沿只派发一次 ONPLAYEND。AUTOSCRAP 则删除且不派发；循环不派发结束。
+  PAUSED 停组件活动，ANIPAUSED 只停媒体时钟。Cabinet 重挂钩即时暂停声音，加载后补偿媒体时间基准。
+- 声音按根轨唯一命名，交给 `IAudioHost`，路径相对于容器。起止事件跨过短轨也不丢失；音量为轨音量×宿主音量/1000000，
+  Pan 在接口边界除以 10000。循环使用 Playback 的原版大步规则，跨循环停止旧音轨并恢复当前偏移。
+  大步跳过的完整循环不会逐一播放音效；这是实时宿主的有界事件补发策略，不改变最终状态。
+- MovieStop 的零时长删除立即停止音轨；有时长时在截止点删除，并把音轨淡出交给 IAudioHost。Cinema 画布本身不做额外透明淡出。
+
+### 呈现
+
+- `ScenePresenter.Cinema.cs` 将图像、文字、矩形（含边框）、平铺转成 PresentationList。图像使用已选择的资源帧；
+  变换包括缩放、翻转、绕中心旋转与父级平移；保持轨道优先级及组件所在表/裏。
+- PresentationItem 增加逻辑仿射变换和非 byte Alpha；GPU shader 将加算强度乘在 RGB 上，600 的强度 344 不夹成 255。
+  隐藏窗口像素测试覆盖此值、旋转、平铺间隔、边框和文字。
+- `CinemaSnapshot.PrimarySurface` 明确当前内部表面。活动转场生成 `CinemaTransitionItem`，保留原类型、Source、两个参数与 Reverse。
+  支持 NONE / FADE / WHITE / BLACK / FLASH 的双缓冲合成；使用预乘中间层，避免透明图层二次变暗或泄漏背后的画面。
+  其余几何/遮罩效果安全切到目标，记 `unimpl:cinema-render wipe:*`；FADE 位移参数目前只保留。
+- 粒子、火焰跳过并按类别仅报告一次；拖影保留当前帧并报告 `motion-blur`。文字的 TextMode、FontParameter、抗锯齿特有规则
+  仍保留在模型，当前字体后端采用自身排版/抗锯齿，没有宣称与原版逐像素等价。
+
+### 标题流程的必要补接
+
+mes-control 的标题链还依赖预览菜单：PR_COUNT 必须返回项目数，ONSELECT 是点击，ONPLAYEND 是确认图播放完成。
+确认图实际为 `.lmt`，由同一 SceneCinema 驱动；普通 GAL 以各帧延时推进。此处只实现确认图完成链，完整悬停/离开/组状态动画留给组件任务。
+修正事件 Exit 的调度让出条件，防止每帧 ONIDLE 返回后反复抢占而使已满足条件的根 Wait 永远得不到执行。
+默认 trace 现可从项目入口选“はじめから”，无需直接跳到第一场景。
+
+### 存读档与 main 合并
+
+已合并 `main b738b38`（P4-SAVEINT）。BACKSURFACE/FRONTSURFACE 以 SceneGraph 常量为唯一运行时来源，
+保留 `"\x02"` 作为旧播放器后台别名；原生 `"\x01"` 始终归裏。合并保留 Cabinet 的输入/计时冻结及空柜回收。
+`LmVm.CinemaSave.cs` 接入源生成的存档扩展，保存亚帧时钟、当前帧、完成/循环标志、锚点和音轨游标；
+预览确认图也保存选择、进度与完成状态。读档不重新派发完成事件或已跨越的声音事件，活动声音从当前偏移恢复。
+原生 Cinema 的已确认 Index 字段同时写入当前帧；其它精确状态使用播放器扩展，原版互通边界沿用 `save.md`。
+四组新 VM 续行测试比较保存前后和后续更新指纹，覆盖中途、终态、循环及 Cabinet 冻结。
+修正续行指纹的非 Timer 对象 TimerRemaining：该无意义字段固定为0，避免 Cabinet 自身在恢复前后产生时钟差异。
+
+### 证据与复现
+
+证据全部写入工作区 `tmp/p4-cmint/`（测试支持 `LM_TEST_OUTPUT` 指定输出根），不随 worktree 删除：
+
+- `sample-cinema/occurrences.json` 记录真实 CREATECG 出处：白闪 `00000347.lsb` 指令 37，地图 `00000B6A.lsb` 指令 685。
+  测试从正常启动进入首句对话，再把上述原始参数交给游戏自己的 ONNOTIFY 脚本，保留原有场景和图层。
+  这是**真实事件重放**的集成实验，不声称已经沿剧情自然走到这些后期场景。
+- `白フラッシュ0010秒-0000..0005.png`：六帧，Alpha `1,128,255,255,255,1`；中间帧顶部像素断言为白色。
+  `侵攻図01-0000/0012/0024/0036/0048.png`：地图平移动画；两组 JSON 记录时钟、源、帧号和组件。
+- `mes-control/timeline-*.png`：1 / 2.5 / 5 / 10 / 18 秒；标题 Demo 在不自动点击期间自然完成。
+  `title.png` 为菜单，`page-001.png` 为「ああ眠いだるい」；`result.json` 记录选择和文字像素。
+- `cinema-gpu/` 为合成像素回归；`player-acceptance/` 重跑样例标题、首句与翻页，覆盖修正表/裏之后的 Flip。
+- 未启动原版游戏，未使用桌面自动化；所有 GPU 测试使用可自动退出的隐藏窗口。
+
+```powershell
+dotnet run --project src/LiveMaker.Cli -- trace '<workspace>/tmp/official/mes-control/runimage' --show-text
+dotnet run --project src/LiveMaker.Player -- '<workspace>/tmp/official/mes-control/runimage' `
+  --hidden --virtual-time --auto-click --auto-click-after-ms 20000 --no-audio `
+  --capture-times 1000,2500,5000,10000,18000 --exit-after-pages 1 --exit-ms 40000 `
+  --capture-dir '<workspace>/tmp/p4-cmint/mes-control'
+```
+
+### 合并后的验收结果
+
+合并基线为 `main b738b38`。日志在同一证据根：
+
+| 命令 / 条件 | 结果 |
+| --- | --- |
+| `dotnet build` | 0 警告、0 错误（`build.log`） |
+| 三个资源变量 + `LM_GPU_TESTS=1` + `LM_SOUNDFONT=.../GeneralUser-GS-1.471.sf2`，`dotnet test --no-build` | **328 通过、0 跳过、0 失败**（`test-all.log`） |
+| 上述五个变量全部移除，`dotnet test --no-build` | **282 通过、46 跳过、0 失败**（`test-no-resources.log`） |
+| mes-control 默认 trace（只指定 `--show-text` / 独立 `--save-dir`） | 20,000 指令、23 页、0 异常、0 预算疑似循环；9,696 ms 到首句（`mes-trace.log`） |
+| 隐藏 Player 的延后点击验收 | 标题自然播放、选择“はじめから”、28,096 ms 到首句；窗口自动退出 |
+| `git diff --check` | 通过 |
+
+默认 trace 仍报告既有 FormatHist、无头音频淡出和全局 wipe4；不再报告 LCM/LMT timeline 缺口。

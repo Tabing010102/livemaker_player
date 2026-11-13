@@ -41,7 +41,8 @@ public sealed partial class LmVm : IDisposable
         Expressions.ReportUnimplemented = ReportUnimplemented; Expressions.Functions.RandomState = Options.RandomSeed;
         TextMeasurer = textMeasurer ?? new HeadlessTextMeasurer(); Audio = audio ?? new HeadlessAudioHost();
         ScreenCapture = screenCapture ?? new HeadlessScreenCapture(); SystemHost = system ?? new HeadlessSystemHost();
-        Scene.Removed += item => { Audio.Stop(item.Name); item.TextPlayback?.Finish(); };
+        Scene.Removed += item => { Audio.Stop(item.Name); StopCinemaSounds(item); if (item.PreviewSelection?.Animation is { } animation) StopCinemaSounds(animation); item.TextPlayback?.Finish(); };
+        Scene.Reparented += item => { foreach (var nested in new[] { item }.Concat(Scene.DrawOrder(item.Name))) RefreshCinemaPause(nested); };
         systemValues["@SoundON"] = true; systemValues["@TextDelay"] = 50;
         systemValues["@SelIndex"] = -1; systemValues["@SelStr"] = ""; systemValues["@HistoryMaxCount"] = 100;
     }
@@ -124,7 +125,7 @@ public sealed partial class LmVm : IDisposable
                 State = VmState.Running; Execute(frame, command);
                 if (CommitSaveRequest()) break;
                 if (State is VmState.Terminated or VmState.Faulted) break;
-                if (frame.Wait is not null || command.NotUpdate == 0 && !frames.Any(f => f.IsEvent)) { if (frame.Wait is not null) State = VmState.Waiting; break; }
+                if (frame.Wait is not null || command.NotUpdate == 0 && !frame.IsEvent && !frames.Any(f => f.IsEvent)) { if (frame.Wait is not null) State = VmState.Waiting; break; }
             }
             if (remaining == 0)
             {

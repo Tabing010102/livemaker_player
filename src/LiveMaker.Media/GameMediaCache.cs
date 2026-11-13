@@ -20,7 +20,7 @@ public sealed class GameMediaCache(GameFileSystem files, Encoding encoding)
     public RgbaImage? Image(string source, int index = 0)
     {
         if (source.Length == 0 || source.StartsWith('$')) return null;
-        var key = GamePath.Normalize(source);
+        var key = GamePath.ParseReference(source).Path;
         byte[]? current = null;
         if (source.StartsWith("mem:", StringComparison.OrdinalIgnoreCase) || source.StartsWith("save:", StringComparison.OrdinalIgnoreCase))
         {
@@ -44,9 +44,9 @@ public sealed class GameMediaCache(GameFileSystem files, Encoding encoding)
     public LpmDocument? Menu(string source)
     {
         if (source.Length == 0 || !files.Exists(source)) return null;
-        var key = GamePath.Normalize(source);
+        var key = GamePath.ParseReference(source).Path;
         if (!menus.TryGetValue(key, out var menu)) menus[key] = menu = LpmReader.Read(files.ReadAllBytes(source), encoding);
         return menu;
     }
-    public void Invalidate(string source) { images.Remove(GamePath.Normalize(source)); menus.Remove(GamePath.Normalize(source)); }
+    public void Invalidate(string source) { images.Remove(GamePath.ParseReference(source).Path); menus.Remove(GamePath.ParseReference(source).Path); }
 }

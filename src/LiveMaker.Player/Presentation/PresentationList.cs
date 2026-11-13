@@ -8,7 +8,8 @@ public readonly record struct RectF(float X, float Y, float Width, float Height)
 public abstract record PresentationItem
 {
     public RectF? Clip { get; init; }
-    public int Alpha { get; init; } = 255;
+    public long Alpha { get; init; } = 255;
+    public Matrix3x2 Transform { get; init; } = Matrix3x2.Identity;
     public float Brightness { get; init; } = 1;
     public float BrightnessOffset { get; init; }
 }
@@ -21,6 +22,8 @@ public sealed record TextItem(TextLayoutResult Layout, Vector2 Position, float R
     public TextColor? LinkColor { get; init; }
     public TextColor? HoverLinkColor { get; init; }
 }
+public sealed record CinemaTransitionItem(PresentationList From, PresentationList To, RectF Bounds,
+    int NativeType, float Progress, string Source, int Parameter0, int Parameter1, bool Reverse) : PresentationItem;
 /// <summary>Back-to-front order is supplied by the host; no VM or scene-tree dependency.</summary>
 public sealed record PresentationList(IReadOnlyList<PresentationItem> Items)
 {

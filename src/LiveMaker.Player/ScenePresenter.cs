@@ -17,7 +17,7 @@ public sealed record SceneHit(SceneObject Owner, RectF Bounds, RectF? Clip, int 
 }
 
 /// <summary>Flattens primary/back surfaces and builds hit regions in the same painter order.</summary>
-public sealed class ScenePresenter(LmVm vm, GameMediaCache media, VmTextMeasurer text, FontProvider fonts)
+public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmTextMeasurer text, FontProvider fonts)
 {
     private readonly List<SceneHit> hits = [];
     public IReadOnlyList<SceneHit> Hits => hits;
@@ -62,7 +62,8 @@ public sealed class ScenePresenter(LmVm vm, GameMediaCache media, VmTextMeasurer
                 }
                 string source = obj.Get(PropertyType.PR_SOURCE).AsString();
                 bool hover = Hover?.Owner == obj;
-                switch (obj.Kind)
+                if (obj.Cinema is { } cinema) AddCinema(items, cinema, cinema.Motion is null ? position : origin, cinema.Motion is null ? clip : inheritedClip);
+                else switch (obj.Kind)
                 {
                     case SceneObjectKind.Box:
                         if (source.Length > 0 && !source.StartsWith('$')) Sprite(source);
@@ -132,6 +133,13 @@ public sealed class ScenePresenter(LmVm vm, GameMediaCache media, VmTextMeasurer
                         {
                             var state = obj.MenuItems[i]; if (!state.Visible) continue;
                             var b = menu.Buttons[i];
+                            if (obj.PreviewSelection is { } selection && selection.Index == i)
+                            {
+                                if (selection.Cinema is { } selectedCinema) AddCinema(items, selectedCinema, position, clip);
+                                else if (media.Image(selection.Source, selection.FrameIndex) is { } selectedImage)
+                                    Add(new SpriteItem(selectedImage, new(position.X + b.Left, position.Y + b.Top, selectedImage.Width, selectedImage.Height)));
+                                continue;
+                            }
                             string imageSource = !state.Enabled ? b.DisabledImage : hover && Hover?.MenuIndex == i ? (Pressed ? b.Get("DownImagePath") : b.HoverImage) : state.Checked ? b.SelectedImage : b.Source;
                             if (imageSource.Length == 0) imageSource = b.Source;
                             var image = media.Image(Relative(source, imageSource));

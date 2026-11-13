@@ -1,5 +1,6 @@
 using LiveMaker.Core.Expressions;
 using LiveMaker.Core.Formats.Lsb;
+using LiveMaker.Core.Formats.Lpm;
 
 namespace LiveMaker.Core.Vm;
 
@@ -40,6 +41,9 @@ public sealed class SceneObject
     public long Revision { get; private set; }
     public List<MenuItem> MenuItems { get; } = [];
     public TextPlayback? TextPlayback { get; internal set; }
+    public SceneCinema? Cinema { get; internal set; }
+    public LpmDocument? PreviewMenu { get; internal set; }
+    public PreviewSelection? PreviewSelection { get; internal set; }
     public long NextTimerTick { get; internal set; }
     public bool MediaWasPlaying { get; internal set; }
     public long? SuspendedAt { get; internal set; }
@@ -70,11 +74,13 @@ public static class PropertyDefaults
 
 public sealed class SceneGraph
 {
+    public const string FrontSurface = "";
     public const string BackSurface = "\x01";
     private readonly Dictionary<string, SceneObject> objects = new(StringComparer.OrdinalIgnoreCase);
     private long nextOrder;
     public IReadOnlyCollection<SceneObject> Objects => objects.Values;
     public event Action<SceneObject>? Removed;
+    public event Action<SceneObject>? Reparented;
     public SceneObject? Find(string name) => objects.GetValueOrDefault(name);
     public SceneObject Create(string name, SceneObjectKind kind, string parent = "")
     {
@@ -94,6 +100,7 @@ public sealed class SceneGraph
         }
         var previous = item.Parent;
         item.Parent = parent;
+        Reparented?.Invoke(item);
         RemoveEmptyCabinet(previous);
     }
     public bool Delete(string name)
@@ -135,5 +142,5 @@ public sealed class SceneGraph
         while (Find(item.Parent) is { } parent) { x += parent.Get(PropertyType.PR_LEFT).AsInt(); y += parent.Get(PropertyType.PR_TOP).AsInt(); item = parent; }
         return (x, y);
     }
-    public static string NormalizeRoot(string parent) => parent == "FRONTSURFACE" ? "" : parent is "\x02" or "BACKSURFACE" ? BackSurface : parent;
+    public static string NormalizeRoot(string parent) => parent == "FRONTSURFACE" ? FrontSurface : parent is "\x02" or "BACKSURFACE" ? BackSurface : parent;
 }
