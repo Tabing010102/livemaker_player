@@ -54,7 +54,7 @@ internal sealed class LocalizationCommandOptions
         };
     }
 
-    private static void ValidateDestination(string source, string destination)
+    internal static void ValidateDestination(string source, string destination)
     {
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Directory.Exists(source) ? source : Path.GetDirectoryName(Path.GetFullPath(source))!));
         var output = Path.TrimEndingDirectorySeparator(Path.GetFullPath(destination));
