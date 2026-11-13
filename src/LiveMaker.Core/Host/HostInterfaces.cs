@@ -16,6 +16,7 @@ public interface ITextMeasurer
     TextMetrics Measure(TextMeasureRequest request);
     /// <summary>Token indices at the beginning of overflow pages, excluding Start. Events are never executed by layout.</summary>
     IReadOnlyList<int> PageBreaks(TextPageRequest request) => HeadlessTextMeasurer.Paginate(request);
+    IReadOnlyList<int> RowStarts(TextPageRequest request) => HeadlessTextMeasurer.Rows(request);
 }
 public interface IScreenCapture { RgbaImage? Capture(int width, int height, bool backSurface); }
 public readonly record struct AudioPlayback(double DurationMs, double PositionMs, bool Playing, bool Paused, double RepeatPositionMs);
@@ -48,6 +49,26 @@ public readonly record struct DisplayMode(int Width, int Height, int BitsPerPixe
 
 public sealed class HeadlessTextMeasurer : ITextMeasurer
 {
+    internal static IReadOnlyList<int> Rows(TextPageRequest request)
+    {
+        var result = new List<int> { request.Start }; var text = new System.Text.StringBuilder(); int previousY = 0;
+        var measure = new HeadlessTextMeasurer(); var owner = request.Owner;
+        for (var i = request.Start; i < request.End; i++)
+        {
+            var token = request.Glyphs[i];
+            var value = token.Glyph switch { CharacterGlyph c => c.Character.Text, VariableGlyph { IsHistory: false } => token.Value,
+                ImageGlyph => "\uFFFC", ReturnGlyph { Kind: TextBreak.Line } => "\n", _ => "" };
+            text.Append(value);
+            var m = measure.Measure(new(text.ToString(), "", owner.Get(PropertyType.PR_FONTHEIGHT).AsInt(), owner.Get(PropertyType.PR_WIDTH).AsInt(), owner.Get(PropertyType.PR_LINESPACE).AsInt()));
+            if (m.CaretY > previousY)
+            {
+                int start = value is "\n" or "\r\n" ? i + 1 : i;
+                if (start < request.End && start > result[^1]) result.Add(start);
+            }
+            previousY = m.CaretY;
+        }
+        return result;
+    }
     internal static IReadOnlyList<int> Paginate(TextPageRequest request)
     {
         var result = new List<int>();

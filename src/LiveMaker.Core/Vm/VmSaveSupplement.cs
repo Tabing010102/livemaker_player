@@ -22,6 +22,7 @@ internal sealed record SavedText(byte[] Text, ScriptLocation Origin, bool Record
     public bool DisplayOnly { get; init; }
     public int ScrollY { get; init; }
     public int ViewHeight { get; init; }
+    public string PendingNativeEvents { get; init; } = "";
 }
 internal sealed record SavedMenuItem(string Name, int Group, bool Enabled, bool Visible, bool Selected, bool Checked);
 internal sealed record SavedObject(string Name, string Parent, long Order, ScriptLocation? Origin,

@@ -1,4 +1,5 @@
 using LiveMaker.Core.Formats.Lsb;
+using LiveMaker.Core.Formats.SaveDat;
 
 namespace LiveMaker.Core.Vm;
 
@@ -112,5 +113,29 @@ public sealed partial class LmVm
             if (glyph is RealGlyph r && r.Link >= 0) r.Link += links;
             text.Glyphs.Add(glyph);
         }
+    }
+    private void RestoreNativeHistoryFormats(SaveRecord group)
+    {
+        string path = "";
+        foreach (var format in group.Records("Formats"))
+            foreach (var range in format.Records("Entries"))
+            {
+                if (range.Text("Name").Length > 0) path = range.Text("Name");
+                if (path.Length == 0) continue;
+                int command = range.Get<int>("Native_008"), start = range.Get<int>("Native_00C"), end = range.Get<int>("Native_010");
+                var script = scripts.Load(path);
+                if ((uint)command >= script.Commands.Count || script.Commands[command].Text is not { } source) continue;
+                if (end < 0) end = source.Glyphs.Count - 1;
+                if (start < 0 || end >= source.Glyphs.Count || end < start) throw new InvalidDataException("Native history range is outside its source.");
+                var word = new TpWord { Version = source.Version, UnicodeCharacters = source.UnicodeCharacters };
+                word.Decorators.AddRange(source.Decorators); word.Conditions.AddRange(source.Conditions); word.Links.AddRange(source.Links);
+                word.Glyphs.AddRange(source.Glyphs.Skip(start).Take(end - start + 1).Where(g => g is not EventGlyph && g is not ReturnGlyph { Kind: not TextBreak.Line }));
+                var owner = new SceneObject("", SceneObjectKind.Message, 0); historyFormats[group.Text("Name")].Apply(owner);
+                var display = TextPlayback.Display(this, owner, word);
+                var rich = display.HistoryWord(); var frozen = TextPlayback.Display(this, owner, rich);
+                historyEntries.Add(new(group.Text("Name"), frozen.VisibleText, path, command,
+                    source.Glyphs.Take(start).Count(g => g is ReturnGlyph { Kind: TextBreak.Page or TextBreak.Clear }), 0)
+                { RichText = rich.Write(true), SourceStart = start, SourceEnd = end, Height = range.Get<int>("Native_014") });
+            }
     }
 }

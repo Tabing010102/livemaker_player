@@ -53,6 +53,13 @@ public sealed class VmTextMeasurer(FontProvider fonts, GameMediaCache media, str
         }
         return breaks.Distinct().ToArray();
     }
+    public IReadOnlyList<int> RowStarts(TextPageRequest request)
+    {
+        var layout = new TextLayout(fonts).Layout(Fragments(request.Text, request.Glyphs.Skip(request.Start).Take(request.End - request.Start), Style(request.Owner)),
+            new(Math.Max(1, request.Owner.Get(PropertyType.PR_WIDTH).AsInt()), LineSpacing: request.Owner.Get(PropertyType.PR_LINESPACE).AsInt(), OutputScale: OutputScale));
+        return new[] { request.Start }.Concat(layout.Lines.Skip(1).Select(line => layout.Elements.FirstOrDefault(e => !e.IsRuby && e.RevealIndex >= line.StartIndex)?.Fragment.SourceIndex ?? request.End))
+            .Where(i => i < request.End || i == request.Start).Distinct().ToArray();
+    }
     public TextStyle Style(SceneObject owner)
     {
         int flags = owner.Get(PropertyType.PR_FONTSTYLE).AsInt();

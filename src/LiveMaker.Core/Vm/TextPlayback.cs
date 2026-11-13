@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using LiveMaker.Core.Formats.Lsb;
+using LiveMaker.Core.Formats.SaveDat;
 
 namespace LiveMaker.Core.Vm;
 
@@ -20,6 +21,7 @@ public sealed class TextPlayback
     private readonly List<PlayedGlyph> played = [];
     private bool pageReported;
     private bool revealPage;
+    private string pendingNativeEvents = "";
     internal TextPlayback(TpWord text, ScriptLocation origin, bool history, long now)
     { Text = text; Origin = origin; RecordHistory = history; NextGlyphAt = now; }
     public TpWord Text { get; }
@@ -59,6 +61,7 @@ public sealed class TextPlayback
                 if (variable.IsHistory) Add(i, glyph, value);
                 else
                 {
+                    if (value.Length == 0) Add(i, glyph, "");
                     var enumerator = StringInfo.GetTextElementEnumerator(value);
                     while (enumerator.MoveNext()) Add(i, glyph, enumerator.GetTextElement());
                 }
@@ -95,6 +98,88 @@ public sealed class TextPlayback
         }
         return result;
     }
+    internal static TextPlayback RestoreNativeCompleted(LmVm vm, SceneObject owner, TpWord word, ScriptLocation origin, byte[] bytes, int pageIndex)
+    {
+        var result = new TextPlayback(word, origin, true, vm.Now);
+        result.Prepare(vm, owner);
+        var stateCount = result.prepared.Where(p => HasNativeState(p.Glyph)).Select(p => p.SourceIndex).Distinct().Count();
+        var native = NativeGlyphState.ReadCompleted(bytes, stateCount, vm.Expressions.Encoding.GameEncoding);
+        result.pages.Clear(); int cursor = 0;
+        foreach (var page in native)
+        {
+            int start = cursor, count = 0, previousSource = -1;
+            while (cursor < result.prepared.Count)
+            {
+                var token = result.prepared[cursor];
+                if (HasNativeState(token.Glyph) && token.SourceIndex != previousSource)
+                {
+                    if (count == page.Opacity.Length) break;
+                    count++; previousSource = token.SourceIndex;
+                }
+                cursor++;
+                if (token.Glyph is ReturnGlyph { Kind: TextBreak.Page or TextBreak.Clear }) break;
+            }
+            if (count != page.Opacity.Length) throw new InvalidDataException("Native glyph page crosses a source page boundary.");
+            result.pages.Add(new(start, cursor));
+        }
+        if (cursor != result.prepared.Count || (uint)pageIndex >= result.pages.Count)
+            throw new InvalidDataException("Native message page index/source does not match its glyph stream.");
+        result.SetPage(pageIndex, vm.Now);
+        result.RestoreVisible(result.pages[pageIndex].End);
+        result.Playing = false; result.AtPageBoundary = true; result.pageReported = true;
+        return result;
+    }
+    internal static TextPlayback RestoreNative(LmVm vm, SceneObject owner, TpWord word, ScriptLocation origin, byte[] bytes, int pageIndex)
+    {
+        try { return RestoreNativeCompleted(vm, owner, word, origin, bytes, pageIndex); }
+        catch (InvalidDataException) { }
+        var result = new TextPlayback(word, origin, true, vm.Now); result.Prepare(vm, owner);
+        var native = NativeGlyphState.Read(bytes, result.pages.Select(p => result.NativeNodes(p).Count()).ToArray(), vm.Expressions.Encoding.GameEncoding);
+        if ((uint)pageIndex >= native.Count) throw new InvalidDataException("Native message page index is outside its layout.");
+        result.SetPage(pageIndex, vm.Now); var page = result.pages[pageIndex]; var state = native[pageIndex];
+        var rows = vm.TextMeasurer.RowStarts(new(word, result.prepared, owner, page.Start, page.End));
+        if (state.Row > rows.Count) throw new InvalidDataException("Native glyph row is outside the rebuilt layout.");
+        int cursor = state.Row == rows.Count ? page.End : rows[state.Row];
+        int column = 0, source = -1;
+        while (cursor < page.End && column < state.Column)
+        {
+            if (result.prepared[cursor].SourceIndex != source) { column++; source = result.prepared[cursor].SourceIndex; }
+            cursor++;
+        }
+        if (column != state.Column) throw new InvalidDataException("Native glyph column is outside the rebuilt layout.");
+        result.RestoreVisible(cursor); result.pageReported = state.Reported; result.Playing = !state.Reported;
+        result.AtPageBoundary = state.Reported; result.pendingNativeEvents = state.PendingEvents;
+        return result;
+    }
+    private IEnumerable<PlayedGlyph> NativeNodes(TextPage page) => prepared.Skip(page.Start).Take(page.End - page.Start)
+        .Where(p => HasNativeState(p.Glyph)).DistinctBy(p => p.SourceIndex);
+    internal byte[] CaptureNative(LmVm vm, SceneObject owner)
+    {
+        var native = new List<NativeGlyphPage>();
+        for (var i = 0; i < pages.Count; i++)
+        {
+            var page = pages[i]; var rows = vm.TextMeasurer.RowStarts(new(Text, prepared, owner, page.Start, page.End));
+            int cursor = i < PageIndex ? page.End : i == PageIndex ? GlyphIndex : page.Start;
+            int row = cursor == page.End ? rows.Count : Math.Max(0, rows.TakeWhile(r => r <= cursor).Count() - 1);
+            int column = row == rows.Count ? 0 : prepared.Skip(rows[row]).Take(cursor - rows[row]).Select(p => p.SourceIndex).Distinct().Count();
+            native.Add(new(0, row, column, i < PageIndex || i == PageIndex && pageReported,
+                i == PageIndex ? pendingNativeEvents : "", NativeNodes(page).Select(p => p.LayoutIndex < cursor ? 255 : 0).ToArray()));
+        }
+        return NativeGlyphState.Write(native, vm.Expressions.Encoding.GameEncoding);
+    }
+    private static bool HasNativeState(Glyph glyph) => glyph is CharacterGlyph or VariableGlyph or ImageGlyph;
+    private void RestoreVisible(int end)
+    {
+        foreach (var token in prepared.Skip(pages[PageIndex].Start).Take(end - pages[PageIndex].Start))
+        {
+            if (token.Glyph is EventGlyph or ReturnGlyph { Kind: not TextBreak.Line }) continue;
+            played.Add(token);
+            var value = token.Glyph switch { CharacterGlyph c => c.Character.Text, VariableGlyph => token.Value,
+                ReturnGlyph { Kind: TextBreak.Line } => "\n", ImageGlyph => "\uFFFC", _ => "" };
+            history.Append(value); if (token.Glyph is not VariableGlyph { IsHistory: true }) visible.Append(value);
+        }
+        GlyphIndex = end; Revision++;
+    }
     internal TpWord HistoryWord()
     {
         var result = new TpWord { Version = Text.Version, UnicodeCharacters = true };
@@ -123,14 +208,14 @@ public sealed class TextPlayback
         Playing, AtPageBoundary, Finished, pageReported, NextGlyphAt - now, VisibleText, HistoryText,
         played.Select(p => new SavedPlayedGlyph(p.SourceIndex, p.Value) { LayoutIndex = p.LayoutIndex }).ToArray())
         { Prepared = prepared.Select(p => new SavedPlayedGlyph(p.SourceIndex, p.Value) { LayoutIndex = p.LayoutIndex }).ToArray(), Pages = pages.ToArray(), RevealPage = revealPage,
-            DisplayOnly = DisplayOnly, ScrollY = ScrollY, ViewHeight = ViewHeight };
+            DisplayOnly = DisplayOnly, ScrollY = ScrollY, ViewHeight = ViewHeight, PendingNativeEvents = pendingNativeEvents };
     internal static TextPlayback Restore(SavedText state, long now)
     {
         var result = new TextPlayback(TpWord.Read(state.Text, LsbExtendedFormat.Utf8, unicodeCharacters: true), state.Origin, state.RecordHistory, now)
         {
             GlyphIndex = state.GlyphIndex, PageIndex = state.PageIndex, Playing = state.Playing, AtPageBoundary = state.Boundary,
             Finished = state.Finished, pageReported = state.Reported, NextGlyphAt = now + state.Remaining, revealPage = state.RevealPage,
-            DisplayOnly = state.DisplayOnly, ScrollY = state.ScrollY, ViewHeight = state.ViewHeight
+            DisplayOnly = state.DisplayOnly, ScrollY = state.ScrollY, ViewHeight = state.ViewHeight, pendingNativeEvents = state.PendingNativeEvents
         };
         foreach (var glyph in state.Prepared) result.prepared.Add(RestoreGlyph(glyph));
         result.pages.AddRange(state.Pages);
@@ -147,6 +232,11 @@ public sealed class TextPlayback
     internal void Advance(LmVm vm, SceneObject owner)
     {
         if (!Playing || owner.Get(PropertyType.PR_PAUSED).AsBool() || owner.Get(PropertyType.PR_TEXTPAUSED).AsBool() || vm.Now < NextGlyphAt) return;
+        if (pendingNativeEvents.Length > 0)
+        {
+            var batch = pendingNativeEvents.Split('\t').Where(s => s.Length > 0).Select(s => new EventGlyph(LsbString.FromText(s, vm.Expressions.Encoding.GameEncoding))).ToArray();
+            pendingNativeEvents = ""; vm.DispatchTextBatch(owner, batch, Origin); return;
+        }
         var added = new StringBuilder();
         var end = pages[PageIndex].End;
         while (GlyphIndex < end && vm.Now >= NextGlyphAt)

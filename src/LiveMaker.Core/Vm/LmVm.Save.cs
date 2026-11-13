@@ -248,8 +248,7 @@ public sealed partial class LmVm
         }).ToList();
         // Validate companion text before replacing the live scene.
         var texts = extra?.Objects.Where(o => o.Text is not null).ToDictionary(o => o.Name, o => TextPlayback.Restore(o.Text!, Now), StringComparer.OrdinalIgnoreCase);
-        if (extra is null && NativeComponents(r.Record("Scene")).Any(c => c.Fields.Any(f => f.Name == "GlyphStateBytes" && ((byte[])f.Value).Length > 0)))
-            throw new InvalidDataException($"Native glyph-layout state import is not yet supported at {project.Text("Script")} [pc={project.Get<int>("PC")}]; status, captions and resources remain available.");
+        if (extra is null) texts = RestoreNativeTexts(r);
         Scene.Clear(); frames.Clear(); events.Clear(); activeEvents.Clear(); mediaStops.Clear(); Flip = null;
         RestoreVariables(r, false);
         Expressions.Database.Restore(Mapper.ReadDatabase(r.Record("Database")), false, r.Record("Database").Text("SelectedTable"));
@@ -257,7 +256,7 @@ public sealed partial class LmVm
         frames.AddRange(restored); Expressions.Variables.Depth = StackDepth;
         Width = r.Record("Scene").Get<int>("Width"); Height = r.Record("Scene").Get<int>("Height");
         RestoreScene(r.Record("Scene"), extra, texts);
-        RestoreHistory(r.Records("Histories"));
+        RestoreHistory(r.Records("Histories"), extra is null);
         if (extra is not null) { historyEntries.Clear(); historyEntries.AddRange(extra.History); }
         systemValues["@HistoryMaxCount"] = r.Get<int>("HistoryMaxCount");
         var queue = r.Record("Scene").Records("PendingEvents");
@@ -382,12 +381,15 @@ public sealed partial class LmVm
                 for (var i = 0; i < fields.Length; i++) m.Set(r, fields[i], values[i]);
             }
             m.Set(r, "Native_03C", GetHistoryMaxCount(name));
-            r["Entries"].Value = g.Select(h => m.Record("HistoryEntry", m.S("Text", h.Text), I("CommandIndex", h.Command), I("PageIndex", h.Page),
+            r["Entries"].Value = g.Where(h => h.Script.Length == 0).Select(h => m.Record("HistoryEntry", m.S("Text", h.Text), I("CommandIndex", h.Command), I("PageIndex", h.Page),
                 new("Timestamp", SaveStorage.FixedBytes, BitConverter.GetBytes(h.Timestamp), 8))).ToList();
+            r["Formats"].Value = g.Where(h => h.Script.Length > 0).Select(h => m.Record("HistoryFormat",
+                L("Entries", [m.Record("FormatEntry", m.S("Name", h.Script), I("Native_008", h.Command), I("Native_00C", h.SourceStart),
+                    I("Native_010", h.SourceEnd), I("Native_014", h.Height), m.S("Extra", ""))]), I("CurrentIndex", h.Height))).ToList();
             return r;
         }).ToList();
     }
-    private void RestoreHistory(List<SaveRecord> groups)
+    private void RestoreHistory(List<SaveRecord> groups, bool resolveSources)
     {
         historyEntries.Clear();
         historyFormats.Clear();
@@ -396,6 +398,7 @@ public sealed partial class LmVm
             historyFormats[group.Text("Name")] = new(group.Get<int>("Group_00C"), group.Get<int>("Group_010"), group.Get<int>("Group_014"),
                 group.Get<int>("Group_018"), group.Get<int>("Group_01C"), group.Get<int>("Group_020"), group.Get<int>("Native_03C"));
             foreach (var entry in group.Records("Entries")) historyEntries.Add(new(group.Text("Name"), entry.Text("Text"), "", entry.Get<int>("CommandIndex"), entry.Get<int>("PageIndex"), BitConverter.ToDouble(entry.Get<byte[]>("Timestamp"))));
+            if (resolveSources) RestoreNativeHistoryFormats(group);
         }
     }
 }

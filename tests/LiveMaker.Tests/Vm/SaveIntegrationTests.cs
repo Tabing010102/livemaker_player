@@ -288,16 +288,23 @@ public sealed class SaveIntegrationTests
         Assert.Empty(fresh.Diagnostics.Errors);
     }
     [Fact]
-    public void OfficialNativeStatusImportsButGlyphLayoutResumeReportsItsPreciseBoundary()
+    public void OfficialNativeStatusAndGlyphLayoutResumeWithoutReplayingConsumedEvents()
     {
         var game = Path.Combine(TestResources.OfficialDirectory, "mes-control", "runimage");
-        using var files = GameFileSystem.Open(game, saveDirectory: Scratch());
+        var directory = Path.Combine(TextHistoryTests.Evidence(), "official-test", Guid.NewGuid().ToString("N"));
+        using var files = GameFileSystem.Open(game, saveDirectory: directory);
         using var vm = LmVm.FromGame(files);
         Assert.NotEmpty(vm.GetSaveCaption(0));
         Assert.Equal(18, vm.Expressions.Variables.Entries.Count(e => e.Scope == VariableScope.Status));
-        var error = Assert.Throws<InvalidDataException>(() => vm.LoadGame(0));
-        Assert.Contains("00000001.lsb [pc=7]", error.Message, StringComparison.Ordinal);
-        Assert.Contains("glyph-layout", error.Message, StringComparison.Ordinal);
-        Assert.Empty(vm.Scene.Objects);
+        Assert.True(vm.LoadGame(0));
+        var message = Assert.Single(vm.Scene.Objects, o => o.TextPlayback is not null);
+        Assert.Equal(28, message.TextPlayback!.PageIndex); Assert.Equal(29, message.TextPlayback.PageCount);
+        Assert.Contains("無論", message.TextPlayback.VisibleText, StringComparison.Ordinal);
+        Assert.False(message.TextPlayback.Playing); Assert.NotEmpty(vm.History); Assert.True(vm.HistoryCount > 0);
+        var batches = new List<VmTraceEntry>(); vm.Diagnostics.Trace += e => { if (e.Kind == "batch") batches.Add(e); };
+        for (var now = 0; now < 4000; now += 16) { if (now % 160 == 0) vm.AutoInput(); vm.Update(now); }
+        Assert.Empty(vm.Diagnostics.Errors);
+        Assert.DoesNotContain(batches, b => b.Location?.Instruction == 7 && b.Location.Script == "00000001.lsb");
+        Assert.True(vm.PageCount > 0);
     }
 }
