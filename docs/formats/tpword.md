@@ -21,6 +21,8 @@ Return 的种类为 Line(0)、Page(1)、Pause(2)、Clear(3)。Decorator、Ruby�
 
 `CharacterGlyph.Character` 是保留原始字节的 `LsbString`。磁盘为小端 u16，但内容值按双字节编码排列：高字节为零时取低字节，否则高字节是首字节、低字节是尾字节。例如 ソ 的编码 83 5C，磁盘字节为 **5C 83**。该路径没有 UTF-8 探测，也不做表达式转义。
 
+以上是原版路径。Phase 3 的 `LMU8` 文件使用 UTF-16 码元 TWdChar（代理对两个 glyph），其余字符串为 UTF-8；单独读写 TpWord 必须显式传入 Unicode 模式，见 [`lsb-extended.md`](lsb-extended.md)。
+
 ## Q1：END 批次标志（已确认）
 
 来源：官方手册 `ref/livenyan/docs/livenovel/text.html` 的 `<EVENT END>`；协调者提供的 `tmp/notes/ida-q1-q13.md`，目标 `Game_runtime.exe`，ImageBase 0x10000：

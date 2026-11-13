@@ -264,3 +264,15 @@ uv run --with pylivemaker tool/prepare_test_resources.py
 - 代理对占连续两个 glyph；读取保留文件模式，默认写回沿用模式；显式转扩展不修改原模型。
 - 共用既有指令/TpWord 布局，只在读写上下文中选择编码，原版逐字节往返行为保持。
 - 定义与限制见 [`formats/lsb-extended.md`](formats/lsb-extended.md)；验收覆盖全部 15 个指令版本与 7 个 glyph 版本的独立夹具。
+
+## D-P3-02：页段样式与锚点交换协议（2026-11-14，已采用）
+
+- VNTT JSON 只使用 name/names/message；旁车保存资源相对路径、指令索引/行号、页序号、源 SHA-256 和名字映射依据。
+- Style/EndStyle 明确标记完整 Decorator、链接、速度、条件区间；Ruby/EndRuby 将注音随页导出。
+  所有控制/样式标记恰好一次；身份回填复用原 glyph，Ruby 改动复制局部表项。
+- 页哈希只包含该页 glyph 与实际引用表项，不包含全块引用计数，避免其他页的独立修改使此页无故失效。
+- 译文与锚点数量不同不能可靠推断顺序错位位置，因此整份脚本目录跳过；其他脚本照常应用。
+  其他校验按条目拒绝；离线与内存路径共用实现。
+- 纯运行时名字表由 `CreateNameTableOverride` 在源锚点验证后生成内存字节；离线名字表用 UTF-8 BOM。
+- LCM 当前只定稿文字轨目录及内存替换，没有另创 Unicode LCM 二进制；样例/官方 LCM 无文字轨，使用合成文件验证接口。
+- 协议、manifest、统计与 Phase 4 接口见 [`design/localization.md`](design/localization.md)。VNTT 验证采用严格对照 JsonScript.cs 的独立格式/字符串枚举测试。

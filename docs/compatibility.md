@@ -271,7 +271,7 @@
 - 证据：`C2 A9` 同时是合法 UTF-8，但无 BOM 的 CP932 文本应解为半角 `ﾂｩ`；P1-A 测试覆盖此歧义。
 - 可信等级：确认播放器设计；不将扩展资源编码策略归为原版格式事实。
 - 实现与测试：`src/LiveMaker.Core/Text/LmEncoding.cs`、`tests/LiveMaker.Tests/Text/`。
-- 未决问题：未修改的 LSB 字符串须由格式层保留原字节，避免 CP932 重复映射导致回写变化；扩展 LSB 仍属 Q12。
+- 未决问题：未修改的 LSB 字符串须由格式层保留原字节，避免 CP932 重复映射导致回写变化；Q12 的扩展格式已由 D-P3-01 定义，见 [`lsb-extended.md`](formats/lsb-extended.md)。
 - 核实日期：2026-11-14。
 
 <a id="comp-0017"></a>
@@ -315,3 +315,14 @@
 | Q7 | Call / 作用域 | COMP-0010–0011；Call 已确认，scope 3 等待确认 |
 | Q11 | SoundFont | [许可与分发](decisions.md#q11)已有进展，随包分发待定 |
 | Q13 | 表达式字符串 | 已解决，COMP-0007–0009；Q6 的名字表换行转换另行研究 |
+
+### COMP-P3-01：富文本表项计数与翻译后的重算
+
+- 语义：Decorator、Condition、Link 的 Count 作为引用该表项的 glyph 数，在编辑正文后重新统计；恒等回填保持原表项和原始字节。
+- 范围：播放器的翻译写回策略；旧版 LinkName 字符串原样继承，新版 Link 表计数按 ID 更新。
+- 出处：`ref/pylivemaker/src/livemaker/lsb/novel.py` 的 TDecorate/TWdCondition/TWdLink 注释及 `replace_body`（854–909 行）。
+- 证据：参考实现按具有相应字段的 glyph 累加计数；本项目合成测试验证修改字符数、局部 Ruby 副本与链接继承。
+- 可信等级：较可信的格式解释；播放器重算约定确认，没有据此声称原版播放依赖计数的全部行为已核实。
+- 实现与测试：`Localization/PageTextCodec.cs`、`PageTranslationTests`；样例恒等导入后所有 261 脚本逐字节相同。
+- 未决问题：参考实现对旧版非空 LinkName 的处理有限；本播放器按 glyph 保留该字符串，原版运行时具体使用方式仍可后续验证。
+- 核实日期：2026-11-14。
