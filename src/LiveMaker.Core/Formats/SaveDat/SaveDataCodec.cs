@@ -8,6 +8,13 @@ namespace LiveMaker.Core.Formats.SaveDat;
 /// <summary>Native Status103 and game snapshot v138/v200 codecs.</summary>
 public static class SaveDataCodec
 {
+    /// <summary>Creates schema-complete v200 records with empty collections and zero/default fields.</summary>
+    public static SaveRecord CreateGame() => new SaveStreamReader(default, new(), create: true).ReadGame();
+    public static SaveRecord CreateStatus() => new SaveStreamReader(default, new(), create: true).ReadStatus();
+    public static SaveRecord CreateComponent(byte type, int version = 200, bool tagged = true) =>
+        new SaveStreamReader(default, new(), create: true).NewComponent(type, version, tagged);
+    public static SaveRecord CreateFrame() => new SaveStreamReader(default, new(), create: true).NewFrame();
+    public static SaveRecord CreateHistory() => new SaveStreamReader(default, new(), create: true).NewHistory();
     public static SaveRecord ReadStatus(ReadOnlyMemory<byte> data, SaveReadOptions? options = null) =>
         new SaveStreamReader(data, options ?? new()).ReadStatus();
 
@@ -74,7 +81,7 @@ public static class SaveDataCodec
     }
 }
 
-internal sealed partial class SaveStreamReader(ReadOnlyMemory<byte> data, SaveReadOptions options)
+internal sealed partial class SaveStreamReader(ReadOnlyMemory<byte> data, SaveReadOptions options, bool create = false)
 {
     private int position;
     private int version;
@@ -112,33 +119,33 @@ internal sealed partial class SaveStreamReader(ReadOnlyMemory<byte> data, SaveRe
 
     private int I(SaveRecord r, string name)
     {
-        var value = BinaryPrimitives.ReadInt32LittleEndian(Take(4).Span);
+        var value = create ? name == "Version" ? r.Kind == "Game" ? 200 : 100 : 0 : BinaryPrimitives.ReadInt32LittleEndian(Take(4).Span);
         Add(r, name, SaveStorage.Int32, value);
         return value;
     }
 
     private byte B(SaveRecord r, string name)
     {
-        var value = Take(1).Span[0];
+        var value = create ? (byte)0 : Take(1).Span[0];
         Add(r, name, SaveStorage.Byte, value);
         return value;
     }
 
     private LsbString S(SaveRecord r, string name)
     {
-        var value = LsbString.FromBytes(Take(Count()).Span, options.Encoding);
+        var value = create ? LsbString.FromText("", options.Encoding) : LsbString.FromBytes(Take(Count()).Span, options.Encoding);
         Add(r, name, SaveStorage.String, value);
         return value;
     }
 
-    private void X(SaveRecord r, string name, int count) => Add(r, name, SaveStorage.FixedBytes, Take(count).ToArray(), count);
-    private void Blob(SaveRecord r, string name) => Add(r, name, SaveStorage.CountedBytes, Take(Count()).ToArray());
-    private void E(SaveRecord r, string name) => Add(r, name, SaveStorage.Extended80, new Extended80(Take(10).Span));
+    private void X(SaveRecord r, string name, int count) => Add(r, name, SaveStorage.FixedBytes, create ? new byte[count] : Take(count).ToArray(), count);
+    private void Blob(SaveRecord r, string name) => Add(r, name, SaveStorage.CountedBytes, create ? Array.Empty<byte>() : Take(Count()).ToArray());
+    private void E(SaveRecord r, string name) => Add(r, name, SaveStorage.Extended80, create ? Extended80.FromDouble(0) : new Extended80(Take(10).Span));
     private static void R(SaveRecord r, string name, SaveRecord child) => Add(r, name, SaveStorage.Record, child);
 
     private List<SaveRecord> List(SaveRecord r, string name, Func<SaveRecord> read, int minimumSize = 1)
     {
-        var count = Count(minimumSize);
+        var count = create ? 0 : Count(minimumSize);
         var list = new List<SaveRecord>();
         for (var i = 0; i < count; i++) list.Add(read());
         Add(r, name, SaveStorage.Records, list);
@@ -166,7 +173,7 @@ internal sealed partial class SaveStreamReader(ReadOnlyMemory<byte> data, SaveRe
 
     private void Magic(SaveRecord r, string name, ReadOnlySpan<byte> expected)
     {
-        var actual = Take(expected.Length);
+        var actual = create ? expected.ToArray().AsMemory() : Take(expected.Length);
         if (!actual.Span.SequenceEqual(expected)) throw new InvalidDataException($"Missing {name} at 0x{position - expected.Length:X}.");
         Add(r, name, SaveStorage.FixedBytes, actual.ToArray(), expected.Length);
     }
@@ -175,6 +182,9 @@ internal sealed partial class SaveStreamReader(ReadOnlyMemory<byte> data, SaveRe
     {
         if (position != data.Length) throw new InvalidDataException($"Unconsumed save bytes at 0x{position:X} of 0x{data.Length:X}.");
     }
+
+    internal SaveRecord NewFrame() => Stack();
+    internal SaveRecord NewHistory() => History();
 
     internal SaveRecord ReadStatus()
     {
