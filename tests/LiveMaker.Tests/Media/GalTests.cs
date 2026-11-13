@@ -11,28 +11,12 @@ public sealed class GalTests(ITestOutputHelper output)
     [Theory]
     [InlineData("bg.gal", 4, 3, 1)]
     [InlineData("render/pic.gal", 16, 8, 1)]
+    [InlineData("render2/pic.gal", 16, 8, 1)]
     [InlineData("evt10/anim.gal", 16, 8, 3)]
     [InlineData("evt14/anim.gal", 16, 8, 3)]
     public void ReadsSyntheticFrames(string name, int width, int height, int frames)
     {
         byte[] bytes = File.ReadAllBytes(TestResources.FixturePath(name));
-        Assert.Throws<InvalidDataException>(() => GalDecoder.Decode(bytes));
-        if (frames > 1)
-        {
-            // livenyan's generator inserts this deliberately invalid record between frames 1 and 2.
-            // Remove only the known fixture corruption, never scan/resynchronize real GAL inputs.
-            ReadOnlySpan<byte> junk = [5, 0, 0, 0, (byte)'j', (byte)'u', (byte)'n', (byte)'k', (byte)'!'];
-            int offset = bytes.AsSpan().IndexOf(junk);
-            Assert.True(offset > 0);
-            bytes = [.. bytes.AsSpan(0, offset), .. bytes.AsSpan(offset + junk.Length)];
-            foreach (string marker in new[] { "Frame1", "Frame2" })
-            {
-                int start = bytes.AsSpan().IndexOf(System.Text.Encoding.ASCII.GetBytes(marker)) - 4;
-                bytes = [.. bytes.AsSpan(0, start), .. new byte[8], .. bytes.AsSpan(start)];
-            }
-        }
-        // The reference generator also omits the two v104+ rectangle counts after every frame.
-        bytes = [.. bytes, .. new byte[8]];
         var gal = GalDecoder.Decode(bytes);
         Assert.Equal(width, gal.Width); Assert.Equal(height, gal.Height); Assert.Equal(frames, gal.Frames.Count);
         if (frames > 1) Assert.Equal(new[] { 67, 233, 67 }, gal.Frames.Select(f => f.DelayMilliseconds));

@@ -311,7 +311,7 @@
 | --- | --- | --- |
 | Q1 | TpWord / ONNOTIFY | 核心已解决，COMP-0001–0006；动态状态组合继续验证 |
 | Q4 | 后端输入 | [Win32 桥接方案](decisions.md#q4)已定，候选延后刷新等边界保留 |
-| Q5 | TTC face | [内存拆分方案](decisions.md#q5)已定，迁入 Media 待实施 |
+| Q5 | TTC face | [内存拆分方案](decisions.md#q5)已迁入 Media，五个 face/本地化名称测试通过 |
 | Q7 | Call / 作用域 | COMP-0010–0011；Call 已确认，scope 3 等待确认 |
 | Q11 | SoundFont | [许可与分发](decisions.md#q11)已有进展，随包分发待定 |
 | Q13 | 表达式字符串 | 已解决，COMP-0007–0009；Q6 的名字表换行转换另行研究 |
@@ -326,3 +326,42 @@
 - 实现与测试：`Localization/PageTextCodec.cs`、`PageTranslationTests`；样例恒等导入后所有 261 脚本逐字节相同。
 - 未决问题：参考实现对旧版非空 LinkName 的处理有限；本播放器按 glyph 保留该字符串，原版运行时具体使用方式仍可后续验证。
 - 核实日期：2026-11-14。
+
+## P2-M 媒体语义补记（2026-11-14）
+
+### COMP-MEDIA-01：声音时长、音量与循环位置
+
+- 语义：`PR_COUNT` 以 100 ns 为单位；`PR_INDEX` 为媒体位置；`PR_REPEATPOS` 只对 OGG/WAV 有效。
+  PR_VOLUME 为 0–1000，PR_PAN 为 -10000–10000；PR_DELAY 和媒体停止淡出为毫秒。
+- 出处：官方 CP932 手册 `media.html`“サウンド再生 / メディア停止”；`script.html` SOUND 的
+  REPEATPOS 参数则明确为毫秒，不能直接和组件属性混用。
+- 可信等级：确认上述手册定义。AudioMixer 使用 TimeSpan 和 0–1 音量，换算在后续宿主适配器。
+- 实现与测试：`Media/Audio`；样本精度、暂停、淡变、重采样和循环测试。
+
+### COMP-MEDIA-02：MIDI CC111 和 OGG 标签没有足够原版规则证据
+
+- 证据：样例 43/46 个 MIDI 含 CC111，共 46 条；两个文件有多点且时间不同。
+  唯一含循环标签的 OGG 是 DS-ba12o，LOOPLENGTH 超出该文件 PCM 时间线。
+- 出处：P2-M 独立 SMF tempo-map 与 NVorbis tags 全量普查；72 页本地手册未发现 CC111 定义，未使用 IDA。
+- 可信等级：标记和标签的数据分布确认；“首次 CC111→结尾”的原版兼容性是推测。
+- 实现：默认 FirstCc111，可选 LastCc111/WholeFile；OGG 默认采用宿主明确 repeat position，
+  可选标签扩展严格验证帧区间。MIDI 循环采用离线 PCM 段，不宣称复现原生控制器/尾音累积。
+- 未决：原版多点选择、控制器恢复和 OGG 标签单位/是否读取，需后续原版实验或 IDA。
+  详见 [音频设计](design/audio.md)。
+
+### COMP-MEDIA-03：Alpha 范围与基础 Flip 含义
+
+- 语义：0–254 alpha、255 不透明、256–511 加算；WHITE 表→白→裏，BLACK 表→黑→裏，
+  FLASH 白→裏，FADE 裏淡入。出处为官方 `graphic.html`，可信等级确认。
+- 实现：加算强度 `(value-256)/255`、线性淡变、WHITE/BLACK 各半时长；这些数值曲线是播放器策略，
+  原版整数映射/舍入未确认。FADE 的起始位移参数尚未接入。
+- 验证：隐藏窗口像素断言覆盖范围代表值、五种转场中点/终点、黑边和 alpha 保持。
+
+### COMP-MEDIA-04：文字换行、禁则与揭示单位的边界
+
+- 出处：本地手册没有查到禁则字表；TpWord 格式模型保留 DIV、Indent、Ruby、图片边距、链接和速度。
+- 实现：字符级自动换行、Unicode text element 揭示单位；可选禁则为闭标点悬挂/开标点移行。
+  Ruby 不可拆组，随首字揭示；Page/Clear 的状态效果由 VM 拆页后适配。
+- 可信等级：确认播放器模型；禁则、Ruby 组揭示和扩展 Unicode 行为不作为原版语义结论。
+- 未决：TextDecorator.Unknown2..11 仍不擅自命名；集成层需有证据后映射。
+  详见 [文字设计](design/text-rendering.md)。

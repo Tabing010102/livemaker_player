@@ -1,0 +1,163 @@
+namespace LiveMaker.Media.Audio;
+
+public sealed record PlaybackOptions(bool Loop = false, float Volume = 1, TimeSpan FadeIn = default, float Pan = 0);
+public sealed record PlaybackState(TimeSpan Position, TimeSpan Duration, bool Playing, bool Paused, bool Looping, float Volume);
+
+/// <summary>
+/// Single output stream, float32 stereo. All control and render operations are serialized.
+/// Decode outside this object; Render performs no I/O, decoding, allocation or user callbacks.
+/// </summary>
+public sealed class AudioMixer
+{
+    private sealed class Voice(AudioClip clip, PlaybackOptions options)
+    {
+        public readonly AudioClip Clip = clip;
+        // Source frames with an exact OutputSampleRate denominator; no floating-point drift.
+        public long Phase;
+        public bool Playing = clip.FrameCount > 0, Paused, Loop = options.Loop, StopAfterFade;
+        public long LoopStart = clip.LoopStartFrame, LoopEnd = clip.LoopEndFrame;
+        public float Gain = options.Volume, FadeFrom, FadeTarget, Pan = options.Pan;
+        public long FadeLength, FadeElapsed;
+    }
+
+    private readonly object gate = new();
+    private readonly Dictionary<string, Voice> voices = new(StringComparer.Ordinal);
+    public int OutputSampleRate { get; }
+
+    public AudioMixer(int outputSampleRate = 48000)
+    {
+        if (outputSampleRate is < 1 or > 384000) throw new ArgumentOutOfRangeException(nameof(outputSampleRate));
+        OutputSampleRate = outputSampleRate;
+    }
+
+    public void Play(string name, AudioClip clip, PlaybackOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(clip);
+        options ??= new();
+        ValidateVolume(options.Volume);
+        if (!float.IsFinite(options.Pan) || Math.Abs(options.Pan) > 1) throw new ArgumentOutOfRangeException(nameof(options));
+        long fade = FadeFrames(options.FadeIn);
+        var voice = new Voice(clip, options);
+        if (fade > 0) { voice.Gain = 0; StartFade(voice, options.Volume, fade, false); }
+        lock (gate) voices[name] = voice;
+    }
+
+    public PlaybackState? GetState(string name)
+    {
+        lock (gate)
+        {
+            if (!voices.TryGetValue(name, out var v)) return null;
+            long ticks = (long)((Int128)v.Phase * TimeSpan.TicksPerSecond / ((long)OutputSampleRate * v.Clip.SampleRate));
+            return new(TimeSpan.FromTicks(ticks), v.Clip.Duration, v.Playing && !v.Paused, v.Paused, v.Loop, v.Gain);
+        }
+    }
+
+    public void Pause(string name, bool paused = true) { lock (gate) if (voices.TryGetValue(name, out var v)) v.Paused = paused; }
+    public void Remove(string name) { lock (gate) voices.Remove(name); }
+    public void Stop(string name, TimeSpan fadeOut = default)
+    {
+        long frames = FadeFrames(fadeOut);
+        lock (gate)
+            if (voices.TryGetValue(name, out var v))
+            {
+                if (frames == 0) v.Playing = false;
+                else StartFade(v, 0, frames, true);
+            }
+    }
+
+    public void SetVolume(string name, float volume, TimeSpan fade = default)
+    {
+        ValidateVolume(volume);
+        long frames = FadeFrames(fade);
+        lock (gate) if (voices.TryGetValue(name, out var v)) StartFade(v, volume, frames, false);
+    }
+
+    public void Seek(string name, TimeSpan position)
+    {
+        lock (gate)
+            if (voices.TryGetValue(name, out var v))
+            {
+                var phase = (Int128)Math.Max(0, position.Ticks) * v.Clip.SampleRate * OutputSampleRate / TimeSpan.TicksPerSecond;
+                v.Phase = (long)Int128.Min(phase, (Int128)v.Clip.FrameCount * OutputSampleRate);
+                v.Playing = v.Phase < v.Clip.FrameCount * OutputSampleRate;
+            }
+    }
+
+    public void SetLoop(string name, bool loop, TimeSpan? repeatPosition = null)
+    {
+        lock (gate)
+            if (voices.TryGetValue(name, out var v))
+            {
+                if (repeatPosition is { } p)
+                {
+                    long frame = (long)((Int128)p.Ticks * v.Clip.SampleRate / TimeSpan.TicksPerSecond);
+                    if (frame < 0 || frame >= v.LoopEnd) throw new ArgumentOutOfRangeException(nameof(repeatPosition));
+                    v.LoopStart = frame;
+                }
+                v.Loop = loop;
+            }
+    }
+
+    public void Render(Span<float> interleavedStereo)
+    {
+        if (interleavedStereo.Length % 2 != 0) throw new ArgumentException("Expected stereo frames.", nameof(interleavedStereo));
+        interleavedStereo.Clear();
+        lock (gate)
+        {
+            foreach (var v in voices.Values)
+            {
+                if (!v.Playing || v.Paused) continue;
+                long end = (v.Loop ? v.LoopEnd : v.Clip.FrameCount) * OutputSampleRate;
+                long start = v.LoopStart * OutputSampleRate;
+                for (int i = 0; i < interleavedStereo.Length && v.Playing; i += 2)
+                {
+                    if (v.Phase >= end)
+                    {
+                        if (v.Loop) v.Phase = start + (v.Phase - end) % (end - start);
+                        else { v.Phase = end; v.Playing = false; break; }
+                    }
+                    long frame = v.Phase / OutputSampleRate;
+                    float fraction = (float)(v.Phase % OutputSampleRate) / OutputSampleRate;
+                    long next = frame + 1;
+                    if (next >= (v.Loop ? v.LoopEnd : v.Clip.FrameCount)) next = v.Loop ? v.LoopStart : frame;
+                    for (int channel = 0; channel < 2; channel++)
+                    {
+                        float a = v.Clip.Sample(frame, channel), b = v.Clip.Sample(next, channel);
+                        float pan = channel == 0 ? 1 - Math.Max(0, v.Pan) : 1 + Math.Min(0, v.Pan);
+                        interleavedStereo[i + channel] += (a + (b - a) * fraction) * v.Gain * pan;
+                    }
+                    v.Phase += v.Clip.SampleRate;
+                    if (v.FadeElapsed < v.FadeLength)
+                    {
+                        v.FadeElapsed++;
+                        v.Gain = v.FadeFrom + (v.FadeTarget - v.FadeFrom) * (float)((double)v.FadeElapsed / v.FadeLength);
+                        if (v.FadeElapsed == v.FadeLength && v.StopAfterFade) v.Playing = false;
+                    }
+                }
+                if (v.Phase >= end)
+                {
+                    if (v.Loop) v.Phase = start + (v.Phase - end) % (end - start);
+                    else { v.Phase = end; v.Playing = false; }
+                }
+            }
+            for (int i = 0; i < interleavedStereo.Length; i++) interleavedStereo[i] = Math.Clamp(interleavedStereo[i], -1, 1);
+        }
+    }
+
+    private long FadeFrames(TimeSpan duration)
+    {
+        if (duration < TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(duration));
+        return (long)(((Int128)duration.Ticks * OutputSampleRate + TimeSpan.TicksPerSecond - 1) / TimeSpan.TicksPerSecond);
+    }
+
+    private static void StartFade(Voice v, float target, long frames, bool stop)
+    {
+        v.FadeFrom = v.Gain; v.FadeTarget = target; v.FadeLength = frames; v.FadeElapsed = 0; v.StopAfterFade = stop;
+        if (frames == 0) v.Gain = target;
+    }
+
+    private static void ValidateVolume(float volume)
+    {
+        if (!float.IsFinite(volume) || volume is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(volume));
+    }
+}

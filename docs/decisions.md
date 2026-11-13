@@ -276,3 +276,27 @@ uv run --with pylivemaker tool/prepare_test_resources.py
 - 纯运行时名字表由 `CreateNameTableOverride` 在源锚点验证后生成内存字节；离线名字表用 UTF-8 BOM。
 - LCM 当前只定稿文字轨目录及内存替换，没有另创 Unicode LCM 二进制；样例/官方 LCM 无文字轨，使用合成文件验证接口。
 - 协议、manifest、统计与 Phase 4 接口见 [`design/localization.md`](design/localization.md)。VNTT 验证采用严格对照 JsonScript.cs 的独立格式/字符串枚举测试。
+
+## P2-M：媒体与呈现基础设施（2026-11-14）
+
+- Media 采用独立 `AudioClip/AudioMixer` 与 `TextFragment/TextLayoutResult` API；
+  Player 接受已经按后→前顺序排列的 `PresentationList`，不引用 VM 或抢占 Core/Host 接口。
+  VM 场景树、TpWord 样式字段、声音属性单位和 IScreenCapture 由之后的集成适配器连接。
+- 混音器按消耗帧用整数相位推进，音频线程仅混音；OGG/WAV 解码和 MeltySynth MIDI
+  离线合成在回调外，优先可预测性，代价为 PCM 内存。缺 SoundFont 使用无样本缓冲的静音时间线。
+- 已迁入 TTC 拆分器、系统字体多语言 name 表索引、FontStashSharp fallback；
+  字形与场景直接在最终输出分辨率绘制，atlas 明确使用 NonPremultiplied。
+- Win32 文本输入桥接隔离在 Player，IME/完整 Unicode 队列由自有 HWND 接收，
+  不依赖 Raylib 每帧最多 16 个字符的队列。候选条延迟刷新仍沿用 Q4 边界。
+- Player 的原生边界局部启用 unsafe；新增独立 `LiveMaker.Player.Tests` 加入 slnx，
+  GPU/窗口/设备测试由 `LM_GPU_TESTS=1` 门控，默认动态跳过。
+- livenyan 生成器已复制到 `tests/fixtures/tools/gen_fixtures.py`（保留来源/GPL），
+  补帧尾两个矩形计数，删除人为 junk；只更新五个 GAL 与两个包含 bg.gal 的归档。
+  所有生成的 LSB 都逐字节核对，原有 LSB 保持不变；C 线临时修正代码已去掉。
+  这取代 `docs/formats/gal.md`“夹具问题及处理”里当时的临时方案。
+- CC111、多标记、OGG 标签和禁则的证据边界见 COMP-MEDIA-01–04；
+  NVorbis 0.10.5 单个样例的 2048 帧尾部短读显式记录为 PaddedFrames，后续需修复或升级核对。
+- 设计/API/复现说明：[`audio.md`](design/audio.md)、[`text-rendering.md`](design/text-rendering.md)、
+  [`presentation.md`](design/presentation.md)。不新增依赖包、不分发系统字体或 SoundFont。
+- 验收：全解决方案构建 0 警告/0 错误；三个资源变量 + GPU + SoundFont 下 180/180 通过，
+  无外部资源变量时 159 通过/21 跳过；OGG、MIDI 演示各 90 帧截图并自动退出。

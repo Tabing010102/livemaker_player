@@ -1,0 +1,67 @@
+# 字体、片段模型与排版（P2-M）
+
+## 字体链
+
+`SystemFontCatalog.ScanSystem()` 枚举系统字体目录及 Windows 用户字体目录；
+读取 sfnt `name` 表的 Unicode family/full/PostScript/typographic-family 名称，
+同时索引 TTC 每个 face。匹配用 NFKC、去空格、序数忽略大小写；不调用 GDI 字体替换。
+OS/2 的 bold/italic 位用于同名字体的选择。可通过 `AddFile` 加入语言包字体。
+
+`TtcSplitter` 移植 Phase 0 算法：复制所选 face 的表、重写偏移、四字节对齐、去 DSIG，
+重算每表及整文件 checksum。目录和名称边界有校验；输出整文件和为 `0xB1B0AFBA`。
+Windows 实测 MS Gothic/MS UI Gothic/MS PGothic、Microsoft YaHei/YaHei UI 共五个 face；
+`ＭＳ ゴシック`/`MS Gothic`、`微软雅黑`/`Microsoft YaHei` 均匹配同一 face。
+
+`FontProvider` 为每个字体/粗体/斜体组合维护一个 FontStashSharp FontSystem；
+按主字体、显式 fallback 链的顺序加入独立 sfnt，缺字由 FontStashSharp 顺序查找。
+默认回退：Microsoft YaHei、MS Gothic、Noto Sans CJK SC、Segoe UI、Arial、DejaVu Sans。
+字体文件及解出的 face 按需缓存，不写回系统目录、不随包分发。
+
+字形尺寸为 **逻辑字号 × 最终输出 scale**。排版的度量再除以 scale 返回逻辑坐标，
+绘制时直接落在最终像素分辨率的场景目标上。窗口缩放后必须重排；
+`TextLayoutResult.OutputScale` 与 renderer 不一致会明确报错。
+不先在低分辨率场景纹理画字再放大。atlas 使用直通 alpha（NonPremultiplied），
+与 GAL/JPEG/PNG 纹理共用明确的 source-over 混合，避免默认预乘 atlas 被二次乘 alpha。
+
+字体与 FontSystem 为渲染线程所有；`Dispose` 释放字体源，Player 的 atlas handle 可重复释放。
+不支持 HarfBuzz shaping、双向文本或彩色 emoji；当前以中日文和拉丁横排为目标。
+
+## VM 无关的输入模型
+
+`TextFragment` 的公共元数据：SourceIndex、ConditionId、Link、CharacterDelay、Visible。
+条件求值、变量/HistChar 求值、事件通知、播放延时、页切分由 VM 适配器处理。
+
+| 片段 | 可表达内容 |
+| --- | --- |
+| `TextRun` | 文本、独立样式、Ruby 字串/样式；可容纳已求值的变量 |
+| `TextStyle` | 字体、字号、颜色、粗斜体、下划线、删除线、字距、描边宽/色、阴影位移/色 |
+| `InlineImage` | 正常/悬停/按下图像、显示宽高、四边距、上下/中对齐、链接 |
+| `ControlFragment` | 换行/页/清除/暂停、缩进/解除缩进、DIV 对齐/padding/noheight、事件载荷 |
+
+已阅读 `Formats/Lsb/TpWord.cs` 和 `docs/formats/tpword.md`：v99–105 glyph 的控制与样式
+都有输入模型的承载位置。**不猜测 TextDecorator.Unknown2..11 的含义**；
+TpWord→片段映射留给集成层，不能把这些未命名字段自动映射成未经验证的颜色/字号。
+Page/Clear 在单次排版里产生行边界；实际翻页、清屏和历史保留由宿主先拆页后提交。
+Pause/Event 保留片段语义，但不占视觉面积、不触发任何脚本。
+
+## 排版策略
+
+- 按 Unicode text element（含代理对、组合字符）布局；每个 element 一个 reveal index，
+  行内图占一个，Ruby 不额外消耗 reveal index。原生按 glyph 的计数由适配器保留 SourceIndex 对照。
+- 字符级自动换行；Latin 也可在字母之间换行。禁用 kerning，使独立绘制与光标 advance 一致。
+- 依据同一行最高文字/图片计算行高，并额外为 Ruby 留顶部空间。支持固定最小行高和行距。
+- Ruby 基字组作为不可拆整体，基字/Ruby 较宽者决定宽度，居中对齐；Ruby 随该组首字渐显。
+- 行首、居中、行末对齐、DIV padding/noheight；悬挂缩进只影响后续行，不回移已经排好的前缀。
+- `GetCursor(visibleElements)` 返回逻辑坐标；`Lines` 返回行高/宽和 reveal 区间；
+  `HitTestLink` 限制为已经显示的元素。`RevealOpacity` 支持小数进度渐显。
+- 本地手册 72 页未找到禁则处理说明；`Kinsoku=false` 为默认。可开启可配置的行首/行尾字符表，
+  采用闭标点悬挂、开标点移至下一行的策略，这是播放器扩展而非已核实的 LiveMaker 规则。
+- 超过整行宽度的单字/Ruby/行内图保留实际宽度，由文字层 Clip 决定可见部分。
+
+## 验证
+
+`dotnet test -- --filter-namespace LiveMaker.Tests.Fonts` 覆盖本机五个 TTC face 的 checksum、
+中日/英文名称匹配、缺字、fallback、1×/2×度量、换行、组合字符/emoji、Ruby/图片边距、
+光标、链接、可选禁则、DIV 对齐和悬挂缩进。
+Player 的 `LM_GPU_TESTS=1` 门控测试在 2×输出直接绘制中日文、Ruby、描边/阴影，
+检查非空像素及全部目标 alpha=255，并保存 `hidden-text.png`。
