@@ -54,7 +54,7 @@ public sealed class MemoryTable(string name, bool status)
             }
             foreach (var line in lines.Skip(1))
             {
-                var cells = line.Split('\t');
+                var cells = UnescapeDataLine(line).Split('\t');
                 rows.Add(fields.Select((field, i) => field.Type == OperandType.String
                     ? LmValue.From(LegacyByteView.FixStr(bytes.Copy(i < cells.Length ? cells[i] : "", 1, field.ByteLength)))
                     : LmValue.From(i < cells.Length ? cells[i] : "").ConvertTo(field.Type)).ToArray());
@@ -62,6 +62,22 @@ public sealed class MemoryTable(string name, bool status)
         }
         Fields.Clear(); Fields.AddRange(fields); Records.Clear(); Records.AddRange(rows);
         RecordNumber = rows.Count > 0 ? 0 : -1;
+    }
+
+    // Native DB import unescapes data rows before splitting columns; headers are literal.
+    private static string UnescapeDataLine(string line)
+    {
+        var result = new System.Text.StringBuilder();
+        for (var i = 0; i < line.Length; i++)
+        {
+            if (line[i] == '\\' && i + 1 < line.Length)
+            {
+                if (line[i + 1] == 'n') { result.Append("\r\n"); i++; continue; }
+                if (line[i + 1] is '\\' or '"') { result.Append(line[++i]); continue; }
+            }
+            result.Append(line[i]);
+        }
+        return result.ToString();
     }
 }
 
@@ -77,6 +93,12 @@ public sealed class MemoryDatabase
         Active = new(name, status); tables.Add(Active); return true;
     }
     public bool Activate(string name) { var table = Find(name); if (table is null) return false; Active = table; return true; }
+    internal void Restore(IEnumerable<MemoryTable> restored, bool status, string? selected)
+    {
+        tables.RemoveAll(t => t.IsStatus == status);
+        tables.AddRange(restored);
+        Active = selected is null ? tables.FirstOrDefault() : Find(selected);
+    }
     public bool Delete(string? name = null)
     {
         var table = name is null ? Active : Find(name);
