@@ -377,3 +377,17 @@ uv run --with pylivemaker tool/prepare_test_resources.py
   这些来自实际集成发现，证据与限制见 COMP-INT-02/03。
 - 当前验收及命令见 [`design/player.md`](design/player.md)，资源、截图、探针、DLL 副本和 IDB
   均保存在工作副本 tmp，不进入仓库。
+
+## D-P4-SAVEINT-01：原生条目与播放器续行补充（2026-11-14，待完整互通验收）
+
+- 原生 VF、Status103、v200 slot 作为结构入口；原生字段树和未知值保持可编辑/可回写。
+  尚未对齐的运行态使用同 VF 的 `LMPLAYER_VM_<n>` / `LMPLAYER_STATUS` 补充条目，源生成 JSON，
+  以原生条目 SHA-256 绑定，拒绝错配。Unicode 字符串也在此保留，不伪造 UTF-8 原生格式。
+- 此方案使当前 VM 的精确续行可独立验证，但**尚不满足原版槽位完整互通**。官方 v138 的
+  4,049 字节 GlyphState 在重建布局前不能消费；无补充条目的此类原生槽位明确拒绝，不能从页首重放。
+- Player/trace 默认写程序目录 `saves/<游戏目录路径摘要>/save.dat`，允许 `--save-dir`；
+  原游戏存档只读导入，同目录临时文件原子替换播放器文件。Status 在启动加载、存档和正常退出写入。
+- 新 VM 的指纹校验覆盖原生结构与补充续行数据；原版可读性必须另作互通验收，不能拿解析器往返替代。
+- 已合并 P6-LSC，符号 GameSave 回调解析后写数值 PC；统一原生 BACKSURFACE 的 `\x01`，修复 Cabinet 的后台边界。
+- Q6 在 TSV 导入边界落地，语言包名字表在 DB 加载前内存注入，显式资源覆盖优先。
+- 设计、已覆盖状态及下一步见 [`design/save.md`](design/save.md)。本阶段实现与原计划的偏离需协调者审阅。
