@@ -2,6 +2,8 @@ using System.Numerics;
 using System.Text;
 using LiveMaker.Player.Input;
 using LiveMaker.Player.Presentation;
+using LiveMaker.Core.Formats.Lsb;
+using LiveMaker.Core.Vm;
 using Raylib_cs;
 
 namespace LiveMaker.Player;
@@ -41,7 +43,7 @@ public sealed class PlayerWindow : IDisposable
         var pressed = new List<int>(); var released = new List<int>(); var down = new List<int>();
         foreach (var key in Enum.GetValues<KeyboardKey>().Distinct())
         {
-            if (Raylib.IsKeyPressed(key) || Raylib.IsKeyPressedRepeat(key)) pressed.Add((int)key);
+            if (Raylib.IsKeyPressed(key)) pressed.Add((int)key);
             if (Raylib.IsKeyReleased(key)) released.Add((int)key);
             if (Raylib.IsKeyDown(key)) down.Add((int)key);
         }
@@ -61,6 +63,11 @@ public sealed class PlayerWindow : IDisposable
     public void SetTextCaret(Vector2 logical, float height)
     {
         if (OperatingSystem.IsWindows()) textInput?.SetCaret(logical, height, Viewport, FramebufferWidth, FramebufferHeight);
+    }
+    public void SetTextInput(SceneObject? focused)
+    {
+        if (OperatingSystem.IsWindows()) textInput?.SetInputMode(focused?.Kind == SceneObjectKind.Edit ? focused.Name : null,
+            focused?.Get(PropertyType.PR_IMEMODE).AsInt() ?? 3, focused?.Get(PropertyType.PR_READONLY).AsBool() ?? true);
     }
     public void Dispose()
     {

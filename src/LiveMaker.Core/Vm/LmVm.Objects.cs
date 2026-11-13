@@ -71,6 +71,8 @@ public sealed partial class LmVm
         }
         if (property == PropertyType.PR_COMPOTYPE) return NativeKind(item.Kind);
         if (property == PropertyType.PR_COUNT && item.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu) return item.MenuItems.Count;
+        if (property is PropertyType.PR_WIDTH or PropertyType.PR_HEIGHT or PropertyType.PR_ORIGWIDTH or PropertyType.PR_ORIGHEIGHT && item.Kind is SceneObjectKind.Menu or SceneObjectKind.Slider or SceneObjectKind.Scrollbar or SceneObjectKind.Gauge)
+        { var size = GetControlSize(item); return property is PropertyType.PR_WIDTH or PropertyType.PR_ORIGWIDTH ? size.Width : size.Height; }
         return item.Get(property);
     }
     private TextMetrics Measure(SceneObject item) => TextMeasurer.Measure(new(item.TextPlayback?.VisibleText ?? item.Get(PropertyType.PR_TEXT).AsString(),

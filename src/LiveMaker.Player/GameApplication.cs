@@ -36,6 +36,17 @@ public sealed record GameOptions(string Game)
     public string? ScreenshotDirectory { get; init; }
     public long? ScreenshotMs { get; init; }
     public int ExitAfterPages { get; init; }
+    public Action<GameFrame>? FrameDriver { get; init; }
+}
+/// <summary>Deterministic scripted input/capture hook. The application still owns the bounded window lifetime.</summary>
+public sealed class GameFrame(LmVm vm, ScenePresenter presenter, SceneInput input, long now)
+{
+    public LmVm Vm { get; } = vm;
+    public ScenePresenter Presenter { get; } = presenter;
+    public SceneInput Input { get; } = input;
+    public long Now { get; } = now;
+    public string? CaptureName { get; set; }
+    public bool Stop { get; set; }
 }
 public sealed record GameCapture(string Kind, string Path, long TimeMs, string Text, int TextElements, int TextPixels);
 public sealed record GameRunResult(VmState State, long TimeMs, long Instructions, int Width, int Height, IReadOnlyList<GameCapture> Captures, IReadOnlyList<string> Selections, IReadOnlyList<string> Errors, IReadOnlyList<string> Missing);
@@ -112,7 +123,7 @@ public static class GameApplication
         if (project is not null) vm.LoadProject(project);
         vm.Start(project?.InitialScript.Text ?? "ゲームメイン.lsb");
         var presenter = new ScenePresenter(vm, media, text, fonts); capture.Presenter = presenter;
-        var input = new SceneInput(vm, presenter);
+        var input = new SceneInput(vm, presenter) { ReadClipboard = Raylib.GetClipboardText_, WriteClipboard = Raylib.SetClipboardText };
         media.Diagnostic = source => vm.ReportUnimplemented("resource", source);
         var pages = new Queue<(VmTraceEntry Entry, PresentationList Scene)>();
         var selections = new List<string>();
@@ -133,12 +144,15 @@ public static class GameApplication
             long now = options.VirtualTime ? (long)frame * options.FrameMs : clock.ElapsedMilliseconds;
             if (options.ExitMs > 0 && now > options.ExitMs) break;
             var actual = window.ReadInput();
-            if (actual.PressedKeys.Contains((int)KeyboardKey.Escape)) break;
-            input.Apply(actual);
+            if (options.FrameDriver is null) input.Apply(actual, now);
+            var scripted = new GameFrame(vm, presenter, input, now);
+            options.FrameDriver?.Invoke(scripted);
             if (options.AutoClick && now >= nextClick) { input.AutoClick(); nextClick = now + options.ClickMs; }
             renderer.Resize(window.FramebufferWidth, window.FramebufferHeight); text.OutputScale = renderer.Viewport.Scale;
             vm.Update(now);
             var scene = presenter.Build();
+            if (presenter.EditCaret is { } caret) window.SetTextCaret(caret.Position, caret.Height);
+            window.SetTextInput(vm.FocusedControl);
             if (vm.Flip is { } flip && !ReferenceEquals(flip, lastFlip))
             {
                 var effect = flip.Wipe switch { 1 => FlipEffect.Fade, 12 => FlipEffect.White, 13 => FlipEffect.Black, 14 => FlipEffect.Flash, _ => FlipEffect.None };
@@ -156,6 +170,8 @@ public static class GameApplication
             }
             if (!timedTaken && options.ScreenshotMs is { } when && now >= when)
             { Save("time", $"time-{when}.png", ""); timedTaken = true; if (options.ExitAfterPages == 0) break; }
+            if (scripted.CaptureName is { } captureName) Save("script", Path.GetFileName(captureName) + ".png", "");
+            if (scripted.Stop) break;
             if (options.ExitAfterPages > 0 && pageCount >= options.ExitAfterPages || vm.State is VmState.Faulted or VmState.Terminated or VmState.Completed) break;
 
             void Save(string kind, string filename, string value, PresentationList? snapshot = null)

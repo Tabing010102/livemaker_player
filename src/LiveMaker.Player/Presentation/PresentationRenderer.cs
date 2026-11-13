@@ -121,7 +121,8 @@ public sealed class PresentationRenderer : IDisposable
             case SolidItem solid: Raylib.DrawRectangleRec(OutputRect(solid.Destination), ColorOf(solid.Color)); break;
             case SpriteItem sprite:
                 var source = sprite.Source ?? new(0, 0, sprite.Image.Width, sprite.Image.Height);
-                Raylib.DrawTexturePro(textures.Get(sprite.Image), new(source.X, source.Y, source.Width, source.Height), OutputRect(sprite.Destination), Vector2.Zero, 0, Color.White); break;
+                var destination = sprite.Destination with { X = sprite.Destination.X + sprite.RotationOrigin.X, Y = sprite.Destination.Y + sprite.RotationOrigin.Y };
+                Raylib.DrawTexturePro(textures.Get(sprite.Image), new(source.X, source.Y, source.Width, source.Height), OutputRect(destination), sprite.RotationOrigin * Viewport.Scale, sprite.Rotation * 180 / MathF.PI, Color.White); break;
             case TextItem words: text.Draw(words, Viewport); break;
         }
         Raylib.EndBlendMode(); Raylib.EndShaderMode(); Raylib.EndScissorMode();

@@ -12,12 +12,33 @@ namespace LiveMaker.Player;
 
 public sealed record SceneHit(SceneObject Owner, RectF Bounds, RectF? Clip, int MenuIndex = -1, TextLayoutResult? Text = null, Vector2 TextOrigin = default)
 {
-    public bool Contains(Vector2 p) => Inside(Bounds, p) && (Clip is null || Inside(Clip.Value, p));
+    public RgbaImage? Mask { get; init; }
+    public int MaskLevel { get; init; } = 128;
+    public bool FlipX { get; init; }
+    public bool FlipY { get; init; }
+    public float Rotation { get; init; }
+    public Vector2 RotationOrigin { get; init; }
+    public ControlPart Part { get; init; }
+    public RectF? Track { get; init; }
+    public float ThumbLength { get; init; }
+    public bool Contains(Vector2 p)
+    {
+        if (Clip is { } clip && !Inside(clip, p)) return false;
+        var origin = new Vector2(Bounds.X, Bounds.Y) + RotationOrigin;
+        p = Vector2.Transform(p - origin, Matrix3x2.CreateRotation(-Rotation)) + origin;
+        if (!Inside(Bounds, p)) return false;
+        if (Mask is not { } image) return true;
+        int x = Math.Clamp((int)((p.X - Bounds.X) / Bounds.Width * image.Width), 0, image.Width - 1);
+        int y = Math.Clamp((int)((p.Y - Bounds.Y) / Bounds.Height * image.Height), 0, image.Height - 1);
+        if (FlipX) x = image.Width - 1 - x;
+        if (FlipY) y = image.Height - 1 - y;
+        return image.Pixels[(y * image.Width + x) * 4 + 3] >= MaskLevel;
+    }
     private static bool Inside(RectF r, Vector2 p) => p.X >= r.X && p.Y >= r.Y && p.X < r.X + r.Width && p.Y < r.Y + r.Height;
 }
 
 /// <summary>Flattens primary/back surfaces and builds hit regions in the same painter order.</summary>
-public sealed class ScenePresenter(LmVm vm, GameMediaCache media, VmTextMeasurer text, FontProvider fonts)
+public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmTextMeasurer text, FontProvider fonts)
 {
     private readonly List<SceneHit> hits = [];
     public IReadOnlyList<SceneHit> Hits => hits;
@@ -27,6 +48,7 @@ public sealed class ScenePresenter(LmVm vm, GameMediaCache media, VmTextMeasurer
     {
         var items = new List<PresentationItem>();
         if (updateHits) hits.Clear();
+        if (updateHits) EditCaret = null;
         Visit(backSurface ? SceneGraph.BackSurface : "", Vector2.Zero, null);
         return new(items);
 
@@ -46,19 +68,26 @@ public sealed class ScenePresenter(LmVm vm, GameMediaCache media, VmTextMeasurer
                 float brightnessOffset = Math.Clamp(N(PropertyType.PR_BRIGHTNESS), -255, 255) / 255f;
                 var width = N(PropertyType.PR_WIDTH); var height = N(PropertyType.PR_HEIGHT);
                 var bounds = new RectF(position.X, position.Y, width, height);
+                RgbaImage? hitImage = null;
                 void Add(PresentationItem item) => items.Add(item with { Clip = Intersect(clip, item.Clip), Alpha = alpha, BrightnessOffset = brightnessOffset });
                 void Sprite(string source, RectF? destination = null)
                 {
-                    var image = media.Image(source, N(PropertyType.PR_INDEX));
+                    var image = media.Image(source, obj.Kind == SceneObjectKind.Button ? obj.Control.Animation.Frame : N(PropertyType.PR_INDEX));
                     if (image is null) return;
+                    hitImage = image;
                     var rect = destination ?? new(position.X, position.Y, (width > 0 ? width : image.Width) * zoom.X, (height > 0 ? height : image.Height) * zoom.Y);
                     if (destination is null) bounds = rect;
                     var sourceRect = new RectF(0, 0, N(PropertyType.PR_FLIPH) != 0 ? -image.Width : image.Width, N(PropertyType.PR_FLIPV) != 0 ? -image.Height : image.Height);
-                    Add(new SpriteItem(image, rect, sourceRect));
+                    Add(new SpriteItem(image, rect, sourceRect) { Rotation = (float)obj.Get(PropertyType.PR_FLOATANGLE).AsFloat(), RotationOrigin = new Vector2(N(PropertyType.PR_OFFSETX), N(PropertyType.PR_OFFSETY)) * zoom });
                 }
                 void Hit(RectF rect, int index = -1, TextLayoutResult? layout = null, Vector2 textOrigin = default)
                 {
-                    if (updateHits && !obj.Get(PropertyType.PR_PAUSED).AsBool()) hits.Add(new(obj, rect, clip, index, layout, textOrigin));
+                    if (updateHits && vm.IsInputAvailable(obj)) hits.Add(new(obj, rect, clip, index, layout, textOrigin)
+                    {
+                        Mask = obj.Get(PropertyType.PR_CAPTUREMASK).AsBool() ? hitImage : null, MaskLevel = Math.Clamp(N(PropertyType.PR_CAPMASKLEVEL), 1, 255),
+                        FlipX = N(PropertyType.PR_FLIPH) != 0, FlipY = N(PropertyType.PR_FLIPV) != 0,
+                        Rotation = (float)obj.Get(PropertyType.PR_FLOATANGLE).AsFloat(), RotationOrigin = new Vector2(N(PropertyType.PR_OFFSETX), N(PropertyType.PR_OFFSETY)) * zoom
+                    });
                 }
                 string source = obj.Get(PropertyType.PR_SOURCE).AsString();
                 bool hover = Hover?.Owner == obj;
@@ -66,7 +95,7 @@ public sealed class ScenePresenter(LmVm vm, GameMediaCache media, VmTextMeasurer
                 {
                     case SceneObjectKind.Box:
                         if (source.Length > 0 && !source.StartsWith('$')) Sprite(source);
-                        else Add(new SolidItem(bounds, source.StartsWith('$') ? SourceColor(source) : VmTextMeasurer.Color(N(PropertyType.PR_COLOR))));
+                        else DrawBox(obj, bounds, Add);
                         break;
                     case SceneObjectKind.Tile:
                         var tile = media.Image(source, N(PropertyType.PR_INDEX));
@@ -87,11 +116,21 @@ public sealed class ScenePresenter(LmVm vm, GameMediaCache media, VmTextMeasurer
                         if (source.StartsWith('$')) Add(new SolidItem(bounds, SourceColor(source)));
                         else
                         {
-                            var alternate = hover ? obj.Get(Pressed ? PropertyType.PR_PRESSEDSOURCE : PropertyType.PR_HOVERSOURCE).AsString() : "";
-                            Sprite(alternate.Length == 0 ? source : alternate);
+                            Sprite(obj.Kind == SceneObjectKind.Button ? ControlVisual.ButtonSource(obj) : source);
+                        }
+                        if (obj.Kind == SceneObjectKind.Button && obj.Get(PropertyType.PR_TEXT).AsString().Length > 0)
+                        {
+                            var label = SingleLine(obj.Get(PropertyType.PR_TEXT).AsString(), text.Style(obj));
+                            Add(new TextItem(label, new(bounds.X + (bounds.Width - label.Size.X) / 2, bounds.Y + (bounds.Height - label.Size.Y) / 2)));
                         }
                         break;
-                    case SceneObjectKind.Message: case SceneObjectKind.Caption: case SceneObjectKind.CgCaption: case SceneObjectKind.Edit:
+                    case SceneObjectKind.Edit:
+                        DrawEdit(obj, bounds, clip, Add, updateHits);
+                        break;
+                    case SceneObjectKind.Slider: case SceneObjectKind.Scrollbar: case SceneObjectKind.Gauge:
+                        DrawNumeric(obj, position, clip, Add, updateHits);
+                        break;
+                    case SceneObjectKind.Message: case SceneObjectKind.Caption: case SceneObjectKind.CgCaption:
                         var layout = text.Layout(obj);
                         var textClip = Intersect(clip, bounds with { Height = height > 0 ? height : vm.Height });
                         Add(new TextItem(layout, position)
@@ -102,24 +141,7 @@ public sealed class ScenePresenter(LmVm vm, GameMediaCache media, VmTextMeasurer
                         Hit(bounds with { Height = height > 0 ? height : Math.Max(1, layout.Size.Y) }, layout: layout, textOrigin: position);
                         break;
                     case SceneObjectKind.Menu:
-                        var style = text.Style(obj);
-                        float mx = Math.Max(0, N(PropertyType.PR_MARGINX)), my = Math.Max(0, N(PropertyType.PR_MARGINY));
-                        float y = position.Y + my;
-                        var menuLayouts = obj.MenuItems.Select(m => new TextLayout(fonts).Layout([new TextRun(m.Name, style)], new(width > 0 ? Math.Max(1, width - 2 * mx) : vm.Width, OutputScale: text.OutputScale) { Wrap = width > 0 })).ToArray();
-                        float actualWidth = width > 0 ? width : menuLayouts.Select(l => l.Lines.FirstOrDefault()?.Width ?? 0).DefaultIfEmpty(0).Max() + 2 * mx;
-                        float actualHeight = height > 0 ? height : menuLayouts.Sum(l => l.Size.Y + my) + my;
-                        bounds = bounds with { Width = actualWidth, Height = actualHeight };
-                        DrawMenuFrame(obj, bounds, Add);
-                        for (int i = 0; i < obj.MenuItems.Count; i++)
-                        {
-                            if (!obj.MenuItems[i].Visible) continue;
-                            var line = menuLayouts[i];
-                            var rect = new RectF(position.X, y, actualWidth, line.Size.Y + my);
-                            if (hover && Hover?.MenuIndex == i) Add(new SolidItem(rect, VmTextMeasurer.Color(N(PropertyType.PR_HOVERCOLOR))));
-                            Add(new TextItem(line, new(position.X + mx, y)) { Clip = bounds });
-                            if (obj.MenuItems[i].Enabled) Hit(rect, i);
-                            y += line.Size.Y + my;
-                        }
+                        DrawMenu(obj, bounds, clip, Add, updateHits);
                         break;
                     case SceneObjectKind.PreviewMenu:
                         var menu = media.Menu(source);
@@ -128,16 +150,20 @@ public sealed class ScenePresenter(LmVm vm, GameMediaCache media, VmTextMeasurer
                         {
                             var state = obj.MenuItems[i]; if (!state.Visible) continue;
                             var b = menu.Buttons[i];
-                            string imageSource = !state.Enabled ? b.DisabledImage : hover && Hover?.MenuIndex == i ? (Pressed ? b.Get("DownImagePath") : b.HoverImage) : state.Checked ? b.SelectedImage : b.Source;
-                            if (imageSource.Length == 0) imageSource = b.Source;
-                            var image = media.Image(Relative(source, imageSource));
+                            bool active = obj.Control.ActiveIndex == i;
+                            string imageSource = ControlVisual.ItemSource(b, state, active);
+                            var image = media.Image(ControlVisual.Relative(source, imageSource), state.Animation.Frame);
                             if (image is null) continue;
                             var rect = new RectF(position.X + b.Left, position.Y + b.Top, image.Width, image.Height);
-                            Add(new SpriteItem(image, rect)); if (state.Enabled) Hit(rect, i);
+                            Add(new SpriteItem(image, rect));
+                            if (updateHits && vm.IsInputAvailable(obj)) hits.Add(new(obj, rect, clip, i)
+                            { Mask = b.Number("CapMask") != 0 ? image : null, MaskLevel = Math.Clamp(b.Number("CapMaskLevel", 128), 1, 255) });
+                            var preview = media.Image(ControlVisual.Relative(source, ControlVisual.PreviewSource(b, state, active)), state.Animation.Frame);
+                            if (preview is not null) Add(new SpriteItem(preview, new(position.X + b.PreviewLeft, position.Y + b.PreviewTop, preview.Width, preview.Height)));
                         }
                         break;
                 }
-                if (obj.Kind == SceneObjectKind.Button || obj.Get(PropertyType.PR_ONLBTNDOWN).AsString().Length > 0 && obj.TextPlayback is null) Hit(bounds);
+                if (obj.Kind == SceneObjectKind.Button || obj.Kind is SceneObjectKind.Box or SceneObjectKind.Image or SceneObjectKind.Tile && HasMouseEvents(obj)) Hit(bounds);
                 Visit(obj.Name, position, clip);
             }
         }
@@ -146,11 +172,11 @@ public sealed class ScenePresenter(LmVm vm, GameMediaCache media, VmTextMeasurer
     public SceneHit? HitTest(Vector2 point, int button = 0)
     {
         lastMouse = point;
-        return hits.LastOrDefault(h => h.Contains(point) && h.Owner.Get(PropertyType.PR_IGNOREMOUSE).AsInt() != 1
+        return hits.LastOrDefault(h => vm.IsInputAvailable(h.Owner) && h.Contains(point) && h.Owner.Get(PropertyType.PR_IGNOREMOUSE).AsInt() != 1
             && !(button == 1 && h.Owner.Get(PropertyType.PR_IGNOREMOUSE).AsInt() is 2 or 3)
             && !(button == 2 && h.Owner.Get(PropertyType.PR_IGNOREMOUSE).AsInt() is 2 or 4));
     }
-    public SceneHit? ConfirmTarget() => hits.FirstOrDefault(h => h.MenuIndex >= 0 && (h.Owner.Kind == SceneObjectKind.Menu || h.Owner.Get(PropertyType.PR_HANDLEKEY).AsBool()))
+    public SceneHit? ConfirmTarget() => hits.FirstOrDefault(h => h.MenuIndex >= 0 && h.Owner.MenuItems[h.MenuIndex].Enabled && vm.IsInputAvailable(h.Owner) && (h.Owner.Kind == SceneObjectKind.Menu || h.Owner.Get(PropertyType.PR_HANDLEKEY).AsBool()))
         ?? hits.LastOrDefault(h => h.Owner.TextPlayback is not null);
     public static RectF? Intersect(RectF? a, RectF? b)
     {
@@ -159,12 +185,6 @@ public sealed class ScenePresenter(LmVm vm, GameMediaCache media, VmTextMeasurer
         return new(x, y, Math.Max(0, Math.Min(a.Value.X + a.Value.Width, b.Value.X + b.Value.Width) - x), Math.Max(0, Math.Min(a.Value.Y + a.Value.Height, b.Value.Y + b.Value.Height) - y));
     }
     private static TextColor SourceColor(string source) => VmTextMeasurer.Color(int.Parse(source.AsSpan(1), NumberStyles.HexNumber, CultureInfo.InvariantCulture));
-    private static string Relative(string owner, string resource)
-    {
-        if (resource.Length == 0) return "";
-        var slash = owner.Replace('/', '\\').LastIndexOf('\\');
-        return GamePath.Normalize((slash < 0 ? "" : owner[..(slash + 1)]) + resource);
-    }
     private void DrawMenuFrame(SceneObject obj, RectF bounds, Action<PresentationItem> add)
     {
         PropertyType[] ids = [PropertyType.PR_BORDERSOURCETL, PropertyType.PR_BORDERSOURCETC, PropertyType.PR_BORDERSOURCETR,
@@ -176,6 +196,12 @@ public sealed class ScenePresenter(LmVm vm, GameMediaCache media, VmTextMeasurer
         float top = Math.Min(bounds.Height / 2, parts[0]?.Height ?? parts[1]?.Height ?? 0), bottom = Math.Min(bounds.Height / 2, parts[6]?.Height ?? parts[7]?.Height ?? 0);
         float[] xs = [bounds.X, bounds.X + left, bounds.X + bounds.Width - right], ys = [bounds.Y, bounds.Y + top, bounds.Y + bounds.Height - bottom];
         float[] ws = [left, bounds.Width - left - right, right], hs = [top, bounds.Height - top - bottom, bottom];
-        for (int i = 0; i < 9; i++) if (parts[i] is { } part && ws[i % 3] > 0 && hs[i / 3] > 0) add(new SpriteItem(part, new(xs[i % 3], ys[i / 3], ws[i % 3], hs[i / 3])));
+        for (int i = 0; i < 9; i++) if (parts[i] is { } part && ws[i % 3] > 0 && hs[i / 3] > 0)
+        {
+            var cell = new RectF(xs[i % 3], ys[i / 3], ws[i % 3], hs[i / 3]);
+            int horizontal = obj.Get((PropertyType)((int)PropertyType.PR_BORDERHALIGNT + i / 3)).AsInt();
+            int vertical = obj.Get((PropertyType)((int)PropertyType.PR_BORDERVALIGNL + i % 3)).AsInt();
+            TileImage(part, cell, horizontal, vertical, add);
+        }
     }
 }

@@ -16,6 +16,7 @@ public sealed class Win32TextInput : IDisposable
     private Point caret;
     private Rect area;
     private bool positioning, disposed;
+    private (string? Name, int Mode, bool ReadOnly)? inputMode;
     public string Composition { get; private set; } = "";
     public int CompositionCursor { get; private set; }
     public Exception? LastError { get; private set; }
@@ -37,6 +38,27 @@ public sealed class Win32TextInput : IDisposable
         string text = committed.ToString(0, length);
         committed.Remove(0, length);
         return text;
+    }
+    public void SetInputMode(string? name, int mode, bool readOnly)
+    {
+        var next = (name, mode, readOnly);
+        if (inputMode == next) return;
+        inputMode = next; Composition = ""; CompositionCursor = 0; committed.Clear();
+        bool enabled = name is not null && !readOnly && mode != 0;
+        ImmAssociateContextEx(window, 0, enabled ? 0x10u : 0u); // IACE_DEFAULT restores this HWND's default context.
+        if (!enabled || mode == 3) return;
+        nint context = ImmGetContext(window);
+        if (context == 0) return;
+        try
+        {
+            ImmSetOpenStatus(context, mode != 1);
+            if (mode >= 4 && ImmGetConversionStatus(context, out uint conversion, out uint sentence))
+            {
+                uint flags = mode switch { 5 => 8u, 6 => 9u, 7 => 3u, 8 => 11u, 9 => 1u, 10 => 1u, 11 => 9u, _ => 0u };
+                ImmSetConversionStatus(context, (conversion & ~0xbu) | flags, sentence);
+            }
+        }
+        finally { ImmReleaseContext(window, context); }
     }
 
     public void SetCaret(Vector2 logical, float logicalHeight, Viewport viewport, int framebufferWidth, int framebufferHeight)
@@ -114,7 +136,7 @@ public sealed class Win32TextInput : IDisposable
     public void Dispose()
     {
         if (disposed) return;
-        disposed = true; SetWindowLongPtrW(window, -4, previous); DestroyCaret();
+        disposed = true; ImmAssociateContextEx(window, 0, 0x10); SetWindowLongPtrW(window, -4, previous); DestroyCaret();
         GC.KeepAlive(procedure);
     }
 
@@ -130,6 +152,10 @@ public sealed class Win32TextInput : IDisposable
     [DllImport("user32.dll")] private static extern bool SetCaretPos(int x, int y);
     [DllImport("user32.dll")] private static extern bool DestroyCaret();
     [DllImport("imm32.dll")] private static extern nint ImmGetContext(nint hwnd);
+    [DllImport("imm32.dll")] private static extern bool ImmAssociateContextEx(nint hwnd, nint context, uint flags);
+    [DllImport("imm32.dll")] private static extern bool ImmSetOpenStatus(nint context, bool open);
+    [DllImport("imm32.dll")] private static extern bool ImmGetConversionStatus(nint context, out uint conversion, out uint sentence);
+    [DllImport("imm32.dll")] private static extern bool ImmSetConversionStatus(nint context, uint conversion, uint sentence);
     [DllImport("imm32.dll")] private static extern bool ImmReleaseContext(nint hwnd, nint context);
     [DllImport("imm32.dll")] private static extern bool ImmSetCompositionWindow(nint context, ref CompositionForm form);
     [DllImport("imm32.dll")] private static extern bool ImmSetCandidateWindow(nint context, ref CandidateForm form);
