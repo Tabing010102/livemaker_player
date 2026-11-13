@@ -9,14 +9,18 @@ public enum SceneObjectKind
     Timer = 15, Movie = 16, Sound = 17, Tile = 20, Slider = 21, Scrollbar = 22, Gauge = 23,
     CgCaption = 24, PreviewMenu = 25, Cabinet = 27
 }
-public sealed class MenuItem(string name, int group = 0)
+public sealed class MenuItem(string name, int group = 0, int originalIndex = -1)
 {
     public string Name { get; } = name;
     public int Group { get; } = group;
+    public int OriginalIndex { get; } = originalIndex;
     public bool Enabled { get; set; } = true;
     public bool Visible { get; set; } = true;
     public bool Selected { get; set; }
     public bool Checked { get; set; }
+    public bool Settled { get; internal set; }
+    public bool Leaving { get; internal set; }
+    public ControlAnimation Animation { get; } = new();
 }
 
 public sealed class SceneObject
@@ -29,6 +33,15 @@ public sealed class SceneObject
         properties[PropertyType.PR_FLOATZOOMX] = 1.0; properties[PropertyType.PR_FLOATZOOMY] = 1.0;
         properties[PropertyType.PR_FONTHEIGHT] = 24; properties[PropertyType.PR_TEXTDELAY] = 256;
         properties[PropertyType.PR_VOLUME] = 1000; properties[PropertyType.PR_BRIGHTNESS] = 0;
+        properties[PropertyType.PR_CAPMASKLEVEL] = 128;
+        if (kind is SceneObjectKind.Slider or SceneObjectKind.Scrollbar or SceneObjectKind.Gauge)
+        {
+            properties[PropertyType.PR_MAX] = 100; properties[PropertyType.PR_SMALLCHANGE] = 1;
+            properties[PropertyType.PR_LARGECHANGE] = 10;
+        }
+        if (kind is SceneObjectKind.Menu or SceneObjectKind.Button or SceneObjectKind.Edit or SceneObjectKind.Slider or SceneObjectKind.Scrollbar)
+            properties[PropertyType.PR_HANDLEKEY] = true;
+        if (kind == SceneObjectKind.Edit) properties[PropertyType.PR_IMEMODE] = 3;
     }
     private readonly Dictionary<PropertyType, LmValue> properties = [];
     public string Name { get; internal set; }
@@ -39,6 +52,7 @@ public sealed class SceneObject
     public IReadOnlyDictionary<PropertyType, LmValue> Properties => properties;
     public long Revision { get; private set; }
     public List<MenuItem> MenuItems { get; } = [];
+    public ControlState Control { get; } = new();
     public TextPlayback? TextPlayback { get; internal set; }
     public long NextTimerTick { get; internal set; }
     public bool MediaWasPlaying { get; internal set; }
@@ -59,7 +73,7 @@ public static class PropertyDefaults
     // The serialized masks include PR_NONE; expression numeric property constants do not.
     public static PropertyType FromRuntimeId(int id) => (PropertyType)(id + 1);
     public static int ToRuntimeId(PropertyType property) => (int)property - 1;
-    public static LmValue Value(PropertyType property) => property.ToString().StartsWith("PR_ON", StringComparison.Ordinal)
+    public static LmValue Value(PropertyType property) => property.ToString().StartsWith("PR_ON", StringComparison.Ordinal) || property.ToString().Contains("SOURCE", StringComparison.Ordinal)
         || property is PropertyType.PR_NAME or PropertyType.PR_PARENT or PropertyType.PR_SOURCE or PropertyType.PR_TEXT
         or PropertyType.PR_FONTNAME or PropertyType.PR_TAG or PropertyType.PR_CURSOR ? LmValue.Empty : LmValue.Zero;
 }

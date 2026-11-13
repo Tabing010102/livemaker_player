@@ -94,6 +94,7 @@ public sealed partial class LmVm
         try
         {
             Audio.Update(now);
+            UpdateControlInput();
             UpdateObjects();
             var remaining = instructionBudget ?? Options.InstructionsPerUpdate;
             if (remaining < 1) throw new ArgumentOutOfRangeException(nameof(instructionBudget));

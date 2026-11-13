@@ -10,6 +10,7 @@ public sealed partial class LmVm
     {
         var normalized = name.ToUpperInvariant();
         if (normalized == "@RESULT") return new(() => Current?.Result ?? LmValue.Empty, value => { if (Current is { } frame) frame.Result = value; });
+        if (normalized == "@ACTIVECOMPO") return new(() => FocusedControl?.Name ?? "", value => FocusControl(value.AsString()));
         if (normalized == "@PARAMSTR")
         {
             var variable = Current?.Parameters ?? new LmVariable(OperandType.String);
@@ -26,7 +27,7 @@ public sealed partial class LmVm
             "@SCRWIDTH" => Width, "@SCRHEIGHT" => Height, "@HISTORYCOUNT" => HistoryCount,
             "@TICKCOUNT" or "@PCTICKCOUNT" => unchecked((int)Now), "@TITLE" => Project?.ProjectName.Text ?? "",
             "@LCLICK" => Input.LeftClick, "@RCLICK" => Input.RightClick, "@LPUSH" => Input.LeftDown, "@RPUSH" => Input.RightDown,
-            "@WHEELDOWN" or "@WHEELUP" => false,
+            "@WHEELDOWN" => Input.KeysRepeated.Contains(256), "@WHEELUP" => Input.KeysRepeated.Contains(257),
             "@PI" => Math.PI, "@1HOUR" => 1.0 / 24, "@1MIN" => 1.0 / 1440, "@1SEC" => 1.0 / 86400,
             "@YEAR" => Options.CalendarEpoch.AddMilliseconds(Now).Year, "@MONTH" => Options.CalendarEpoch.AddMilliseconds(Now).Month,
             "@DAY" => Options.CalendarEpoch.AddMilliseconds(Now).Day, "@HOUR" => Options.CalendarEpoch.AddMilliseconds(Now).Hour,
@@ -92,7 +93,7 @@ public sealed partial class LmVm
                     case CalcFunction.SetCheck: option.Checked = B(2); break;
                     case CalcFunction.SetEnabled: option.Enabled = B(2); break;
                     case CalcFunction.SetVisible: option.Visible = B(2); break;
-                    case CalcFunction.SetSelected: option.Selected = B(2); break;
+                    case CalcFunction.SetSelected: SetMenuSelected(Scene.Find(S(0))!, option, B(2)); break;
                 }
                 return 0;
             case CalcFunction.GetHistoryCount: return HistoryCount;

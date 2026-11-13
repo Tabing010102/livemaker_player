@@ -1,0 +1,142 @@
+using LiveMaker.Core.Expressions;
+using LiveMaker.Core.Formats.Lpm;
+using LiveMaker.Core.Formats.Lsb;
+using LiveMaker.Core.Text;
+using LiveMaker.Core.Vm;
+
+namespace LiveMaker.Tests.Vm;
+
+public sealed class ControlTests
+{
+    [Fact]
+    public void MenuNavigationKeepsOriginalIndicesAndIndependentChecks()
+    {
+        var vm = Idle(); var menu = vm.Scene.Create("menu", SceneObjectKind.Menu);
+        vm.SetProperty(menu.Name, PropertyType.PR_TEXT, "zero\r\none\r\ntwo\r\nthree\r\nfour");
+        vm.SetProperty(menu.Name, PropertyType.PR_ROWCOUNT, 2);
+        menu.MenuItems[1].Visible = false;
+        vm.Expressions.Evaluator.Evaluate("SetCheck(\"menu\", 2, TRUE)");
+        Key(vm, 40, 1); Assert.Equal(0, menu.Control.ActiveIndex);
+        Key(vm, 40, 2); Assert.Equal(2, menu.Control.ActiveIndex);
+        Key(vm, 34, 3); Assert.Equal(4, menu.Control.ActiveIndex); Assert.Equal(3, menu.Get(PropertyType.PR_TOPINDEX).AsInt());
+        Key(vm, 40, 4); Assert.Equal(4, menu.Control.ActiveIndex);
+        Assert.True(vm.ActivateMenuItem("menu", 2));
+        Assert.Equal(2, vm.Expressions.Evaluator.Evaluate("@SelIndex").AsInt());
+        Assert.True(menu.MenuItems[2].Checked); Assert.False(menu.MenuItems[2].Selected);
+        Assert.Equal([0, 1, 2, 3, 4], menu.MenuItems.Select(m => m.OriginalIndex));
+    }
+    [Fact]
+    public void PreviewNavigationIncludesDisabledVisibleItemsAndToggleGroupsDoNotShareChecks()
+    {
+        var vm = Idle(); var menu = vm.Scene.Create("preview", SceneObjectKind.PreviewMenu);
+        menu.Set(PropertyType.PR_HANDLEKEY, true);
+        menu.MenuItems.AddRange([new("skip", -1, 0), new("auto", -1, 1), new("hidden", 0, 2) { Visible = false }, new("disabled", 0, 3) { Enabled = false }]);
+        Key(vm, 37, 1); Assert.Equal(3, menu.Control.ActiveIndex); Assert.False(vm.ActivateMenuItem(menu.Name, 3));
+        Key(vm, 39, 2); Assert.Equal(0, menu.Control.ActiveIndex);
+        Assert.True(vm.ActivateMenuItem(menu.Name, 0)); Assert.True(vm.ActivateMenuItem(menu.Name, 1));
+        Assert.All(menu.MenuItems.Take(2), m => { Assert.True(m.Selected); Assert.False(m.Checked); });
+        vm.ActivateMenuItem(menu.Name, 0); Assert.False(menu.MenuItems[0].Selected); Assert.True(menu.MenuItems[1].Selected);
+    }
+    [Fact]
+    public void ButtonGroupAllowAllUpAndClickedCompletionAreSeparate()
+    {
+        var vm = Idle(); var trace = new List<VmTraceEntry>(); vm.Diagnostics.Trace += trace.Add;
+        var a = vm.Scene.Create("a", SceneObjectKind.Button); var b = vm.Scene.Create("b", SceneObjectKind.Button);
+        vm.SetProperty("a", PropertyType.PR_GROUPINDEX, 7); vm.SetProperty("b", PropertyType.PR_GROUPINDEX, 7);
+        vm.SetProperty("a", PropertyType.PR_ALLOWALLUP, true); Assert.True(b.Get(PropertyType.PR_ALLOWALLUP).AsBool());
+        a.Set(PropertyType.PR_ONNOTIFY, "event.lsb"); a.Set(PropertyType.PR_ONPLAYEND, "event.lsb");
+        vm.ActivateButton(a); vm.Update(1);
+        Assert.True(a.Get(PropertyType.PR_SELECTED).AsBool()); Assert.True(a.Control.Clicked);
+        Assert.Single(trace, e => e.Kind == "dispatch" && e.Detail == "PR_ONNOTIFY");
+        Assert.DoesNotContain(trace, e => e.Kind == "dispatch" && e.Detail == "PR_ONPLAYEND");
+        vm.Update(2); Assert.False(a.Control.Clicked); Assert.Single(trace, e => e.Kind == "dispatch" && e.Detail == "PR_ONPLAYEND");
+        vm.ActivateButton(b); Assert.False(a.Get(PropertyType.PR_SELECTED).AsBool());
+        vm.ActivateButton(b); Assert.False(b.Get(PropertyType.PR_SELECTED).AsBool());
+        vm.SetProperty("a", PropertyType.PR_ALLOWALLUP, false);
+        vm.ActivateButton(b); vm.ActivateButton(b); Assert.True(b.Get(PropertyType.PR_SELECTED).AsBool());
+    }
+    [Fact]
+    public void PreviewVisualsUseSelectedDisabledAndSettleSourcesNotCheckMarks()
+    {
+        var xml = """
+            <PrevMenu><Button><Item><Path>normal</Path><InImagePath>hover</InImagePath><OutImagePath>out</OutImagePath>
+            <DisImagePath>disabled</DisImagePath><DisInImagePath>disabled-hover</DisInImagePath>
+            <DownImagePath>selected</DownImagePath><SettleImagePath>settled</SettleImagePath></Item></Button></PrevMenu>
+            """;
+        var button = LpmReader.Read(System.Text.Encoding.UTF8.GetBytes(xml), LmEncoding.Cp932).Buttons[0];
+        var state = new MenuItem("item") { Checked = true };
+        Assert.Equal("normal", ControlVisual.ItemSource(button, state, false));
+        Assert.Equal("hover", ControlVisual.ItemSource(button, state, true));
+        state.Selected = true; Assert.Equal("selected", ControlVisual.ItemSource(button, state, true));
+        state.Enabled = false; Assert.Equal("disabled-hover", ControlVisual.ItemSource(button, state, true));
+    }
+    [Theory]
+    [InlineData(SceneObjectKind.Slider, 1, 38, 55)]
+    [InlineData(SceneObjectKind.Scrollbar, 1, 38, 45)]
+    [InlineData(SceneObjectKind.Slider, 0, 39, 55)]
+    [InlineData(SceneObjectKind.Scrollbar, 0, 39, 55)]
+    public void NumericControlsNotifyOnlyUserChangesWithCorrectDirection(SceneObjectKind kind, int orientation, int key, int expected)
+    {
+        var vm = Idle(); var slider = vm.Scene.Create("value", kind); var events = new List<VmTraceEntry>(); vm.Diagnostics.Trace += events.Add;
+        slider.Set(PropertyType.PR_ONNOTIFY, "event.lsb"); slider.Set(PropertyType.PR_ORIENTATION, orientation); slider.Set(PropertyType.PR_SMALLCHANGE, 5);
+        vm.SetProperty(slider.Name, PropertyType.PR_VALUE, 50); vm.Update(1);
+        Assert.DoesNotContain(events, e => e.Kind == "dispatch");
+        Key(vm, key, 2); Assert.Equal(expected, slider.Get(PropertyType.PR_VALUE).AsInt());
+        Assert.Single(events, e => e.Kind == "dispatch" && e.Detail == $"PR_ONNOTIFY:{expected}");
+        vm.SetProperty(slider.Name, PropertyType.PR_VALUE, 500); Assert.Equal(100, slider.Get(PropertyType.PR_VALUE).AsInt());
+        int before = events.Count;
+        Assert.False(vm.ChangeControlValue(slider, 100)); vm.Update(3); Assert.Equal(before, events.Count);
+    }
+    [Fact]
+    public void RepeatAndKeyArraysAreFocusedBatchedAndReadableMoreThanOnce()
+    {
+        var vm = Idle(); var trace = new List<VmTraceEntry>(); vm.Diagnostics.Trace += trace.Add;
+        var a = vm.Scene.Create("a", SceneObjectKind.Slider); var b = vm.Scene.Create("b", SceneObjectKind.Slider);
+        a.Set(PropertyType.PR_ONKEYDOWN, "event.lsb"); b.Set(PropertyType.PR_ONKEYDOWN, "event.lsb");
+        vm.FocusControl("a"); vm.Input.KeysDown.UnionWith([39, 16]); vm.Input.KeysClicked.UnionWith([39, 16]); vm.Update(1);
+        Assert.Equal(1, a.Get(PropertyType.PR_VALUE).AsInt()); Assert.Equal(0, b.Get(PropertyType.PR_VALUE).AsInt());
+        Assert.Equal("a", Assert.Single(trace, e => e.Kind == "dispatch").Sender);
+        Assert.Equal("PR_ONKEYDOWN:16", Assert.Single(trace, e => e.Kind == "dispatch").Detail);
+        vm.Update(400); Assert.Equal(1, a.Get(PropertyType.PR_VALUE).AsInt());
+        vm.Update(401); Assert.Equal(2, a.Get(PropertyType.PR_VALUE).AsInt());
+        Assert.True(vm.Expressions.Evaluator.Evaluate("@KeyPush[39] && @KeyPush[39]").AsBool());
+        vm.Input.KeysDown.Clear(); vm.Update(402); Assert.False(vm.Expressions.Evaluator.Evaluate("@KeyPush[39]").AsBool());
+    }
+    [Fact]
+    public void EditCommitsUnicodeAtGraphemeBoundariesAndReadOnlyStillSelects()
+    {
+        var vm = Idle(); var edit = vm.Scene.Create("edit", SceneObjectKind.Edit); vm.FocusControl(edit.Name);
+        vm.CommitEditText("中😀a\u0301\r\n"); Assert.Equal("中😀a\u0301", edit.Get(PropertyType.PR_TEXT).AsString());
+        vm.SetEditComposition("组字", 1); Assert.Equal("中😀a\u0301", edit.Get(PropertyType.PR_TEXT).AsString());
+        Key(vm, 8, 1); Assert.Equal("中😀", edit.Get(PropertyType.PR_TEXT).AsString());
+        Key(vm, 8, 2); Assert.Equal("中", edit.Get(PropertyType.PR_TEXT).AsString());
+        vm.SetProperty(edit.Name, PropertyType.PR_READONLY, true); vm.CommitEditText("ignored"); Key(vm, 8, 3);
+        Assert.Equal("中", edit.Get(PropertyType.PR_TEXT).AsString());
+        vm.Input.KeysDown.Add(17); Key(vm, 65, 4); Assert.Equal("中", edit.Control.Edit.SelectedText(edit.Get(PropertyType.PR_TEXT).AsString()));
+    }
+    [Fact]
+    public void GaugeUsesFullRangeSpeedAndDelayedLossTail()
+    {
+        var vm = Idle(); var gauge = vm.Scene.Create("gauge", SceneObjectKind.Gauge);
+        vm.SetProperty(gauge.Name, PropertyType.PR_VALUE, 80); gauge.Set(PropertyType.PR_DELAY, 1000); gauge.Set(PropertyType.PR_DURATION, 500);
+        vm.Update(1); vm.SetProperty(gauge.Name, PropertyType.PR_VALUE, 40); vm.Update(101);
+        Assert.Equal(70, gauge.Control.Gauge.DisplayValue); Assert.Equal(80, gauge.Control.Gauge.LossValue); Assert.True(gauge.Get(PropertyType.PR_PLAYING).AsBool());
+        vm.Update(401); Assert.Equal(40, gauge.Control.Gauge.DisplayValue); Assert.Equal(80, gauge.Control.Gauge.LossValue);
+        vm.Update(601); Assert.Equal(60, gauge.Control.Gauge.LossValue);
+        vm.Update(801); Assert.False(gauge.Get(PropertyType.PR_PLAYING).AsBool());
+    }
+    [Fact]
+    public void FocusRejectsPausedAncestorHiddenAndCabinetObjects()
+    {
+        var vm = Idle(); var parent = vm.Scene.Create("parent", SceneObjectKind.Box); var child = vm.Scene.Create("child", SceneObjectKind.Edit, parent.Name);
+        Assert.True(vm.FocusControl(child.Name)); parent.Set(PropertyType.PR_PAUSED, true); Assert.False(vm.IsInputAvailable(child)); vm.Update(1); Assert.Null(vm.FocusedControl);
+        parent.Set(PropertyType.PR_PAUSED, false); parent.Set(PropertyType.PR_VISIBLE, false); Assert.False(vm.FocusControl(child.Name));
+        parent.Set(PropertyType.PR_VISIBLE, true); vm.Scene.Create("cabinet", SceneObjectKind.Cabinet); vm.Scene.Reparent(parent, "cabinet"); Assert.False(vm.IsInputAvailable(child));
+    }
+    private static LmVm Idle()
+    {
+        var scripts = new MemoryScriptSource(); scripts.Add("main.lsb", ExecutionTests.Script(ExecutionTests.Wait("TRUE", 1000000)));
+        scripts.Add("event.lsb", ExecutionTests.Script()); var vm = new LmVm(scripts); vm.Start("main.lsb"); vm.Update(0); return vm;
+    }
+    private static void Key(LmVm vm, int key, long now) { vm.Input.KeysClicked.Add(key); vm.Update(now); }
+}
