@@ -43,7 +43,7 @@ public sealed class CinemaIntegrationTests
     public void MotionOwnsPoseKeepsAnchorAndFinalStateWhileExplicitMovementRefreshesOnlyOneAxis()
     {
         using var files = GameFileSystem.Open(TestResources.FixturePath("render"));
-        var transform = CinemaFixture.Transform with { Position = new(new(2, 3), new(12, 13)), Opacity = new(1, 255) };
+        var transform = CinemaFixture.Transform with { Position = new(new(2, 3), new(12, 13)), Opacity = new(1, 255), Rotation = new(90, 90) };
         files.WriteAllBytes("mem:test/flash.lmt", CinemaFixture.Document(111, true, 0, new(2, 3), true,
             new CinemaFixture.Track(new CinemaText("test", 0, "", 20, 0, 0, 0xffffff, 1, transform), 6)).OriginalBytes.Span);
         var scripts = new MemoryScriptSource(); scripts.Add("main.lsb", Script(Wait("TRUE", 10000)));
@@ -62,6 +62,8 @@ public sealed class CinemaIntegrationTests
         vm.SetProperty(item.Name, PropertyType.PR_ANIPAUSED, false); vm.Update(2050);
         Assert.True(item.Cinema.Clock.IsComplete); Assert.Equal(new CinemaPoint(310, 210), item.Cinema.MotionState.Element!.Pose.Position);
         vm.Update(9000); Assert.Equal(new CinemaPoint(310, 210), item.Cinema.MotionState.Element!.Pose.Position);
+        Assert.Equal(64, vm.GetProperty(item.Name, PropertyType.PR_ANGLE).AsInt());
+        Assert.Equal(Math.PI / 2, vm.GetProperty(item.Name, PropertyType.PR_FLOATANGLE).AsFloat());
         vm.SetProperty(item.Name, PropertyType.PR_SOURCE, ""); Assert.Null(item.Cinema);
     }
 

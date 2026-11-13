@@ -154,7 +154,11 @@ public sealed partial class LmVm
             item.Set(PropertyType.PR_FLOATZOOMX, pose.ScaleX); item.Set(PropertyType.PR_FLOATZOOMY, pose.ScaleY);
             item.Set(PropertyType.PR_ZOOMX, (int)(pose.ScaleX * 256)); item.Set(PropertyType.PR_ZOOMY, (int)(pose.ScaleY * 256));
         }
-        if (cinema.MotionState.OwnedProperties.HasFlag(MotionOwnedProperties.Rotation)) item.Set(PropertyType.PR_ANGLE, pose.RotationDegrees);
+        if (cinema.MotionState.OwnedProperties.HasFlag(MotionOwnedProperties.Rotation))
+        {
+            item.Set(PropertyType.PR_ANGLE, (int)Math.Round(pose.RotationDegrees * 256 / 360));
+            item.Set(PropertyType.PR_FLOATANGLE, pose.RotationDegrees * Math.PI / 180);
+        }
         if (cinema.MotionState.OwnedProperties.HasFlag(MotionOwnedProperties.Brightness)) item.Set(PropertyType.PR_BRIGHTNESS, 0);
         if (cinema.MotionState.OwnedProperties.HasFlag(MotionOwnedProperties.ZoomedCoordinates)) item.Set(PropertyType.PR_POSZOOMED, false);
         if (cinema.MotionState.OwnedProperties.HasFlag(MotionOwnedProperties.Flip))
@@ -163,6 +167,7 @@ public sealed partial class LmVm
         {
             item.Set(PropertyType.PR_TEXT, words.Style.Text); item.Set(PropertyType.PR_FONTNAME, words.Style.FontName);
             item.Set(PropertyType.PR_FONTHEIGHT, words.Style.FontSize); item.Set(PropertyType.PR_FONTCOLOR, words.Style.Color);
+            item.Set(PropertyType.PR_FONTSTYLE, words.Style.FontStyle); item.Set(PropertyType.PR_ANTIALIAS, words.Style.Antialias);
         }
         if (element.Content is CinemaImageState image && kind == MotionHostKind.Image) item.Set(PropertyType.PR_INDEX, image.FrameIndex);
         if (element.Content is CinemaBoxState box)
