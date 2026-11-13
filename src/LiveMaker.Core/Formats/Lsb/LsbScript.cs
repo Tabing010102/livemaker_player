@@ -1,0 +1,179 @@
+using System.Text;
+
+namespace LiveMaker.Core.Formats.Lsb;
+
+public sealed record LabelReference(LsbString Page, uint Label);
+public sealed record ComponentParameter(PropertyType Property, LiveParser Expression);
+
+public sealed class LsbCommand
+{
+    public required CommandType Type { get; init; }
+    public int Index { get; internal set; } = -1;
+    public int Offset { get; internal set; } = -1;
+    public uint Indent { get; set; }
+    public byte Mute { get; set; }
+    public byte NotUpdate { get; set; }
+    public uint LineNumber { get; set; }
+    /// <summary>Named fields: LsbString, LiveParser, List&lt;LiveParser&gt;, LabelReference, TpWord, byte or uint.</summary>
+    public Dictionary<string, object> Arguments { get; } = new(StringComparer.Ordinal);
+    public List<ComponentParameter> Components { get; } = [];
+
+    public T Get<T>(string name) => Arguments.TryGetValue(name, out var value) && value is T typed
+        ? typed : throw new InvalidDataException($"{Type} has no {typeof(T).Name} argument '{name}'.");
+
+    public TpWord? Text => Arguments.GetValueOrDefault("Text") as TpWord;
+
+    public IEnumerable<LiveParser> Expressions()
+    {
+        foreach (var component in Components) yield return component.Expression;
+        foreach (var value in Arguments.Values)
+        {
+            if (value is LiveParser parser) yield return parser;
+            else if (value is List<LiveParser> parsers)
+            {
+                foreach (var item in parsers) yield return item;
+            }
+            else if (value is TpWord text)
+            {
+                foreach (var variable in text.Glyphs.OfType<VariableGlyph>())
+                    if (variable.CompiledExpression is { } compiled) yield return compiled;
+            }
+        }
+    }
+}
+
+public sealed class LsbScript
+{
+    public uint Version { get; set; } = 117;
+    public byte Flags { get; set; }
+    public uint ParameterStreamSize { get; set; }
+    /// <summary>Raw little-bit-order property masks; bit zero is PR_NAME (property ID one).</summary>
+    public List<byte[]> CommandParameterMasks { get; } = [];
+    public List<LsbCommand> Commands { get; } = [];
+
+    public IEnumerable<PropertyType> ComponentProperties(CommandType type)
+    {
+        if ((int)type >= CommandParameterMasks.Count) throw new InvalidDataException($"No property mask for {type}.");
+        var bytes = CommandParameterMasks[(int)type];
+        for (var bit = 0; bit < bytes.Length * 8; bit++)
+            if ((bytes[bit / 8] & (1 << (bit % 8))) != 0) yield return (PropertyType)(bit + 1);
+    }
+
+    public static LsbScript Read(ReadOnlyMemory<byte> data, Encoding encoding)
+    {
+        var reader = new LsbBinaryReader(data, encoding);
+        var script = new LsbScript { Version = reader.UInt32(), Flags = reader.Byte() };
+        ValidateVersion(script.Version);
+        var commandTypes = reader.Count();
+        script.ParameterStreamSize = reader.UInt32();
+        if (script.ParameterStreamSize > int.MaxValue || (long)commandTypes * script.ParameterStreamSize > reader.Remaining)
+            throw new InvalidDataException("Invalid LSB parameter mask dimensions.");
+        for (var i = 0; i < commandTypes; i++) script.CommandParameterMasks.Add(reader.Take((int)script.ParameterStreamSize).ToArray());
+        var count = reader.Count(11);
+        for (var i = 0; i < count; i++)
+        {
+            var offset = reader.Position;
+            var command = new LsbCommand
+            {
+                Type = (CommandType)reader.Byte(), Index = i, Offset = offset,
+                Indent = reader.UInt32(), Mute = reader.Byte(), NotUpdate = reader.Byte(), LineNumber = reader.UInt32()
+            };
+            try
+            {
+                foreach (var field in CommandSchema.Fields(command.Type, script.Version))
+                {
+                    if (field.Kind == FieldKind.Components)
+                    {
+                        foreach (var property in script.ComponentProperties(command.Type)) command.Components.Add(new(property, LiveParser.Read(reader)));
+                    }
+                    else command.Arguments.Add(field.Name, ReadField(reader, field));
+                }
+            }
+            catch (InvalidDataException ex)
+            {
+                throw new InvalidDataException($"Command {i}, line {command.LineNumber}, {command.Type}, byte {offset}: {ex.Message}", ex);
+            }
+            script.Commands.Add(command);
+        }
+        reader.RequireEnd();
+        return script;
+    }
+
+    public byte[] Write()
+    {
+        ValidateVersion(Version);
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream);
+        writer.Write(Version); writer.Write(Flags); writer.Write((uint)CommandParameterMasks.Count); writer.Write(ParameterStreamSize);
+        foreach (var mask in CommandParameterMasks)
+        {
+            if (mask.Length != ParameterStreamSize) throw new InvalidDataException("Inconsistent parameter mask width.");
+            writer.Write(mask);
+        }
+        writer.Write((uint)Commands.Count);
+        foreach (var command in Commands)
+        {
+            writer.Write((byte)command.Type); writer.Write(command.Indent); writer.Write(command.Mute);
+            writer.Write(command.NotUpdate); writer.Write(command.LineNumber);
+            foreach (var field in CommandSchema.Fields(command.Type, Version))
+            {
+                if (field.Kind == FieldKind.Components)
+                {
+                    var properties = ComponentProperties(command.Type).ToArray();
+                    if (!properties.SequenceEqual(command.Components.Select(c => c.Property)))
+                        throw new InvalidDataException($"{command.Type} component properties do not match the header mask.");
+                    foreach (var component in command.Components) component.Expression.Write(writer);
+                }
+                else WriteField(writer, field, command.Arguments[field.Name]);
+            }
+        }
+        return stream.ToArray();
+    }
+
+    internal static void ValidateVersion(uint version)
+    {
+        if (version is < 103 or > 117) throw new InvalidDataException($"Unsupported LSB/LPB version {version} (supported: 103–117).");
+    }
+
+    private static object ReadField(LsbBinaryReader r, CommandField field)
+    {
+        switch (field.Kind)
+        {
+            case FieldKind.String: return r.String();
+            case FieldKind.Byte: return r.Byte();
+            case FieldKind.UInt32: return r.UInt32();
+            case FieldKind.Label: return new LabelReference(r.String(), r.UInt32());
+            case FieldKind.Expression: return LiveParser.Read(r);
+            case FieldKind.Text: return TpWord.Read(r.Take(r.Count()), r.Encoding);
+            case FieldKind.Expressions:
+            case FieldKind.Pair:
+                var count = field.Kind == FieldKind.Pair ? 2 : r.Count(4);
+                var list = new List<LiveParser>();
+                for (var i = 0; i < count; i++) list.Add(LiveParser.Read(r));
+                return list;
+            default: throw new InvalidDataException($"Unsupported field {field}.");
+        }
+    }
+
+    private static void WriteField(BinaryWriter w, CommandField field, object value)
+    {
+        switch (field.Kind)
+        {
+            case FieldKind.String: ((LsbString)value).Write(w); break;
+            case FieldKind.Byte: w.Write((byte)value); break;
+            case FieldKind.UInt32: w.Write((uint)value); break;
+            case FieldKind.Label:
+                var label = (LabelReference)value; label.Page.Write(w); w.Write(label.Label); break;
+            case FieldKind.Expression: ((LiveParser)value).Write(w); break;
+            case FieldKind.Text:
+                var bytes = ((TpWord)value).Write(); w.Write((uint)bytes.Length); w.Write(bytes); break;
+            case FieldKind.Expressions:
+            case FieldKind.Pair:
+                var list = (List<LiveParser>)value;
+                if (field.Kind == FieldKind.Expressions) w.Write((uint)list.Count);
+                else if (list.Count != 2) throw new InvalidDataException("Flip.Param requires two expressions.");
+                foreach (var item in list) item.Write(w);
+                break;
+        }
+    }
+}
