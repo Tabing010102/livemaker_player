@@ -1,0 +1,85 @@
+namespace LiveMaker.Core.Archive;
+
+/// <summary>Host-independent game paths; comparison uses StringComparer.OrdinalIgnoreCase.</summary>
+public static class GamePath
+{
+    public static string Normalize(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        path = path.Replace('/', '\\');
+        if (path.StartsWith('\\') || path.Contains(':', StringComparison.Ordinal) || path.Contains('\0', StringComparison.Ordinal))
+        {
+            throw new ArgumentException("A game path must be relative and contain no colon or NUL.", nameof(path));
+        }
+        var parts = new List<string>();
+        foreach (var part in path.Split('\\', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (part == ".")
+            {
+                continue;
+            }
+            if (part == "..")
+            {
+                if (parts.Count == 0)
+                {
+                    throw new ArgumentException("Game path escapes its root.", nameof(path));
+                }
+                parts.RemoveAt(parts.Count - 1);
+            }
+            else
+            {
+                parts.Add(part);
+            }
+        }
+        return string.Join('\\', parts);
+    }
+
+    public static GameReference ParseReference(string reference)
+    {
+        ArgumentNullException.ThrowIfNull(reference);
+        var prefix = "";
+        if (reference.StartsWith("mem:", StringComparison.OrdinalIgnoreCase) || reference.StartsWith("save:", StringComparison.OrdinalIgnoreCase))
+        {
+            var colon = reference.IndexOf(':', StringComparison.Ordinal);
+            prefix = reference[..(colon + 1)].ToLowerInvariant();
+            reference = reference[(colon + 1)..];
+        }
+        var labelIndex = reference.IndexOf(':', StringComparison.Ordinal);
+        var label = labelIndex < 0 ? null : reference[(labelIndex + 1)..];
+        var path = Normalize(labelIndex < 0 ? reference : reference[..labelIndex]);
+        if (path.EndsWith(".lsc", StringComparison.OrdinalIgnoreCase))
+        {
+            path = path[..^4] + ".lsb";
+        }
+        return new GameReference(prefix + path, label);
+    }
+
+    public static string GetContainedPath(string directory, string relativePath)
+    {
+        var root = Path.GetFullPath(directory);
+        var normalized = Normalize(relativePath);
+        if (normalized.Length == 0)
+        {
+            throw new ArgumentException("A file path cannot be empty.", nameof(relativePath));
+        }
+        var full = Path.GetFullPath(Path.Combine(root, normalized.Replace('\\', Path.DirectorySeparatorChar)));
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (!full.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, comparison))
+        {
+            throw new ArgumentException("Game path escapes its root.", nameof(relativePath));
+        }
+        // Reject existing links instead of allowing writes/reads outside the mounted root.
+        var current = root;
+        foreach (var part in normalized.Split('\\').Prepend(""))
+        {
+            current = Path.Combine(current, part);
+            if ((File.Exists(current) || Directory.Exists(current)) && (File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+            {
+                throw new IOException($"Game paths cannot traverse symbolic links: {current}");
+            }
+        }
+        return full;
+    }
+}
+
+public sealed record GameReference(string Path, string? Label);
