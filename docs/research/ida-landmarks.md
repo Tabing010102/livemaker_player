@@ -461,3 +461,33 @@ TpWordState 中当前名为 `Source` 的字符串实际样本值是字体名 `�
 接着经 VMT+12C 写孩子；行/组合节点没有自己的字节，基类操作符为nullsub，字符/图片4字节，变量4字节。
 已完成样本29页全部无待发事件、opacity255；总长4049。页11/12分别54/42节点，合并为源码显式页11的96节点。
 证据：`tmp/p4-text/official-glyph.bin`、`official-source.txt`、`official-native/timeline-000800.png` 和 `page-001.png`。
+
+<a id="p4-fx"></a>
+## P4-FX：属性运动与音频循环（2026-11-14）
+
+仅操作指定`p4_cinema`，目标`tmp/ida_cinema/Game_runtime.exe`；以下名称已写入并成功`idb_save`。
+没有打开新会话。`idb_list`只有livemaker_runtime/p4_cinema/p4_text，分配的p2_int_audio不存在；DLL补证用离线PE读取。
+
+| VA | 名称/语义 |
+| --- | --- |
+| `1440F8` | `TPropMotion_UpdateMilliseconds`：t=0优先、n-1终点、fsin、写属性后加全局delta |
+| `144298` | `TPropMotion_SaveState`：末尾i32累计ms、byte暂停 |
+| `14408C/144090` | `TPropMotion_GetPaused/SetPaused`，实例+42 |
+| `175438` | `TFloatParam_GetIntegerTruncate`，转`12AFC`，x87控制字`1B9030=1F32`（向零截断） |
+| `16E490/16E498/16E4CC` | `TLiveControl_GetPlusX/SetPlusX/SetPlusY`，实例+98/+9C |
+| `16C454` | `TLiveControl_VisualLeftWithPlusX`，缩放/中心之后加PLUSX；图像`123194`同类调用 |
+| `D7560` | `MidiPlayer_CreateWithEmptyLoops`，+238分配TLoops |
+| `D7854` | `MidiPlayer_LoadAndInitializeVolume`，清Loops，若无CC7则在首note前插零时刻16通道CC7 |
+| `D7AD4` | `MidiPlayer_UpdateRepeatFromFirstEvent`，普通repeat走首事件，另有LoopList查询 |
+| `D77CC` | `MidiPlayer_AllNotesOff`，16通道CC123 |
+| `D7A40/D7E88` | `MidiPlayer_ResetLoopFlags/CheckLoopList`，只改已有项active/游标 |
+| `D7D40` | `MidiPlayer_DispatchEvent`，所有CC走状态表和D84D8，没有CC111特判 |
+| `D8698/D86F4` | `TLoops_ClearItems/GetItem`，getter交叉引用仅clear/reset/check，无添加入口 |
+
+MIDI+238完整引用：D75B4构造、D7791销毁、D78A3清空、D7A4D/D7A5E重置、D7E92查询。
+加载事件路径D65A0为所有SMF事件建项，D6D28按tick/顺序排序；D6C74插入的新项不复制原note时间。
+原生loop起点与设备CC123确认；Sound所有历史版本和离线PCM波形不据此泛化。
+
+DLL离线证据：`tmp/p4-fx/native_audio_probe.py` / `native-dll-audio.json`，ImageBase=10000000。
+RepeatPos+2C直接写入只有1000339F清0、100029CC导出setter；10003E7A/10004012/1000418F三个循环分支用该值seek。
+该类0x100027E0..10004BE0扫描及ASCII常量缺席支持显式RepeatPos主链，未把“无常量”单独当作标签永不读取的证明。

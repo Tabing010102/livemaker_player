@@ -109,8 +109,8 @@ Cabinet 按手册移动裏画面的指定/排除对象，加载回裏，空柜�
 | ISystemHost | 一个显示模式、无存档标题、外部操作 false；只允许 mem→mem 复制 | 可替换为带独立 save 挂载的宿主 |
 
 MediaPlay 回到起点；MovieStop 的零延迟删除立即生效，延迟删除保持虚拟等待；真实淡出仍记
-`unimpl:audio fade-out`。MIDI 使用文件遍历中首次 CC111，原版多点选择仍未确认。
-LCM/LMT 已经接入虚拟时钟、属性、完成事件和声音，详见 [`cinema.md`](cinema.md) §6；PropMotion 和其它未实现指令仍记账后跳过。
+`unimpl:audio fade-out`。MIDI无头/混音宿主均默认从原生首事件重复，CC111只作为显式扩展，见 [`audio.md`](audio.md)。
+LCM/LMT已接入虚拟时钟、属性、完成事件和声音，详见 [`cinema.md`](cinema.md) §6；PropMotion独立更新、等待和保存见 [`effects.md`](effects.md)。
 声音属性单位与手册存在冲突，见 COMP-VM-09；不要仅因 Media 使用 TimeSpan 就把脚本值乘 10000。
 
 ## trace
