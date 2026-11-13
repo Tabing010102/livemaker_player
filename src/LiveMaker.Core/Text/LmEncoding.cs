@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
@@ -15,7 +16,7 @@ public sealed class LmEncoding
 
     public LmEncoding(int codePage = 932) : this(Encoding.GetEncoding(codePage)) { }
 
-    public LmEncoding(string name) : this(Encoding.GetEncoding(name)) { }
+    public LmEncoding(string name) : this(ResolveEncoding(name)) { }
 
     public LmEncoding(Encoding encoding)
     {
@@ -68,5 +69,13 @@ public sealed class LmEncoding
     {
         using var stream = new MemoryStream(bytes.ToArray(), writable: false);
         return ReadXml(stream);
+    }
+
+    private static Encoding ResolveEncoding(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        var digits = name.StartsWith("cp", StringComparison.OrdinalIgnoreCase) ? name.AsSpan(2) : name.AsSpan();
+        return int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var codePage)
+            ? Encoding.GetEncoding(codePage) : Encoding.GetEncoding(name);
     }
 }

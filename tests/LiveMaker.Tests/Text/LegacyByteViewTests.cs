@@ -5,8 +5,8 @@ namespace LiveMaker.Tests.Text;
 public sealed class LegacyByteViewTests
 {
     private readonly LegacyByteView view = new();
-    private const string Lead = "\uE000";
-    private const string Trail = "\uE001";
+    private const string Lead = "\uFDD0";
+    private const string Trail = "\uFDD1";
 
     [Theory]
     [InlineData("あ", 2, 1)]
@@ -14,6 +14,7 @@ public sealed class LegacyByteViewTests
     [InlineData("ｶﾀｶﾅ", 4, 4)]
     [InlineData("汉𠀀😀", 6, 3)]
     [InlineData("Aあｶ汉𠀀", 8, 5)]
+    [InlineData("\uE000", 2, 1)]
     [InlineData(Lead + Trail, 2, 2)]
     public void CountsLegacyBytesAndUnicodeScalars(string value, int bytes, int characters)
     {
@@ -75,5 +76,16 @@ public sealed class LegacyByteViewTests
         Assert.Equal(3, utf8.Length("あ"));
         Assert.Equal(4, utf8.Length("𠀀"));
         Assert.Equal(Lead + Lead, utf8.Copy("あ", 1, 2));
+    }
+
+    [Fact]
+    public void OfficialManualExamplesUseByteIndices()
+    {
+        Assert.Equal("い", view.Copy("あいうえお", 3, 2));
+        Assert.Equal("あうえお", view.Delete("あいうえお", 3, 2));
+        Assert.Equal("あかきいうえお", view.Insert("かき", "あいうえお", 3));
+        Assert.Equal(5, view.Pos("うえ", "あいうえお"));
+        Assert.Equal(3, LegacyByteView.JPos("うえ", "あいうえお"));
+        Assert.Equal("あ", LegacyByteView.FixStr(view.Copy("あい", 1, 3)));
     }
 }

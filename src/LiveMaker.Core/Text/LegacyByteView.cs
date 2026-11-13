@@ -6,8 +6,8 @@ namespace LiveMaker.Core.Text;
 public sealed class LegacyByteView
 {
     // Reserved internal sentinels; each represents exactly one byte, not a Unicode glyph.
-    public const char LeadBytePlaceholder = '\uE000';
-    public const char TrailBytePlaceholder = '\uE001';
+    public const char LeadBytePlaceholder = '\uFDD0';
+    public const char TrailBytePlaceholder = '\uFDD1';
     private readonly Encoding encoding;
 
     public LegacyByteView(Encoding? encoding = null)

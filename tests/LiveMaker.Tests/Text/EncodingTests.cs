@@ -5,6 +5,16 @@ namespace LiveMaker.Tests.Text;
 
 public sealed class EncodingTests
 {
+    [Theory]
+    [InlineData("cp932")]
+    [InlineData("CP932")]
+    [InlineData("932")]
+    [InlineData("shift_jis")]
+    public void CommonCp932NamesAreAccepted(string name)
+    {
+        Assert.Equal(932, new LmEncoding(name).GameEncoding.CodePage);
+    }
+
     [Fact]
     public void ResourcesUseBomOrExplicitGameEncoding()
     {
