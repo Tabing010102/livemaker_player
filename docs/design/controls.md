@@ -23,6 +23,14 @@ Core 的实现集中在 `Vm/Controls/`，Player 的控件绘制在 `ScenePresent
   `SavedControl` 在播放器补充条目中保存活动项、clicked、开合阶段、动画进度、Edit 选择区/滚动位置及
   Gauge 当前条/尾条；原生 FocusedComponent 保存单焦点。读档清除设备捕获、按键和未提交组字，
   其余状态按剩余时间恢复；旧的版本 1 补充条目缺少这些可选字段时采用初始状态。
+- 合入 P4-TEXT 后，历史界面直接执行游戏的 `FormatHist/CallHist` 脚本。
+  样例的 LOG 与 mes-control 的 SYSTEM →「シナリオ回想」均把默认格式的像素总高度减去视口高度作为 MAX，
+  初始 VALUE 指向最新内容。ONNOTIFY 的首参数原样交给 `CallHist(Index,Count)`；方向键走同一通知链，
+  滚轮则由历史条的 ONIDLE 修改 VALUE 并显式 CallHist。
+- `DisplayOnly` 历史文本不接正文推进。返回检验对话的源位置、页、glyph、可见文本、已读数和历史数，
+  与 P4-TEXT 的脚本拥有输入规则共同保证打开工具栏/历史不会多推进正文。
+- mes-control 的滚轮同时产生虚拟键边沿；其 ONKEYDOWN 中的 Exit 返回后，必须在本轮继续派发历史 ONIDLE，
+  才能读到同一份 `@WheelDown/Up`。显式 Exit 与脚本末尾返回共用派发许可规则，队列处理完再恢复根 Wait。
 
 ## 状态与呈现
 

@@ -135,6 +135,9 @@ public sealed partial class LmVm : IDisposable
                 State = VmState.Running; Execute(frame, command);
                 if (CommitSaveRequest()) break;
                 if (State is VmState.Terminated or VmState.Faulted) break;
+                // Exit can pop an event before its end-of-script path. Drain the remaining
+                // events against this input snapshot before resuming the root wait.
+                if (!frames.Contains(frame)) permitDispatch = Current?.Wait is not null || !frames.Any(f => f.IsEvent);
                 if (frame.Wait is not null || command.NotUpdate == 0 && !frame.IsEvent && !frames.Any(f => f.IsEvent)) { if (frame.Wait is not null) State = VmState.Waiting; break; }
             }
             if (remaining == 0)

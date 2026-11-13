@@ -428,5 +428,10 @@ uv run --with pylivemaker tool/prepare_test_resources.py
 - Edit 的提交和组字分离；Unicode 字素编辑、只读复制、焦点 caret/IMM 适配全部经过 SceneInput。
 - 合入 P4-SAVEINT 后在版本 1 补充条目添加可选控件与返回数组字段，保留旧字段兼容；Cabinet 冻结专用时钟。
   设备捕获、按住键和未提交组字不跨读档恢复。原生控件字段的完全互通仍沿用 save.md 的边界。
+- 合入 P4-CMINT 后复用 SceneCinema 的 LMT 状态播放及 PreviewSelection 的确认图完成链；保留 BACKSURFACE、
+  PrevMenu 计数和根 Wait 调度修正。控件补充仅为真实控件写入，避免非控件的无效时钟破坏 Cabinet 续行指纹。
+- 合入 P4-TEXT 后通过游戏已有的历史创建/通知/滚轮/返回脚本接通两套界面；隐藏窗口驱动只发送输入，
+  先实际推进到历史高度超过视口再操作滚动条，检验返回前后的正文/已读/历史身份。
+  保留脚本拥有的正文推进与原版 GlyphState 恢复。测试产物统一尊重 `LM_TEST_OUTPUT`。
 - 样例ロード路径揭示 @Result 必须能作为可写数组返回；最小修复及含挂起/存读档的合成回归同批提交。
 - API、语义边界、自动化入口见 [`design/controls.md`](design/controls.md)。

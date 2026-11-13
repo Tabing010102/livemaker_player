@@ -129,20 +129,99 @@ public sealed class ControlIntegrationTests
         if (string.IsNullOrEmpty(game)) Assert.Skip("Set LM_SAMPLE_GAME.");
         string directory = Path.Combine(Evidence, "dialogue"); Directory.CreateDirectory(directory);
         var driver = new FlowDriver(directory);
-        driver.Click("スタート"); driver.AutoUntilDialogue(); driver.Wait(1000); driver.Capture("dialogue-toolbar");
+        driver.Click("スタート"); driver.AutoUntilDialogue(); driver.Wait(1000); driver.RememberDialogue(); driver.Capture("dialogue-toolbar");
         driver.Click("セーブ処理"); driver.Await("セーブメニュー"); driver.Wait(320); driver.Capture("dialogue-save");
-        driver.RightClick("セーブメニュー"); driver.Await("メニュー"); driver.Wait(320); driver.Capture("dialogue-save-return");
+        driver.RightClick("セーブメニュー"); driver.Await("メニュー"); driver.Wait(320); driver.CheckDialogue(); driver.Capture("dialogue-save-return");
         driver.Click("メニュー"); driver.Await("サウンド設定"); driver.Wait(320); driver.Capture("dialogue-system");
-        driver.Click("- キャンセル -"); driver.Await("ログ"); driver.Wait(320); driver.Click("ログ");
-        driver.AwaitObject("履歴用メッセージボックス"); driver.Wait(320); driver.Capture("dialogue-log");
-        driver.RightClick("メニュー背景"); driver.Await("メニュー"); driver.Wait(320); driver.Capture("dialogue-log-return"); driver.Finish();
+        driver.Click("- キャンセル -"); driver.Await("ログ"); driver.Wait(320); driver.CheckDialogue();
+        driver.AutoUntilHistory(); driver.Wait(320); driver.RememberDialogue(); driver.Capture("dialogue-before-log"); driver.Click("ログ");
+        HistoryScrolling(driver, "dialogue");
+        driver.RightClick("メニュー背景"); driver.Await("メニュー"); driver.Wait(320); driver.CheckDialogue(); driver.Capture("dialogue-log-return"); driver.Finish();
         var result = GameApplication.Execute(new(game)
         {
             Hidden = true, VirtualTime = true, NoAudio = true, ExitMs = 180000, FrameDriver = driver.Update,
             ScreenshotDirectory = directory, SaveDirectory = Path.Combine(directory, "saves-" + Guid.NewGuid().ToString("N"))
         });
         File.WriteAllText(Path.Combine(directory, "ui-result.json"), JsonSerializer.Serialize(result, JsonOptions));
-        Assert.Empty(result.Errors); Assert.True(driver.Completed, driver.Failure);
+        Assert.Empty(result.Errors); Assert.True(driver.Completed, driver.Failure); AssertHistoryCaptures(result, "dialogue");
+        // These optional character layers reference paths absent from the sample archive.
+        Assert.All(result.Missing, missing => Assert.Contains(missing, new[]
+        {
+            "resource:runimage\\グラフィック\\キャラ\\ダミー.gal",
+            "resource:グラフィック\\キャラ\\コマンド\\0.gal",
+            "resource:グラフィック\\キャラ\\立ち\\表情\\立ち【顔色】ダミー.gal"
+        }));
+    }
+    [Fact]
+    public void HiddenOfficialSystemHistoryScrollsAndReturnsToTheSameDialogue()
+    {
+        if (Environment.GetEnvironmentVariable("LM_GPU_TESTS") != "1") Assert.Skip("Set LM_GPU_TESTS=1.");
+        var official = Environment.GetEnvironmentVariable("LM_OFFICIAL_DIR");
+        if (string.IsNullOrEmpty(official)) Assert.Skip("Set LM_OFFICIAL_DIR.");
+        string directory = Path.Combine(Evidence, "official-history"); Directory.CreateDirectory(directory);
+        var driver = new FlowDriver(directory);
+        driver.Click("はじめから"); driver.AutoUntilHistory(); driver.Wait(1000); driver.RememberDialogue(); driver.Capture("official-toolbar");
+        driver.Click("システム"); driver.Await("シナリオ回想"); driver.Wait(320); driver.Capture("official-system"); driver.Click("シナリオ回想");
+        HistoryScrolling(driver, "official");
+        driver.RightClick("メニュー背景"); driver.Await("シナリオ回想"); driver.Wait(320); driver.Capture("official-log-return-system");
+        driver.RightClick("システムメニュー"); driver.Await("システム"); driver.Wait(320); driver.CheckDialogue(); driver.Capture("official-log-return"); driver.Finish();
+        var result = GameApplication.Execute(new(Path.Combine(official, "mes-control", "runimage"))
+        {
+            Hidden = true, VirtualTime = true, NoAudio = true, ExitMs = 180000, FrameDriver = driver.Update,
+            ScreenshotDirectory = directory, SaveDirectory = Path.Combine(directory, "saves-" + Guid.NewGuid().ToString("N"))
+        });
+        File.WriteAllText(Path.Combine(directory, "ui-result.json"), JsonSerializer.Serialize(result, JsonOptions));
+        Assert.Empty(result.Errors); Assert.True(driver.Completed, driver.Failure); AssertHistoryCaptures(result, "official");
+        // Non-basic transitions retain the existing Cinema integration fallback.
+        Assert.All(result.Missing, missing => Assert.Contains(missing, new[] { "wipe:3", "wipe:4" }));
+    }
+    private static void AssertHistoryCaptures(GameRunResult result, string prefix)
+    {
+        foreach (string name in new[] { "log", "log-oldest", "log-keyboard", "log-wheel", "log-latest", "log-return" })
+        {
+            var capture = Assert.Single(result.Captures, c => Path.GetFileName(c.Path) == prefix + "-" + name + ".png");
+            Assert.True(capture.TextPixels > 100, $"Missing rendered history/dialogue in {capture.Path}.");
+        }
+    }
+    private const string HistoryMessage = "履歴用メッセージボックス", HistoryBar = "履歴用スクロールバー";
+    private static void HistoryScrolling(FlowDriver driver, string prefix)
+    {
+        (string Text, int Scroll) latest = default, previous = default;
+        int previousValue = 0;
+        driver.AwaitObject(HistoryMessage); driver.Wait(320);
+        driver.Check("history exceeds the viewport", frame =>
+        {
+            var bar = frame.Vm.Scene.Find(HistoryBar)!;
+            Assert.True(bar.Get(PropertyType.PR_MAX).AsInt() > 0);
+            Assert.Equal(bar.Get(PropertyType.PR_MAX).AsInt(), bar.Get(PropertyType.PR_VALUE).AsInt());
+            latest = View(frame);
+        });
+        driver.Capture(prefix + "-log"); driver.Drag(HistoryBar, 0); driver.Wait(160);
+        driver.Check("drag to oldest history", frame =>
+        {
+            Assert.Equal(0, frame.Vm.Scene.Find(HistoryBar)!.Get(PropertyType.PR_VALUE).AsInt());
+            previous = View(frame); Assert.NotEqual(latest, previous);
+        });
+        driver.Capture(prefix + "-log-oldest"); driver.Key(264); driver.Wait(160);
+        driver.Check("keyboard moves by one line and refreshes history", frame =>
+        {
+            var bar = frame.Vm.Scene.Find(HistoryBar)!;
+            Assert.Equal(bar.Get(PropertyType.PR_SMALLCHANGE).AsInt(), bar.Get(PropertyType.PR_VALUE).AsInt());
+            Assert.NotEqual(previous, View(frame)); previous = View(frame); previousValue = bar.Get(PropertyType.PR_VALUE).AsInt();
+        });
+        driver.Capture(prefix + "-log-keyboard"); driver.Wheel(-1); driver.Wait(160);
+        driver.Check("wheel script refreshes history without recursive notifications", frame =>
+        {
+            Assert.True(frame.Vm.Scene.Find(HistoryBar)!.Get(PropertyType.PR_VALUE).AsInt() > previousValue);
+            Assert.NotEqual(previous, View(frame));
+        });
+        driver.Capture(prefix + "-log-wheel"); driver.Drag(HistoryBar, 1); driver.Wait(160);
+        driver.Check("return to latest history", frame => Assert.Equal(latest, View(frame))); driver.Capture(prefix + "-log-latest");
+        static (string Text, int Scroll) View(GameFrame frame)
+        {
+            var playback = frame.Vm.Scene.Find(HistoryMessage)!.TextPlayback!;
+            Assert.True(playback.DisplayOnly); Assert.NotEmpty(playback.VisibleText); return (playback.VisibleText, playback.ScrollY);
+        }
     }
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private static PlayerInput Mouse(Vector2 point, bool down = false, bool up = false) => new(point, true, down, up, false, 0, [], [], [], "", "", 0);
@@ -152,6 +231,7 @@ public sealed class ControlIntegrationTests
         private readonly Queue<(string Name, Func<GameFrame, bool> Run)> steps = new();
         private readonly List<string> log = [];
         private long stepStart;
+        private DialogueCheckpoint? dialogue;
         public bool Completed { get; private set; }
         public string Failure { get; private set; } = "";
         public void Click(string name)
@@ -201,7 +281,9 @@ public sealed class ControlIntegrationTests
                 }
                 if (stage == 1)
                 {
-                    point = new(track.X + hit.ThumbLength / 2 + (track.Width - hit.ThumbLength) * fraction, track.Y + track.Height / 2);
+                    point = hit.Owner.Get(PropertyType.PR_ORIENTATION).AsInt() == 1
+                        ? new(track.X + track.Width / 2, track.Y + hit.ThumbLength / 2 + (track.Height - hit.ThumbLength) * fraction)
+                        : new(track.X + hit.ThumbLength / 2 + (track.Width - hit.ThumbLength) * fraction, track.Y + track.Height / 2);
                     frame.Input.Apply(Mouse(point), frame.Now); stage++; return false;
                 }
                 frame.Input.Apply(Mouse(point, up: true), frame.Now);
@@ -211,6 +293,35 @@ public sealed class ControlIntegrationTests
             }));
         }
         public void Wait(long milliseconds) => steps.Enqueue(("wait", frame => frame.Now - stepStart >= milliseconds));
+        public void Check(string name, Action<GameFrame> check) => steps.Enqueue((name, frame => { check(frame); return true; }));
+        public void RememberDialogue() => Check("remember dialogue", frame => dialogue = DialogueCheckpoint.From(frame.Vm));
+        public void CheckDialogue() => Check("dialogue did not advance", frame =>
+        {
+            Assert.Null(frame.Vm.Scene.Find(HistoryMessage)); Assert.NotNull(dialogue); Assert.Equal(dialogue, DialogueCheckpoint.From(frame.Vm));
+        });
+        public void Key(int key)
+        {
+            bool pressed = false;
+            steps.Enqueue(("key " + key, frame =>
+            {
+                var snapshot = Mouse(new(frame.Vm.Input.MouseX, frame.Vm.Input.MouseY));
+                frame.Input.Apply(pressed ? snapshot with { ReleasedKeys = [key] } : snapshot with { PressedKeys = [key], DownKeys = [key] }, frame.Now);
+                bool done = pressed; pressed = true; return done;
+            }));
+        }
+        public void Wheel(float delta) => Check("wheel " + delta, frame => frame.Input.Apply(Mouse(new(frame.Vm.Input.MouseX, frame.Vm.Input.MouseY)) with { Wheel = delta }, frame.Now));
+        public void AutoUntilHistory()
+        {
+            long next = 0;
+            steps.Enqueue(("advance to scrollable history", frame =>
+            {
+                if (frame.Vm.HistoryFormats.GetValueOrDefault("") is { Formatted: true } format && frame.Vm.GetHistoryCount() >= format.Height + Math.Max(128, format.FontHeight * 6) &&
+                    frame.Vm.Scene.Find("メッセージボックス") is { TextPlayback: { AtPageBoundary: true, Finished: false, DisplayOnly: false } } owner && frame.Vm.IsInputAvailable(owner))
+                { if (frame.Vm.Input.LeftDown) frame.Input.AutoClick(); return true; }
+                if (frame.Now >= next) { frame.Input.AutoClick(); next = frame.Now + 160; }
+                return false;
+            }));
+        }
         public void AutoUntilDialogue()
         {
             long next = 0;
@@ -238,9 +349,19 @@ public sealed class ControlIntegrationTests
         }
         private void Dump(GameFrame frame, string name) => File.WriteAllText(Path.Combine(directory, name + ".json"), JsonSerializer.Serialize(new
         {
-            frame.Now, frame.Vm.Location,
-            Objects = frame.Vm.Scene.DrawOrder().Select(o => new { o.Name, Kind = o.Kind.ToString(), o.Parent, Properties = o.Properties.ToDictionary(p => p.Key.ToString(), p => p.Value.AsString()), o.MenuItems }),
+            frame.Now, frame.Vm.Location, frame.Vm.PageCount, frame.Vm.HistoryCount, frame.Vm.HistoryFormats, ReadCount = frame.Vm.ReadMarks.Count, frame.Vm.Diagnostics.Unimplemented,
+            Objects = frame.Vm.Scene.DrawOrder().Select(o => new { o.Name, Kind = o.Kind.ToString(), o.Parent, Properties = o.Properties.ToDictionary(p => p.Key.ToString(), p => p.Value.AsString()), o.MenuItems,
+                Text = o.TextPlayback is { } t ? new { t.Origin, t.PageIndex, t.GlyphIndex, t.VisibleText, t.DisplayOnly, t.ScrollY } : null }),
             Hits = frame.Presenter.Hits.Select(h => new { h.Owner.Name, h.MenuIndex, h.Part, h.Bounds, Item = h.MenuIndex >= 0 ? h.Owner.MenuItems[h.MenuIndex].Name : "" })
         }, JsonOptions));
+    }
+    private sealed record DialogueCheckpoint(ScriptLocation Origin, int Page, int Glyph, string Text, long Pages, int History, int Read)
+    {
+        public static DialogueCheckpoint From(LmVm vm)
+        {
+            var owner = vm.Scene.Find("メッセージボックス")!; Assert.True(vm.IsInputAvailable(owner));
+            var text = owner.TextPlayback!; Assert.True(text.AtPageBoundary); Assert.False(text.DisplayOnly);
+            return new(text.Origin, text.PageIndex, text.GlyphIndex, text.VisibleText, vm.PageCount, vm.HistoryCount, vm.ReadMarks.Count);
+        }
     }
 }

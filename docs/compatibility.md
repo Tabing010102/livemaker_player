@@ -763,6 +763,19 @@
   Call 的结果目标接收整张数组。旧标量 @Result 在此抛出“requires a writable variable argument”。
 - 已为调用帧增加可写数组结果并复制返回维度/元素，挂起时进入保存补充字段。
   证据为样例编译指令与合成调用/存读档测试；确认该用法，不把它推广为任意表达式自动传引用。
+
+### COMP-UI-05：历史滚动条与文本只展示接口
+
+- 默认历史注册格式后，MAX/VALUE 使用像素而非记录下标；`MAX = @HistoryCount - 履歴用ボックス高さ`，
+  首屏显示最新内容。用户改值的 ONNOTIFY 首参数传给 CallHist 的 Index，Count 为历史框高。
+  滚轮脚本自行 SetProp(VALUE) 并 CallHist；程序 setter 不能再追加用户通知。
+- 来源：样例 `ノベルシステム/シナリオ回想/初期化.lsb` 的创建、`履歴呼び出し`、`アイドル時`，
+  mes-control 同名 `.lsc`，以及 `システムメニュー/選択時.lsc` 的「シナリオ回想」分支。可信等级：脚本契约确认。
+- 样例由 LOG 直接进入；mes-control 由对话工具栏 SYSTEM →「シナリオ回想」进入，返回先回系统菜单。
+  全部沿游戏脚本和通用控件输入执行，显示使用 P4-TEXT 的 `DisplayOnly`，不再播放正文事件或增加已读。
+- mes-control 的键盘处理以 Exit 返回，历史滚轮处理在 ONIDLE；显式 Exit 返回后仍需处理本轮队列，
+  否则滚轮边沿在下一轮前清除。这是 VM 的调度修正，合成测试同时检查 idle 仅读一次与根 Wait 正常续行。
+
 ### COMP-TEXT-01：稳定页、等待清空及已读提交
 
 - 语义：消息装满与页结束产生 ONPLAYEND；COUNT 是布局后页数；TextIns.Wait 等到清空。

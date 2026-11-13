@@ -185,6 +185,23 @@ public sealed class ControlTests
         Assert.Equal(0, vm.Expressions.Evaluator.Evaluate("advanced").AsInt()); Assert.Empty(vm.Diagnostics.Errors);
     }
     [Fact]
+    public void KeyDownExitPreservesTheWheelSnapshotForIdleAndResumesTheRootWait()
+    {
+        var source = new MemoryScriptSource();
+        source.Add("main.lsb", ExecutionTests.Script(ExecutionTests.Wait("wheel == 0", 10000), ExecutionTests.Calc("resumed = TRUE"), ExecutionTests.Wait("TRUE", 10000)));
+        source.Add("key.lsb", ExecutionTests.Script(ExecutionTests.Command(CommandType.Exit, ("Calc", ExpressionParser.Parse("TRUE")))));
+        source.Add("idle.lsb", ExecutionTests.Script(ExecutionTests.Calc("wheel = wheel + @WheelDown"), ExecutionTests.Command(CommandType.Exit, ("Calc", ExpressionParser.Parse("TRUE")))));
+        using var vm = new LmVm(source);
+        vm.Expressions.Variables.Declare("wheel", OperandType.Integer, VariableScope.Global, () => 0);
+        vm.Expressions.Variables.Declare("resumed", OperandType.Boolean, VariableScope.Global, () => false);
+        vm.Start("main.lsb"); vm.Update(0);
+        var bar = vm.Scene.Create("history", SceneObjectKind.Scrollbar); bar.Set(PropertyType.PR_HANDLEKEY, true);
+        bar.Set(PropertyType.PR_ONKEYDOWN, "key.lsb"); bar.Set(PropertyType.PR_ONIDLE, "idle.lsb");
+        vm.Input.KeysClicked.Add(256); vm.Update(1);
+        Assert.Equal(1, vm.Expressions.Evaluator.Evaluate("wheel").AsInt()); Assert.True(vm.Expressions.Evaluator.Evaluate("resumed").AsBool());
+        vm.Update(2); Assert.Equal(1, vm.Expressions.Evaluator.Evaluate("wheel").AsInt()); Assert.Empty(vm.Diagnostics.Errors);
+    }
+    [Fact]
     public void ButtonClickedMotionResumesItsClockAfterSaveAndCompletesOnce()
     {
         using var files = GameFileSystem.Open(TestResources.FixturePath("render"));
