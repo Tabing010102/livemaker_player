@@ -3,6 +3,9 @@ using LiveMaker.Core.Archive;
 using LiveMaker.Core.Expressions;
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Formats.SaveDat;
+using LiveMaker.Core.Formats.Gal;
+using LiveMaker.Core.Host;
+using LiveMaker.Core.Imaging;
 using LiveMaker.Core.Text;
 using LiveMaker.Core.Vm;
 using LiveMaker.Tests.TestSupport;
@@ -12,6 +15,15 @@ namespace LiveMaker.Tests.Vm;
 
 public sealed class SaveIntegrationTests
 {
+    private sealed class CaptureHost : IScreenCapture
+    {
+        public (int Width, int Height, bool Back) Request { get; private set; }
+        public RgbaImage? Capture(int width, int height, bool backSurface)
+        {
+            Request = (width, height, backSurface);
+            return new(width, height, Enumerable.Repeat((byte)255, width * height * 4).ToArray());
+        }
+    }
     internal static string Scratch()
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
@@ -45,6 +57,25 @@ public sealed class SaveIntegrationTests
         vm.Update(400); Assert.Equal(1, vm.Expressions.Evaluator.Evaluate("ticks").AsInt());
         Assert.Equal(SceneGraph.BackSurface, vm.Scene.Find("box")!.Parent);
         Assert.Empty(vm.Diagnostics.Errors);
+    }
+    [Fact]
+    public void SaveScreenUsesIndependentDefaultDimensionsAndPersistsOnlyDurableResources()
+    {
+        var game = Scratch(); var save = Scratch(); var capture = new CaptureHost();
+        using var files = GameFileSystem.Open(game, saveDirectory: save);
+        using (var vm = new LmVm(new MemoryScriptSource(), screenCapture: capture) { Files = files })
+        {
+            vm.AttachSaves(new(new(), save, game));
+            Assert.True(vm.Expressions.Evaluator.Evaluate("SaveScreen(\"save:thumb.gal\",10,0,TRUE,0)").AsBool());
+            Assert.Equal((10, 600, true), capture.Request);
+            var image = GalDecoder.Decode(files.ReadAllBytes("save:thumb.gal")); Assert.Equal((10, 600), (image.Width, image.Height));
+            Assert.True(vm.Expressions.Evaluator.Evaluate("SaveScreen(\"save:temporary.gal\",0,2,FALSE,1)").AsBool());
+            Assert.Equal((800, 2, false), capture.Request);
+            Assert.False(vm.Expressions.Evaluator.Evaluate("SaveScreen(\"save:invalid.gal\",-1,1)").AsBool());
+        }
+        var saved = SaveDatFile.Read(Path.Combine(save, "save.dat"));
+        Assert.Contains(saved.Entries, e => e.Name == "save:thumb.gal"); Assert.DoesNotContain(saved.Entries, e => e.Name == "save:temporary.gal");
+        Assert.Empty(Directory.EnumerateFiles(game));
     }
     [Fact]
     public void NativeUnknownFieldsAndUnchangedDbPaddingSurviveImportAndResave()

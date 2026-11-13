@@ -67,6 +67,7 @@ public sealed class VmSaveStore
     }
     internal void Put(string key, SaveRecord record) { var entry = GetOrAdd(key); entry.Record = record; entry.Data = []; }
     internal void Put(string key, byte[] data) { var entry = GetOrAdd(key); entry.Record = null; entry.Data = data.ToArray(); }
+    internal void Remove(string key) => File.Entries.RemoveAll(e => string.Equals(e.Name, key, StringComparison.OrdinalIgnoreCase));
     private SaveDatEntry GetOrAdd(string key)
     {
         var entry = Find(key);

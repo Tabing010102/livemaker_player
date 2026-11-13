@@ -110,10 +110,18 @@ public sealed partial class LmVm
                 { EnsureSaves(); Files.WriteAllBytes(S(1), Files.ReadAllBytes(S(0))); return true; }
                 return Files is not null && SystemHost.CopyFile(Files, S(0), S(1));
             case CalcFunction.SaveScreen:
-                var image = ScreenCapture.Capture(I(1, Width) == 0 ? Width : I(1, Width), I(2, Height) == 0 ? Height : I(2, Height), B(3));
+                var captureWidth = I(1) == 0 ? Width : I(1); var captureHeight = I(2) == 0 ? Height : I(2);
+                if (captureWidth <= 0 || captureHeight <= 0 || Files is null ||
+                    !(S(0).StartsWith("mem:", StringComparison.OrdinalIgnoreCase) || S(0).StartsWith("save:", StringComparison.OrdinalIgnoreCase))) return false;
+                var image = ScreenCapture.Capture(captureWidth, captureHeight, B(3));
                 if (image is null || Files is null) return false;
                 if (S(0).StartsWith("save:", StringComparison.OrdinalIgnoreCase)) EnsureSaves();
-                Files.WriteAllBytes(S(0), GalEncoder.Encode(image)); return true;
+                Files.WriteAllBytes(S(0), GalEncoder.Encode(image));
+                var captureName = Archive.GamePath.ParseReference(S(0)).Path;
+                deleteCapturesAtExit.Remove(captureName);
+                if (I(4) == 1) deleteCapturesAtExit.Add(captureName);
+                else if (I(4) == 2) ReportUnimplemented("save", "capture-delete-on-uninstall");
+                return true;
             case CalcFunction.DeleteStack:
                 var index = I(0);
                 if (index < 0 || index >= frames.Count - 1) return false;

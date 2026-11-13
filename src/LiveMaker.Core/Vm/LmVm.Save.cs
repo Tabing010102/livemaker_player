@@ -22,6 +22,7 @@ public sealed partial class LmVm
     private VmReadMark? currentRead;
     private string readMessageBox = "";
     private bool disposed;
+    private readonly HashSet<string> deleteCapturesAtExit = new(StringComparer.OrdinalIgnoreCase);
     public IReadOnlyList<VmHistoryEntry> History => historyEntries;
     public IReadOnlySet<VmReadMark> ReadMarks => readMarks;
     public VmSaveStore? Saves { get; private set; }
@@ -55,6 +56,9 @@ public sealed partial class LmVm
     public void Dispose()
     {
         if (disposed) return;
+        foreach (var name in deleteCapturesAtExit)
+            if (name.StartsWith("mem:", StringComparison.OrdinalIgnoreCase)) Files?.RemoveMemoryFile(name);
+            else Saves?.Remove(name);
         SaveStatus(); disposed = true;
     }
     public string GetSaveCaption(int slot) => Saves?.GetCaption(slot) ?? "";
