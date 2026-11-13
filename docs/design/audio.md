@@ -49,6 +49,11 @@
 - `PR_DELAY`、MediaStop 淡出时间为毫秒。`script.html` 的 SOUND `REPEATPOS` 也为毫秒，
   模板负责把这一事件参数转换成组件单位，集成层不可混用两者。
 
+**P2-INT 核实后的修正**：上述是手册原文，不是样例运行时的接口单位。
+COMP-INT-01 已追踪 EXE、MIDI 和 live.dll：样例的 COUNT/INDEX/REPEATPOS 都是毫秒，
+WMP 在 DLL 内部将 100 ns 除以 10000。`MixerAudioHost` 使用毫秒/TimeSpan 的明确转换，
+不再假设模板负责 100 ns 换算。范围限本次目标，不覆盖其它历史版本。
+
 72 页本地手册未发现 CC111 或 MIDI 循环点定义；本任务未占用 IDA。
 样例有 **43/46** MIDI 含标记，总共 **46** 条；其中：
 

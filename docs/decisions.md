@@ -317,3 +317,20 @@ uv run --with pylivemaker tool/prepare_test_resources.py
   不属于原版事件语义。常规预算耗尽提示疑似死循环，用户指定总步数耗尽正常返回。
 - main 的 P3/P2-M 已合并（b5dd57a），复用其修正后的 GAL 夹具；运行时翻译和实际呈现留给集成任务。
 - 详细 API、证据边界和未决事项见 [`design/vm.md`](design/vm.md)。
+
+## D-P2-INT-01：Player 适配层与验收（2026-11-14）
+
+- `GameApplication` 负责 VFS/LPB/翻译包、窗口及宿主生命周期；`ScenePresenter` 展平对象树，
+  `SceneInput` 共用呈现命中区域。Core 只增量暴露已求值 glyph/版本号、真实测量请求与音频控制，
+  保留小说系统事件和虚拟时钟模型。
+- 文本变量在 VM 求值一次，Media 排版重用其结果；不在绘制时求值未来表达式。布局和消息光标
+  共用 `VmTextMeasurer`；逐字期按已揭示前缀重排，Ruby 的更精确稳定布局留待后续。
+- IDA 将声音单位冲突落实为此目标的毫秒接口（COMP-INT-01）；TimeSpan.TotalMilliseconds
+  是唯一边界换算。交互播放按声卡 PCM 消耗推进，快速自动化按虚拟时间离线消费同一混音器。
+- 窗口默认限时 60 秒，自动化可按页、时间、帧退出；隐藏截图的文本断言采用“有文字/去文字”
+  两幅画面的像素差。页完成先保存呈现列表快照，避免同轮通知清屏影响证据。
+- 正式游戏入口继续保留 `--demo`。`--lang` 接库层锚点替换、资源覆盖与字体名字；不新增包。
+- 几何默认值修正为 zoom256/float1、brightness0；父 alpha 不乘子文字，鼠标忽略值按枚举解释。
+  这些来自实际集成发现，证据与限制见 COMP-INT-02/03。
+- 当前验收及命令见 [`design/player.md`](design/player.md)，资源、截图、探针、DLL 副本和 IDB
+  均保存在工作副本 tmp，不进入仓库。

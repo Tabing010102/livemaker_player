@@ -267,3 +267,34 @@ SCROLLBAR、GAUGE、CGLABEL、PREVMENU、PROPMOTION、CABINET。Sound 的 17 另
 TOggWaveItem VMT=`199410`，index=`19CF04`、count=`19CEC4→19CC00`；TMidiItem VMT=`199634`，
 index=`19E398→D8C98`、count=`19E25C`。**手册的 100 ns 与软件路径的毫秒冲突不能忽略**，
 详见 COMP-VM-09。本线没有对 live.dll 建立新会话，也没有运行原游戏做动态实验。
+
+## P2-INT 追加地标（2026-11-14）
+
+`livemaker_runtime` 继续使用本文件开头的 EXE；本轮另复制 DLL 到
+`wt/p2-int/tmp/ida-audio/live.dll`，创建自有会话 `p2_int_audio`，ImageBase=`10000000`。
+只做静态分析，未运行原版游戏或调用 DLL。两个数据库均已执行 idb_save。
+
+| 目标 | 地址 | 本轮用途 |
+| --- | --- | --- |
+| EXE | `19CF80` | OGG/WAV seek：ms×字节率/1000 |
+| EXE | `19CEC4→19CC00` | 软件 OGG/WAV length 转 liveOggStrGetLen |
+| EXE | `D5DA4` | MIDI tempo-map：微秒/PPQN/1000，累计毫秒写事件+8、播放器+22C |
+| EXE | `19E25C` | MIDI COUNT 取上述 +22C |
+| EXE | `19E398→D8C98`、`D8CF4` | MIDI position 的 +24C 读写 |
+| EXE | `19E3C4→D8290` | MIDI seek 按事件时间线，timeGetTime 重设起点 |
+| DLL | `10002940→100044C0` | OGG/WAV length：短分支 bytes/(Bps×.001)，长分支流单位/每毫秒比例 |
+| DLL | `10002950→10004570`、`10004680` | OGG/WAV position/seek 同一毫秒换算 |
+| DLL | `10003350` | 构造三秒缓冲并建立 +456 流单位/毫秒比例 |
+| DLL | `100029B0/100029C0`、`10003CF0` | RepeatPos 原样存 +44；循环时乘 +456 后 seek |
+| DLL | `10002BF0→100054B0`、`100051A0` | 流解码 length 的计算与读取（软件 OGG/WAV 路径） |
+| DLL | `10002610`、`10002630→1000A330` | WMP length/position 内部100ns除10000，脚本得到ms |
+| EXE | `1529C0` | Decorator 磁盘字段到对象偏移 |
+| EXE | `1579CC`，尤其 `157C89…157E16` | FONT 的 SIZE/COLOR/BCOLOR/SCOLOR/NAME/BORDER/SHADOW |
+| EXE | `151288` | TWdChar VMT，用于和 Decorator setter 对照 |
+| EXE | `1547D4/154824/1548CC/154910/154950/1549A4/1549F8` | 字体、字号、字/边/影色、描边与阴影 setter |
+| EXE | `15498C` | 负描边宽度继承 TTpWord 默认值 |
+| EXE | `1BA30C` | 39 项 WP 名表；12/13/14 为 WHITE/BLACK/FLASH |
+| EXE | `1BA4BC` | 5 项 IM 名表；0…4 为 NONE/ALL/CLICK/LCLICK/RCLICK |
+
+完整结论和可信范围见 COMP-INT-01…03。保留原来的 sub_* 名字，不把静态间接证据包装成
+原版动态对照。未访问其它代理的 cinema/save IDA 副本。
