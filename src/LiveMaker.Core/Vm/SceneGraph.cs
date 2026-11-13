@@ -33,7 +33,7 @@ public sealed class SceneObject
     private readonly Dictionary<PropertyType, LmValue> properties = [];
     public string Name { get; internal set; }
     public SceneObjectKind Kind { get; }
-    public long Order { get; }
+    public long Order { get; internal set; }
     public ScriptLocation? Origin { get; internal set; }
     public string Parent { get; internal set; } = "";
     public IReadOnlyDictionary<PropertyType, LmValue> Properties => properties;
@@ -51,6 +51,10 @@ public sealed class SceneObject
     public void Set(PropertyType property, LmValue value)
     {
         if (!properties.TryGetValue(property, out var previous) || !previous.Equals(value)) { properties[property] = value; Revision++; }
+    }
+    internal void RestoreProperties(IReadOnlyDictionary<PropertyType, LmValue> restored)
+    {
+        properties.Clear(); foreach (var (key, value) in restored) properties[key] = value; Revision++;
     }
 }
 
@@ -77,6 +81,7 @@ public sealed class SceneGraph
         Delete(name);
         var item = new SceneObject(name, kind, nextOrder++); objects.Add(name, item); Reparent(item, parent); return item;
     }
+    internal void RestoreOrder(SceneObject item, long order) { item.Order = order; nextOrder = Math.Max(nextOrder, order + 1); }
     public void Reparent(SceneObject item, string parent)
     {
         parent = NormalizeRoot(parent);

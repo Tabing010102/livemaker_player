@@ -19,6 +19,9 @@ public sealed record ResolvedGameFile(string Path, string? Label, GameFileLayer 
 public sealed class GameFileSystem : IDisposable
 {
     private readonly ConcurrentDictionary<string, byte[]> memory = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, byte[]> translations = new(StringComparer.OrdinalIgnoreCase);
+    private Func<string, byte[]?>? readSave;
+    private Action<string, byte[]>? writeSave;
     private bool disposed;
 
     private GameFileSystem(string directory, VfArchive? archive, string? language, string? saveDirectory)
@@ -72,6 +75,9 @@ public sealed class GameFileSystem : IDisposable
 
     public bool Exists(string reference) => Resolve(reference) != null;
 
+    public void MountSaveResources(Func<string, byte[]?> read, Action<string, byte[]> write) { readSave = read; writeSave = write; }
+    public void SetTranslationOverride(string reference, byte[] data) => translations[GamePath.Normalize(reference)] = data.ToArray();
+
     public ResolvedGameFile? Resolve(string reference)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -85,8 +91,12 @@ public sealed class GameFileSystem : IDisposable
         }
         if (prefix == "save:")
         {
+            var saved = candidates.FirstOrDefault(p => readSave?.Invoke(prefix + p) is not null);
+            if (saved is not null) return new(prefix + saved, parsed.Label, GameFileLayer.Save);
             return FindPhysical(SaveDirectory, candidates, parsed.Label, GameFileLayer.Save, prefix);
         }
+        var translated = candidates.FirstOrDefault(translations.ContainsKey);
+        if (translated is not null) return new(translated, parsed.Label, GameFileLayer.Translation);
         var physical = FindPhysical(TranslationFilesDirectory, candidates, parsed.Label, GameFileLayer.Translation) ??
             FindPhysical(GameDirectory, candidates, parsed.Label, GameFileLayer.Loose);
         if (physical != null)
@@ -110,6 +120,8 @@ public sealed class GameFileSystem : IDisposable
         {
             GameFileLayer.Memory => memory[SplitPrefix(resolved.Path).Path].ToArray(),
             GameFileLayer.Archive => Archive!.Read(resolved.ArchiveEntry!),
+            GameFileLayer.Save when resolved.PhysicalPath is null => readSave!(resolved.Path)!.ToArray(),
+            GameFileLayer.Translation when resolved.PhysicalPath is null => translations[resolved.Path].ToArray(),
             _ => File.ReadAllBytes(resolved.PhysicalPath!),
         };
     }
@@ -121,6 +133,8 @@ public sealed class GameFileSystem : IDisposable
         {
             GameFileLayer.Memory => new MemoryStream(memory[SplitPrefix(resolved.Path).Path], writable: false),
             GameFileLayer.Archive => new MemoryStream(Archive!.Read(resolved.ArchiveEntry!), writable: false),
+            GameFileLayer.Save when resolved.PhysicalPath is null => new MemoryStream(readSave!(resolved.Path)!, writable: false),
+            GameFileLayer.Translation when resolved.PhysicalPath is null => new MemoryStream(translations[resolved.Path], writable: false),
             _ => File.OpenRead(resolved.PhysicalPath!),
         };
     }
@@ -148,6 +162,7 @@ public sealed class GameFileSystem : IDisposable
         {
             throw new UnauthorizedAccessException("Game files are read-only. Use mem: or save: for player-owned data.");
         }
+        if (writeSave is not null) { writeSave(prefix + path, data.ToArray()); return; }
         if (SaveDirectory == null)
         {
             throw new InvalidOperationException("No player save directory has been mounted.");

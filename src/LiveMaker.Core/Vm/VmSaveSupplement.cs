@@ -1,0 +1,44 @@
+using System.Text.Json.Serialization;
+using LiveMaker.Core.Expressions;
+using LiveMaker.Core.Formats.Lsb;
+using LiveMaker.Core.Host;
+
+namespace LiveMaker.Core.Vm;
+
+internal sealed record SavedValue(OperandType Type, double Number, string Text)
+{
+    internal static SavedValue From(LmValue v) => new(v.Type, v.Type == OperandType.String ? 0 : v.AsFloat(), v.Type == OperandType.String ? v.AsString() : "");
+    internal LmValue Value() => Type switch { OperandType.String => Text, OperandType.Float => Number, OperandType.Boolean => Number != 0, _ => (int)Number };
+}
+internal sealed record SavedWait(CommandType Kind, string Target, long? Remaining, bool StopEvents);
+internal sealed record SavedFrame(string ResultVariable, SavedValue Result, bool IsEvent, string? EventKey, Dictionary<uint, bool> Branches, SavedWait? Wait);
+internal sealed record SavedPlayedGlyph(int Index, string? Value);
+internal sealed record SavedText(byte[] Text, ScriptLocation Origin, bool RecordHistory, int GlyphIndex, int PageIndex,
+    bool Playing, bool Boundary, bool Finished, bool Reported, double Remaining, string Visible, string History, SavedPlayedGlyph[] Played);
+internal sealed record SavedMenuItem(string Name, int Group, bool Enabled, bool Visible, bool Selected, bool Checked);
+internal sealed record SavedObject(string Name, string Parent, long Order, ScriptLocation? Origin,
+    Dictionary<PropertyType, SavedValue> Properties, SavedText? Text, SavedMenuItem[] Menu, long TimerRemaining, bool Suspended, bool MediaWasPlaying, AudioPlayback? Audio);
+internal sealed record SavedEvent(string? Key, ScriptLocation? Origin);
+internal sealed record SavedDbStrings(string Table, string[][] Rows);
+internal sealed class VmSaveSupplement
+{
+    public int Version { get; set; } = 1;
+    public string NativeHash { get; set; } = "";
+    public string[] Strings { get; set; } = [];
+    public List<SavedDbStrings> DatabaseStrings { get; set; } = [];
+    public List<SavedFrame> Frames { get; set; } = [];
+    public List<SavedObject> Objects { get; set; } = [];
+    public List<SavedEvent> Events { get; set; } = [];
+    public Dictionary<string, SavedValue> SystemValues { get; set; } = [];
+    public Dictionary<string, long> MediaStops { get; set; } = [];
+    public uint RandomState { get; set; }
+    public string TempVariable { get; set; } = "";
+    public long PageCount { get; set; }
+    public VmState State { get; set; }
+    public ScriptLocation? Location { get; set; }
+    public FlipState? Flip { get; set; }
+}
+
+[JsonSourceGenerationOptions(NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals)]
+[JsonSerializable(typeof(VmSaveSupplement))]
+internal sealed partial class VmSaveJson : JsonSerializerContext;

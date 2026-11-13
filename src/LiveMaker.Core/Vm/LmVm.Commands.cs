@@ -75,11 +75,15 @@ public sealed partial class LmVm
                 var playback = new TextPlayback(command.Text!, Location!, Evaluate(command, "Hist", LmValue.From(true)).AsBool(), Now);
                 message.TextPlayback = playback; message.Set(PropertyType.PR_TEXTPAUSED, false);
                 QueueObjectEvent(message, PropertyType.PR_ONPLAYSTART, ["0"]);
-                if (Evaluate(command, "Wait").AsBool()) frame.Wait = new(() => !playback.Finished, null, Evaluate(command, "StopEvent").AsBool());
+                if (Evaluate(command, "Wait").AsBool()) frame.Wait = new(() => !playback.Finished, null, Evaluate(command, "StopEvent").AsBool(), CommandType.TextIns, textTarget);
                 return;
             case CommandType.TextClr:
                 Scene.Find(Evaluate(command, "Target").AsString())?.TextPlayback?.Finish(); return;
-            case CommandType.ClrHist: HistoryCount = 0; return;
+            case CommandType.ClrHist: ClearHistory(); return;
+            case CommandType.GameSave:
+                saveRequest = new(false, Evaluate(command, "No").AsInt(), Evaluate(command, "Caption").AsString(),
+                    command.Get<LsbString>("Page").Text, command.Arguments.TryGetValue("Label", out var label) ? (uint)label : 0); return;
+            case CommandType.GameLoad: saveRequest = new(true, Evaluate(command, "No").AsInt(), "", "", 0); return;
             case CommandType.SaveCabinet: case CommandType.LoadCabinet: Cabinet(command); return;
             case CommandType.MenuClose: CloseMenu(Evaluate(command, "Target").AsString()); return;
             case CommandType.MovieStop:
@@ -90,7 +94,7 @@ public sealed partial class LmVm
                 {
                     mediaStops[stopTarget] = Now + stopTime;
                     if (!Audio.FadeOut(stopTarget, stopTime)) ReportUnimplemented("audio", "fade-out");
-                    if (Evaluate(command, "Wait").AsBool()) frame.Wait = new(() => Scene.Find(stopTarget) is not null, Now + stopTime, Evaluate(command, "StopEvent").AsBool());
+                    if (Evaluate(command, "Wait").AsBool()) frame.Wait = new(() => Scene.Find(stopTarget) is not null, Now + stopTime, Evaluate(command, "StopEvent").AsBool(), CommandType.MovieStop, stopTarget);
                 }
                 return;
             case CommandType.MediaPlay:
@@ -103,8 +107,8 @@ public sealed partial class LmVm
             case CommandType.Reset:
                 Scene.Clear(); Expressions.Variables.Clear(); frames.Clear(); events.Clear(); activeEvents.Clear();
                 var reset = command.Get<LabelReference>("Page"); Push(reset.Page.Text, reset.Label, [], "", "", null); return;
-            case CommandType.Terminate: State = VmState.Terminated; return;
-            case CommandType.DoEvent: frame.Wait = new(() => false, Now, false); return;
+            case CommandType.Terminate: State = VmState.Terminated; SaveStatus(); return;
+            case CommandType.DoEvent: frame.Wait = new(() => false, Now, false, CommandType.DoEvent); return;
             default:
                 if (ObjectKind(command.Type) is { } kind) CreateObject(command, kind);
                 else ReportUnimplemented("cmd", command.Type.ToString());
@@ -151,7 +155,7 @@ public sealed partial class LmVm
         if (Evaluate(command, "Delete").AsBool()) foreach (var item in Scene.Children(SceneGraph.BackSurface).ToArray()) Scene.Delete(item.Name);
         Flip = new(wipe, Now, wipe == 0 ? 0 : time, Evaluate(command, "Reverse").AsBool(), targets);
         if (wipe is not (0 or 1 or 12 or 13 or 14)) ReportUnimplemented("wipe", wipe.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        if (wipe != 0 && time > 0) frame.Wait = new(() => Now < Flip.StartMs + Flip.DurationMs, Now + time, Evaluate(command, "StopEvent").AsBool());
+        if (wipe != 0 && time > 0) frame.Wait = new(() => Now < Flip.StartMs + Flip.DurationMs, Now + time, Evaluate(command, "StopEvent").AsBool(), CommandType.Flip);
     }
     private static SceneObjectKind? ObjectKind(CommandType command) => command switch
     {
@@ -171,7 +175,9 @@ public sealed partial class LmVm
         var exclude = Evaluate(command, "Act").AsBool();
         var save = command.Type == CommandType.SaveCabinet;
         var candidates = Scene.Children(save ? SceneGraph.BackSurface : name).Where(o => o.Kind != SceneObjectKind.Cabinet && targets.Contains(o.Name) != exclude).ToArray();
-        if (save && Scene.Find(name) is null) Scene.Create(name, SceneObjectKind.Cabinet, "\x03");
+        if (name.Length == 0) return;
+        if (save && candidates.Length > 0 && Scene.Find(name) is null) Scene.Create(name, SceneObjectKind.Cabinet, "\x03");
+        if (Scene.Find(name) is not { Kind: SceneObjectKind.Cabinet }) return;
         foreach (var item in candidates)
         {
             Scene.Reparent(item, save ? name : SceneGraph.BackSurface);
@@ -189,6 +195,6 @@ public sealed partial class LmVm
                 }
             }
         }
-        if (!save && !Scene.Children(name).Any()) Scene.Delete(name);
+        if (!Scene.Children(name).Any()) Scene.Delete(name);
     }
 }

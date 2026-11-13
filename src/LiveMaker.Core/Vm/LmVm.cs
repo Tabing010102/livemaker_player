@@ -8,7 +8,7 @@ using LiveMaker.Core.Text;
 namespace LiveMaker.Core.Vm;
 
 /// <summary>Single-threaded, deterministic VM. All times are milliseconds supplied by the host.</summary>
-public sealed partial class LmVm
+public sealed partial class LmVm : IDisposable
 {
     private sealed class Frame(string path, LsbScript script, int pc, IReadOnlyList<string> parameters, string sender, string result, string? eventKey, bool isEvent)
     {
@@ -25,7 +25,7 @@ public sealed partial class LmVm
         public WaitState? Wait { get; set; }
         private static LmVariable MakeParameters(IReadOnlyList<string> parameters) { var value = new LmVariable(OperandType.String); value.Replace(parameters.Select(LmValue.From)); return value; }
     }
-    private sealed record WaitState(Func<bool> ContinueWaiting, long? Deadline, bool StopEvents);
+    private sealed record WaitState(Func<bool> ContinueWaiting, long? Deadline, bool StopEvents, CommandType Kind = CommandType.Wait, string Target = "");
     private sealed record QueuedEvent(string Script, string Sender, PropertyType Kind, IReadOnlyList<string> Parameters, string? Key, ScriptLocation? Origin);
     private readonly IScriptSource scripts;
     private readonly List<Frame> frames = [];
@@ -121,6 +121,7 @@ public sealed partial class LmVm
                 if (Options.TraceInstructions) Diagnostics.Emit(new(Now, "cmd", command.Type.ToString(), Location));
                 if (command.Mute != 0) continue;
                 State = VmState.Running; Execute(frame, command);
+                if (CommitSaveRequest()) break;
                 if (State is VmState.Terminated or VmState.Faulted) break;
                 if (frame.Wait is not null || command.NotUpdate == 0 && !frames.Any(f => f.IsEvent)) { if (frame.Wait is not null) State = VmState.Waiting; break; }
             }
@@ -202,7 +203,7 @@ public sealed partial class LmVm
     {
         if (playback.VisibleText.Length == 0) return;
         PageCount++;
-        if (playback.RecordHistory) HistoryCount = Math.Min(HistoryCount + 1, systemValues["@HistoryMaxCount"].AsInt());
+        if (playback.RecordHistory) RecordHistory(owner, playback);
         Diagnostics.Emit(new(Now, "page", playback.VisibleText, playback.Origin, owner.Name, playback.PageIndex));
     }
 }

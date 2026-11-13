@@ -10,6 +10,7 @@ public sealed class TextPlayback
 {
     private readonly List<int> starts = [0];
     private readonly StringBuilder visible = new();
+    private readonly StringBuilder history = new();
     private readonly List<PlayedGlyph> played = [];
     private bool pageReported;
     internal TextPlayback(TpWord text, ScriptLocation origin, bool history, long now)
@@ -24,6 +25,7 @@ public sealed class TextPlayback
     public int PageIndex { get; private set; }
     public int PageCount => starts.Count;
     public string VisibleText => visible.ToString();
+    public string HistoryText => history.ToString();
     /// <summary>Already evaluated, condition-filtered glyphs on the visible page. Hosts must not evaluate them again.</summary>
     public IReadOnlyList<PlayedGlyph> PlayedGlyphs => played;
     public long Revision { get; private set; }
@@ -38,7 +40,23 @@ public sealed class TextPlayback
         PageIndex = index; GlyphIndex = starts[index]; ClearVisible(); Playing = true; AtPageBoundary = false;
         Finished = false; pageReported = false; NextGlyphAt = now;
     }
-    public void ClearVisible() { visible.Clear(); played.Clear(); Revision++; }
+    public void ClearVisible() { visible.Clear(); history.Clear(); played.Clear(); Revision++; }
+    internal SavedText Save(long now) => new(Text.Write(unicodeCharacters: true), Origin, RecordHistory, GlyphIndex, PageIndex,
+        Playing, AtPageBoundary, Finished, pageReported, NextGlyphAt - now, VisibleText, HistoryText,
+        played.Select(p => new SavedPlayedGlyph(p.SourceIndex, p.Value)).ToArray());
+    internal static TextPlayback Restore(SavedText state, long now)
+    {
+        var result = new TextPlayback(TpWord.Read(state.Text, LsbExtendedFormat.Utf8, unicodeCharacters: true), state.Origin, state.RecordHistory, now)
+        {
+            GlyphIndex = state.GlyphIndex, PageIndex = state.PageIndex, Playing = state.Playing, AtPageBoundary = state.Boundary,
+            Finished = state.Finished, pageReported = state.Reported, NextGlyphAt = now + state.Remaining
+        };
+        if ((uint)state.GlyphIndex > result.Text.Glyphs.Count || (uint)state.PageIndex >= result.starts.Count)
+            throw new InvalidDataException("Saved text cursor is outside the source text.");
+        result.visible.Append(state.Visible); result.history.Append(state.History);
+        foreach (var glyph in state.Played) result.played.Add(new(glyph.Index, result.Text.Glyphs[glyph.Index], glyph.Value));
+        return result;
+    }
     internal void ShiftClock(long elapsed) => NextGlyphAt += elapsed;
     public void Finish() { ClearVisible(); Playing = false; Finished = true; AtPageBoundary = false; }
     internal void Advance(LmVm vm, SceneObject owner)
@@ -68,6 +86,7 @@ public sealed class TextPlayback
             {
                 case CharacterGlyph character:
                     visible.Append(character.Character.Text); added.Append(character.Character.Text);
+                    history.Append(character.Character.Text);
                     var delay = owner.Get(PropertyType.PR_TEXTDELAY).AsInt();
                     if (!vm.Options.InstantText && delay > 0) NextGlyphAt += character.TextSpeed * delay / 256.0;
                     break;
@@ -75,9 +94,10 @@ public sealed class TextPlayback
                     var text = variable.CompiledExpression is { } compiled ? vm.Expressions.Evaluator.Evaluate(compiled).AsString()
                         : vm.Expressions.Evaluator.Evaluate(variable.Expression?.Text ?? "").AsString();
                     if (!variable.IsHistory) { visible.Append(text); added.Append(text); resolved = text; }
+                    history.Append(text);
                     break;
-                case ImageGlyph: visible.Append('\uFFFC'); added.Append('*'); break;
-                case ReturnGlyph { Kind: TextBreak.Line }: visible.Append('\n'); added.Append('\n'); break;
+                case ImageGlyph: visible.Append('\uFFFC'); history.Append('\uFFFC'); added.Append('*'); break;
+                case ReturnGlyph { Kind: TextBreak.Line }: visible.Append('\n'); history.Append('\n'); added.Append('\n'); break;
                 case ReturnGlyph { Kind: TextBreak.Clear }:
                     FlushAdded(); ReportPage(); SetPage(PageIndex + 1, vm.Now); return;
                 case ReturnGlyph { Kind: TextBreak.Page }:
