@@ -1,6 +1,7 @@
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Localization;
 using LiveMaker.Core.Text;
+using LiveMaker.Tests.TestSupport;
 
 namespace LiveMaker.Tests.Localization;
 
@@ -59,9 +60,7 @@ internal static class LocalizationFixtures
 
 internal sealed class LocalizationTemporaryDirectory : IDisposable
 {
-    // Keep all generated files inside this worktree, including tests run from the output directory.
-    public string Path { get; } = System.IO.Path.GetFullPath(System.IO.Path.Combine(AppContext.BaseDirectory,
-        "../../../../../tmp/l10n-tests", Guid.NewGuid().ToString("N")));
+    public string Path { get; } = TestArtifacts.DirectoryFor("l10n-tests/" + Guid.NewGuid().ToString("N"));
     public LocalizationTemporaryDirectory() => Directory.CreateDirectory(Path);
     public void Dispose() => Directory.Delete(Path, recursive: true);
 }

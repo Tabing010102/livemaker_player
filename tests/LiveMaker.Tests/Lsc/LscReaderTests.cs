@@ -7,6 +7,7 @@ using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Formats.Lsc;
 using LiveMaker.Core.Text;
 using LiveMaker.Core.Vm;
+using LiveMaker.Tests.TestSupport;
 
 namespace LiveMaker.Tests.Lsc;
 
@@ -140,7 +141,7 @@ public sealed class LscReaderTests
     [Fact]
     public void VfsSourceFallbackKeepsBinaryPriorityAndRunsLprProject()
     {
-        var directory = Path.Combine(AppContext.BaseDirectory, "lsc-test-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(directory);
+        var directory = TestArtifacts.DirectoryFor("lsc-tests/" + Guid.NewGuid().ToString("N"));
         try
         {
             File.WriteAllBytes(Path.Combine(directory, "main.lsc"), Xml("<Item Command=\"Terminate\"/>"));
