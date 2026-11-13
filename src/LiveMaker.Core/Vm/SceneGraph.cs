@@ -140,8 +140,8 @@ public sealed class SceneGraph
     }
     public (int X, int Y) Position(SceneObject item)
     {
-        var x = item.Get(PropertyType.PR_LEFT).AsInt(); var y = item.Get(PropertyType.PR_TOP).AsInt();
-        while (Find(item.Parent) is { } parent) { x += parent.Get(PropertyType.PR_LEFT).AsInt(); y += parent.Get(PropertyType.PR_TOP).AsInt(); item = parent; }
+        var x = item.Get(PropertyType.PR_LEFT).AsInt() + item.Get(PropertyType.PR_PLUSX).AsInt(); var y = item.Get(PropertyType.PR_TOP).AsInt() + item.Get(PropertyType.PR_PLUSY).AsInt();
+        while (Find(item.Parent) is { } parent) { x += parent.Get(PropertyType.PR_LEFT).AsInt() + parent.Get(PropertyType.PR_PLUSX).AsInt(); y += parent.Get(PropertyType.PR_TOP).AsInt() + parent.Get(PropertyType.PR_PLUSY).AsInt(); item = parent; }
         return (x, y);
     }
     public static string NormalizeRoot(string parent) => parent == "FRONTSURFACE" ? FrontSurface : parent is "\x02" or "BACKSURFACE" ? BackSurface : parent;

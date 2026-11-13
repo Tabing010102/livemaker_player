@@ -38,9 +38,10 @@ public sealed partial class LmVm
             }
             motion.TargetName = motion.Target!.Name;
             var value = motion.Evaluate();
-            // Native numeric setters receive a real value; integer properties use Delphi Round.
+            // TFloatParam.GetInteger truncates toward zero (175438 -> 12AFC, x87 RC=11).
             LmValue converted = motion.Property is PropertyType.PR_FLOATZOOMX or PropertyType.PR_FLOATZOOMY or PropertyType.PR_FLOATANGLE
-                ? LmValue.From(value) : LmValue.From((int)Math.Clamp(Math.Round(value), int.MinValue, int.MaxValue));
+                or PropertyType.PR_PARAM or PropertyType.PR_PARAM2 or PropertyType.PR_PARAM3
+                ? LmValue.From(value) : LmValue.From((int)Math.Clamp(Math.Truncate(value), int.MinValue, int.MaxValue));
             SetProperty(motion.TargetName, motion.Property, converted);
             if (motion.ElapsedMs != 0 && motion.ElapsedMs >= (long)motion.DurationMs - 1) Scene.Delete(item.Name);
             else motion.ElapsedMs = checked(motion.ElapsedMs + deltaMs);
@@ -50,17 +51,19 @@ public sealed partial class LmVm
     private static SavedPropertyMotion? CapturePropertyMotion(PropertyMotion? m) => m is null ? null : new(m.Target?.Name ?? m.TargetName,
         m.Property, m.Value, m.DurationMs, m.MoveType, m.InitialValue, m.ElapsedMs, m.Initialized, m.Anonymous, m.Target?.Order);
 
-    private void CaptureNativePropertyMotion(SaveRecord record, PropertyMotion motion)
+    private void CaptureNativePropertyMotion(SaveRecord record, SceneObject item, PropertyMotion motion)
     {
         Mapper.Set(record, "Target", motion.Target?.Name ?? motion.TargetName);
         Mapper.Set(record, "Property", PropertyDefaults.ToRuntimeId(motion.Property)); Mapper.Set(record, "TargetValue", motion.Value);
         Mapper.Set(record, "Duration", motion.DurationMs); Mapper.Set(record, "MotionType", motion.MoveType);
         Mapper.Set(record, "InitialValue", motion.InitialValue); Mapper.Set(record, "Native_034", (int)Math.Min(int.MaxValue, motion.ElapsedMs));
+        Mapper.Set(record, "Native_042", item.Get(PropertyType.PR_PAUSED));
     }
 
     private static void RestorePropertyMotion(SceneObject item, SaveRecord record, SavedPropertyMotion? saved)
     {
         if (item.Kind != SceneObjectKind.PropMotion) return;
+        if (saved is null) item.Set(PropertyType.PR_PAUSED, record.Get<byte>("Native_042") != 0);
         item.PropertyMotion = saved is not null ? new(saved.Target, saved.Property, saved.Value, saved.DurationMs, saved.MoveType)
         { InitialValue = saved.InitialValue, ElapsedMs = saved.ElapsedMs, Initialized = saved.Initialized, Anonymous = saved.Anonymous }
             : new(record.Text("Target"), PropertyDefaults.FromRuntimeId(record.Get<int>("Property")), NativeSaveMapper.Value(record["TargetValue"]).AsFloat(),

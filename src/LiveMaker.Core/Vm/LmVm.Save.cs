@@ -307,6 +307,7 @@ public sealed partial class LmVm
     {
         var extra = new VmSaveSupplement
         {
+            BrightnessModel = 1,
             NativeHash = Convert.ToHexStringLower(SHA256.HashData(SaveDataCodec.Write(record))),
             Strings = StringFields(record).Select(f => ((LsbString)f.Value).Text).ToArray(),
             DatabaseStrings = Expressions.Database.Tables.Where(t => t.IsStatus == status).Select(t => new SavedDbStrings(t.Name,

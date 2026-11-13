@@ -171,6 +171,7 @@ public sealed partial class LmVm
             Parameter1 = parameters.Count > 1 ? Expressions.Evaluator.Evaluate(parameters[1]).AsInt() : 0,
             Source = Evaluate(command, "Source", LmValue.Empty).AsString(), DifferenceOnly = Evaluate(command, "DifferenceOnly").AsBool()
         };
+        RecordResourceRequest(Flip.Source, Location);
         if (wipe is < 0 or > 38) ReportUnimplemented("wipe", wipe.ToString(System.Globalization.CultureInfo.InvariantCulture));
         if (wipe != 0 && time > 0) frame.Wait = new(() => Now < Flip.StartMs + Flip.DurationMs, Now + time, Evaluate(command, "StopEvent").AsBool(), CommandType.Flip);
     }

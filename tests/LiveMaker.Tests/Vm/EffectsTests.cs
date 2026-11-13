@@ -64,6 +64,15 @@ public sealed class EffectsTests
         vm.SetProperty("b", PropertyType.PR_PAUSED, false); vm.Update(5025); Assert.Equal(100, vm.GetProperty("target", PropertyType.PR_LEFT).AsInt());
     }
 
+    [Theory]
+    [InlineData(5, 1)]
+    [InlineData(-5, -1)]
+    public void IntegerMotionPropertiesTruncateRatherThanRound(int value, int expected)
+    {
+        using var vm = Create(Motion("m", PropertyType.PR_LEFT, value, 100), Wait("TRUE", 10000));
+        vm.Update(0); vm.Update(39); vm.Update(40); Assert.Equal(expected, vm.GetProperty("target", PropertyType.PR_LEFT).AsInt());
+    }
+
     [Fact]
     public void SaveRestoresMotionInitialValueElapsedTargetAndWaitingContinuation()
     {
@@ -127,6 +136,20 @@ public sealed class EffectsTests
         vm.Scene.Find("target")!.Set(PropertyType.PR_BRIGHTNESS, -1); Assert.Equal(0, vm.GetProperty("target", PropertyType.PR_BRIGHTNESS).AsInt());
         vm.SetProperty("target", PropertyType.PR_BRIGHTNESS, 255); vm.Update(0); vm.Update(1); vm.Update(2);
         Assert.Equal(0, vm.GetProperty("target", PropertyType.PR_BRIGHTNESS).AsInt());
+    }
+
+    [Fact]
+    public void ReportedSamplePathsAreAbsentFromBothOriginalArchiveAndLooseFiles()
+    {
+        using var files = GameFileSystem.Open(TestResources.SampleGameDirectory);
+        string[] missing = ["グラフィック\\キャラ\\コマンド\\0.gal", "runimage\\グラフィック\\キャラ\\ダミー.gal", "グラフィック\\キャラ\\立ち\\表情\\立ち【顔色】ダミー.gal"];
+        foreach (string path in missing)
+        {
+            Assert.False(files.Exists(path)); Assert.False(File.Exists(Path.Combine(files.GameDirectory, path)));
+            Assert.DoesNotContain(files.Archive!.Entries, e => e.Name.Equals(path, StringComparison.OrdinalIgnoreCase));
+        }
+        Assert.True(files.Exists("グラフィック\\キャラ\\コマンド\\00.gal"));
+        Assert.True(files.Exists("グラフィック\\キャラ\\ダミー.gal"));
     }
 
     private static MemoryScriptSource Scripts(params LsbCommand[] commands)
