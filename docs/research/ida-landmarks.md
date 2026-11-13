@@ -228,3 +228,44 @@ v104 起每个二进制帧的末尾有两组 `i32 count + 16*count` 的矩形表
 | `10E490` | `TLivePrevImages_LoadBinary` |
 
 按实例偏移比对：pylivemaker 的 `width`/`height` 实为 Left/Top，`src_selected` 实为 InImagePath，`unk3` 实为 OutImagePath，`unk4` 是 SettleImagePath，`unk5` 是 DisImagePath；livenyan 把 `unk3` 当作禁用图是错误的。XML 各属性到实例偏移的对应可以直接在 `10D3C8` 的汇编中查到。
+
+## 8. P4-SAVE：存档、Cabinet 与 Q6（2026-11-14）
+
+独立数据库 `tmp/ida_save/Game_runtime.exe.i64`，会话 `livemaker_save`；未操作主 IDB。
+完整结论见 [save-and-cabinet.md](save-and-cabinet.md) 和 [savedat.md](../formats/savedat.md)。
+下列 36 个名称已在该副本重命名，并执行 `idb_save` 保存。
+
+| 地址 | 新名称 |
+| --- | --- |
+| `18DB04` | `Save_WriteStatusEntry` |
+| `18DD5C` / `18E000` | `Save_WriteGameEntry` / `Save_LoadGameEntry` |
+| `18DF44` / `18DABC` | `Save_CommitGameAndStatus` / `Save_ProcessDeferredRequests` |
+| `18E514` | `Save_IndexCaptions` |
+| `18E6E8` / `CEF84` / `CEE28` | `Save_ResolveFilePath` / `Save_SelectWritableLocation` / `Save_LocalAppDataDirectory` |
+| `1703C8` / `17060C` | `TLiveBaseList_WriteSaveState` / `TLiveBaseList_ReadSaveState` |
+| `1708F8` | `TLiveBaseList_CreateComponentByKind` |
+| `16D3C0` / `16D76C` | `TLiveControl_WriteSaveState` / `TLiveControl_ReadSaveState` |
+| `16B478` / `16B4B8` | `TLiveComponent_WriteSaveState` / `TLiveComponent_ReadSaveState` |
+| `17E430` / `17E65C` | `TParamCollection_WriteGameState` / `TParamCollection_ReadGameState` |
+| `17E898` | `TParamCollection_WritePersistentVariables` |
+| `17DFF0` / `17E04C` | `TParamCollectionItem_WriteSaveState` / `TParamCollectionItem_ReadSaveState` |
+| `18C7E4` / `18C910` | `TProject_WriteSaveState` / `TProject_ReadSaveState` |
+| `18BA90` / `18BBC4` | `TStack_WriteSaveState` / `TStack_ReadSaveState` |
+| `19358C` / `19375C` | `TComCabinetSave_Execute` / `TComCabinetLoad_Execute` |
+| `18791C` / `187A30` | `TParamCollection_PushVariables` / `TParamCollection_PopVariables` |
+| `10C2E8` / `10C3E8` | `TDBManager_WriteSaveState` / `TDBManager_ReadSaveState` |
+| `10B724` | `TDBTable_ReadSaveState` |
+| `194324` / `1943DC` | `TComTextIns_WriteSuspendedState` / `TComTextIns_ReadSuspendedState` |
+| `10B360` / `793B8` | `TDBTable_LoadTsvLines` / `Text_UnescapeDbcsBackslashSequences` |
+
+关键常量：`1B9D68=200` 是游戏状态版本；`1B9D6C=103` 是 Status 版本。
+Cabinet class-reference `167470`、VMT `1674BC`、type 27，流方法与 Control 相同。
+`18FBCC` 仅设置保存请求；`1B52A0→18DABC` 才执行磁盘提交。
+`1309C8→15655C/153E68` 写消息的逐页/glyph 恢复状态，`130E48` 在变量/DB 恢复后重建并应用它。
+
+Q6：`1848BE` 是 DBLoadTsvFile case 107；`18497D` 调表 VMT `+0x80 = 10B360`。
+逐数据行在 TAB 分列前调用 `793B8`，该处将字面 `\n` 原位换成 CRLF。
+`15AB8C` 不是通用反转义器，收到 CR 才创建换行。
+
+后续关注：`17E63A..17E64B` 直接串接 PushVar 自描述记录；`17E865..17E887` 的加载却调用
+会 rewind 源流的 `23460`，需要非空 PushVar 原版存档验证。不要据此把它误建模成带长度的 `mem:` 文件列表。

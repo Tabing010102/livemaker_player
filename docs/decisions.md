@@ -300,3 +300,19 @@ uv run --with pylivemaker tool/prepare_test_resources.py
   [`presentation.md`](design/presentation.md)。不新增依赖包、不分发系统字体或 SoundFont。
 - 验收：全解决方案构建 0 警告/0 错误；三个资源变量 + GPU + SoundFont 下 180/180 通过，
   无外部资源变量时 159 通过/21 跳过；OGG、MIDI 演示各 90 帧截图并自动退出。
+
+## P4-SAVE：原生存档与 VM 的边界（2026-11-14）
+
+- 实现 Status103、slot v138/v200 的有序通用字段树，保留未命名 native 字段、结构 padding、
+  CP932 原字节和 Extended80。格式模块不引用 VM，也不另创 JSON 游戏快照代替原版格式。
+- 对象/调用帧/变量不是无结构的 entry blob；原版明确有长度且依赖外部布局的 glyph 状态、
+  暂停命令帧、定宽 DB 单元则保留原始块及结构边界。
+- 活动指令没有 opcode 标签，因此 `SaveReadOptions.ResolveCommand(script, pc)` 是必要的格式上下文，
+  由宿主查询 LSB，缺失时明确报错；不通过扫描 magic 猜后续变量表位置。
+- 只支持有证据的内部版本 138/200 和 Status103，其它版本拒绝。外层仍使用 VfArchive/VfWriter；
+  未改条目重用原压缩块，改条目重建。`save:` 原生键通过 staging + AddRaw 保留，不放宽实际磁盘路径规则。
+- VM 需要普通/持久变量与 DB 分区、两个场景 base、Cabinet 作为父子移动、完整帧/队列/文本状态；
+  先原生恢复、后调用脚本回调。生成新的“可恢复字形布局状态”是 VM 集成工作，不能由格式层虚构。
+- 存档输出路径显式传入，格式层只创建新文件。Player 依计划选择自己的存档目录。
+- 证据、布局和后续原版样本请求见 [`savedat.md`](formats/savedat.md)、
+  [`save-and-cabinet.md`](research/save-and-cabinet.md)。Q2 核心设计已解决，PushVar 非空栈的原版加载疑点保留。
