@@ -89,8 +89,9 @@ public sealed class EventGlyph : Glyph
 
     internal void Write(BinaryWriter writer)
     {
-        var prefix = EndBatch ? Payload.Encoding.GetBytes("\x01") : [];
-        var bytes = Payload.GetBytes();
+        var encoding = writer is LsbBinaryWriter { Unicode: true } ? LsbExtendedFormat.Utf8 : Payload.Encoding;
+        var prefix = EndBatch ? encoding.GetBytes("\x01") : [];
+        var bytes = Payload.GetBytes(writer);
         writer.Write((uint)(prefix.Length + bytes.Length));
         writer.Write(prefix);
         writer.Write(bytes);
@@ -144,6 +145,7 @@ public sealed record TextLink(uint Count, LsbString Event, LsbString Unknown3);
 /// <summary>Rich text with explicit per-glyph style, speed, link and condition information.</summary>
 public sealed class TpWord
 {
+    public bool UnicodeCharacters { get; set; }
     public int Version { get; set; } = 102;
     public List<TextDecorator> Decorators { get; } = [];
     public List<TextCondition> Conditions { get; } = [];
@@ -151,13 +153,13 @@ public sealed class TpWord
     public List<Glyph> Glyphs { get; } = [];
     public int CharacterCount => Glyphs.Count(g => g is CharacterGlyph);
 
-    public static TpWord Read(ReadOnlyMemory<byte> data, Encoding encoding)
+    public static TpWord Read(ReadOnlyMemory<byte> data, Encoding encoding, bool unicodeCharacters = false)
     {
-        var reader = new LsbBinaryReader(data, encoding);
+        var reader = new LsbBinaryReader(data, unicodeCharacters ? LsbExtendedFormat.Utf8 : encoding, unicodeCharacters);
         if (!reader.Take(6).Span.SequenceEqual("TpWord"u8)) throw new InvalidDataException("Missing TpWord signature.");
         var versionBytes = reader.Take(3).Span;
         if (versionBytes.ContainsAnyExceptInRange((byte)'0', (byte)'9')) throw new InvalidDataException("Invalid TpWord version.");
-        var word = new TpWord { Version = (versionBytes[0] - '0') * 100 + (versionBytes[1] - '0') * 10 + versionBytes[2] - '0' };
+        var word = new TpWord { UnicodeCharacters = unicodeCharacters, Version = (versionBytes[0] - '0') * 100 + (versionBytes[1] - '0') * 10 + versionBytes[2] - '0' };
         if (word.Version > 105) throw new InvalidDataException($"Unsupported TpWord version {word.Version}.");
         var version = word.Version;
         var count = reader.Count(27);
@@ -191,14 +193,18 @@ public sealed class TpWord
             word.Glyphs.Add(glyph);
         }
         reader.RequireEnd();
+        if (unicodeCharacters) ValidateUnicodeCharacters(word.Glyphs);
         return word;
     }
 
-    public byte[] Write()
+    public byte[] Write() => Write(UnicodeCharacters);
+
+    public byte[] Write(bool unicodeCharacters)
     {
         if (Version is < 0 or > 105) throw new InvalidDataException($"Unsupported TpWord version {Version}.");
+        if (unicodeCharacters) ValidateUnicodeCharacters(Glyphs);
         using var stream = new MemoryStream();
-        using var writer = new BinaryWriter(stream);
+        using var writer = new LsbBinaryWriter(stream, unicodeCharacters);
         writer.Write("TpWord"u8);
         writer.Write(Encoding.ASCII.GetBytes(Version.ToString("D3", CultureInfo.InvariantCulture)));
         writer.Write((uint)Decorators.Count);
@@ -243,7 +249,8 @@ public sealed class TpWord
         {
             case GlyphType.Character:
                 var code = r.UInt16();
-                glyph = new CharacterGlyph(LsbString.FromBytes(code < 256 ? [(byte)code] : [(byte)(code >> 8), (byte)code], r.Encoding))
+                glyph = new CharacterGlyph(r.UnicodeCharacters ? LsbString.FromText(((char)code).ToString(), r.Encoding)
+                    : LsbString.FromBytes(code < 256 ? [(byte)code] : [(byte)(code >> 8), (byte)code], r.Encoding))
                 { Decorator = r.Int32() };
                 break;
             case GlyphType.Div:
@@ -295,9 +302,13 @@ public sealed class TpWord
         switch (glyph)
         {
             case CharacterGlyph c:
-                var bytes = c.Character.GetBytes();
-                if (bytes.Length is < 1 or > 2) throw new InvalidDataException("A legacy TWdChar must encode to one or two bytes.");
-                w.Write(bytes.Length == 1 ? (ushort)bytes[0] : (ushort)((bytes[0] << 8) | bytes[1]));
+                if (w is LsbBinaryWriter { Unicode: true }) w.Write((ushort)c.Character.Text[0]);
+                else
+                {
+                    var bytes = c.Character.GetBytes();
+                    if (bytes.Length is < 1 or > 2) throw new InvalidDataException("A legacy TWdChar must encode to one or two bytes.");
+                    w.Write(bytes.Length == 1 ? (ushort)bytes[0] : (ushort)((bytes[0] << 8) | bytes[1]));
+                }
                 w.Write(c.Decorator);
                 break;
             case DivGlyph d:
@@ -329,5 +340,23 @@ public sealed class TpWord
     private static void WriteString(BinaryWriter writer, LsbString? value)
     {
         if (value is null) writer.Write(0U); else value.Write(writer);
+    }
+
+    private static void ValidateUnicodeCharacters(IReadOnlyList<Glyph> glyphs)
+    {
+        var pendingHigh = false;
+        foreach (var glyph in glyphs)
+        {
+            if (glyph is not CharacterGlyph character)
+            {
+                if (pendingHigh) throw new InvalidDataException("A UTF-16 surrogate pair must occupy consecutive TWdChar glyphs.");
+                continue;
+            }
+            if (character.Character.Text.Length != 1) throw new InvalidDataException("A Unicode TWdChar must contain exactly one UTF-16 code unit.");
+            var unit = character.Character.Text[0];
+            if (pendingHigh != char.IsLowSurrogate(unit)) throw new InvalidDataException("Unpaired UTF-16 surrogate in TWdChar sequence.");
+            pendingHigh = char.IsHighSurrogate(unit);
+        }
+        if (pendingHigh) throw new InvalidDataException("Unpaired UTF-16 high surrogate at end of TpWord.");
     }
 }

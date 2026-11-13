@@ -3,11 +3,12 @@ using System.Text;
 
 namespace LiveMaker.Core.Formats.Lsb;
 
-internal sealed class LsbBinaryReader(ReadOnlyMemory<byte> data, Encoding encoding)
+internal sealed class LsbBinaryReader(ReadOnlyMemory<byte> data, Encoding encoding, bool unicodeCharacters = false)
 {
     public int Position { get; private set; }
     public int Remaining => data.Length - Position;
     public Encoding Encoding { get; } = encoding;
+    public bool UnicodeCharacters { get; } = unicodeCharacters;
 
     public ReadOnlyMemory<byte> Take(int length)
     {

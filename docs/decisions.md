@@ -256,4 +256,11 @@ uv run --with pylivemaker tool/prepare_test_resources.py
 - 保留包内 Raylib/GLFW、FontStashSharp、MeltySynth 等第三方声明；系统 TTC 不随包复制，SoundFont 依 Q11 处理。
 - 依据：`tool/spike/RESULTS.md` §9；[分发研究](research/phase0-spikes.md#distribution)、
   `tmp/spike_results/native-imports.json`、NuGet 包资源清单及
-  [.NET 单文件文档](https://learn.microsoft.com/en-us/dotnet/core/deploying/single-file/overview)。
+   [.NET 单文件文档](https://learn.microsoft.com/en-us/dotnet/core/deploying/single-file/overview)。
+
+## D-P3-01 / Q12：Unicode LSB v1（2026-11-14，已采用）
+
+- 采用文件级 `LMU8` 魔数，后接原版 LSB 头；长度字符串严格 UTF-8，TWdChar 为小端 UTF-16 码元。
+- 代理对占连续两个 glyph；读取保留文件模式，默认写回沿用模式；显式转扩展不修改原模型。
+- 共用既有指令/TpWord 布局，只在读写上下文中选择编码，原版逐字节往返行为保持。
+- 定义与限制见 [`formats/lsb-extended.md`](formats/lsb-extended.md)；验收覆盖全部 15 个指令版本与 7 个 glyph 版本的独立夹具。

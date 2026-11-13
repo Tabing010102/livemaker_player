@@ -44,6 +44,7 @@ public sealed class LsbCommand
 
 public sealed class LsbScript
 {
+    public LsbFileFormat Format { get; set; }
     public uint Version { get; set; } = 117;
     public byte Flags { get; set; }
     public uint ParameterStreamSize { get; set; }
@@ -61,8 +62,10 @@ public sealed class LsbScript
 
     public static LsbScript Read(ReadOnlyMemory<byte> data, Encoding encoding)
     {
-        var reader = new LsbBinaryReader(data, encoding);
-        var script = new LsbScript { Version = reader.UInt32(), Flags = reader.Byte() };
+        var unicode = data.Span.StartsWith(LsbExtendedFormat.Magic);
+        var reader = new LsbBinaryReader(data, unicode ? LsbExtendedFormat.Utf8 : encoding, unicode);
+        if (unicode) reader.Take(4);
+        var script = new LsbScript { Format = unicode ? LsbFileFormat.Utf8 : LsbFileFormat.Legacy, Version = reader.UInt32(), Flags = reader.Byte() };
         ValidateVersion(script.Version);
         var commandTypes = reader.Count();
         script.ParameterStreamSize = reader.UInt32();
@@ -99,11 +102,15 @@ public sealed class LsbScript
         return script;
     }
 
-    public byte[] Write()
+    public byte[] Write() => Write(Format);
+
+    public byte[] Write(LsbFileFormat format)
     {
+        if (!Enum.IsDefined(format)) throw new ArgumentOutOfRangeException(nameof(format));
         ValidateVersion(Version);
         using var stream = new MemoryStream();
-        using var writer = new BinaryWriter(stream);
+        using var writer = new LsbBinaryWriter(stream, format == LsbFileFormat.Utf8);
+        if (writer.Unicode) writer.Write(LsbExtendedFormat.Magic);
         writer.Write(Version); writer.Write(Flags); writer.Write((uint)CommandParameterMasks.Count); writer.Write(ParameterStreamSize);
         foreach (var mask in CommandParameterMasks)
         {
@@ -144,7 +151,7 @@ public sealed class LsbScript
             case FieldKind.UInt32: return r.UInt32();
             case FieldKind.Label: return new LabelReference(r.String(), r.UInt32());
             case FieldKind.Expression: return LiveParser.Read(r);
-            case FieldKind.Text: return TpWord.Read(r.Take(r.Count()), r.Encoding);
+            case FieldKind.Text: return TpWord.Read(r.Take(r.Count()), r.Encoding, r.UnicodeCharacters);
             case FieldKind.Expressions:
             case FieldKind.Pair:
                 var count = field.Kind == FieldKind.Pair ? 2 : r.Count(4);
@@ -166,7 +173,7 @@ public sealed class LsbScript
                 var label = (LabelReference)value; label.Page.Write(w); w.Write(label.Label); break;
             case FieldKind.Expression: ((LiveParser)value).Write(w); break;
             case FieldKind.Text:
-                var bytes = ((TpWord)value).Write(); w.Write((uint)bytes.Length); w.Write(bytes); break;
+                var bytes = ((TpWord)value).Write(w is LsbBinaryWriter { Unicode: true }); w.Write((uint)bytes.Length); w.Write(bytes); break;
             case FieldKind.Expressions:
             case FieldKind.Pair:
                 var list = (List<LiveParser>)value;
