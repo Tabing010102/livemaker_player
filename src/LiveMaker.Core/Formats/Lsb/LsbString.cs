@@ -23,7 +23,7 @@ public sealed class LsbString
     public ReadOnlyMemory<byte> OriginalBytes => originalBytes ?? ReadOnlyMemory<byte>.Empty;
 
     public static LsbString FromBytes(ReadOnlySpan<byte> bytes, Encoding encoding) =>
-        new(encoding.GetString(bytes), encoding, bytes.ToArray());
+        new(Decode(bytes, encoding), encoding, bytes.ToArray());
 
     public static LsbString FromText(string text, Encoding encoding) => new(text, encoding, null);
 
@@ -35,6 +35,36 @@ public sealed class LsbString
         var bytes = IsUnmodified ? originalBytes! : Encoding.GetBytes(Text);
         writer.Write((uint)bytes.Length);
         writer.Write(bytes);
+    }
+
+    private static string Decode(ReadOnlySpan<byte> bytes, Encoding encoding)
+    {
+        try { return encoding.GetString(bytes); }
+        catch (DecoderFallbackException) when (encoding.CodePage == 932)
+        {
+            // .NET stores some valid CP932 duplicate mappings (e.g. 8790 -> U+2252)
+            // in its decoder best-fit table. ExceptionFallback excludes that table.
+            // Consult it only for individual rejected characters, never accepting
+            // its replacement character for undefined or truncated byte sequences.
+            var legacy = Encoding.GetEncoding(encoding.CodePage);
+            var replacement = legacy.GetString([0x81]);
+            var result = new StringBuilder(bytes.Length);
+            for (var offset = 0; offset < bytes.Length;)
+            {
+                var lead = bytes[offset];
+                var width = lead is >= 0x81 and <= 0x9f or >= 0xe0 and <= 0xfc ? 2 : 1;
+                var character = bytes.Slice(offset, Math.Min(width, bytes.Length - offset));
+                try { result.Append(encoding.GetString(character)); }
+                catch (DecoderFallbackException)
+                {
+                    var mapped = legacy.GetString(character);
+                    if (mapped.Length != 1 || mapped[0] is '?' or '\ufffd' || mapped.Equals(replacement, StringComparison.Ordinal)) throw;
+                    result.Append(mapped);
+                }
+                offset += character.Length;
+            }
+            return result.ToString();
+        }
     }
 
     public override string ToString() => Text;

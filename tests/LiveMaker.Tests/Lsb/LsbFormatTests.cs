@@ -2,18 +2,13 @@ using System.Text;
 using LiveMaker.Core.Formats.Lpb;
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Tests.TestSupport;
+using LiveMaker.Core.Text;
 
 namespace LiveMaker.Tests.Lsb;
 
 public sealed class LsbFormatTests
 {
-    internal static Encoding Encoding { get; } = CreateEncoding();
-
-    private static Encoding CreateEncoding()
-    {
-        System.Text.Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        return System.Text.Encoding.GetEncoding(932);
-    }
+    internal static Encoding Encoding { get; } = new LmEncoding().GameEncoding;
 
     [Fact]
     public void AllSyntheticScriptsParseAndRoundTrip()
@@ -82,6 +77,20 @@ public sealed class LsbFormatTests
         text.Text = "≒";
         Assert.True(text.IsUnmodified);
         Assert.Equal(new byte[] { 0x87, 0x90 }, text.GetBytes());
+    }
+
+    [Fact]
+    public void DuplicateMappingCompatibilityStillRejectsUndefinedAndTruncatedCp932()
+    {
+        Assert.Throws<DecoderFallbackException>(() => LsbString.FromBytes([0x81], Encoding));
+        Assert.Throws<DecoderFallbackException>(() => LsbString.FromBytes([0x81, 0x30], Encoding));
+        Assert.Throws<DecoderFallbackException>(() => LsbString.FromBytes([0x81, 0xad], Encoding));
+        Assert.Throws<DecoderFallbackException>(() => LsbString.FromBytes([0x87, 0x90, 0x81], Encoding));
+        var mixed = LsbString.FromBytes([0x3f, 0x87, 0x90, 0x83, 0x5c], Encoding);
+        Assert.Equal("?≒ソ", mixed.Text);
+        Assert.Equal(new byte[] { 0x3f, 0x87, 0x90, 0x83, 0x5c }, mixed.GetBytes());
+        mixed.Text = "汉";
+        Assert.Throws<EncoderFallbackException>(() => mixed.GetBytes());
     }
 
     [Theory]
