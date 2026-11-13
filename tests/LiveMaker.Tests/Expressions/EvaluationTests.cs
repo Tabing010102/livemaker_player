@@ -87,4 +87,14 @@ public sealed class EvaluationTests
         Assert.Equal(["func:Alert"], unknown);
         Assert.Throws<ExpressionEvaluationException>(() => runtime.Evaluator.Evaluate("unknown + 1"));
     }
+    [Fact]
+    public void ChrByteAssemblyProducesCp932TextBeforeCalcLexing()
+    {
+        var runtime = new ExpressionRuntime(); runtime.Variables.Declare("s", OperandType.String, VariableScope.Global, () => "");
+        runtime.Evaluator.Evaluate("s = Chr(149)"); runtime.Evaluator.Evaluate("s = s ++ Chr(92)");
+        Assert.Equal("表", runtime.Evaluator.Evaluate("s").AsString());
+        runtime.Evaluator.Evaluate("s = Chr(131) ++ Chr(92)"); Assert.Equal("ソ", runtime.Evaluator.Evaluate("s").AsString());
+        Assert.False(LmValue.From("1.5").AsBool()); Assert.False(LmValue.From("true").AsBool());
+        Assert.True(LmValue.From("TRUE").AsBool()); Assert.Equal(-3, LmValue.From(-3.99).AsInt());
+    }
 }

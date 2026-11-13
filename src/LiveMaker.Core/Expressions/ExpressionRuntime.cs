@@ -11,13 +11,15 @@ public sealed class ExpressionRuntime : IExpressionContext
 {
     public ExpressionRuntime(LmEncoding? encoding = null)
     {
-        Encoding = encoding ?? new(); Bytes = new(Encoding.GameEncoding);
+        Encoding = encoding ?? new(); Bytes = new(Encoding.GameEncoding); Characters = new(Encoding.GameEncoding);
         Evaluator = new(this); Functions = new(this);
     }
     public VariableStore Variables { get; } = new();
     public MemoryDatabase Database { get; } = new();
     public LmEncoding Encoding { get; }
     public LegacyByteView Bytes { get; }
+    internal LegacyChrCodec Characters { get; }
+    public string Concat(string left, string right) => Characters.Concat(left, right);
     public GameFileSystem? Files { get; set; }
     public ExpressionEvaluator Evaluator { get; }
     public FunctionLibrary Functions { get; }
@@ -45,7 +47,7 @@ public static class ExpressionConstants
     private static readonly Dictionary<string, LmValue> Values = new(StringComparer.OrdinalIgnoreCase)
     {
         ["TRUE"] = true, ["FALSE"] = false, ["PT_INT"] = 1, ["PT_FLOAT"] = 2, ["PT_BOOL"] = 3, ["PT_STR"] = 4,
-        ["BACKSURFACE"] = "\x01", ["FRONTSURFACE"] = "", ["ALL"] = "ALL",
+        ["BACKSURFACE"] = "\x02", ["FRONTSURFACE"] = "", ["ALL"] = "ALL",
         ["VkmBACK"] = 8, ["VkmTAB"] = 9, ["VkmRETURN"] = 13, ["VkmSHIFT"] = 16, ["VkmCONTROL"] = 17,
         ["VkmALT"] = 18, ["VkmPAUSE"] = 19, ["VkmCAPITAL"] = 20, ["VkmESCAPE"] = 27, ["VkmSPACE"] = 32,
         ["VkmPAGEUP"] = 33, ["VkmPAGEDOWN"] = 34, ["VkmEND"] = 35, ["VkmHOME"] = 36,
@@ -54,7 +56,10 @@ public static class ExpressionConstants
     public static bool TryGet(string name, out LmValue value)
     {
         if (Values.TryGetValue(name, out value)) return true;
-        if (Enum.TryParse<PropertyType>(name, true, out var property) && name.StartsWith("PR_", StringComparison.OrdinalIgnoreCase)) { value = (int)property; return true; }
+        var nativeKinds = new[] { "LT_NONE", "LT_AUDIO", "LT_BOX", "LT_BUTTON", "LT_CINEMA", "LT_EDIT", "LT_FIRE", "LT_HTTP", "LT_IMAGES", "LT_LABEL", "LT_MAP", "LT_MEMO", "LT_MENU", "LT_MES", "LT_PARTICLE", "LT_TIMER", "LT_VIDEO", "LT_SOUND", "LT_MAPIMG", "LT_WAVE", "LT_TILE", "LT_SLIDER", "LT_SCROLLBAR", "LT_GAUGE", "LT_CGLABEL", "LT_PREVMENU", "LT_PROPMOTION", "LT_CABINET" };
+        var kind = Array.FindIndex(nativeKinds, k => string.Equals(k, name, StringComparison.OrdinalIgnoreCase));
+        if (kind >= 0) { value = kind; return true; }
+        if (Enum.TryParse<PropertyType>(name, true, out var property) && name.StartsWith("PR_", StringComparison.OrdinalIgnoreCase)) { value = (int)property - 1; return true; }
         if (name.StartsWith("Vkm", StringComparison.OrdinalIgnoreCase))
         {
             var key = name[3..].ToUpperInvariant();

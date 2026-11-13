@@ -6,6 +6,7 @@ public interface IExpressionContext
 {
     ValueReference? Resolve(string name);
     LmValue Invoke(CalcFunction function, IReadOnlyList<FunctionArgument> arguments);
+    string Concat(string left, string right) => left + right;
 }
 
 public sealed class ExpressionEvaluator(IExpressionContext context)
@@ -50,7 +51,7 @@ public sealed class ExpressionEvaluator(IExpressionContext context)
             var destination = Resolve(name);
             value = operation.Operator == OperatorType.Function
                 ? context.Invoke(operation.Function ?? (CalcFunction)255, arguments)
-                : Calculate(operation.Operator, arguments.Select(a => a.Value).ToArray(), destination?.Value.Type);
+                : Calculate(operation.Operator, arguments.Select(a => a.Value).ToArray(), destination?.Value.Type, context.Concat);
             if (destination is not null) destination.Set(value);
             else if (name.Length == 0 || name.StartsWith("____", StringComparison.Ordinal))
             {
@@ -62,13 +63,13 @@ public sealed class ExpressionEvaluator(IExpressionContext context)
         }
         return value;
     }
-    public static LmValue Calculate(OperatorType op, IReadOnlyList<LmValue> arguments, OperandType? destination = null)
+    public static LmValue Calculate(OperatorType op, IReadOnlyList<LmValue> arguments, OperandType? destination = null, Func<string, string, string>? concatenate = null)
     {
         var a = arguments.Count > 0 ? arguments[0] : LmValue.Zero;
         var b = arguments.Count > 1 ? arguments[1] : LmValue.Zero;
         if (op is OperatorType.None or OperatorType.Assign) return a;
         if (op == OperatorType.Concat || op == OperatorType.Plus && (destination ?? a.Type) == OperandType.String)
-            return a.AsString() + b.AsString();
+            return concatenate?.Invoke(a.AsString(), b.AsString()) ?? a.AsString() + b.AsString();
         if (op is OperatorType.Equal or OperatorType.NotEqual or OperatorType.Greater or OperatorType.Less or OperatorType.GreaterOrEqual or OperatorType.LessOrEqual)
         {
             var comparison = a.Type switch

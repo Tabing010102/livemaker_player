@@ -21,7 +21,7 @@ public readonly record struct LmValue
         ? double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ? value : ParseInt(text ?? "", 0)
         : number;
     public bool AsBool() => Type == OperandType.String
-        ? string.Equals(text, "TRUE", StringComparison.OrdinalIgnoreCase) || AsFloat() != 0
+        ? string.Equals(text, "TRUE", StringComparison.Ordinal) || ParseInt(text ?? "", 0) != 0
         : number != 0;
     public string AsString() => Type switch
     {

@@ -16,6 +16,7 @@ public sealed class LmVariable(OperandType type)
         if ((uint)index >= values.Length) throw new ExpressionEvaluationException($"Array index {index} outside {values.Length} elements.");
         values[index] = value.ConvertTo(Type);
     }
+    public void SetScalar(LmValue value) { if (values.Length == 0) Resize(1); Set(value); }
     public int Offset(IReadOnlyList<int> indices)
     {
         if (indices.Count == 1) return indices[0];
@@ -55,7 +56,8 @@ public sealed class ValueReference(Func<LmValue> get, Action<LmValue>? set = nul
     public void Set(LmValue value) { if (set is null) throw new ExpressionEvaluationException("Value is read-only."); set(value); }
     public ValueReference Element(IReadOnlyList<int> indices) => element is not null ? element(indices)
         : Variable is { } array ? For(array, array.Offset(indices)) : throw new ExpressionEvaluationException("Value is not an array.");
-    public static ValueReference For(LmVariable variable, int index = 0) => new(() => variable.Get(index), v => variable.Set(v, index), variable);
+    public static ValueReference For(LmVariable variable, int? index = null) => new(() => variable.Get(index ?? 0),
+        v => { if (index is { } elementIndex) variable.Set(v, elementIndex); else variable.SetScalar(v); }, variable);
 }
 
 public readonly record struct FunctionArgument(LmValue Scalar, ValueReference? Reference = null)

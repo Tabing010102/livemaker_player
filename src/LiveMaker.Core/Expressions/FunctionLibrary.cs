@@ -63,7 +63,7 @@ public sealed class FunctionLibrary(ExpressionRuntime runtime)
             case CalcFunction.StringOfChar:
                 var character = LegacyByteView.JCopy(S(0), 1, 1);
                 return string.Concat(Enumerable.Repeat(character, Math.Clamp(I(1), 0, 1_000_000)));
-            case CalcFunction.Chr: return runtime.Encoding.GameEncoding.GetString([(byte)I(0)]);
+            case CalcFunction.Chr: return runtime.Characters.Character(I(0));
             case CalcFunction.Ord: return S(0).Length == 0 ? 0 : runtime.Encoding.GameEncoding.GetBytes(LegacyByteView.JCopy(S(0), 1, 1))[0];
             case CalcFunction.AddDelimiter: return S(1).Length == 0 ? "" : S(1) + S(0);
             case CalcFunction.IsDelimiter:
