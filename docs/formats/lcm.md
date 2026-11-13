@@ -1,6 +1,6 @@
 # LiveCinema（LCM）结构与模型
 
-日期：2026-11-14，P1-C。接口：`LcmReader.Read(ReadOnlyMemory<byte>, Encoding?)`。
+日期：2026-11-14，P1-C / P4-CM。接口：`LcmReader.Read(ReadOnlyMemory<byte>, Encoding?)`。运行时求值见 [`design/cinema.md`](../design/cinema.md)。
 
 ## 结论、来源及验证范围
 
@@ -33,7 +33,7 @@ LCM 是带前驱链接的类型化轨道/关键段集合，而非固定长度的
 | 后续 | i32 | Parameter，v106 起 |
 | 后续 | i32 | 轨道段数 |
 
-v106 以上头总长 42 字节。AnchorEnabled、Anchor、Parameter 的实际运行时作用尚未完全定名，模型保存原值。IDA `14DAC8 TFilmManager_LoadCinemaOrMotion` 读取两种魔数，并共用同一个类型工厂和虚方法。
+v106 以上头总长 42 字节。AnchorEnabled/Anchor 控制动作相对宿主 XY 的锚定；Parameter 是重复起始帧（`RepeatStartFrame`），<=106 乘 2。IDA `14DAC8 TFilmManager_LoadCinemaOrMotion` 读取两种魔数，并共用同一个类型工厂和虚方法。运行时证据：`1479AC`、`171858`、`1361B4`，可信等级确认。
 
 ### 每段共同头（包含类型字节，共 28 字节）
 
@@ -42,11 +42,11 @@ v106 以上头总长 42 字节。AnchorEnabled、Anchor、Parameter 的实际运
 | 0 | byte | 类型；低 7 位为种类，高位单独保留 | `14D9F0`，高 |
 | 1 | i32 | Previous，-1 表示无前驱 | `147820` + `14DAC8`，高 |
 | 5 | i32 | Duration | `1472D4` + 末帧长度计算，高 |
-| 9 | i32 | Order | 结构高；显示优先级含义中 |
+| 9 | i32 | Order | 保留原字段；不是实际显示优先级 |
 | 13 | i32 | AuthoredStart | `1472D4`，高 |
-| 17 | i32 | Period | 字段高；循环/播放作用待完整确认 |
-| 21 | i32 | Parameter | 字段高；含义未定 |
-| 25–27 | byte×3 | Flag0/Flag1/Flag2 | 字段高；含义未定 |
+| 17 | i32 | Period | 图像动画周期缓存，加载图像后由帧延时总和覆盖；`1490D4`、`147270`，确认 |
+| 21 | i32 | Parameter / Priority | PR_PRIORITY，`149318→12517C→16A8D8`、`180312`，确认 |
+| 25–27 | byte×3 | Flag0/Flag1/Flag2 | 水平翻转、垂直翻转、反选转场 Surface；`149318`、`148B6C`，确认 |
 
 类型工厂 `14D9F0`：0 图像、1 文字、2 矩形、3 转场、4 声音、5 平铺、6 粒子、7 火焰。未知类型明确失败，不猜测下一个段头。
 
@@ -58,12 +58,12 @@ v106 以上头总长 42 字节。AnchorEnabled、Anchor、Parameter 的实际运
 2. PositionCurveX/Y（byte×2）。
 3. Rotation.Start/End：**版本 <110 是 i32×2，>=110 是 double×2**。
 4. ScaleX.Start/End（double×2），ScaleCurveX（byte）。
-5. Opacity.Start/End（i32×2），OpacityCurve（byte）。
+5. Opacity.Start/End（i32×2），**RotationCurve**（byte）。旧 API 名 `OpacityCurve` 为兼容保留，它实际上控制旋转；Opacity 固定线性。
 6. v101 起：ClipOrigin.Start、ClipSize.Start、ClipOrigin.End、ClipSize.End（各 i32×2），ClipCurveX/Y（byte×2）。
 7. v105 起：ScaleY.Start/End（double×2），ScaleCurveY（byte）；更早版本沿用 X 缩放。
-8. v109 起：四个 i32 扩展值。读取到对象 `+180,+188,+184,+192`，模型以 `ExtraPosition` 的两个点完整保存；暂不宣称它们的全部求值含义。
+8. v109 起：四个 i32 扩展值。读取到对象 `+180,+188,+184,+192`，依次为 BlurSpan.Start、BlurDelay.Start、BlurSpan.End、BlurDelay.End。`ExtraPosition` 兼容保留，另提供 BlurSpan/BlurDelay 别名。不是额外 XY。
 
-IDA `148E30 TCustomImageFrameList_LoadTransform` 是字段边界的依据。位置/缩放/不透明度命名结合参考实现与手册，可信度中高；曲线枚举和额外点的完整求值尚待 Phase 4。
+IDA `148E30 TCustomImageFrameList_LoadTransform` 是字段边界的依据。P4-CM 已用 `1473C0/14749C` 的汇编确认曲线及端点，用 `148468`/`1489D2` 纠正旋转曲线命名，用 `149494..1494A8` 与 `1810F3..181111` 确认拖影属性，可信等级确认。具体公式见设计文档。
 
 包含共同头后的图像源字符串起点：v105–108 为段内 **139**，v109 为 **155**，v110–112 为 **163**。这也解释 LMT108 与 LMT111 的 24 字节差异。
 
@@ -82,7 +82,7 @@ IDA `148E30 TCustomImageFrameList_LoadTransform` 是字段边界的依据。位�
 
 `1472D4 TCustomFrameList_GetStartFromPredecessor` 确认：有前驱时，起始帧为前驱起始+前驱时长；否则使用 AuthoredStart。实现支持文件内后向/前向索引并检测循环，不擅自删除跨种类链接。
 
-解析器不把 Alpha 强制夹到 0–255：官方 LMT 有 **600**；不把 0 自动改成 255。手册普通组件的 PR_ALPHA 说明不足以解释全部动作轨值。路径解析、宿主属性覆盖、继承前驱终值、各曲线、复合/循环与播放时钟都留给 Phase 4。
+解析器保留原始 Alpha（包括 0、负数、600）。求值器在端点插值前把 0 解释为 255；负插值值 v 转为 `256-v`；大于 255 的结果走加算，强度为结果减 256。600 即加算 344，不提前夹成 byte。证据 `148A15..148A9B`、`123614`。前驱终值继承、整数/浮点不同分母、半开段区间、循环和组件覆盖均已在 `Core/Cinema` 实现，见设计文档。逐像素加算超范围的后端差异仍待对照。
 
 ## IDA 地标
 

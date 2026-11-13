@@ -317,3 +317,13 @@ uv run --with pylivemaker tool/prepare_test_resources.py
   不属于原版事件语义。常规预算耗尽提示疑似死循环，用户指定总步数耗尽正常返回。
 - main 的 P3/P2-M 已合并（b5dd57a），复用其修正后的 GAL 夹具；运行时翻译和实际呈现留给集成任务。
 - 详细 API、证据边界和未决事项见 [`design/vm.md`](design/vm.md)。
+
+## D-P4-CM-01 / Q3：设备无关 Cinema 与组件动作（2026-11-14，已采用）
+
+- Q3 的 LMT 格式和普通组件动作求值已完成，复用 LCM 模型；不依赖 VM、Player 或音频设备。
+- Core 返回类型化可视状态和区间声音事件，资源元数据由回调提供；实际资源路径/像素、字体、混音和转场合成由宿主适配。
+- `CinemaTimeline` 是确定性随机访问，重复播放按逐帧语义展开；`CinemaPlayback` 另保留原版大步跨循环时的取模/时钟重设差异，避免隐藏步长依赖。
+- `MotionSource` 明确单宿主属性替换、锚点、保持终态与不同组件的属性所有权；宿主不得再次叠乘自身 Alpha 等被忽略的属性。
+- 原格式字段保留：OpacityCurve 加 RotationCurve 正名别名，ExtraPosition 加 BlurSpan/BlurDelay，Parameter 加 Priority；不破坏原字节与格式层调用方。
+- 粒子/火焰先输出参数、范围及明确未实现状态；拖影/转场输出已求值参数。这些不阻塞 35 个真实文件的全时长求值。
+- 设计、出处、验证统计与集成提示见 [`design/cinema.md`](design/cinema.md)；图片/报告仅存 worktree 的 `tmp/cinema/`。

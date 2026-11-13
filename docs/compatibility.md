@@ -310,6 +310,7 @@
 | 问题 | 影响 | 当前状态 |
 | --- | --- | --- |
 | Q1 | TpWord / ONNOTIFY | 核心已解决，COMP-0001–0006；动态状态组合继续验证 |
+| Q3 | LMT 格式与组件动作 | 已解决，COMP-CM-01–04；[时间轴设计](design/cinema.md)，程序化效果与后端像素边界单列 |
 | Q4 | 后端输入 | [Win32 桥接方案](decisions.md#q4)已定，候选延后刷新等边界保留 |
 | Q5 | TTC face | [内存拆分方案](decisions.md#q5)已迁入 Media，五个 face/本地化名称测试通过 |
 | Q7 | Call / 作用域 | COMP-VM-01 补齐 0–3、同名复用/遮蔽、普通返回；非常规栈重排仍待验证 |
@@ -487,3 +488,35 @@
 - 出处：官方 `graphic.html` Flip、`object.html` Cabinet、`media.html` MediaPlay/MediaStop。
 - 可信等级：手册规则确认；FADE 线性进度、快进时钟补偿、无头无声等待是播放器实现。
 - 实现与测试：SceneGraph、LmVm.Commands/Objects；真实音频淡出、动画、Cabinet 持久化未实现。
+
+## P4-CM 时间轴语义补记（2026-11-14）
+
+### COMP-CM-01：前驱、曲线、端点与时间单位
+
+- 语义：前驱决定 start 和动画通道起值；段可见区间半开。有后继时插值 n=duration+1，否则 n=duration。整数线性分母 n-1、浮点线性分母 n；曲线 1/2 用正弦，整数增量最近偶数舍入。详细公式和 Duration=1 规则见设计文档。
+- 出处：`1472D4`、`1482A8/1482F4/1483FC/148478`、`147608`、`1473C0/14749C` 的汇编。`147490` 是 π/2，不能采用 Hex-Rays 的错误 80 位常量。<=106 时间乘 2，内部 60 Hz。
+- 字段正名：OpacityCurve 实为旋转曲线；公共 Parameter 是 priority；ExtraPosition 是拖影跨度/间隔。证据 `148468`、`1489D2`、`12525B`、`180312`、`149494..1494A8`、`1810F3..181111`。
+- 可信等级：确认。实现：`CinemaInterpolation`、`CinemaTimeline`、相应单元测试；35 文件全时长逐帧验证。
+
+### COMP-CM-02：Opacity 零默认与超范围加算
+
+- 语义：在插值前分别把 0 端点换成 255；插值固定线性，负结果 v 转成 256-v。Alpha>255 走加算，强度 Alpha-256，不先夹到 255。官方按钮 600 即加算 344。
+- 出处：`148A15..148A9B`、`14AD4C`、`123614`；白闪的真实数据与 CPU 像素断言。
+- 可信等级：确认数值求值及后端路由；超范围强度在不同原生绘图后端中的像素舍入/饱和仍待原版对照。
+- 实现：`CinemaBlend`；6 帧白闪 Alpha 为 `1,128,255,255,255,1`。CPU 合成器在测试项目，图片仅存 worktree `tmp/cinema/`。
+
+### COMP-CM-03：Period、重复起点和音轨根对象
+
+- 语义：Period 是图像周期缓存，加载资源后被 GAL 各帧延时之和覆盖，不重复属性包络。容器 Parameter 是重复起始帧。非循环保持最终帧；声音在 min(end,总长-1) 前活动，前驱链共享同一个声音对象。
+- 出处：`1490D4`、`1481B8`、`147270`、`1361B4`、`171858`、`14CF00`、`14D100`，手册 graphic.html PR_REPEAT/声音音量。
+- 可信等级：确认静态路径。事件区间 `(after,through]` 和与步长无关的无限重复时间轴是播放器接口约定；`CinemaPlayback.Advance` 另保留原版大步 `min(frame%D+S,D-1)` 后重设时钟的行为。
+- 未决：声音设备 >3s 偏差纠正由确定性混音器替代；粒子内部动作的循环与普通组件不同，随粒子模拟实现。
+
+### COMP-CM-04：Q3 动作是单宿主属性替换
+
+- 语义：LMT 与 LCM 同构，动作写入同一个组件；并发段按文件顺序后写胜出，段间空隙与非循环终止保留最近写入。AnchorEnabled 时加 capturedHostXY-Anchor；否则使用轨绝对本地坐标；父级平移只合成一次，宿主 priority 保留。
+- 属性覆盖：Image/Button/Box/Text/Tile 分别按手册忽略自身缩放、翻转、Alpha、中心、裁剪、宽高/颜色/字体等适用属性；不能再把宿主 Alpha 叠乘到动作输出。
+- 出处：官方 `graphic.html`、`interface.html`、`text.html` PR_SOURCE；`1479AC`、`149318`、`14AD4C`、`14BF3C`、`171858`。
+- 可信等级：确认。Q3 格式和普通组件动作已解决；`MotionSource.GetOwnedProperties` 给出精确宿主类别掩码。粒子/火焰、转场、拖影光栅化是明确的后续呈现项。
+- 亮度差异：手册描述 -255 黑/255 白，本目标 TLiveImage 构造 `124F44` 默认 255，setter `125150` 夹到 0–255，`12500C` 只在 <255 时处理。时间轴不含亮度通道，输出 NativeBrightness=255 表示源默认；不可把这个数直接传给加性亮度着色器。
+- 实现与边界：`Core/Cinema/`；宿主显式移动时更新 capturedHostXY；不要把上一帧动作造成的位置写回再次累计为基准。详见 [时间轴设计](design/cinema.md)。

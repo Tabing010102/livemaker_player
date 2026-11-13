@@ -18,7 +18,13 @@ public sealed record CinemaTransform(
     CinemaRange<CinemaPoint> ClipOrigin, CinemaRange<CinemaPoint> ClipSize,
     byte ClipCurveX, byte ClipCurveY,
     CinemaRange<double> ScaleY, byte ScaleCurveY,
-    CinemaRange<CinemaPoint> ExtraPosition);
+    CinemaRange<CinemaPoint> ExtraPosition)
+{
+    // The original parser named this byte OpacityCurve. Native VMT +0x2C uses it for rotation.
+    public byte RotationCurve => OpacityCurve;
+    public CinemaRange<int> BlurSpan => new(ExtraPosition.Start.X, ExtraPosition.End.X);
+    public CinemaRange<int> BlurDelay => new(ExtraPosition.Start.Y, ExtraPosition.End.Y);
+}
 
 public abstract record CinemaContent;
 public sealed record CinemaImage(string Source, CinemaTransform Transform, IReadOnlyList<CinemaField> TileFields) : CinemaContent;
@@ -44,6 +50,10 @@ public sealed class CinemaTrack
     public byte Flag0 { get; internal set; }
     public byte Flag1 { get; internal set; }
     public byte Flag2 { get; internal set; }
+    public bool FlipX => Flag0 != 0;
+    public bool FlipY => Flag1 != 0;
+    public bool OppositeSurface => Flag2 != 0;
+    public int Priority => Parameter;
     public int Offset { get; internal set; }
     public int ByteLength { get; internal set; }
     public CinemaContent Content { get; internal set; } = null!;
@@ -64,6 +74,7 @@ public sealed class CinemaDocument
 
     /// <summary>Native versions through 106 use 30 Hz units, later versions use 60 Hz units.</summary>
     public int TimeUnitMultiplier => Version <= 106 ? 2 : 1;
+    public long RepeatStartFrame => (long)Parameter * TimeUnitMultiplier;
 
     public long GetStartFrame(int index)
     {
@@ -76,6 +87,7 @@ public sealed class CinemaDocument
             var track = Tracks[index];
             if (track.Previous == -1) return checked((result + track.AuthoredStart) * TimeUnitMultiplier);
             index = track.Previous;
+            if ((uint)index >= Tracks.Count) throw new InvalidDataException("Invalid cinema predecessor.");
             result = checked(result + Tracks[index].Duration);
         }
     }
