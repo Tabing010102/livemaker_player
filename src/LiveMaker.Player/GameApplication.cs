@@ -20,6 +20,7 @@ namespace LiveMaker.Player;
 public sealed record GameOptions(string Game)
 {
     public string? Language { get; init; }
+    public string? SaveDirectory { get; init; }
     public string Encoding { get; init; } = "cp932";
     public string? SoundFont { get; init; } = Environment.GetEnvironmentVariable("LM_SOUNDFONT");
     public string? Font { get; init; }
@@ -59,7 +60,7 @@ public static class GameApplication
         {
             Console.WriteLine("""
                 LiveMaker Player <Game.exe|directory> [--lang LANG] [--encoding cp932|gbk] [--font NAME]
-                  [--soundfont file.sf2] [--no-audio] [--width N] [--height N]
+                  [--soundfont file.sf2] [--no-audio] [--width N] [--height N] [--save-dir DIR]
                   [--hidden] [--virtual-time] [--frames N] [--exit-ms N] [--auto-click] [--click-ms N]
                   [--capture-dir DIR] [--screenshot-ms N] [--exit-after-pages N]
                 Captures: title.png at first menu, page-NNN.png at completed visible pages, time-N.png.
@@ -78,6 +79,7 @@ public static class GameApplication
                 options = args[i] switch
                 {
                     "--lang" => options with { Language = Value() }, "--encoding" => options with { Encoding = Value() },
+                    "--save-dir" => options with { SaveDirectory = Value() },
                     "--font" => options with { Font = Value() }, "--soundfont" => options with { SoundFont = Value() },
                     "--hidden" => options with { Hidden = true }, "--no-audio" => options with { NoAudio = true },
                     "--virtual-time" => options with { VirtualTime = true }, "--auto-click" => options with { AutoClick = true },
@@ -99,15 +101,17 @@ public static class GameApplication
     {
         if (options.FrameMs <= 0 || options.ClickMs <= 0 || options.Frames <= 0 || options.ExitMs < 0 || options.ExitAfterPages < 0) throw new ArgumentOutOfRangeException(nameof(options));
         var encoding = new LmEncoding(options.Encoding);
-        using var files = GameFileSystem.Open(options.Game, options.Language, encoding: encoding.GameEncoding);
+        var saveDirectory = options.SaveDirectory ?? VmSaveStore.DefaultDirectory(options.Game);
+        using var files = GameFileSystem.Open(options.Game, options.Language, saveDirectory, encoding: encoding.GameEncoding);
         var project = VmProjectLoader.Load(files, encoding);
         var scripts = new VfsScriptSource(files, encoding);
         TranslationPackage? language = null;
+        LocalizationReport? translationReport = null;
         var warnings = new List<string>();
         if (options.Language is not null)
         {
             language = TranslationPackage.Load(GamePath.GetContainedPath(files.GameDirectory, "translations/" + options.Language));
-            scripts.Transform = (path, script) => { var report = language.Apply(script, path); warnings.AddRange(report.Diagnostics.Select(w => w.ToString())); return script; };
+            translationReport = RuntimeTranslation.Install(language, files, scripts, encoding);
             warnings.AddRange(language.LoadReport.Diagnostics.Select(w => w.ToString()));
         }
         int width = project?.Width ?? 800, height = project?.Height ?? 600;
@@ -119,7 +123,8 @@ public static class GameApplication
         var audio = new MixerAudioHost(new AudioMixer(), options.SoundFont, options.VirtualTime || options.NoAudio);
         using var output = audio.VirtualClock ? null : new RaylibAudioOutput(audio.Mixer);
         var capture = new RendererScreenCapture { Renderer = renderer };
-        var vm = new LmVm(scripts, encoding: encoding, textMeasurer: text, audio: audio, screenCapture: capture) { Files = files };
+        using var vm = new LmVm(scripts, encoding: encoding, textMeasurer: text, audio: audio, screenCapture: capture) { Files = files };
+        vm.AttachSaves(new(encoding, saveDirectory, files.GameDirectory));
         if (project is not null) vm.LoadProject(project);
         vm.Start(project?.InitialScript.Text ?? "ゲームメイン.lsb");
         var presenter = new ScenePresenter(vm, media, text, fonts); capture.Presenter = presenter;
@@ -191,6 +196,7 @@ public static class GameApplication
                 captures.Add(new(kind, path, now, value, capturedScene.Items.OfType<TextItem>().Sum(t => t.Layout.RevealCount), textPixels));
             }
         }
+        if (translationReport is not null) warnings.AddRange(translationReport.Diagnostics.Select(w => w.ToString()));
         return new(vm.State, vm.Now, vm.InstructionCount, width, height, captures, selections, vm.Diagnostics.Errors.Select(e => e.Detail).ToArray(),
             warnings.Concat(vm.Diagnostics.Unimplemented.Select(i => i.Kind + ":" + i.Name)).ToArray());
     }

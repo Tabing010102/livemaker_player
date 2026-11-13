@@ -9,6 +9,7 @@ public sealed class LmVariable(OperandType type)
     public OperandType Type { get; } = type;
     public IReadOnlyList<LmValue> Values => values;
     public IReadOnlyList<int> Dimensions => dimensions;
+    public bool IsArray { get; private set; }
     public int Count => values.Length;
     public LmValue Get(int index = 0) => (uint)index < values.Length ? values[index] : LmValue.Default(Type);
     public void Set(LmValue value, int index = 0)
@@ -37,12 +38,13 @@ public sealed class LmVariable(OperandType type)
         Array.Copy(values, resized, Math.Min(values.Length, resized.Length));
         values = resized;
         dimensions = sizes.ToArray();
+        IsArray = true;
     }
     public void Replace(IEnumerable<LmValue> source)
     {
         var copy = source.Select(v => v.ConvertTo(Type)).ToArray();
         if (copy.Length > 1_000_000) throw new ExpressionEvaluationException("Array exceeds execution limit.");
-        values = copy; dimensions = [values.Length];
+        values = copy; dimensions = [values.Length]; IsArray = true;
     }
 }
 

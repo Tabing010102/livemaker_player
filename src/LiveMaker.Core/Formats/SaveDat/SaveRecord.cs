@@ -38,6 +38,8 @@ public enum SaveCommandKind { None, Wait, Flip, MovieStop, TextIns }
 
 public sealed record SaveReadOptions
 {
+    /// <summary>Leave slots as opaque entries until requested; useful when only status/resources are needed.</summary>
+    public bool ParseGames { get; init; } = true;
     public System.Text.Encoding Encoding { get; init; } = Text.LmEncoding.Cp932;
     /// <summary>
     /// Native command snapshots have no opcode tag. Resolve the compiled command at a zero-based PC
