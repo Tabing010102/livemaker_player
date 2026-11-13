@@ -584,3 +584,66 @@
 - 可信等级：确认静态完整链。
 - 集成建议：在 TSV 导入边界实现逻辑字符反转义，与 Q13 的表达式 lexer 共用规则但区分调用场合；
   不对全部字符串、已编译 LSB 操作数或每次 DB 取值统一反转义。
+
+## P2-INT 集成语义补记（2026-11-14）
+
+### COMP-INT-01：样例声音属性最终为毫秒，100 ns 是部分后端内部表示
+
+- 结论：本次目标运行时的 Sound `PR_COUNT`、`PR_INDEX` 和 OGG/WAV 的 `PR_REPEATPOS`
+  对脚本均为**毫秒**。`PR_DELAY`、MovieStop 时间也为毫秒；PR_VOLUME=0…1000、
+  PR_BALANCE=-10000…10000。手册的 COUNT=100 ns 记录保留为版本/文档冲突，不能应用于此目标。
+- EXE（ImageBase=0x10000）：`134F2C` COUNT 转媒体 VMT+40；`135204/135218` INDEX
+  转 VMT+32/+36，无额外换算。软件 OGG/WAV `19CF04` 是字节位置/字节率×1000，
+  `19CF80` seek 是毫秒×字节率/1000；COUNT `19CEC4→19CC00` 转 liveOggStrGetLen。
+- MIDI：`19E25C` 从 TMidiPlayer+0x22C 取长度；`D5DA4` 把 tick 差乘
+  `tempo_microseconds / division / 1000`，累计写事件+8 和该长度字段。
+  `19E398→D8C98` 取播放位置+0x24C，`D8CF4` 设置该值；seek `19E3C4→D8290`
+  使用相同事件毫秒时间线，并用 timeGetTime 重设起算点。
+- live.dll（本地副本 `wt/p2-int/tmp/ida-audio/live.dll`，ImageBase=0x10000000）：
+  `10002940→100044C0` length 和 `10002950→10004570` position 均为毫秒。
+  短音频分支明确 `bytes/(bytesPerSecond*0.001)`；长音频分支使用 +456 的“流位置单位/毫秒”，
+  `10003350` 由三秒缓冲大小除 3000 建立比例。`10004680` seek 用逆换算。
+- `100029B0/100029C0` RepeatPos 原样读写 +44，`10003CF0` 的循环路径将它乘同一 +456
+  比例再 seek，故其单位也是毫秒。`10002BF0→100054B0` 软件流长度来自 `100051A0`，
+  同样按三秒缓冲的比例计算毫秒。
+- WMP：`10002610 liveWmpGetLen` 明确将内部 64 位长度除 **10000**；
+  `10002630→1000A330` 位置也将内部时间除 10000，再加缓冲字节数×1000/字节率。
+  这解释了 100 ns 内部单位与脚本毫秒的区别；未据此断言所有历史 LiveMaker 版本相同。
+- 可信等级：目标程序的单位与换算**确认**；MIDI CC111 多点选择、循环控制器状态仍沿用
+  COMP-MEDIA-02 的未决状态。本轮只静态分析，没有执行原游戏或加载原生 DLL。
+- 实现：`Media/Audio/MixerAudioHost.cs`，TimeSpan 与毫秒互转、回调/虚拟消耗模式；
+  `MediaHostTests.MixerHostUsesMillisecondsForSeekPauseRepeatAndFade`。
+
+### COMP-INT-02：Decorator 字段与继承值
+
+- 磁盘 `Unknown2/3/4/5/6/7/8/10/11` 分别对应 TDecorate 的
+  `+8/+12/+20/+24/+32/+40/+28/+44/+16`；`Ruby` 在 +36。
+- 出处：`1529C0` 顺序读取各字段；`1579CC` FONT markup 分支 `157C89…157E16`
+  明确读取 SIZE、COLOR、BCOLOR、SCOLOR、NAME、BORDER、SHADOW。
+  `157B89…157C67` 经 TWdChar VMT 将它们交给 setter；VMT `151288`，
+  setter `154824` 字号、`1548CC` 色、`154910` 边色、`154950` 影色、`1547D4` 字体名、
+  `1549A4` 描边、`1549F8` 阴影，与读取偏移闭环。
+- 映射：Unknown2 文字色、3 描边色、4 字号、5 字体样式位、6 AA 标志、7 描边宽度、
+  8 字体名、10 阴影位移、11 阴影色。样式位 1/2/4/8 对应 Delphi 粗/斜/下划/删除线。
+- 样例普通 Decorator 的字号为 0、字体空、各颜色/宽度/阴影为 0xFFFFFFFF，采用组件值；
+  `15498C` 对负描边值明确回退至 TTpWord 默认值。手册 FONT 未指定字段沿用组件。
+- 可信等级：上述字段对应关系**确认**；Ruby 的精确组宽/揭示曲线、非 AA 字体栅格效果未完成
+  原版逐像素对照。本播放器始终使用现代抗锯齿字体，阴影按正向 X/Y 相同位移实现。
+- 实现：`VmTextMeasurer`；格式层继续保留 Unknown 名称和原始字节，避免影响翻译交换协议。
+
+### COMP-INT-03：几何、父子 alpha 与鼠标忽略枚举
+
+- 官方 `graphic.html`：整型 zoom 256 等倍，浮点 zoom 1 等倍；中心 offset 是图像锚点，
+  POSZOOMED 为真时 XY 也乘 zoom。brightness=255 纯白、-255 纯黑，0 为中性。
+  裁剪明确作用于子对象，宽/高任一为 0 不裁剪；优先级只在同父对象间比较。
+- 样例 `00000001.lsb` 第 125 条的全屏消息父容器 alpha=1、消息 alpha=255、文字白色；
+  首句对话的父消息背景 alpha=200。父 alpha 不传播到子文字，和官方模板的“背景透明度”用法一致。
+  可信等级：手册数值**确认**；alpha 独立性由模板和样例支持，**较可信**，本轮未运行原版对照。
+- `PR_IGNOREMOUSE` 是 IM_NONE/ALL/CLICK/LCLICK/RCLICK 的 0/1/2/3/4，而非 bool。
+  手册定义各自忽略范围；IDA 名字数组 `1BA4BC` 含五项（从 `74724` 起）。样例消息设 4，
+  应继续接收左键及移动。忽略某种点击时向下查找同位置的下一命中对象。
+- Flip 名字数组 `1BA30C` 以 WP_NONE 开始，39 项；WHITE/BLACK/FLASH 在索引 12/13/14
+  （名字 `73FA8/73FBC/73FD0`），不是 2/3/4。数组初始化见 `7B004`。
+- 当前 brightness 中间值用 RGB 加法饱和，同优先级用创建顺序；这两项属于播放器策略。
+  字体与图像缩放使用现代后端，不保证原版整数舍入逐像素一致。
+- 验证：SceneHierarchyClipIndependentAlphaAndBackCaptureShareGeometry、样例三页 GPU 验收。

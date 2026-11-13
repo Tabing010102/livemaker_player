@@ -53,6 +53,11 @@ internal sealed class RaylibTextRenderer(FontProvider fonts, TextureCache images
                 continue;
             }
             var style = e.Style!;
+            if (e.Fragment.Link is { Length: > 0 } link)
+            {
+                var overrideColor = link == item.HoverLink ? item.HoverLinkColor ?? item.LinkColor : item.LinkColor;
+                if (overrideColor is { } linkColor) style = style with { Color = linkColor };
+            }
             var font = fonts.GetFont(style, viewport.Scale);
             if (style.ShadowOffset != Vector2.Zero)
                 font.DrawText(this, e.Text, position + style.ShadowOffset * viewport.Scale, Tint(style.ShadowColor, opacity));

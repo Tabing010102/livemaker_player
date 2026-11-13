@@ -28,9 +28,9 @@ public sealed partial class LmVm
         if (kind == SceneObjectKind.Timer) item.NextTimerTick = Now + Math.Max(0, item.Get(PropertyType.PR_DELAY).AsInt());
         if (kind == SceneObjectKind.Sound)
         {
-            Audio.Play(name, item.Get(PropertyType.PR_REPEAT).AsBool(), Now);
-            Audio.SetPaused(name, item.Get(PropertyType.PR_PAUSED).AsBool(), Now); item.MediaWasPlaying = Audio.GetPlayback(name).Playing;
             Audio.SetVolume(name, item.Get(PropertyType.PR_VOLUME).AsFloat() / 1000, item.Get(PropertyType.PR_BALANCE).AsFloat() / 10000);
+            Audio.Play(name, item.Get(PropertyType.PR_REPEAT).AsBool(), Now, Math.Max(0, item.Get(PropertyType.PR_DELAY).AsFloat()));
+            Audio.SetPaused(name, item.Get(PropertyType.PR_PAUSED).AsBool(), Now); item.MediaWasPlaying = Audio.GetPlayback(name).Playing;
         }
         if (kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu)
         {
@@ -71,7 +71,7 @@ public sealed partial class LmVm
         return item.Get(property);
     }
     private TextMetrics Measure(SceneObject item) => TextMeasurer.Measure(new(item.TextPlayback?.VisibleText ?? item.Get(PropertyType.PR_TEXT).AsString(),
-        item.Get(PropertyType.PR_FONTNAME).AsString(), item.Get(PropertyType.PR_FONTHEIGHT).AsInt(), item.Get(PropertyType.PR_WIDTH).AsInt(), item.Get(PropertyType.PR_LINESPACE).AsInt()));
+        item.Get(PropertyType.PR_FONTNAME).AsString(), item.Get(PropertyType.PR_FONTHEIGHT).AsInt(), item.Get(PropertyType.PR_WIDTH).AsInt(), item.Get(PropertyType.PR_LINESPACE).AsInt()) { Owner = item });
     public void SetProperty(string name, PropertyType property, LmValue value)
     {
         if (!Enum.IsDefined(property)) { ReportUnimplemented("prop", ((int)property).ToString(System.Globalization.CultureInfo.InvariantCulture)); return; }
@@ -79,6 +79,10 @@ public sealed partial class LmVm
         if (property == PropertyType.PR_NAME) { Scene.Rename(item, value.AsString()); return; }
         if (property == PropertyType.PR_PARENT) { Scene.Reparent(item, value.AsString()); return; }
         item.Set(property, value);
+        if (property == PropertyType.PR_ZOOMX) item.Set(PropertyType.PR_FLOATZOOMX, value.AsFloat() / 256);
+        if (property == PropertyType.PR_ZOOMY) item.Set(PropertyType.PR_FLOATZOOMY, value.AsFloat() / 256);
+        if (property == PropertyType.PR_FLOATZOOMX) item.Set(PropertyType.PR_ZOOMX, (int)Math.Round(value.AsFloat() * 256));
+        if (property == PropertyType.PR_FLOATZOOMY) item.Set(PropertyType.PR_ZOOMY, (int)Math.Round(value.AsFloat() * 256));
         if (property == PropertyType.PR_SOURCE) LoadObjectSource(item, value.AsString());
         if (property == PropertyType.PR_TEXT && item.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu)
         {
@@ -92,6 +96,8 @@ public sealed partial class LmVm
             if (property == PropertyType.PR_PAUSED) Audio.SetPaused(name, value.AsBool(), Now);
             if (property == PropertyType.PR_INDEX) Audio.Seek(name, value.AsInt(), Now);
             if (property is PropertyType.PR_VOLUME or PropertyType.PR_BALANCE) Audio.SetVolume(name, item.Get(PropertyType.PR_VOLUME).AsFloat() / 1000, item.Get(PropertyType.PR_BALANCE).AsFloat() / 10000);
+            if (property is PropertyType.PR_REPEAT or PropertyType.PR_REPEATPOS)
+                Audio.SetRepeat(name, item.Get(PropertyType.PR_REPEAT).AsBool(), item.Properties.ContainsKey(PropertyType.PR_REPEATPOS) ? item.Get(PropertyType.PR_REPEATPOS).AsFloat() : null);
         }
     }
     private void LoadObjectSource(SceneObject item, string source)
@@ -174,6 +180,11 @@ public sealed partial class LmVm
         if (menu is not null) { SelectMenu(menu.Name, choice); return; }
         var message = Scene.Objects.LastOrDefault(o => o.TextPlayback is not null);
         if (message is null) return;
+        AdvanceText(message);
+    }
+    /// <summary>Shared mouse/keyboard activation, including the no-novel-system fallback.</summary>
+    public void AdvanceText(SceneObject message)
+    {
         QueueObjectEvent(message, PropertyType.PR_ONLBTNDOWN);
         if (message.TextPlayback is { AtPageBoundary: true } page && message.Get(PropertyType.PR_ONPLAYEND).AsString().Length == 0)
         {

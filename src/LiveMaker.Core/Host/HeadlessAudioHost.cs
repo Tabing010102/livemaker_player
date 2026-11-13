@@ -7,7 +7,7 @@ public sealed class HeadlessAudioHost : IAudioHost
 {
     private sealed class Track(AudioDuration duration, long now)
     {
-        public AudioDuration Duration { get; } = duration;
+        public AudioDuration Duration { get; set; } = duration;
         public double Position { get; set; }
         public long LastUpdate { get; set; } = now;
         public bool Playing { get; set; }
@@ -16,7 +16,7 @@ public sealed class HeadlessAudioHost : IAudioHost
     }
     private readonly Dictionary<string, Track> tracks = new(StringComparer.OrdinalIgnoreCase);
     public void Load(string name, string source, ReadOnlyMemory<byte> data, long now) => tracks[name] = new(AudioDuration.Read(data.Span), now);
-    public void Play(string name, bool repeat, long now)
+    public void Play(string name, bool repeat, long now, double fadeInMs = 0)
     {
         if (!tracks.TryGetValue(name, out var track)) return;
         track.Repeat = repeat; track.Playing = track.Duration.Milliseconds > 0; track.Paused = false; track.LastUpdate = now;
@@ -31,6 +31,12 @@ public sealed class HeadlessAudioHost : IAudioHost
         if (tracks.TryGetValue(name, out var track)) { track.Position = Math.Clamp(positionMs, 0, track.Duration.Milliseconds); track.LastUpdate = now; }
     }
     public void SetVolume(string name, double volume, double balance) { }
+    public void SetRepeat(string name, bool repeat, double? positionMs = null)
+    {
+        if (!tracks.TryGetValue(name, out var track)) return;
+        track.Repeat = repeat;
+        if (positionMs is not null) track.Duration = track.Duration with { RepeatPositionMs = Math.Clamp(positionMs.Value, 0, Math.Max(0, track.Duration.Milliseconds - 1)) };
+    }
     public AudioPlayback GetPlayback(string name) => tracks.TryGetValue(name, out var track)
         ? new(track.Duration.Milliseconds, track.Position, track.Playing, track.Paused, track.Duration.RepeatPositionMs) : default;
     public void Update(long now) { foreach (var track in tracks.Values) Advance(track, now); }

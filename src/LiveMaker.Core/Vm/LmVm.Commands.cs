@@ -88,7 +88,8 @@ public sealed partial class LmVm
                 if (stopTime == 0) Scene.Delete(stopTarget);
                 else
                 {
-                    mediaStops[stopTarget] = Now + stopTime; ReportUnimplemented("audio", "fade-out");
+                    mediaStops[stopTarget] = Now + stopTime;
+                    if (!Audio.FadeOut(stopTarget, stopTime)) ReportUnimplemented("audio", "fade-out");
                     if (Evaluate(command, "Wait").AsBool()) frame.Wait = new(() => Scene.Find(stopTarget) is not null, Now + stopTime, Evaluate(command, "StopEvent").AsBool());
                 }
                 return;
@@ -149,7 +150,7 @@ public sealed partial class LmVm
         }
         if (Evaluate(command, "Delete").AsBool()) foreach (var item in Scene.Children(SceneGraph.BackSurface).ToArray()) Scene.Delete(item.Name);
         Flip = new(wipe, Now, wipe == 0 ? 0 : time, Evaluate(command, "Reverse").AsBool(), targets);
-        if (wipe is not (0 or 1)) ReportUnimplemented("wipe", wipe.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (wipe is not (0 or 1 or 12 or 13 or 14)) ReportUnimplemented("wipe", wipe.ToString(System.Globalization.CultureInfo.InvariantCulture));
         if (wipe != 0 && time > 0) frame.Wait = new(() => Now < Flip.StartMs + Flip.DurationMs, Now + time, Evaluate(command, "StopEvent").AsBool());
     }
     private static SceneObjectKind? ObjectKind(CommandType command) => command switch
