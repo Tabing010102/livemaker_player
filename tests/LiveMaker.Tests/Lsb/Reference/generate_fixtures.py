@@ -1,7 +1,7 @@
 """Generate synthetic format oracles with pylivemaker, never with the C# writer.
 
 Run from the worktree root:
-  uv run --no-project --with pylivemaker python -X utf8 tests/LiveMaker.Tests/Lsb/Reference/generate_fixtures.py
+  uv run --no-project --with pylivemaker==1.2.1 python -X utf8 tests/LiveMaker.Tests/Lsb/Reference/generate_fixtures.py
 """
 
 from pathlib import Path
