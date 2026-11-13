@@ -50,6 +50,51 @@ public sealed class AudioTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void LoopInterpolationUsesLoopStartAndSaturationFollowsAllVoices()
+    {
+        var mixer = new AudioMixer(4);
+        mixer.Play("a", new(2, 1, [0, .5f, 1], 1), new(true));
+        var pcm = new float[16]; mixer.Render(pcm);
+        Assert.Equal(new float[] { 0, .25f, .5f, .75f, 1, .75f, .5f, .75f }, pcm.Where((_, i) => i % 2 == 0));
+        mixer.Remove("a");
+        mixer.Play("positive", new(4, 1, [1])); mixer.Play("positive2", new(4, 1, [1])); mixer.Play("negative", new(4, 1, [-1]));
+        mixer.Render(pcm.AsSpan(0, 2)); Assert.Equal(1, pcm[0]);
+    }
+
+    [Theory]
+    [InlineData(1, 8)]
+    [InlineData(1, 16)]
+    [InlineData(1, 24)]
+    [InlineData(1, 32)]
+    [InlineData(3, 32)]
+    [InlineData(3, 64)]
+    public void WaveSamplesCoverIntegerAndFloatEncodings(int encoding, int bits)
+    {
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream);
+        int size = bits / 8;
+        writer.Write("RIFF"u8); writer.Write(36 + size * 2); writer.Write("WAVEfmt "u8); writer.Write(16);
+        writer.Write((short)encoding); writer.Write((short)1); writer.Write(48000); writer.Write(48000 * size); writer.Write((short)size); writer.Write((short)bits);
+        writer.Write("data"u8); writer.Write(size * 2);
+        if (encoding == 3)
+        {
+            if (bits == 32) { writer.Write(-.75f); writer.Write(.25f); }
+            else { writer.Write(-.75); writer.Write(.25); }
+        }
+        else
+        {
+            long negative = -(3L << (bits - 3)), positive = 1L << (bits - 3);
+            if (bits == 8) { negative += 128; positive += 128; }
+            foreach (long value in new[] { negative, positive }) for (int i = 0; i < size; i++) writer.Write((byte)(value >> (i * 8)));
+        }
+        var clip = WaveDecoder.Decode(stream.ToArray());
+        var mixer = new AudioMixer(); mixer.Play("wave", clip);
+        var pcm = new float[4]; mixer.Render(pcm);
+        Assert.Equal(new float[] { -.75f, -.75f, .25f, .25f }, pcm);
+        Assert.Throws<InvalidDataException>(() => WaveDecoder.Decode(stream.ToArray().AsSpan(0, (int)stream.Length - 1)));
+    }
+
+    [Fact]
     public async Task ControlAndCallbackCanRunConcurrently()
     {
         var mixer = new AudioMixer();
