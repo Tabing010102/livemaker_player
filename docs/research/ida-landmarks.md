@@ -296,3 +296,75 @@ index=`19E398→D8C98`、count=`19E25C`。**手册的 100 ns 与软件路径的�
 关键交叉：`148468` 返回 `+140`，是旋转曲线，原解析模型 OpacityCurve 名称有误；Opacity 求值传曲线 0。`149494..1494A8` 将扩展值传给宿主 VMT+900/+896，`1810F3..181111` 确认二者是 PR_BLURSPAN/PR_BLURDELAY。`123614` 对 Alpha>255 传递 `Alpha-256` 给加算后端；600 不在求值层截断。
 
 `147490` 的 10 字节常量为 π/2，`12AC4` 是 fsin，`12AF0` 是 fistp。Hex-Rays 的 80 位常量和 Delphi register 调用约定均有失真，插值和循环结论已核对汇编。
+
+## 10. P4-SAVE：存档、Cabinet 与 Q6（2026-11-14）
+
+独立数据库 `tmp/ida_save/Game_runtime.exe.i64`，会话 `livemaker_save`；未操作主 IDB。
+完整结论见 [save-and-cabinet.md](save-and-cabinet.md) 和 [savedat.md](../formats/savedat.md)。
+下列 36 个名称已在该副本重命名，并执行 `idb_save` 保存。
+
+| 地址 | 新名称 |
+| --- | --- |
+| `18DB04` | `Save_WriteStatusEntry` |
+| `18DD5C` / `18E000` | `Save_WriteGameEntry` / `Save_LoadGameEntry` |
+| `18DF44` / `18DABC` | `Save_CommitGameAndStatus` / `Save_ProcessDeferredRequests` |
+| `18E514` | `Save_IndexCaptions` |
+| `18E6E8` / `CEF84` / `CEE28` | `Save_ResolveFilePath` / `Save_SelectWritableLocation` / `Save_LocalAppDataDirectory` |
+| `1703C8` / `17060C` | `TLiveBaseList_WriteSaveState` / `TLiveBaseList_ReadSaveState` |
+| `1708F8` | `TLiveBaseList_CreateComponentByKind` |
+| `16D3C0` / `16D76C` | `TLiveControl_WriteSaveState` / `TLiveControl_ReadSaveState` |
+| `16B478` / `16B4B8` | `TLiveComponent_WriteSaveState` / `TLiveComponent_ReadSaveState` |
+| `17E430` / `17E65C` | `TParamCollection_WriteGameState` / `TParamCollection_ReadGameState` |
+| `17E898` | `TParamCollection_WritePersistentVariables` |
+| `17DFF0` / `17E04C` | `TParamCollectionItem_WriteSaveState` / `TParamCollectionItem_ReadSaveState` |
+| `18C7E4` / `18C910` | `TProject_WriteSaveState` / `TProject_ReadSaveState` |
+| `18BA90` / `18BBC4` | `TStack_WriteSaveState` / `TStack_ReadSaveState` |
+| `19358C` / `19375C` | `TComCabinetSave_Execute` / `TComCabinetLoad_Execute` |
+| `18791C` / `187A30` | `TParamCollection_PushVariables` / `TParamCollection_PopVariables` |
+| `10C2E8` / `10C3E8` | `TDBManager_WriteSaveState` / `TDBManager_ReadSaveState` |
+| `10B724` | `TDBTable_ReadSaveState` |
+| `194324` / `1943DC` | `TComTextIns_WriteSuspendedState` / `TComTextIns_ReadSuspendedState` |
+| `10B360` / `793B8` | `TDBTable_LoadTsvLines` / `Text_UnescapeDbcsBackslashSequences` |
+
+关键常量：`1B9D68=200` 是游戏状态版本；`1B9D6C=103` 是 Status 版本。
+Cabinet class-reference `167470`、VMT `1674BC`、type 27，流方法与 Control 相同。
+`18FBCC` 仅设置保存请求；`1B52A0→18DABC` 才执行磁盘提交。
+`1309C8→15655C/153E68` 写消息的逐页/glyph 恢复状态，`130E48` 在变量/DB 恢复后重建并应用它。
+
+Q6：`1848BE` 是 DBLoadTsvFile case 107；`18497D` 调表 VMT `+0x80 = 10B360`。
+逐数据行在 TAB 分列前调用 `793B8`，该处将字面 `\n` 原位换成 CRLF。
+`15AB8C` 不是通用反转义器，收到 CR 才创建换行。
+
+后续关注：`17E63A..17E64B` 直接串接 PushVar 自描述记录；`17E865..17E887` 的加载却调用
+会 rewind 源流的 `23460`，需要非空 PushVar 原版存档验证。不要据此把它误建模成带长度的 `mem:` 文件列表。
+
+## 11. P2-INT 追加地标（2026-11-14）
+
+`livemaker_runtime` 继续使用本文件开头的 EXE；本轮另复制 DLL 到
+`tmp/ida_audio/live.dll`（原在 `wt/p2-int/tmp/ida-audio/`，合并时移到工作区 tmp），创建自有会话 `p2_int_audio`，ImageBase=`10000000`。
+只做静态分析，未运行原版游戏或调用 DLL。两个数据库均已执行 idb_save。
+
+| 目标 | 地址 | 本轮用途 |
+| --- | --- | --- |
+| EXE | `19CF80` | OGG/WAV seek：ms×字节率/1000 |
+| EXE | `19CEC4→19CC00` | 软件 OGG/WAV length 转 liveOggStrGetLen |
+| EXE | `D5DA4` | MIDI tempo-map：微秒/PPQN/1000，累计毫秒写事件+8、播放器+22C |
+| EXE | `19E25C` | MIDI COUNT 取上述 +22C |
+| EXE | `19E398→D8C98`、`D8CF4` | MIDI position 的 +24C 读写 |
+| EXE | `19E3C4→D8290` | MIDI seek 按事件时间线，timeGetTime 重设起点 |
+| DLL | `10002940→100044C0` | OGG/WAV length：短分支 bytes/(Bps×.001)，长分支流单位/每毫秒比例 |
+| DLL | `10002950→10004570`、`10004680` | OGG/WAV position/seek 同一毫秒换算 |
+| DLL | `10003350` | 构造三秒缓冲并建立 +456 流单位/毫秒比例 |
+| DLL | `100029B0/100029C0`、`10003CF0` | RepeatPos 原样存 +44；循环时乘 +456 后 seek |
+| DLL | `10002BF0→100054B0`、`100051A0` | 流解码 length 的计算与读取（软件 OGG/WAV 路径） |
+| DLL | `10002610`、`10002630→1000A330` | WMP length/position 内部100ns除10000，脚本得到ms |
+| EXE | `1529C0` | Decorator 磁盘字段到对象偏移 |
+| EXE | `1579CC`，尤其 `157C89…157E16` | FONT 的 SIZE/COLOR/BCOLOR/SCOLOR/NAME/BORDER/SHADOW |
+| EXE | `151288` | TWdChar VMT，用于和 Decorator setter 对照 |
+| EXE | `1547D4/154824/1548CC/154910/154950/1549A4/1549F8` | 字体、字号、字/边/影色、描边与阴影 setter |
+| EXE | `15498C` | 负描边宽度继承 TTpWord 默认值 |
+| EXE | `1BA30C` | 39 项 WP 名表；12/13/14 为 WHITE/BLACK/FLASH |
+| EXE | `1BA4BC` | 5 项 IM 名表；0…4 为 NONE/ALL/CLICK/LCLICK/RCLICK |
+
+完整结论和可信范围见 COMP-INT-01…03。保留原来的 sub_* 名字，不把静态间接证据包装成
+原版动态对照。未访问其它代理的 cinema/save IDA 副本。

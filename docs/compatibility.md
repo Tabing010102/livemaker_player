@@ -142,7 +142,7 @@
   `モブ\301◆◆魔物A.gal` 的反斜杠不能删除或解八进制。[研究](research/ida-q1-q13.md#q13)。
 - 可信等级：确认；三种转义来自手册，未知保留与 CRLF 由二进制补足。
 - 实现与测试：文本解析器按该集合处理，覆盖已知/未知转义及转义引号。
-- 未决问题：名字表值的字面 `\n` 在历史文本里何时转换仍属 Q6。
+- 后续结论：名字表值的字面 `\n` 在 TSV 导入时转换，见 COMP-Q6-02；不是表达式二次反转义。
 - 核实日期：2026-11-14。
 
 <a id="comp-0008"></a>
@@ -189,17 +189,17 @@
 - 核实日期：2026-11-14。
 
 <a id="comp-0011"></a>
-### COMP-0011：Q7 的自动销毁与局部不同，scope 3 未定
+### COMP-0011：Q7 的自动销毁与局部不同，scope 3 的持久化已确认
 
 - 语义：手册区分全局、自动销毁、局部；自动销毁变量可被进一步调用的例程看到，局部不可。
   自动销毁针对 Call/事件驱动的例程返回。scope 0/1/2 对应全局/自动销毁/局部较可信，不能把 1 和 2 等同。
-- 范围：VarNew 类型与变量生命周期；scope 3 尚无完整语义。
+- 范围：VarNew 类型与变量生命周期；scope 3 的持久化由 COMP-SAVE-02 补齐，可见性/遮蔽仍属 Q7。
 - 出处：官方 `calccom.html`“変数作成 / 動作タイプ”；IDA `0x193074`、`0x17E28C`。
 - 证据：类型 1/2 均在变量 `+0x28` 记录调用深度，2 另设 `+0x2C=1` 并走特殊查找；
   3 设 `+0x25=1`，同名已有项已带该标志时跳过初始化。
-- 可信等级：手册所述可见性确认；0/1/2 数字映射较可信；3 只有已确认的字段操作线索。
+- 可信等级：手册所述可见性确认；0/1/2 数字映射较可信；3 的字段及 STATUSSAVEDATA 持久化确认。
 - 实现与测试：Phase 2 前继续检查 `0x17E24C` 新建、`0x17E28C` 查找、`0x17E3F4` 返回清理。
-- 未决问题：scope 3 编辑器名称与持久化、同名遮蔽、嵌套调用及清理边界。
+- 未决问题：同名遮蔽、嵌套调用及清理边界由 P2-VM 继续验证。
 - 核实日期：2026-11-14。
 
 <a id="comp-0012"></a>
@@ -310,12 +310,14 @@
 | 问题 | 影响 | 当前状态 |
 | --- | --- | --- |
 | Q1 | TpWord / ONNOTIFY | 核心已解决，COMP-0001–0006；动态状态组合继续验证 |
+| Q2 | 存档 / Cabinet | 核心设计已解决，COMP-SAVE-01–04；真实 v200、PushVar 与动态恢复边界待验证 |
 | Q3 | LMT 格式与组件动作 | 已解决，COMP-CM-01–04；[时间轴设计](design/cinema.md)，程序化效果与后端像素边界单列 |
 | Q4 | 后端输入 | [Win32 桥接方案](decisions.md#q4)已定，候选延后刷新等边界保留 |
 | Q5 | TTC face | [内存拆分方案](decisions.md#q5)已迁入 Media，五个 face/本地化名称测试通过 |
-| Q7 | Call / 作用域 | COMP-VM-01 补齐 0–3、同名复用/遮蔽、普通返回；非常规栈重排仍待验证 |
+| Q6 | 事件脚本 / 名字表换行 | 已解决，COMP-Q6-01–02：41/42 分支差异；TSV 导入反转义 |
+| Q7 | Call / 作用域 | COMP-VM-01 补齐 0–3、同名复用/遮蔽、普通返回；scope 3 的持久化已确认（COMP-SAVE-02）；非常规栈重排仍待验证 |
 | Q11 | SoundFont | [许可与分发](decisions.md#q11)已有进展，随包分发待定 |
-| Q13 | 表达式字符串 | 已解决，COMP-0007–0009；Q6 的名字表换行转换另行研究 |
+| Q13 | 表达式字符串 | 已解决，COMP-0007–0009；Q6 的名字表换行见 COMP-Q6-02 |
 
 ### COMP-P3-01：富文本表项计数与翻译后的重算
 
@@ -563,3 +565,128 @@
 - 可信等级：宏、事件、换行/翻页和速度的语料行为较高；默认装饰记录、颜色/字体名/Ruby 的字段由样例佐证。
 - 未决：TextDecorator 其余字号/字体样式/边框/阴影槽位只采用暂定布局，未与原生编译产物逐字段对照；
   `%常量名%` 宏扩展、完整条件/链接排版也不在本批文本的覆盖内。详细限制见 [`lns.md`](formats/lns.md)。
+
+## P4-SAVE：Q2 与 Q6（2026-11-14）
+
+### COMP-SAVE-01：原生 slot 是组件/执行状态快照
+
+- 语义：GameSave 的 slot 保存两个 base、递归对象树、非可视对象、事件队列、命名历史组、
+  当前脚本/PC/暂停状态、调用帧/参数/sender/返回值、非持久变量和普通 DB；不只是脚本位置与 globals。
+- 出处：官方 `file.html`；IDA `0x18DD5C/0x18E000`；真实 mes-control 的 v138 slot 全结构解析。
+- 证据：样本解压 18,281 字节全部消费并按模型重建相同字节，包含 73 个变量、Cabinet 和暂停 TextIns。
+- 可信等级：确认格式与恢复主链；不代表全部音频/动画时序已做原版动态对照。
+- 实现与测试：`Formats/SaveDat/`、`SaveDatTests`；[格式](formats/savedat.md)、[研究](research/save-and-cabinet.md)。
+- 未决：真实 v200、非空 PushVar 栈加载的不对称路径、glyph 状态与重建布局的集成。
+
+### COMP-SAVE-02：scope 3 与已读状态独立于 slot 回滚
+
+- 语义：scope 3 的 `Persistent` 位为变量项 `+0x25`；写入 STATUSSAVEDATA，GameLoad 不回滚。
+  Status 同时有已读记录和持久 DB 表；不是只含全局音量选项。
+- 出处：官方 `calc.html` 持久变量说明；`0x193074`、`0x17E898`、`0x17E430/0x17E65C`、
+  `0x18DB04`、`0x18D9F0`；样本 18 个持久变量和五组已读索引。
+- 证据：GameSave 筛 `+0x25==0`，Status 反向筛选；启动加载、正常退出和 GameSave 提交时保存 Status。
+- 可信等级：确认。变量值包含维度、数组、引用及 10 字节 Extended；不能用 livenyan 的 8 字节 float 替代。
+- 实现：通用变量记录保留各 flag 和 CallDepth；实际作用域调度仍由 VM 接入。
+
+### COMP-SAVE-03：Cabinet 是随快照持久化的内存容器
+
+- 语义：SaveCabinet 把后台选中的组件移到同名柜，不复制对象；柜内不绘制/更新/idle。
+  LoadCabinet 移回后台，空柜销毁；GameSave 将 type 27 柜及孩子保存到同一个 slot。
+- 出处：官方 `object.html`；IDA `0x19358C/0x19375C`、对象工厂 `0x1708F8`；真实 slot 的 Cabinet 树。
+- 可信等级：确认。
+- 集成：原生重建对象后执行 AfterLoadScript；样例回调再 LoadCabinet、重设音量、清理菜单。
+  脚本和引擎各承担恢复流程中的一部分，不能把后者省略。
+
+### COMP-SAVE-04：存档资源键、caption、编号与文件位置
+
+- 语义：编号无 0–29 限制（执行请求非负 i32）；caption 是脚本给出的首字符串。
+  截图由脚本显式写入独立条目，**VF 键保留 `save:` 前缀**；`mem:` 资源不随 slot 自动保存。
+- 出处：官方 `file.html` / `calc.html`；样例“セーブ.lsb”源行 41–54；
+  IDA `0x18E514`、`0x185F50..0x1860C0`、`0x18D5BB..0x18D648`。
+- 路径：`0x18E6E8/0xCEF84/0xCEE28` 确认 EXE 目录与不可写时 LocalAppData/清理后的项目标题/save.dat 回退；
+  有启动参数时使用第一参数目录。播放器仍显式写到自己的目录。
+- 可信等级：确认所述静态路径和键；所有 Windows 安装/权限组合未动态测试。
+
+### COMP-Q6-01：样例事件脚本是较早版本的模板逻辑
+
+- 语义：样例有 41 个事件分支；官方有 42 个，仅官方增加 REPLAYSND，样例无新增分支。
+  NAMELABEL 已存在时样例只改 Source，官方还改 Left/Top；CREATECG/CHANGECG 的较新翻转、
+  alpha、Cinema 属性更新等部分在样例缺失。
+- 出处：`dump-lsb --show-text` 的样例 `ノベルシステム\メッセージボックス\イベント.lsb`，
+  官方同路径 `.lsc`；[差异列表](research/save-and-cabinet.md#6-q6-补充事件脚本差异及名字表换行)。
+- 可信等级：确认所列分支和参数差异；未声称所有其余表达式完全相同。
+- 实现：继续派发给游戏自带脚本；WhileInit/WhileLoop 是编译展开，不能当成新增功能。
+
+### COMP-Q6-02：名字表字面的反斜杠 n 在 TSV 导入时转换
+
+- 语义：DBLoadTsvFile 逐数据行先将 `\n` 变 CRLF，再按 TAB 分列存 DB；同时识别 `\\` 和 `\"`，
+  其它反斜杠组合原样保留，跳过 DBCS 尾字节。DBDirectGetStr 和 HistChar 不再解一次转义。
+- 出处：官方 `option3.html`；IDA builtin 107 `0x1848BE/0x18497D` →
+  `0x10B360` → `0x793B8` → `0x78FF4`；HistChar 展开 `0x15AB8C` 将 CR 变换行节点。
+- 证据：样例“履歴呼出.lsb”只有 CallHist 路径，没有 StringReplace；NAMELABEL 处理图片。
+- 可信等级：确认静态完整链。
+- 集成建议：在 TSV 导入边界实现逻辑字符反转义，与 Q13 的表达式 lexer 共用规则但区分调用场合；
+  不对全部字符串、已编译 LSB 操作数或每次 DB 取值统一反转义。
+
+## P2-INT 集成语义补记（2026-11-14）
+
+### COMP-INT-01：样例声音属性最终为毫秒，100 ns 是部分后端内部表示
+
+- 结论：本次目标运行时的 Sound `PR_COUNT`、`PR_INDEX` 和 OGG/WAV 的 `PR_REPEATPOS`
+  对脚本均为**毫秒**。`PR_DELAY`、MovieStop 时间也为毫秒；PR_VOLUME=0…1000、
+  PR_BALANCE=-10000…10000。手册的 COUNT=100 ns 记录保留为版本/文档冲突，不能应用于此目标。
+- EXE（ImageBase=0x10000）：`134F2C` COUNT 转媒体 VMT+40；`135204/135218` INDEX
+  转 VMT+32/+36，无额外换算。软件 OGG/WAV `19CF04` 是字节位置/字节率×1000，
+  `19CF80` seek 是毫秒×字节率/1000；COUNT `19CEC4→19CC00` 转 liveOggStrGetLen。
+- MIDI：`19E25C` 从 TMidiPlayer+0x22C 取长度；`D5DA4` 把 tick 差乘
+  `tempo_microseconds / division / 1000`，累计写事件+8 和该长度字段。
+  `19E398→D8C98` 取播放位置+0x24C，`D8CF4` 设置该值；seek `19E3C4→D8290`
+  使用相同事件毫秒时间线，并用 timeGetTime 重设起算点。
+- live.dll（本地副本 `wt/p2-int/tmp/ida-audio/live.dll`，ImageBase=0x10000000）：
+  `10002940→100044C0` length 和 `10002950→10004570` position 均为毫秒。
+  短音频分支明确 `bytes/(bytesPerSecond*0.001)`；长音频分支使用 +456 的“流位置单位/毫秒”，
+  `10003350` 由三秒缓冲大小除 3000 建立比例。`10004680` seek 用逆换算。
+- `100029B0/100029C0` RepeatPos 原样读写 +44，`10003CF0` 的循环路径将它乘同一 +456
+  比例再 seek，故其单位也是毫秒。`10002BF0→100054B0` 软件流长度来自 `100051A0`，
+  同样按三秒缓冲的比例计算毫秒。
+- WMP：`10002610 liveWmpGetLen` 明确将内部 64 位长度除 **10000**；
+  `10002630→1000A330` 位置也将内部时间除 10000，再加缓冲字节数×1000/字节率。
+  这解释了 100 ns 内部单位与脚本毫秒的区别；未据此断言所有历史 LiveMaker 版本相同。
+- 可信等级：目标程序的单位与换算**确认**；MIDI CC111 多点选择、循环控制器状态仍沿用
+  COMP-MEDIA-02 的未决状态。本轮只静态分析，没有执行原游戏或加载原生 DLL。
+- 实现：`Media/Audio/MixerAudioHost.cs`，TimeSpan 与毫秒互转、回调/虚拟消耗模式；
+  `MediaHostTests.MixerHostUsesMillisecondsForSeekPauseRepeatAndFade`。
+
+### COMP-INT-02：Decorator 字段与继承值
+
+- 磁盘 `Unknown2/3/4/5/6/7/8/10/11` 分别对应 TDecorate 的
+  `+8/+12/+20/+24/+32/+40/+28/+44/+16`；`Ruby` 在 +36。
+- 出处：`1529C0` 顺序读取各字段；`1579CC` FONT markup 分支 `157C89…157E16`
+  明确读取 SIZE、COLOR、BCOLOR、SCOLOR、NAME、BORDER、SHADOW。
+  `157B89…157C67` 经 TWdChar VMT 将它们交给 setter；VMT `151288`，
+  setter `154824` 字号、`1548CC` 色、`154910` 边色、`154950` 影色、`1547D4` 字体名、
+  `1549A4` 描边、`1549F8` 阴影，与读取偏移闭环。
+- 映射：Unknown2 文字色、3 描边色、4 字号、5 字体样式位、6 AA 标志、7 描边宽度、
+  8 字体名、10 阴影位移、11 阴影色。样式位 1/2/4/8 对应 Delphi 粗/斜/下划/删除线。
+- 样例普通 Decorator 的字号为 0、字体空、各颜色/宽度/阴影为 0xFFFFFFFF，采用组件值；
+  `15498C` 对负描边值明确回退至 TTpWord 默认值。手册 FONT 未指定字段沿用组件。
+- 可信等级：上述字段对应关系**确认**；Ruby 的精确组宽/揭示曲线、非 AA 字体栅格效果未完成
+  原版逐像素对照。本播放器始终使用现代抗锯齿字体，阴影按正向 X/Y 相同位移实现。
+- 实现：`VmTextMeasurer`；格式层继续保留 Unknown 名称和原始字节，避免影响翻译交换协议。
+
+### COMP-INT-03：几何、父子 alpha 与鼠标忽略枚举
+
+- 官方 `graphic.html`：整型 zoom 256 等倍，浮点 zoom 1 等倍；中心 offset 是图像锚点，
+  POSZOOMED 为真时 XY 也乘 zoom。brightness=255 纯白、-255 纯黑，0 为中性。
+  裁剪明确作用于子对象，宽/高任一为 0 不裁剪；优先级只在同父对象间比较。
+- 样例 `00000001.lsb` 第 125 条的全屏消息父容器 alpha=1、消息 alpha=255、文字白色；
+  首句对话的父消息背景 alpha=200。父 alpha 不传播到子文字，和官方模板的“背景透明度”用法一致。
+  可信等级：手册数值**确认**；alpha 独立性由模板和样例支持，**较可信**，本轮未运行原版对照。
+- `PR_IGNOREMOUSE` 是 IM_NONE/ALL/CLICK/LCLICK/RCLICK 的 0/1/2/3/4，而非 bool。
+  手册定义各自忽略范围；IDA 名字数组 `1BA4BC` 含五项（从 `74724` 起）。样例消息设 4，
+  应继续接收左键及移动。忽略某种点击时向下查找同位置的下一命中对象。
+- Flip 名字数组 `1BA30C` 以 WP_NONE 开始，39 项；WHITE/BLACK/FLASH 在索引 12/13/14
+  （名字 `73FA8/73FBC/73FD0`），不是 2/3/4。数组初始化见 `7B004`。
+- 当前 brightness 中间值用 RGB 加法饱和，同优先级用创建顺序；这两项属于播放器策略。
+  字体与图像缩放使用现代后端，不保证原版整数舍入逐像素一致。
+- 验证：SceneHierarchyClipIndependentAlphaAndBackCaptureShareGeometry、样例三页 GPU 验收。

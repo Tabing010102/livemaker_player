@@ -342,3 +342,36 @@ uv run --with pylivemaker tool/prepare_test_resources.py
   ADV-TYPE1 是缺少游戏专属生成脚本的模板，直接加载将准确报告缺失标签，不能作为完整测试游戏。
 - 86 个同名小说系统脚本的逐文件对照、修正项、trace 阻塞和后续样式证据边界见
   [`formats/lsc.md`](formats/lsc.md)、[`lpr.md`](formats/lpr.md)、[`lns.md`](formats/lns.md)。
+
+## P4-SAVE：原生存档与 VM 的边界（2026-11-14）
+
+- 实现 Status103、slot v138/v200 的有序通用字段树，保留未命名 native 字段、结构 padding、
+  CP932 原字节和 Extended80。格式模块不引用 VM，也不另创 JSON 游戏快照代替原版格式。
+- 对象/调用帧/变量不是无结构的 entry blob；原版明确有长度且依赖外部布局的 glyph 状态、
+  暂停命令帧、定宽 DB 单元则保留原始块及结构边界。
+- 活动指令没有 opcode 标签，因此 `SaveReadOptions.ResolveCommand(script, pc)` 是必要的格式上下文，
+  由宿主查询 LSB，缺失时明确报错；不通过扫描 magic 猜后续变量表位置。
+- 只支持有证据的内部版本 138/200 和 Status103，其它版本拒绝。外层仍使用 VfArchive/VfWriter；
+  未改条目重用原压缩块，改条目重建。`save:` 原生键通过 staging + AddRaw 保留，不放宽实际磁盘路径规则。
+- VM 需要普通/持久变量与 DB 分区、两个场景 base、Cabinet 作为父子移动、完整帧/队列/文本状态；
+  先原生恢复、后调用脚本回调。生成新的“可恢复字形布局状态”是 VM 集成工作，不能由格式层虚构。
+- 存档输出路径显式传入，格式层只创建新文件。Player 依计划选择自己的存档目录。
+- 证据、布局和后续原版样本请求见 [`savedat.md`](formats/savedat.md)、
+  [`save-and-cabinet.md`](research/save-and-cabinet.md)。Q2 核心设计已解决，PushVar 非空栈的原版加载疑点保留。
+
+## D-P2-INT-01：Player 适配层与验收（2026-11-14）
+
+- `GameApplication` 负责 VFS/LPB/翻译包、窗口及宿主生命周期；`ScenePresenter` 展平对象树，
+  `SceneInput` 共用呈现命中区域。Core 只增量暴露已求值 glyph/版本号、真实测量请求与音频控制，
+  保留小说系统事件和虚拟时钟模型。
+- 文本变量在 VM 求值一次，Media 排版重用其结果；不在绘制时求值未来表达式。布局和消息光标
+  共用 `VmTextMeasurer`；逐字期按已揭示前缀重排，Ruby 的更精确稳定布局留待后续。
+- IDA 将声音单位冲突落实为此目标的毫秒接口（COMP-INT-01）；TimeSpan.TotalMilliseconds
+  是唯一边界换算。交互播放按声卡 PCM 消耗推进，快速自动化按虚拟时间离线消费同一混音器。
+- 窗口默认限时 60 秒，自动化可按页、时间、帧退出；隐藏截图的文本断言采用“有文字/去文字”
+  两幅画面的像素差。页完成先保存呈现列表快照，避免同轮通知清屏影响证据。
+- 正式游戏入口继续保留 `--demo`。`--lang` 接库层锚点替换、资源覆盖与字体名字；不新增包。
+- 几何默认值修正为 zoom256/float1、brightness0；父 alpha 不乘子文字，鼠标忽略值按枚举解释。
+  这些来自实际集成发现，证据与限制见 COMP-INT-02/03。
+- 当前验收及命令见 [`design/player.md`](design/player.md)，资源、截图、探针、DLL 副本和 IDB
+  均保存在工作副本 tmp，不进入仓库。

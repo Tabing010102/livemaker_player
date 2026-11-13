@@ -3,4 +3,4 @@ using LiveMaker.Player;
 
 Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-return DemoApplication.Run(args);
+return args.Contains("--demo", StringComparer.Ordinal) ? DemoApplication.Run(args) : GameApplication.Run(args);
