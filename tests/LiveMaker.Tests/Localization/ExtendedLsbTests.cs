@@ -47,6 +47,9 @@ public sealed class ExtendedLsbTests
         Assert.Equal("汉𠀀", string.Concat(read.Glyphs.OfType<CharacterGlyph>().Select(c => c.Character.Text)));
         Assert.Equal("汉𠀀", Assert.IsType<EventGlyph>(read.Glyphs[^1]).GetParameter(1));
         Assert.True(Assert.IsType<EventGlyph>(read.Glyphs[^1]).EndBatch);
+        Assert.IsType<CharacterGlyph>(word.Glyphs[2]).TextSpeed = 1;
+        Assert.Throws<InvalidDataException>(() => word.Write());
+        Assert.IsType<CharacterGlyph>(word.Glyphs[2]).TextSpeed = 0;
         word.Glyphs.RemoveAt(2);
         Assert.Throws<InvalidDataException>(() => word.Write());
     }

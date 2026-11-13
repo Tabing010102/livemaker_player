@@ -70,12 +70,33 @@ internal sealed class PageTextCodec
     public string Hash()
     {
         var slice = new TpWord { Version = word.Version };
-        slice.Decorators.AddRange(word.Decorators);
-        slice.Conditions.AddRange(word.Conditions);
-        slice.Links.AddRange(word.Links);
         slice.Glyphs.AddRange(word.Glyphs.Skip(page.Range.Start).Take(page.Range.Length));
         if (page.SeparatorIndex is { } separator) slice.Glyphs.Add(word.Glyphs[separator]);
-        return TranslationHash.Bytes(slice.Write(true));
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream);
+        var bytes = slice.Write(true);
+        writer.Write(bytes.Length); writer.Write(bytes);
+        // Only dependencies of this page affect its anchor. Reference counts belong to the whole TextIns.
+        Dependencies(slice.Glyphs.Select(g => g is CharacterGlyph c ? c.Decorator : g is VariableGlyph v ? v.Decorator : -1),
+            (table, id) => { if (id < word.Decorators.Count) table.Decorators.Add(CloneDecorator(word.Decorators[id], word.Decorators[id].Ruby.Text)); });
+        Dependencies(slice.Glyphs.Select(g => g.Condition),
+            (table, id) => { if (id < word.Conditions.Count) table.Conditions.Add(word.Conditions[id] with { Count = 0 }); });
+        Dependencies(slice.Glyphs.Select(g => g is RealGlyph r ? r.Link : g is VariableGlyph v ? v.Link : -1),
+            (table, id) => { if (id < word.Links.Count) table.Links.Add(word.Links[id] with { Count = 0 }); });
+        return TranslationHash.Bytes(stream.ToArray());
+
+        void Dependencies(IEnumerable<int> references, Action<TpWord, int> fill)
+        {
+            var ids = references.Where(i => i >= 0).Distinct().Order().ToArray();
+            writer.Write(ids.Length);
+            foreach (var id in ids)
+            {
+                var table = new TpWord { Version = word.Version };
+                fill(table, id);
+                var data = table.Write(true);
+                writer.Write(id); writer.Write(data.Length); writer.Write(data);
+            }
+        }
     }
 
     public Action? Prepare(string translated)

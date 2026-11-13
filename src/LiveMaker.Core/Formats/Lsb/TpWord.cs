@@ -344,19 +344,22 @@ public sealed class TpWord
 
     private static void ValidateUnicodeCharacters(IReadOnlyList<Glyph> glyphs)
     {
-        var pendingHigh = false;
+        CharacterGlyph? pendingHigh = null;
         foreach (var glyph in glyphs)
         {
             if (glyph is not CharacterGlyph character)
             {
-                if (pendingHigh) throw new InvalidDataException("A UTF-16 surrogate pair must occupy consecutive TWdChar glyphs.");
+                if (pendingHigh is not null) throw new InvalidDataException("A UTF-16 surrogate pair must occupy consecutive TWdChar glyphs.");
                 continue;
             }
             if (character.Character.Text.Length != 1) throw new InvalidDataException("A Unicode TWdChar must contain exactly one UTF-16 code unit.");
             var unit = character.Character.Text[0];
-            if (pendingHigh != char.IsLowSurrogate(unit)) throw new InvalidDataException("Unpaired UTF-16 surrogate in TWdChar sequence.");
-            pendingHigh = char.IsHighSurrogate(unit);
+            if ((pendingHigh is not null) != char.IsLowSurrogate(unit)) throw new InvalidDataException("Unpaired UTF-16 surrogate in TWdChar sequence.");
+            if (pendingHigh is { } high && (high.Decorator != character.Decorator || high.Link != character.Link
+                || high.LinkName?.Text != character.LinkName?.Text || high.Condition != character.Condition || high.TextSpeed != character.TextSpeed))
+                throw new InvalidDataException("A UTF-16 surrogate pair must use the same style on both glyphs.");
+            pendingHigh = char.IsHighSurrogate(unit) ? character : null;
         }
-        if (pendingHigh) throw new InvalidDataException("Unpaired UTF-16 high surrogate at end of TpWord.");
+        if (pendingHigh is not null) throw new InvalidDataException("Unpaired UTF-16 high surrogate at end of TpWord.");
     }
 }
