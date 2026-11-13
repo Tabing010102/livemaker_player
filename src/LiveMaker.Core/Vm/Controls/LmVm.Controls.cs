@@ -26,7 +26,7 @@ public sealed partial class LmVm
         if (focusedControl is { } old)
         {
             old.Control.Edit.Composition = "";
-            QueueObjectEvent(old, PropertyType.PR_ONFOCUSOUT);
+            if (Scene.Find(old.Name) == old && !Scene.InCabinet(old)) QueueObjectEvent(old, PropertyType.PR_ONFOCUSOUT);
         }
         focusedControl = next;
         if (next is not null) QueueObjectEvent(next, PropertyType.PR_ONFOCUSIN);
@@ -100,10 +100,10 @@ public sealed partial class LmVm
         if (part == ControlPart.Thumb && item.Kind is SceneObjectKind.Slider or SceneObjectKind.Scrollbar)
         { item.Control.Held = true; QueueObjectEvent(item, PropertyType.PR_ONHOLD); }
     }
-    public void ReleaseControl(SceneObject item)
+    public void ReleaseControl(SceneObject item, bool notify = true)
     {
         item.Control.Pressed = false; item.Control.PressedIndex = -1;
-        if (item.Control.Held) { item.Control.Held = false; QueueObjectEvent(item, PropertyType.PR_ONRELEASE); }
+        if (item.Control.Held) { item.Control.Held = false; if (notify) QueueObjectEvent(item, PropertyType.PR_ONRELEASE); }
     }
     public bool ChangeControlValue(SceneObject item, int value)
     {
@@ -212,7 +212,15 @@ public sealed partial class LmVm
     {
         if (property == PropertyType.PR_TEXT && item.Kind == SceneObjectKind.Edit) item.Control.Edit.Reset(value.AsString());
         if (item.Kind is SceneObjectKind.Slider or SceneObjectKind.Scrollbar or SceneObjectKind.Gauge && property is PropertyType.PR_MIN or PropertyType.PR_MAX or PropertyType.PR_VALUE)
+        {
             item.Set(PropertyType.PR_VALUE, ClampControlValue(item, item.Get(PropertyType.PR_VALUE).AsInt()));
+            if (item.Kind == SceneObjectKind.Gauge && item.Control.Gauge is { Initialized: true } gauge)
+            {
+                int target = item.Get(PropertyType.PR_VALUE).AsInt();
+                if (target < gauge.Target) gauge.LossUntil = Now + Math.Max(0, item.Get(PropertyType.PR_DURATION).AsInt());
+                gauge.Target = target; item.Set(PropertyType.PR_PLAYING, gauge.DisplayValue != target || gauge.LossValue != target);
+            }
+        }
         if (item.Kind == SceneObjectKind.Button)
         {
             var group = item.Get(PropertyType.PR_GROUPINDEX).AsInt();
@@ -229,13 +237,16 @@ public sealed partial class LmVm
     private void UpdateControl(SceneObject item)
     {
         var control = item.Control;
+        bool paused = item.Get(PropertyType.PR_PAUSED).AsBool() || item.Get(PropertyType.PR_ANIPAUSED).AsBool();
+        for (var ancestor = Scene.Find(item.Parent); ancestor is not null; ancestor = Scene.Find(ancestor.Parent)) paused |= ancestor.Get(PropertyType.PR_PAUSED).AsBool();
+        if (paused) control.PhaseUntil += Math.Max(0, Now - control.LastUpdate);
+        control.LastUpdate = Now;
         if (control.Phase is MenuPhase.Opening or MenuPhase.Closing && Now >= control.PhaseUntil)
         {
             if (control.Phase == MenuPhase.Closing)
             { control.Phase = MenuPhase.Closed; QueueObjectEvent(item, PropertyType.PR_ONCLOSED); Scene.Delete(item.Name); return; }
             control.Phase = MenuPhase.Open; QueueObjectEvent(item, PropertyType.PR_ONOPENED);
         }
-        bool paused = item.Get(PropertyType.PR_PAUSED).AsBool() || item.Get(PropertyType.PR_ANIPAUSED).AsBool() || Scene.InCabinet(item);
         if (item.Kind == SceneObjectKind.Button)
         {
             if (AdvanceControlAnimation(control.Animation, ControlVisual.ButtonSource(item), paused))
@@ -282,7 +293,7 @@ public sealed partial class LmVm
         var gauge = item.Control.Gauge; int target = item.Get(PropertyType.PR_VALUE).AsInt();
         if (!gauge.Initialized)
         { gauge.Initialized = true; gauge.Target = target; gauge.DisplayValue = gauge.LossValue = target; gauge.LastUpdate = Now; }
-        long dt = Math.Max(0, Now - gauge.LastUpdate); gauge.LastUpdate = Now;
+        long previous = gauge.LastUpdate, dt = Math.Max(0, Now - previous); gauge.LastUpdate = Now;
         if (paused) { gauge.LossUntil += dt; return; }
         if (target < gauge.Target) gauge.LossUntil = Now + Math.Max(0, item.Get(PropertyType.PR_DURATION).AsInt());
         gauge.Target = target;
@@ -290,7 +301,11 @@ public sealed partial class LmVm
         double step = item.Get(PropertyType.PR_DELAY).AsInt() > 0 ? span * dt / item.Get(PropertyType.PR_DELAY).AsInt() : double.PositiveInfinity;
         gauge.DisplayValue = Approach(gauge.DisplayValue, target, step);
         if (gauge.LossValue < gauge.DisplayValue) gauge.LossValue = gauge.DisplayValue;
-        else if (Now >= gauge.LossUntil) gauge.LossValue = Approach(gauge.LossValue, gauge.DisplayValue, step);
+        else if (Now >= gauge.LossUntil)
+        {
+            double lossStep = item.Get(PropertyType.PR_DELAY).AsInt() > 0 ? span * Math.Max(0, Now - Math.Max(previous, gauge.LossUntil)) / item.Get(PropertyType.PR_DELAY).AsInt() : double.PositiveInfinity;
+            gauge.LossValue = Approach(gauge.LossValue, gauge.DisplayValue, lossStep);
+        }
         item.Set(PropertyType.PR_PLAYING, gauge.DisplayValue != target || gauge.LossValue != target);
     }
     private static double Approach(double value, double target, double step) => value < target ? Math.Min(target, value + step) : Math.Max(target, value - step);

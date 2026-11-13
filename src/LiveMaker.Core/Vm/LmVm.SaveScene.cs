@@ -86,7 +86,7 @@ public sealed partial class LmVm
             .OrderBy(o => o.Order).Select(Capture).ToList();
         scene["PendingEvents"].Value = events.Select(e => m.Record("Event", m.S("Script", e.Script), m.S("Sender", e.Sender),
             new("EventType", SaveStorage.Byte, checked((byte)e.Kind)), I("CallDepth", StackDepth), L("Parameters", m.StringList(e.Parameters)))).ToList();
-        m.Set(scene, "FocusedComponent", systemValues.GetValueOrDefault("@ActiveCompo", LmValue.Empty));
+        m.Set(scene, "FocusedComponent", FocusedControl?.Name ?? "");
         return scene;
     }
     private void RestoreScene(SaveRecord scene, VmSaveSupplement? extra, Dictionary<string, TextPlayback>? texts)
@@ -125,7 +125,13 @@ public sealed partial class LmVm
             if (detail is not null)
             {
                 item.MenuItems.Clear();
-                item.MenuItems.AddRange(detail.Menu.Select(i => new MenuItem(i.Name, i.Group) { Enabled = i.Enabled, Visible = i.Visible, Selected = i.Selected, Checked = i.Checked }));
+                item.MenuItems.AddRange(detail.Menu.Select((i, index) =>
+                {
+                    var entry = new MenuItem(i.Name, i.Group, i.OriginalIndex < 0 ? index : i.OriginalIndex)
+                    { Enabled = i.Enabled, Visible = i.Visible, Selected = i.Selected, Checked = i.Checked, Settled = i.Settled, Leaving = i.Leaving };
+                    RestoreControlAnimation(entry.Animation, i.Animation); return entry;
+                }));
+                RestoreControl(item, detail.Control);
                 item.TextPlayback = texts?.GetValueOrDefault(item.Name);
                 item.NextTimerTick = Now + detail.TimerRemaining; item.MediaWasPlaying = detail.MediaWasPlaying;
                 item.SuspendedAt = detail.Suspended ? Now : null;
@@ -141,10 +147,12 @@ public sealed partial class LmVm
             else
             {
                 item.NextTimerTick = Now + item.Get(PropertyType.PR_DELAY).AsInt();
-                if (item.Kind == SceneObjectKind.Menu) item.MenuItems.AddRange(EventGlyph.SplitParameters(item.Get(PropertyType.PR_TEXT).AsString()).Select(n => new MenuItem(n)));
+                if (item.Kind == SceneObjectKind.Menu) item.MenuItems.AddRange(EventGlyph.SplitParameters(item.Get(PropertyType.PR_TEXT).AsString()).Select((n, index) => new MenuItem(n, originalIndex: index)));
             }
         }
         foreach (var item in Scene.Objects)
             if (Scene.InCabinet(item)) item.SuspendedAt = Now;
+        focusedControl = Scene.Find(scene.Text("FocusedComponent"));
+        Input.Reset();
     }
 }

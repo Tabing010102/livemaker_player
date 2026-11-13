@@ -18,7 +18,16 @@ public sealed partial class LmVm : IDisposable
         public LmVariable Parameters { get; } = MakeParameters(parameters);
         public string Sender { get; } = sender;
         public string ResultVariable { get; } = result;
-        public LmValue Result { get; set; } = LmValue.Empty;
+        public LmVariable ResultValues { get; private set; } = new(OperandType.String);
+        public LmValue Result
+        {
+            get => ResultValues.Get();
+            set
+            {
+                if (!ResultValues.IsArray && ResultValues.Type != value.Type) ResultValues = new(value.Type);
+                ResultValues.SetScalar(value);
+            }
+        }
         public string? EventKey { get; } = eventKey;
         public bool IsEvent { get; } = isEvent;
         public Dictionary<uint, bool> Branches { get; } = [];
@@ -167,7 +176,15 @@ public sealed partial class LmVm : IDisposable
         if (depth > 0) Expressions.Variables.ReturnFrom(depth);
         frames.RemoveAt(frames.Count - 1); Expressions.Variables.Depth = StackDepth;
         if (frame.EventKey is not null) activeEvents.Remove(frame.EventKey);
-        if (frame.ResultVariable.Length != 0 && Current is not null) SetVariable(frame.ResultVariable, frame.Result);
+        if (frame.ResultVariable.Length != 0 && Current is not null)
+        {
+            if (frame.ResultValues.IsArray && !frame.ResultVariable.Contains('[', StringComparison.Ordinal) && Expressions.Resolve(frame.ResultVariable)?.Variable is { } target)
+            {
+                target.Replace(frame.ResultValues.Values);
+                if (frame.ResultValues.Dimensions.Count > 1) target.Resize(frame.ResultValues.Dimensions.ToArray());
+            }
+            else SetVariable(frame.ResultVariable, frame.Result);
+        }
     }
     private void SetVariable(string name, LmValue value)
     {
@@ -187,6 +204,8 @@ public sealed partial class LmVm : IDisposable
     private void DispatchNext()
     {
         var evt = events.Dequeue();
+        if (evt.Kind == PropertyType.PR_ONIDLE && Scene.Find(evt.Sender)?.Get(PropertyType.PR_ONIDLE).AsString() != evt.Script)
+        { if (evt.Key is not null) activeEvents.Remove(evt.Key); return; }
         Diagnostics.Emit(new(Now, "dispatch", evt.Kind + (evt.Parameters.Count > 0 ? ":" + evt.Parameters[0] : ""), evt.Origin, evt.Sender));
         Push(evt.Script, 0, evt.Parameters, evt.Sender, "", evt.Key, true);
     }

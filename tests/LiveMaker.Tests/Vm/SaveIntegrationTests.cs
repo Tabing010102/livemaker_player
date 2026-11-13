@@ -28,7 +28,7 @@ public sealed class SaveIntegrationTests
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root is not null && !File.Exists(Path.Combine(root.FullName, "AGENTS.md"))) root = root.Parent;
-        var directory = Path.Combine(root?.FullName ?? throw new InvalidOperationException("Workspace not found."), "tmp", "p4-saveint", Guid.NewGuid().ToString("N"));
+        var directory = Path.Combine(Environment.GetEnvironmentVariable("LM_EVIDENCE_DIR") ?? Path.Combine(root?.FullName ?? throw new InvalidOperationException("Workspace not found."), "tmp", "save-tests"), "saves", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory); return directory;
     }
     [Fact]

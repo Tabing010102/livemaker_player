@@ -18,6 +18,7 @@ public sealed class ControlState
     public ControlPart PressedPart { get; internal set; }
     public MenuPhase Phase { get; internal set; } = MenuPhase.Open;
     public long PhaseUntil { get; internal set; }
+    internal long LastUpdate { get; set; }
     public ControlAnimation Animation { get; } = new();
     public GaugeState Gauge { get; } = new();
     public EditState Edit { get; } = new();

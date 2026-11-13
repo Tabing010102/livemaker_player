@@ -69,4 +69,5 @@ public sealed class VmInput
         }
     }
     internal void ClearEdges() { LeftClick = false; RightClick = false; KeysClicked.Clear(); KeysRepeated.Clear(); KeysReleased.Clear(); }
+    internal void Reset() { ClearEdges(); KeysDown.Clear(); nextRepeat.Clear(); LeftDown = false; RightDown = false; }
 }

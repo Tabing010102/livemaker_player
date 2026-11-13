@@ -20,8 +20,9 @@ public sealed partial class LmVm
             }
             var check = ControlImageSize(item.Get(PropertyType.PR_CHECKSOURCE).AsString());
             int scroll = rows > 0 && rows < visible.Length ? Math.Max(12, ControlImageSize(item.Get(PropertyType.PR_SCROLLSOURCE).AsString()).Width / 7) : 0;
-            return (N(PropertyType.PR_WIDTH) > 0 ? N(PropertyType.PR_WIDTH) : width + Math.Max(0, N(PropertyType.PR_MARGINX)) * 2 + check.Width / 2 + scroll,
-                N(PropertyType.PR_HEIGHT) > 0 ? N(PropertyType.PR_HEIGHT) : (height + Math.Max(0, N(PropertyType.PR_LINESPACE))) * (rows > 0 ? Math.Min(rows, visible.Length) : visible.Length) + Math.Max(0, N(PropertyType.PR_MARGINY)) * 2);
+            var border = GetMenuInsets(item); int count = rows > 0 ? Math.Min(rows, visible.Length) : visible.Length;
+            return (N(PropertyType.PR_WIDTH) > 0 ? N(PropertyType.PR_WIDTH) : width + Math.Max(0, N(PropertyType.PR_MARGINX)) * 2 + check.Width / 2 + scroll + border.Left + border.Right,
+                N(PropertyType.PR_HEIGHT) > 0 ? N(PropertyType.PR_HEIGHT) : height * count + Math.Max(0, N(PropertyType.PR_LINESPACE)) * Math.Max(0, count - 1) + Math.Max(0, N(PropertyType.PR_MARGINY)) * 2 + border.Top + border.Bottom);
         }
         bool vertical = N(PropertyType.PR_ORIENTATION) == 1;
         var bar = ControlImageSize(item.Get(PropertyType.PR_SOURCE).AsString());
@@ -33,6 +34,14 @@ public sealed partial class LmVm
         int cross = Math.Max(vertical ? bar.Width : bar.Height, Math.Max(vertical ? thumb.Width : thumb.Height, vertical ? button.Width : button.Height));
         axis += 2 * (vertical ? button.Height : button.Width);
         return vertical ? (Math.Max(12, cross), axis) : (axis, Math.Max(12, cross));
+    }
+    public (int Left, int Top, int Right, int Bottom) GetMenuInsets(SceneObject item)
+    {
+        var sizes = Enumerable.Range((int)PropertyType.PR_BORDERSOURCETL, 9).Select(i => ControlImageSize(item.Get((PropertyType)i).AsString())).ToArray();
+        return (Math.Max(sizes[0].Width, Math.Max(sizes[3].Width, sizes[6].Width)),
+            Math.Max(sizes[0].Height, Math.Max(sizes[1].Height, sizes[2].Height)),
+            Math.Max(sizes[2].Width, Math.Max(sizes[5].Width, sizes[8].Width)),
+            Math.Max(sizes[6].Height, Math.Max(sizes[7].Height, sizes[8].Height)));
     }
     private (int Width, int Height) ControlImageSize(string source)
     {

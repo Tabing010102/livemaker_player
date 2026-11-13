@@ -154,9 +154,9 @@ public sealed partial class LmVm
         foreach (var item in Scene.Objects.OrderBy(o => o.Order).ToArray())
         {
             if (Scene.Find(item.Name) != item) continue;
+            if (Scene.InCabinet(item)) continue;
             UpdateControl(item);
             if (Scene.Find(item.Name) != item) continue;
-            if (Scene.InCabinet(item)) continue;
             if (!item.Get(PropertyType.PR_PAUSED).AsBool())
             {
                 if (item.Kind == SceneObjectKind.Timer && Now >= item.NextTimerTick)

@@ -9,7 +9,11 @@ public sealed partial class LmVm
     private ValueReference? ResolveSystem(string name)
     {
         var normalized = name.ToUpperInvariant();
-        if (normalized == "@RESULT") return new(() => Current?.Result ?? LmValue.Empty, value => { if (Current is { } frame) frame.Result = value; });
+        if (normalized == "@RESULT")
+        {
+            var frame = Current;
+            return new(() => frame?.Result ?? LmValue.Empty, value => { if (frame is not null) frame.Result = value; }, frame?.ResultValues);
+        }
         if (normalized == "@ACTIVECOMPO") return new(() => FocusedControl?.Name ?? "", value => FocusControl(value.AsString()));
         if (normalized == "@PARAMSTR")
         {
