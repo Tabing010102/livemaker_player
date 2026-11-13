@@ -94,12 +94,16 @@ public sealed class ScenePresenter(LmVm vm, GameMediaCache media, VmTextMeasurer
                     case SceneObjectKind.Message: case SceneObjectKind.Caption: case SceneObjectKind.CgCaption: case SceneObjectKind.Edit:
                         var layout = text.Layout(obj);
                         var textClip = Intersect(clip, bounds with { Height = height > 0 ? height : vm.Height });
-                        Add(new TextItem(layout, position)
+                        if (obj.TextPlayback is { DisplayOnly: true, ViewHeight: > 0 } view)
+                            textClip = Intersect(textClip, bounds with { Height = view.ViewHeight });
+                        var textPosition = position - new Vector2(0, obj.TextPlayback?.ScrollY ?? 0);
+                        Add(new TextItem(layout, textPosition)
                         {
+                            RevealProgress = obj.TextPlayback is { } playback ? layout.VisibleCount(playback.GlyphIndex) : float.PositiveInfinity,
                             Clip = textClip, HoverLink = hover ? Hover?.Text?.HitTestLink(lastMouse - Hover.TextOrigin) : null,
                             LinkColor = VmTextMeasurer.Color(N(PropertyType.PR_FONTLINKCOLOR)), HoverLinkColor = VmTextMeasurer.Color(N(PropertyType.PR_FONTHOVERCOLOR))
                         });
-                        Hit(bounds with { Height = height > 0 ? height : Math.Max(1, layout.Size.Y) }, layout: layout, textOrigin: position);
+                        Hit(bounds with { Height = height > 0 ? height : Math.Max(1, layout.Size.Y) }, layout: layout, textOrigin: textPosition);
                         break;
                     case SceneObjectKind.Menu:
                         var style = text.Style(obj);

@@ -59,7 +59,7 @@ public sealed partial class LmVm
             switch (property)
             {
                 case PropertyType.PR_TEXT: return text.VisibleText;
-                case PropertyType.PR_INDEX: return text.PageIndex;
+                case PropertyType.PR_INDEX: return text.DisplayOnly ? -1 : text.PageIndex;
                 case PropertyType.PR_COUNT: return text.PageCount;
                 case PropertyType.PR_PLAYING: return text.Playing;
                 case PropertyType.PR_CARETX: return Measure(item).CaretX;
@@ -88,8 +88,8 @@ public sealed partial class LmVm
         {
             item.MenuItems.Clear(); item.MenuItems.AddRange(EventGlyph.SplitParameters(value.AsString()).Select(s => new MenuItem(s)));
         }
-        if (property == PropertyType.PR_INDEX) item.TextPlayback?.SetPage(value.AsInt(), Now);
-        if (property == PropertyType.PR_TEXT && value.AsString().Length == 0) item.TextPlayback?.ClearVisible();
+        if (property == PropertyType.PR_INDEX && item.TextPlayback is not null) StartTextPage(item, value.AsInt());
+        if (property == PropertyType.PR_TEXT && value.AsString().Length == 0) item.TextPlayback?.Finish();
         if (property is PropertyType.PR_PAUSED or PropertyType.PR_DELAY && item.Kind == SceneObjectKind.Timer) item.NextTimerTick = Now + Math.Max(0, item.Get(PropertyType.PR_DELAY).AsInt());
         if (item.Kind == SceneObjectKind.Sound)
         {
@@ -187,11 +187,15 @@ public sealed partial class LmVm
     public void AdvanceText(SceneObject message)
     {
         QueueObjectEvent(message, PropertyType.PR_ONLBTNDOWN);
-        if (message.TextPlayback is { AtPageBoundary: true } page && message.Get(PropertyType.PR_ONPLAYEND).AsString().Length == 0)
+        // Novel-system idle/click handlers own activation. Do not also advance the same input in the host.
+        if (message.Get(PropertyType.PR_ONIDLE).AsString().Length > 0 || message.Get(PropertyType.PR_ONLBTNDOWN).AsString().Length > 0) return;
+        if (message.TextPlayback is not { Finished: false, DisplayOnly: false } page) return;
+        if (message.Get(PropertyType.PR_TEXTPAUSED).AsBool()) { message.Set(PropertyType.PR_TEXTPAUSED, false); return; }
+        if (page.AtPageBoundary && message.Get(PropertyType.PR_ONPLAYEND).AsString().Length == 0)
         {
-            if (page.PageIndex + 1 < page.PageCount) page.SetPage(page.PageIndex + 1, Now); else page.Finish();
+            if (page.PageIndex + 1 < page.PageCount) StartTextPage(message, page.PageIndex + 1); else page.Finish();
         }
-        if (message.Get(PropertyType.PR_ONNOTIFY).AsString().Length == 0) message.Set(PropertyType.PR_TEXTPAUSED, false);
+        else if (page.Playing) page.RevealPage(Now);
     }
     public bool SelectMenu(string name, int choice)
     {

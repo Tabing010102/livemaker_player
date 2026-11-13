@@ -45,11 +45,15 @@ public sealed class TextLayout(ITextMetrics metrics)
                     float textWidth = TextElements(atom.Text).Sum(t => metrics.Measure(t, atom.Style!, options.OutputScale).Advance);
                     float tx = x + (atom.Width - textWidth) / 2;
                     int rubyReveal = reveal;
+                    int sourceOffset = 0;
                     foreach (string text in TextElements(atom.Text))
                     {
                         var size = metrics.Measure(text, atom.Style!, options.OutputScale);
                         carets[reveal] = new(tx, top);
-                        elements.Add(new(atom.Fragment, text, atom.Style, new(tx, top), new(size.Advance, size.Height), reveal));
+                        var fragment = atom.Fragment is TextRun { SourceIndices: { } indices } && sourceOffset < indices.Count
+                            ? atom.Fragment with { SourceIndex = indices[sourceOffset] } : atom.Fragment;
+                        elements.Add(new(fragment, text, atom.Style, new(tx, top), new(size.Advance, size.Height), reveal));
+                        sourceOffset += text.Length;
                         tx += size.Advance; reveal++; carets.Add(new(tx, top));
                     }
                     if (atom.Ruby is { Length: > 0 } ruby)
@@ -104,11 +108,15 @@ public sealed class TextLayout(ITextMetrics metrics)
                     }
                     else
                     {
+                        int sourceOffset = 0;
                         foreach (string text in TextElements(run.Text))
                         {
+                            var indexedFragment = run.SourceIndices is { } indices && sourceOffset < indices.Count
+                                ? run with { SourceIndex = indices[sourceOffset], SourceIndices = null } : run;
+                            sourceOffset += text.Length;
                             if (text is "\r" or "\n" or "\r\n") { Flush(true); carets[reveal] = new(left + indent, y); continue; }
                             var size = metrics.Measure(text, run.Style, options.OutputScale);
-                            Add(new(run, text, run.Style, size.Advance, size.Height));
+                            Add(new(indexedFragment, text, run.Style, size.Advance, size.Height));
                         }
                     }
                     break;

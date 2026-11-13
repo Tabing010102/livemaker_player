@@ -44,6 +44,7 @@ public sealed record TextRun(string Text, TextStyle Style) : TextFragment
 {
     public string? Ruby { get; init; }
     public TextStyle? RubyStyle { get; init; }
+    public IReadOnlyList<int>? SourceIndices { get; init; }
 }
 
 public sealed record InlineImage(RgbaImage Image, float Width, float Height) : TextFragment
@@ -87,6 +88,8 @@ public sealed class TextLayoutResult(IReadOnlyList<PositionedTextElement> elemen
     public float OutputScale { get; } = outputScale;
     public Vector2 Size { get; } = size;
     public int RevealCount => Carets.Count - 1;
+    public int VisibleCount(int tokenCursor) => Elements.Where(e => !e.IsRuby && e.Fragment.SourceIndex < tokenCursor)
+        .Select(e => e.RevealIndex + 1).DefaultIfEmpty(0).Max();
     public Vector2 GetCursor(int visibleElements) => Carets[Math.Clamp(visibleElements, 0, RevealCount)];
     public string? HitTestLink(Vector2 point, int visibleElements = int.MaxValue) => Elements.LastOrDefault(e =>
         !e.IsRuby && e.RevealIndex < visibleElements && point.X >= e.Position.X && point.Y >= e.Position.Y &&

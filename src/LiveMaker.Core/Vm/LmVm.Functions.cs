@@ -38,6 +38,7 @@ public sealed partial class LmVm
         if (fixedValue is { } value) return new(() => value);
         if (normalized == "@MOUSEX") return new(() => Input.MouseX, v => Input.MouseX = v.AsInt());
         if (normalized == "@MOUSEY") return new(() => Input.MouseY, v => Input.MouseY = v.AsInt());
+        if (normalized == "@HISTORYMAXCOUNT") return new(() => GetHistoryMaxCount(""), v => SetHistoryMaxCount("", v.AsInt()));
         if (normalized is "@FULLSCR" or "@ACTIVECompo" or "@ACTIVECOMPO" or "@CGDITHER" or "@CURSOR" or "@DISPLAYMODEINDEX" or "@HISTORYMAXCOUNT"
             or "@SOUNDON" or "@TEXTDELAY" or "@MIDIPORT" or "@SELINDEX" or "@SELSTR")
             return new(() => systemValues.GetValueOrDefault(name, normalized is "@CURSOR" or "@ACTIVECOMPO" or "@MIDIPORT" or "@SELSTR" ? LmValue.Empty : LmValue.Zero), v => systemValues[name] = v);
@@ -95,9 +96,9 @@ public sealed partial class LmVm
                     case CalcFunction.SetSelected: option.Selected = B(2); break;
                 }
                 return 0;
-            case CalcFunction.GetHistoryCount: return HistoryCount;
-            case CalcFunction.GetHistoryMaxCount: return systemValues["@HistoryMaxCount"];
-            case CalcFunction.SetHistoryMaxCount: systemValues["@HistoryMaxCount"] = Math.Max(0, I(0)); TrimHistory(); return 0;
+            case CalcFunction.GetHistoryCount: return GetHistoryCount(S(0));
+            case CalcFunction.GetHistoryMaxCount: return GetHistoryMaxCount(S(0));
+            case CalcFunction.SetHistoryMaxCount: SetHistoryMaxCount(S(0), I(1)); return 0;
             case CalcFunction.GetDisplayMode:
                 if ((uint)I(0) >= SystemHost.DisplayModes.Count || arguments.Count < 5) return false;
                 var mode = SystemHost.DisplayModes[I(0)]; arguments[1].Set(mode.Width); arguments[2].Set(mode.Height); arguments[3].Set(mode.BitsPerPixel); arguments[4].Set(mode.RefreshRate); return true;

@@ -54,9 +54,12 @@ public sealed class MediaHostTests
         var message = vm.Scene.Create("message", SceneObjectKind.Message);
         message.Set(PropertyType.PR_WIDTH, 200); message.Set(PropertyType.PR_FONTCOLOR, 0xffffff);
         vm.Start("main.lsb"); vm.Update(0); vm.Update(1);
-        Assert.Equal(1, measure.Layout(message).RevealCount);
+        var initial = measure.Layout(message);
+        Assert.Equal(3, initial.RevealCount);
+        Assert.Equal(1, initial.VisibleCount(message.TextPlayback!.GlyphIndex));
         vm.Update(100);
         var layout = measure.Layout(message); Assert.Equal(3, layout.RevealCount);
+        Assert.Same(initial, layout);
         Assert.Contains(layout.Elements, e => e.IsRuby);
         Assert.Equal(32, layout.Elements.First(e => !e.IsRuby).Style!.Size);
         Assert.Equal((int)MathF.Round(layout.GetCursor(3).X), vm.GetProperty("message", PropertyType.PR_CARETX).AsInt());

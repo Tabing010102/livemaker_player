@@ -17,20 +17,41 @@ public sealed class VmTextMeasurer(FontProvider fonts, GameMediaCache media, str
         var result = request.Owner is { } owner ? Layout(owner) : new TextLayout(fonts).Layout(
             [new TextRun(request.Text, new() { FontFamily = fontOverride ?? request.FontName, Size = Math.Max(1, Math.Abs(request.FontHeight)) })],
             new(Math.Max(1, request.Width), LineSpacing: request.LineSpace, OutputScale: OutputScale));
-        var caret = result.GetCursor(result.RevealCount);
+        int visible = request.Owner?.TextPlayback is { } playback ? result.VisibleCount(playback.GlyphIndex) : result.RevealCount;
+        var caret = result.GetCursor(visible);
+        var line = result.Lines.LastOrDefault(l => l.StartIndex <= visible);
         return new((int)MathF.Round(caret.X), (int)MathF.Round(caret.Y),
-            (int)MathF.Ceiling(result.Lines.LastOrDefault()?.Height ?? Math.Max(1, Math.Abs(request.FontHeight))), (int)MathF.Ceiling(result.Size.Y));
+            (int)MathF.Ceiling(line?.Height ?? Math.Max(1, Math.Abs(request.FontHeight))), (int)MathF.Ceiling(result.Size.Y));
     }
     public TextLayoutResult Layout(SceneObject owner)
     {
         var playback = owner.TextPlayback;
-        if (cache.TryGetValue(owner, out var old) && old.ObjectRevision == owner.Revision && old.Playback == playback && old.TextRevision == (playback?.Revision ?? 0) && old.Scale == OutputScale) return old.Layout;
+        if (cache.TryGetValue(owner, out var old) && old.ObjectRevision == owner.Revision && old.Playback == playback && old.TextRevision == (playback?.LayoutRevision ?? 0) && old.Scale == OutputScale) return old.Layout;
         var style = Style(owner);
         var width = Math.Max(1, owner.Get(PropertyType.PR_WIDTH).AsInt());
-        var fragments = playback is null ? [new TextRun(owner.Get(PropertyType.PR_TEXT).AsString(), style)] : Fragments(playback, style);
+        var fragments = playback is null ? [new TextRun(owner.Get(PropertyType.PR_TEXT).AsString(), style)] : Fragments(playback.Text, playback.PageGlyphs, style);
         var result = new TextLayout(fonts).Layout(fragments, new(width, LineSpacing: owner.Get(PropertyType.PR_LINESPACE).AsInt(), OutputScale: OutputScale));
-        cache.AddOrUpdate(owner, new(owner.Revision, playback, playback?.Revision ?? 0, OutputScale, result));
+        cache.AddOrUpdate(owner, new(owner.Revision, playback, playback?.LayoutRevision ?? 0, OutputScale, result));
         return result;
+    }
+    public IReadOnlyList<int> PageBreaks(TextPageRequest request)
+    {
+        var height = request.Owner.Get(PropertyType.PR_HEIGHT).AsInt();
+        if (height <= 0) return [];
+        var fragments = Fragments(request.Text, request.Glyphs.Skip(request.Start).Take(request.End - request.Start), Style(request.Owner));
+        var layout = new TextLayout(fonts).Layout(fragments, new(Math.Max(1, request.Owner.Get(PropertyType.PR_WIDTH).AsInt()),
+            LineSpacing: request.Owner.Get(PropertyType.PR_LINESPACE).AsInt(), OutputScale: OutputScale));
+        var breaks = new List<int>(); float top = 0;
+        foreach (var line in layout.Lines)
+        {
+            if (line.Y > top && line.Y + line.Height - top > height)
+            {
+                var first = layout.Elements.FirstOrDefault(e => !e.IsRuby && e.RevealIndex >= line.StartIndex);
+                if (first is not null && first.Fragment.SourceIndex > request.Start) breaks.Add(first.Fragment.SourceIndex);
+                top = line.Y;
+            }
+        }
+        return breaks.Distinct().ToArray();
     }
     public TextStyle Style(SceneObject owner)
     {
@@ -61,20 +82,20 @@ public sealed class VmTextMeasurer(FontProvider fonts, GameMediaCache media, str
             ShadowOffset = d.Unknown10 < 256 ? new Vector2(d.Unknown10) : basis.ShadowOffset
         };
     }
-    private List<TextFragment> Fragments(TextPlayback playback, TextStyle basis)
+    private List<TextFragment> Fragments(TpWord text, IEnumerable<PlayedGlyph> glyphs, TextStyle basis)
     {
         var result = new List<TextFragment>();
-        foreach (var played in playback.PlayedGlyphs)
+        foreach (var played in glyphs)
         {
             var glyph = played.Glyph;
             int decorator = glyph switch { CharacterGlyph c => c.Decorator, VariableGlyph v => v.Decorator, _ => -1 };
-            var d = decorator >= 0 && decorator < playback.Text.Decorators.Count ? playback.Text.Decorators[decorator] : null;
+            var d = decorator >= 0 && decorator < text.Decorators.Count ? text.Decorators[decorator] : null;
             var style = d is null ? basis : Decorate(d, basis);
             var (linkIndex, linkName) = glyph switch
             {
                 RealGlyph r => (r.Link, r.LinkName?.Text), VariableGlyph v => (v.Link, v.LinkName?.Text), _ => (-1, null)
             };
-            var link = linkIndex >= 0 && linkIndex < playback.Text.Links.Count ? playback.Text.Links[linkIndex].Event.Text : linkName;
+            var link = linkIndex >= 0 && linkIndex < text.Links.Count ? text.Links[linkIndex].Event.Text : linkName;
             TextFragment? fragment = glyph switch
             {
                 CharacterGlyph c => new TextRun(c.Character.Text, style) { Ruby = d?.Ruby.Text },
@@ -85,11 +106,12 @@ public sealed class VmTextMeasurer(FontProvider fonts, GameMediaCache media, str
                 ImageGlyph image => Inline(image), _ => null
             };
             if (fragment is null) continue;
-            fragment = fragment with { SourceIndex = played.SourceIndex, Link = string.IsNullOrEmpty(link) ? null : link, ConditionId = glyph.Condition,
-                CharacterDelay = TimeSpan.FromMilliseconds(glyph is RealGlyph real ? real.TextSpeed : 0) };
+            fragment = fragment with { SourceIndex = played.LayoutIndex, Link = string.IsNullOrEmpty(link) ? null : link, ConditionId = glyph.Condition,
+                CharacterDelay = TimeSpan.FromMilliseconds(glyph is RealGlyph real ? unchecked((int)real.TextSpeed) : 0) };
+            if (fragment is TextRun indexed) fragment = indexed with { SourceIndices = Enumerable.Repeat(played.LayoutIndex, indexed.Text.Length).ToArray() };
             // Coalesce contiguous runs so UTF-16 pairs, combining marks and shared Ruby stay together.
             if (fragment is TextRun run && result.LastOrDefault() is TextRun previous && previous.Style == run.Style && previous.Ruby == run.Ruby && previous.Link == run.Link && previous.ConditionId == run.ConditionId)
-                result[^1] = previous with { Text = previous.Text + run.Text };
+                result[^1] = previous with { Text = previous.Text + run.Text, SourceIndices = previous.SourceIndices!.Concat(run.SourceIndices!).ToArray() };
             else result.Add(fragment);
         }
         return result;
