@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../LiveMaker.Core/LiveMaker.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="FontStashSharp.PlatformAgnostic" />
+    <PackageReference Include="NVorbis" />
+    <PackageReference Include="MeltySynth" />
+  </ItemGroup>
+</Project>

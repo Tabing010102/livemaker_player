@@ -1,0 +1,31 @@
+* text=auto eol=lf
+
+*.lsb binary
+*.gal binary
+*.galx binary
+*.dat binary
+*.exe binary
+*.dll binary
+*.bin binary
+*.plain binary
+*.rgba binary
+*.wav binary
+*.ogg binary
+*.mid binary
+*.midi binary
+*.lcm binary
+*.lmt binary
+*.lpm binary
+*.lpb binary
+*.lft binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.bmp binary
+*.cur binary
+*.ico binary
+*.ttf binary
+*.ttc binary
+*.otf binary
+*.sf2 binary
+*.zip binary

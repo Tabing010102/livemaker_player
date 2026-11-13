@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>lmplayer</AssemblyName>
+    <RootNamespace>LiveMaker.Cli</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../LiveMaker.Core/LiveMaker.Core.csproj" />
+    <ProjectReference Include="../LiveMaker.Media/LiveMaker.Media.csproj" />
+  </ItemGroup>
+</Project>

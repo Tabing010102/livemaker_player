@@ -1,0 +1,22 @@
+# Build and test outputs
+**/bin/
+**/obj/
+**/TestResults/
+artifacts/
+*.trx
+*.coverage
+*.coveragexml
+
+# IDE and local user settings
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+
+# Local game data and working directories
+/tmp/
+/ref/
+/exapmle/
+/translations/
+*.log

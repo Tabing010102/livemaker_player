@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/LiveMaker.Core/LiveMaker.Core.csproj" />
+    <Project Path="src/LiveMaker.Media/LiveMaker.Media.csproj" />
+    <Project Path="src/LiveMaker.Cli/LiveMaker.Cli.csproj" />
+    <Project Path="src/LiveMaker.Player/LiveMaker.Player.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/LiveMaker.Tests/LiveMaker.Tests.csproj" />
+  </Folder>
+</Solution>
