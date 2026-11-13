@@ -49,15 +49,6 @@ public sealed partial class PresentationRenderer
         ComposeTransition(fromLayer, toLayer, item.Bounds, new((FlipEffect)item.NativeType, item.Reverse, item.Parameter0, item.Parameter1, Mask: item.Mask), item.Progress, item.DurationMs);
     }
 
-    private void DrawPremultipliedLayer(RenderTexture2D target, float opacity, bool additive)
-    {
-        Rlgl.SetBlendFactorsSeparate(1, additive ? 1 : 0x0303, 1, additive ? 1 : 0x0303, 0x8006, 0x8006);
-        Raylib.BeginBlendMode(BlendMode.CustomSeparate);
-        byte tint = (byte)MathF.Round(opacity * 255);
-        Raylib.DrawTextureRec(target.Texture, new(0, 0, OutputWidth, -OutputHeight), Vector2.Zero, new Color(tint, tint, tint, tint));
-        Raylib.EndBlendMode();
-    }
-
     private void ReleaseCinemaTransitions()
     {
         foreach (var pair in cinemaTargets) { Raylib.UnloadRenderTexture(pair.From); Raylib.UnloadRenderTexture(pair.To); Raylib.UnloadRenderTexture(pair.Result); }

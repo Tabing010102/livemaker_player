@@ -14,6 +14,29 @@ namespace LiveMaker.Player.Tests;
 public sealed class EffectsPresentationTests
 {
     [Fact]
+    public void StableTextRevealAndGlyphOpacityParticipateInBrightnessAndTransitions()
+    {
+        RequireGpu(); using var window = new PlayerWindow(320, 180, 320, 180, true);
+        using var fonts = new FontProvider(SystemFontCatalog.ScanSystem());
+        using var renderer = new PresentationRenderer(320, 180, 320, 180, fonts);
+        var layout = new TextLayout(fonts).Layout([new TextRun("日本語", new() { FontFamily = "MS Gothic", Size = 28, Color = TextColor.White }) { Ruby = "にほんご" }], new(300));
+        var text = new TextItem(layout, new(10, 10)) { Opacities = [1, .5f, 0] };
+        renderer.SetScene(new([text])); renderer.Render(TimeSpan.Zero, false); var full = renderer.Capture();
+        var dimScene = new PresentationList([text with { Brightness = 128 / 255f }]);
+        renderer.SetScene(dimScene); renderer.Render(TimeSpan.Zero, false); var dim = renderer.Capture();
+        Assert.True(full.Pixels.Where((v, i) => i % 4 != 3 && v > 100).Count() > 50);
+        for (int i = 0; i < full.Pixels.Length; i++)
+            if (i % 4 != 3) Assert.InRange((int)dim.Pixels[i], Math.Max(0, full.Pixels[i] * 128 / 255 - 1), full.Pixels[i] * 128 / 255 + 1);
+        renderer.SetScene(new([])); renderer.Render(TimeSpan.Zero, false);
+        renderer.TransitionTo(dimScene, FlipEffect.Fade, TimeSpan.FromSeconds(1), TimeSpan.Zero); renderer.Render(TimeSpan.FromMilliseconds(500), false);
+        var middle = renderer.Capture();
+        for (int i = 0; i < dim.Pixels.Length; i++)
+            if (i % 4 != 3) Assert.InRange((int)middle.Pixels[i], Math.Max(0, dim.Pixels[i] / 2 - 1), dim.Pixels[i] / 2 + 1);
+        renderer.SavePng(Path.Combine(TestArtifacts.DirectoryFor("effects-text"), "ruby-reveal-brightness-fade.png"));
+        renderer.Render(TimeSpan.FromSeconds(1), false); Assert.Equal(dim.Pixels, renderer.Capture().Pixels);
+    }
+
+    [Fact]
     public void AllNativeWipesHaveStableEndpointsAndVisibleIntermediateFrames()
     {
         RequireGpu();
@@ -107,6 +130,8 @@ public sealed class EffectsPresentationTests
         Assert.InRange(Pixel(renderer.Capture(), 3, 4)[0], 127, 129);
         files.WriteAllBytes("mem:motion.lmt", CinemaFixture.Document(111, true, 0, default, true, new CinemaFixture.Track(CinemaFixture.Box())).OriginalBytes.Span);
         vm.SetProperty("movie", PropertyType.PR_SOURCE, "mem:motion.lmt"); Assert.Equal(255, vm.GetProperty("movie", PropertyType.PR_BRIGHTNESS).AsInt());
+        vm.SetProperty("movie", PropertyType.PR_BRIGHTNESS, 0);
+        Assert.All(presenter.Build().Items, item => Assert.Equal(1, item.Brightness));
     }
 
     private static PresentationList Checker(bool next) => new(Enumerable.Range(0, 48).Select(i => (PresentationItem)new SolidItem(

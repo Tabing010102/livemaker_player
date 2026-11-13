@@ -67,7 +67,8 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                 {
                     int first = items.Count;
                     AddCinema(items, cinema, cinema.Motion is null ? position : origin + plus, cinema.Motion is null ? clip : inheritedClip);
-                    for (int i = first; i < items.Count; i++) items[i] = items[i] with { Brightness = items[i].Brightness * brightness };
+                    float cinemaBrightness = cinema.MotionState?.OwnedProperties.HasFlag(LiveMaker.Core.Cinema.MotionOwnedProperties.Brightness) == true ? 1 : brightness;
+                    for (int i = first; i < items.Count; i++) items[i] = items[i] with { Brightness = items[i].Brightness * cinemaBrightness };
                 }
                 else switch (obj.Kind)
                 {

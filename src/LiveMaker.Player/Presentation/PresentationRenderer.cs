@@ -146,14 +146,6 @@ public sealed partial class PresentationRenderer : IDisposable
         Raylib.EndBlendMode(); Raylib.EndShaderMode(); Raylib.EndScissorMode();
     }
 
-    private void Overlay(Color color, float opacity)
-    {
-        Blend(false);
-        color.A = (byte)MathF.Round(opacity * 255);
-        Raylib.DrawRectangleRec(new(Viewport.X, Viewport.Y, Viewport.Width, Viewport.Height), color);
-        Raylib.EndBlendMode();
-    }
-
     private void DrawTarget(RenderTexture2D target, float opacity)
     {
         Blend(false);
