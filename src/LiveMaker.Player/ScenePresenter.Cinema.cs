@@ -31,9 +31,11 @@ public sealed partial class ScenePresenter
         }
         if (cinema.Snapshot.Wipes.LastOrDefault() is { } wipe)
         {
-            if (wipe.Parameters.Type is not (0 or 1 or 12 or 13 or 14)) Gap("wipe:" + wipe.Parameters.Type);
+            if (wipe.Parameters.Type is < 0 or > 38) Gap("wipe:" + wipe.Parameters.Type);
             items.Add(new CinemaTransitionItem(new(Surface(wipe.FromSurface)), new(Surface(wipe.ToSurface)), bounds,
-                wipe.Parameters.Type, (float)wipe.Progress, wipe.Parameters.Source, wipe.Parameters.Parameter0, wipe.Parameters.Parameter1, wipe.Parameters.Flag0 != 0) { Clip = clip });
+                wipe.Parameters.Type, (float)wipe.Progress, wipe.Parameters.Source, wipe.Parameters.Parameter0, wipe.Parameters.Parameter1, wipe.Parameters.Flag0 != 0)
+            { Clip = clip, DurationMs = wipe.DurationFrames * 1000f / 60,
+                Mask = wipe.Parameters.Type is >= 19 and <= 21 && wipe.Parameters.Source.Length > 0 ? media.TransitionMask(cinema.ResolveResource(wipe.Parameters.Source)) : null });
         }
         else items.AddRange(Surface(cinema.Snapshot.PrimarySurface));
     }
@@ -48,7 +50,7 @@ public sealed partial class ScenePresenter
             * Matrix3x2.CreateRotation((float)(pose.RotationDegrees * Math.PI / 180))
             * Matrix3x2.CreateTranslation(origin + new Vector2(pose.Position.X, pose.Position.Y));
         var clip = pose.Clip is { } c ? Intersect(inheritedClip, new(origin.X + c.X, origin.Y + c.Y, c.Width, c.Height)) : inheritedClip;
-        void Add(PresentationItem item) => items.Add(item with { Alpha = pose.Blend.NativeAlpha, Transform = transform, Clip = Intersect(clip, item.Clip) });
+        void Add(PresentationItem item) => items.Add(item with { Alpha = pose.Blend.NativeAlpha, Brightness = pose.NativeBrightness / 255f, Transform = transform, Clip = Intersect(clip, item.Clip) });
         switch (element.Content)
         {
             case CinemaImageState image:

@@ -38,15 +38,16 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                 int N(PropertyType p) => obj.Get(p).AsInt();
                 var zoom = new Vector2((float)obj.Get(PropertyType.PR_FLOATZOOMX).AsFloat(), (float)obj.Get(PropertyType.PR_FLOATZOOMY).AsFloat());
                 var local = new Vector2(N(PropertyType.PR_LEFT), N(PropertyType.PR_TOP));
-                var position = origin + (obj.Get(PropertyType.PR_POSZOOMED).AsBool() ? local * zoom : local) - new Vector2(N(PropertyType.PR_OFFSETX), N(PropertyType.PR_OFFSETY)) * zoom;
+                var plus = new Vector2(N(PropertyType.PR_PLUSX), N(PropertyType.PR_PLUSY));
+                var position = origin + plus + (obj.Get(PropertyType.PR_POSZOOMED).AsBool() ? local * zoom : local) - new Vector2(N(PropertyType.PR_OFFSETX), N(PropertyType.PR_OFFSETY)) * zoom;
                 var clip = inheritedClip;
                 if (N(PropertyType.PR_CLIPWIDTH) > 0 && N(PropertyType.PR_CLIPHEIGHT) > 0)
                     clip = Intersect(clip, new(position.X + N(PropertyType.PR_CLIPLEFT), position.Y + N(PropertyType.PR_CLIPTOP), N(PropertyType.PR_CLIPWIDTH), N(PropertyType.PR_CLIPHEIGHT)));
                 int alpha = Math.Clamp(N(PropertyType.PR_ALPHA), 0, 511);
-                float brightnessOffset = Math.Clamp(N(PropertyType.PR_BRIGHTNESS), -255, 255) / 255f;
+                float brightness = Math.Clamp(N(PropertyType.PR_BRIGHTNESS), 0, 255) / 255f;
                 var width = N(PropertyType.PR_WIDTH); var height = N(PropertyType.PR_HEIGHT);
                 var bounds = new RectF(position.X, position.Y, width, height);
-                void Add(PresentationItem item) => items.Add(item with { Clip = Intersect(clip, item.Clip), Alpha = alpha, BrightnessOffset = brightnessOffset });
+                void Add(PresentationItem item) => items.Add(item with { Clip = Intersect(clip, item.Clip), Alpha = alpha, Brightness = brightness });
                 void Sprite(string source, RectF? destination = null)
                 {
                     var image = media.Image(source, N(PropertyType.PR_INDEX));
@@ -62,7 +63,12 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                 }
                 string source = obj.Get(PropertyType.PR_SOURCE).AsString();
                 bool hover = Hover?.Owner == obj;
-                if (obj.Cinema is { } cinema) AddCinema(items, cinema, cinema.Motion is null ? position : origin, cinema.Motion is null ? clip : inheritedClip);
+                if (obj.Cinema is { } cinema)
+                {
+                    int first = items.Count;
+                    AddCinema(items, cinema, cinema.Motion is null ? position : origin + plus, cinema.Motion is null ? clip : inheritedClip);
+                    for (int i = first; i < items.Count; i++) items[i] = items[i] with { Brightness = items[i].Brightness * brightness };
+                }
                 else switch (obj.Kind)
                 {
                     case SceneObjectKind.Box:

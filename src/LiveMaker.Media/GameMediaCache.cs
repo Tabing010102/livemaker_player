@@ -18,6 +18,11 @@ public sealed class GameMediaCache(GameFileSystem files, Encoding encoding)
     private readonly Dictionary<string, string> revisions = new(StringComparer.OrdinalIgnoreCase);
     public Action<string>? Diagnostic { get; set; }
     public int DecodedImages { get; private set; }
+    public RgbaImage? TransitionMask(string source)
+    {
+        var image = Image(source);
+        return ReferenceEquals(image, missingImage) ? null : image;
+    }
     public RgbaImage? Image(string source, int index = 0)
     {
         if (source.Length == 0 || source.StartsWith('$')) return null;
