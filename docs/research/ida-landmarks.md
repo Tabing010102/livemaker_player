@@ -1,0 +1,180 @@
+# LiveMaker 3 样例运行时 IDA 地图
+
+核实日期：2026-11-14。整理自工作区 `tmp/notes/ida-landmarks.md`（P0-S3）。
+Q1/Q13 的证据链见 [事件与表达式研究](ida-q1-q13.md)；兼容性结论见
+[`compatibility.md`](../compatibility.md)。本页保留定位信息，不把尚未分析的入口当作语义结论。
+
+## 1. 目标与地址约定
+
+- 目标：工作区 `tmp/Game_runtime.exe`，样例 `Game.exe` 前 1,977,856 字节，32 位 x86 Delphi。
+- SHA-256：`6adbac5809bf3decb748de13f6b2f55764ca7641c42cbb735eeb2cfc1598ef79`。
+- IDB：`tmp/Game_runtime.exe.i64`；后缀不表示目标是 64 位。原研究会话名为 `livemaker_runtime`。
+- **本文全部地址均为该目标的 IDA VA，ImageBase = `0x10000`**，不是文件偏移，也不是常见的 `0x400000` 基址。
+- 初始分析得到 11,225 个函数；CODE `0x11000..0x1B9000`、DATA `0x1B9000..0x1C6000`、BSS `0x1C6000..0x1C9000`。
+- 下列函数名是研究者添加的描述性名称。Delphi register 调用约定使用 eax/edx/ecx；
+  异常清理与寄存器参数容易被反编译器误判。`0x17A3B0`、`0x1812F0`、`0x193074`
+  的反编译有缺失或栈警告，关键结论以汇编为准。
+
+## 2. Delphi VMT / RTTI
+
+本目标中，`VMT-0x4C` 为指向 VMT 的 self-pointer，`VMT-0x2C` 指向长度前缀 ClassName，
+`VMT-0x28` 为实例大小，`VMT-0x24` 为父类 class-reference。
+代码经常引用 `VMT-0x4C` 的槽，再取实际 VMT；例如 `TWdOpeEvent` 的 class-reference
+是 `0x1521AC`，VMT 是 `0x1521F8`，两者不能混用。
+
+| 类 | VMT | 实例大小 | 用途或字段 |
+| --- | --- | --- | --- |
+| `TTpWord` | `0x15275C` | `0xA8` | 实际类名有两个 T；磁盘魔数为 TpWord |
+| `TWdGlyph` | `0x1509DC` | `0x1C` | glyph 基类 |
+| `TWdComposite` | `0x150B90` | `0x24` | 复合节点 |
+| `TWdRow` | `0x150D48` | `0x40` | 行 |
+| `TWdPage` | `0x150EF8` | `0x6C` | 播放页、待发事件批次 |
+| `TWdChar` | `0x151288` | `0x54` | 普通字符 |
+| `TWdOpeEvent` | `0x1521F8` | `0x24` | `+0x1C` END；`+0x20` 去前缀载荷 |
+| `TWdOpeVar` | `0x1523C0` | `0x34` | v102 源码在 `+0x20`，旧编译表达式在 `+0x1C` |
+| `TWdOpeHistChar` | `0x15258C` | `0x34` | 继承变量 glyph 的读取与求值 |
+| `TLiveMes` | `0x11AC74` | `0x128` | `+0xC0` TTpWord；`+0xF0` ONNOTIFY；`+0xC8` 播放页 |
+| `TLiveObject` / `TLiveComponent` | `0x165EC0` / `0x1665C8` | `0x18` | 对象 / 组件基类 |
+| `TLiveControl` | `0x166D24` | `0xBC` | 可视、交互组件基类 |
+| `TLiveBaseList` | `0x168C70` | `0x978` | 组件集合及环境状态 |
+| `TTimerData` / `TTimerList` | `0x168B1C` / `0x168B88` | `0x1C` / `0x14` | 通用待执行事件与队列，不仅用于 Timer |
+| `TCustomParam` | `0x172D6C` | `0x8` | 表达式值接口 |
+| `TParamInt` / `TParamFloat` | `0x172E74` / `0x172F78` | `0xC` | 整数 / Extended 值 |
+| `TParamFlag` / `TParamStr` | `0x173080` / `0x17318C` | `0xC` | 布尔 / 字符串值 |
+| `TParamVar` / `TParamSystem` | `0x17327C` / `0x17336C` | `0x18` / `0xC` | 变量引用 / 系统变量 |
+| `TBuildOpeData` / `TOpeData` | `0x173468` / `0x1734F4` | `0x14` | 编译期 / 运行时三地址指令 |
+| `TBuildLiveParser` / `TLiveParser` | `0x173564` / `0x1735D4` | `0x14` | 文本编译器 / 表达式列表 |
+| `TParamCollectionItem` / `TParamCollection` | `0x17363C` / `0x173714` | `0x30` / `0x42C` | 变量项 / 集合 |
+| `TSysFuncMan` | `0x1737D8` | `0x4` | 表达式内置函数库 |
+| `TCommand` | `0x187D34` | `0x18` | LSB 指令基类 |
+| `TComCall` / `TComVarNew` | `0x1883A0` / `0x1896BC` | `0x2C` / `0x24` | Q7 入口 |
+| `TComTextIns` / `TComCallHist` | `0x189C40` / `0x189D60` | `0x38` / `0x2C` | 文本 / 历史指令 |
+| `TPage` | `0x18A5D0` | `0x59C` | 脚本页 |
+| `TStack` / `TStackList` | `0x18A63C` / `0x18A6AC` | `0x28` / `0x14` | 调用栈，不是 RTL 同名类 |
+| `TProject` | `0x18A864` | `0x68` | VM 与调度器 |
+| `TLiveNewHistory` / `TLiveHistData` | `0x10EACC` / `0x10E8E8` | `0x44` / `0x20` | 历史管理 / 条目 |
+| `TScrambleInts` | `0xC4B78` | `0x14` | 置换索引，实际类名不是单独 TScramble |
+| `TScrambleRangeStream` | `0xC58E4` | `0x48` | 透明乱序流 |
+| `TFileScrambleRangeStream` / `TResourceScrambleRangeStream` | `0xC5958` / `0xC59D0` | `0x48` | 文件 / 资源来源 |
+
+完整候选及虚方法表在工作区 `tmp/notes/pe-classes.json`，由 `research_helpers.py classes`
+扫描只读 PE 生成，并用 self-pointer 校验。候选表不等于完整的方法语义恢复。
+
+## 3. 函数入口
+
+### TpWord 与消息事件
+
+| 地址 | 描述性名称 |
+| --- | --- |
+| `0x1567EC` | `TTpWord_Create` |
+| `0x1579CC` | `TTpWord_ParseMarkup` |
+| `0x158718` / `0x1587E4` | `TTpWord_CreateGlyphByType` / `TTpWord_LoadFromStream` |
+| `0x158700` | `TTpWord_InvokeEventCallback` |
+| `0x15A4C0` / `0x15A474` | `TWdOpeEvent_LoadFromStream_StripEndPrefix` / `TWdOpeEvent_WriteToStream` |
+| `0x15A44C` / `0x15A460` | `TWdOpeEvent_GetEventText` / `TWdOpeEvent_SetEventText` |
+| `0x15A598` / `0x15A5C0` | `TWdOpeEvent_Assign` / `TWdOpeEvent_GetEndBatchDelay` |
+| `0x1559DC` | `TWdPage_AdvanceText_CollectAndFlushEvents` |
+| `0x15AAAC` / `0x15AB8C` | `TWdOpeVar_LoadFromStream` / `TWdOpeVar_EvaluateAndExpand` |
+| `0x12F1AC` / `0x12FF88` | `TLiveMes_Create` / `TLiveMes_UpdateTextPlayback` |
+| `0x130830` | `TLiveMes_OnTpWordEvent_QueueOnNotify` |
+| `0x13096C` / `0x130984` | `TLiveMes_GetOnNotify` / `TLiveMes_SetOnNotify` |
+| `0x17150C` / `0x171678` | `TTimerList_QueueScriptEvent` / `TTimerList_FindPendingScriptEvent` |
+| `0x78F78` / `0x78FF4` | `TDelimiterList_Create_TabDefault` / `TDelimiterList_Split` |
+| `0x1946F4` / `0x11035C` | `TComCallHist_Execute` / `TLiveNewHistory_DisplayRange` |
+
+### 表达式与 DBCS
+
+| 地址 | 描述性名称 |
+| --- | --- |
+| `0x17380C` / `0x1739F0` | `ExprText_CompileAndExecute` / `ExprText_ExtractQuotedLiteral_Unescape` |
+| `0x17BE94` / `0x17C368` | `TBuildLiveParser_ParseAndOptimize` / `TBuildLiveParser_ParseExpressionText` |
+| `0x17D750` / `0x17A3B0` | `TBuildLiveParser_WriteCompiled` / `TBuildOpeData_WriteCompiledOperands` |
+| `0x17AB5C` / `0x17D8B4` | `TOpeData_LoadCompiledOperands` / `TLiveParser_LoadFromStream` |
+| `0x17D8F0` / `0x17AFB4` | `TLiveParser_Evaluate` / `TOpeData_Evaluate` |
+| `0x1812F0` | `TSysFuncMan_DispatchBuiltins` |
+| `0x176CD0` | `TParamStr_SetScalar` |
+| `0x178C48` / `0x179CEC` / `0x177ED0` | `TParamSystem_GetString` / `GetArrayString` / `GetInteger` |
+| `0x6E7E0` / `0x6E9B8` / `0x6EF98` | `Legacy_CharIndexToByteOffset` / `Legacy_JLength` / `Legacy_JCharAt` |
+
+`Calc()` 是 builtin `0x88 / 136`；case 块 `0x185B05`，`0x185B98` 调文本编译器，
+`0x185BA6` 写内存编译流，之后加载并求值。
+
+### VM、调用栈与系统参数
+
+| 地址 | 描述性名称或用途 |
+| --- | --- |
+| `0x18B764` | `TPage_ExecuteCurrentCommand` |
+| `0x18C150` | `TProject_ExecuteAndReturnFrames` |
+| `0x18C34C` / `0x18C5CC` | `TProject_DispatchPendingCompoEvent` / `TProject_RunScheduler` |
+| `0x18C744` / `0x18C750` / `0x18C788` | `TProject_GetParamCount` / `GetParamStr` / `GetSender` |
+| `0x18F42C` / `0x193074` | `TComCall_Execute` / `TComVarNew_Execute` |
+| `0x18BDB0` / `0x18BDE0` | 压调用帧 / 取出或弹出调用帧的后续研究入口 |
+
+LSB 执行由 `0x18B764` 取当前 `TCommand`，在 `0x18B8B4` 经 **VMT `+0x24`** 调具体
+Execute；Call 的该槽为 `0x18F42C`，VarNew 为 `0x193074`。
+读取二进制指令的工厂尚未完整标注；`0x1812F0` 是表达式 builtin 分发器，不是 LSB opcode 分发器。
+
+### 归档、TScramble 与 RTL
+
+| 地址 | 已知用途 |
+| --- | --- |
+| `0xC4E00` | `TScrambleInts_Create` |
+| `0xC75E4` | `TScrambleRangeStream_ReadHeader`；种子异或 `0xF8EA`，创建置换索引 |
+| `0xC77B4` / `0xC7878` / `0xC7668` | `TScrambleRangeStream_Read` / `Write` / `Seek`，VMT `+4/+8/+0xC` |
+| `0xC4E74` / `0xC4F9C` | 置换数组生成、设置方向的候选入口，未完成语义确认 |
+| `0xC50EC` / `0xC5280` | 整流分块转换的成对路径，scramble/unscramble 方向待核实 |
+| `0x13D80` / `0x13FAC` | `RTL_LStrAsg` / `RTL_LStrLen` |
+| `0x141B4` / `0x141F4` / `0x13FB4` | `RTL_LStrCopy` / `RTL_LStrDelete` / `RTL_LStrCat` |
+| `0x1317C` / `0x22920` | `RTL_IsClass` / `RTL_TStrings_SetTextStr` |
+
+这里的 TScramble 定位不替代 [归档格式文档](../formats/archive.md) 的算法与数据验证。
+其它已命名 class-reference：`TBuildLiveParser=0x173518`、`TLiveParser=0x173588`、`TTimerData=0x168AD0`。
+
+## 4. 常量表与结构字段
+
+- 系统变量名表 `0x1BA560` 起，每项 4 字节指针：ID 0 `@Result`、9 `@ParamCount`、
+  10 `@ParamStr`、11 `@Sender`；字符串位于 `0x74A30/0x74ACC/0x74AE0/0x74AF4`。
+- 属性名表按 `0x1BB4F8 + id*4` 定位，**只适用于 id >= 1**。
+  `0x1BB4FC` 为 ID 1 `PR_NAME`；`0x1BB580` 为 ID 34 `PR_ONNOTIFY`，指向 `0x77AE8`。
+  id 0 前槽是其它标签，不能据此恢复 `PR_NONE`。
+- `TLiveMes` VMT `+0x514/+0x518` 为 ONNOTIFY getter/setter。
+  **ONNOTIFY 事件种类 `0x21 / 33` 与属性 ID `0x22 / 34` 不同。**
+- `TWdOpeEvent` VMT `+0xA0` 返回 END 的数值，`+0xB0/+0xB4` 为载荷读/写，
+  `+0x11C/+0x120` 为流写/读，`+0x14C` 为 Assign。
+- `TProject+0x24` 是当前参数数组，`+0x2C` 是 sender，`+0x1C` 是调用栈列表；
+  事件派发和 Call 都保存并替换参数数组。
+- `TTimerData+0x8` 脚本串，`+0xC` sender，`+0x10` 事件种类 byte，
+  `+0x14` 活动调用深度，`+0x18` 参数数组。事件先入队，调度时才切换执行页。
+- `TTpWord+0x68/+0x6C` 为事件回调代码/实例指针；`+0x80` 表示有事件回调/ONNOTIFY，
+  不是 END 或历史开关。
+- `TWdPage+0x40` 为 TAB 拼接的待发串，`+0x2C` 为未完成渐显列表，`+0x34/+0x38` 为行/glyph 游标。
+
+<a id="q7"></a>
+## 5. Q7 的已知线索
+
+**Call 参数已确认。** 官方手册 `sequence.html` 的“コール”说明参数逐行传递，目标使用
+`@ParamStr[0]...` 读取，以 `@Result` 返回结果。
+`0x18F42C` 逐个求值参数并转字符串，经 `0x794F0` 追加临时数组；`0x7952C` 保存旧参数到调用帧
+并安装新数组，`0x18C150` 返回时恢复。没有写 `Param1..N` 普通变量的路径。
+
+**作用域映射部分较可信。** 官方 `calccom.html` 的“変数作成 / 動作タイプ”区分全局、自动销毁、局部：
+自动销毁变量仍可被被调例程看到；局部变量只在当前例程可见，进一步 Call 的目标不可见。
+自动销毁适用于 Call 或事件驱动的例程返回。二进制 `0x193074` 使用指令 `+0x19` 作为类型：
+
+| 类型 | 观察 | 结论状态 |
+| --- | --- | --- |
+| 0 | 未设置下述调用深度及局部标志 | 对应全局较可信 |
+| 1 | 变量 `+0x28` 记当前调用深度 | 对应自动销毁较可信，不能当普通局部 |
+| 2 | 同样记调用深度，另设 `+0x2C=1`，使用 `0x17E28C` 特殊查找 | 对应局部较可信 |
+| 3 | 设 `+0x25=1`；同名已有项若已有该标志则跳过初始化 | 编辑器名称、可见性及持久化仍待确认 |
+
+后续入口：`0x17E24C` 新建变量项、`0x17E28C` 查找、`0x17E3F4` 返回清理。
+scope 3、同名遮蔽、嵌套调用与返回清理边界尚不足以关闭 Q7。
+
+## 6. 后续研究边界
+
+1. 以小例子验证事件 `A, B(END), C`、空 END、前文渐显和处理脚本 Wait 的动态时序。
+2. 补齐历史界面返回、GameLoad 恢复、场景回想、快进与等待的状态组合；END 本身的含义已确认。
+3. 完成 Q7 scope 3 及作用域边界；补齐属性查找、LSB 读取工厂的地图。
+
+本次整理只使用已有研究与只读数据核对，没有新开 IDA 会话或操作原版游戏。
