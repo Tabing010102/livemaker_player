@@ -13,9 +13,14 @@ public sealed partial class LmVm
         ("Source", PropertyType.PR_SOURCE), ("Text", PropertyType.PR_TEXT), ("FontName", PropertyType.PR_FONTNAME),
         ("Index", PropertyType.PR_INDEX), ("Opacity", PropertyType.PR_ALPHA),
         ("ZoomX", PropertyType.PR_FLOATZOOMX), ("ZoomY", PropertyType.PR_FLOATZOOMY), ("Rotation", PropertyType.PR_FLOATANGLE),
-        ("OnNotify", PropertyType.PR_ONNOTIFY)
+        ("OnNotify", PropertyType.PR_ONNOTIFY), ("Native_010", PropertyType.PR_PRIORITY), ("Native_00C", PropertyType.PR_TAG),
+        ("Native_018", PropertyType.PR_LEFT), ("Native_01C", PropertyType.PR_TOP), ("Native_020", PropertyType.PR_WIDTH),
+        ("Native_024", PropertyType.PR_HEIGHT), ("Native_028", PropertyType.PR_OFFSETX), ("Native_02C", PropertyType.PR_OFFSETY),
+        ("Native_030", PropertyType.PR_VISIBLE)
     ];
     private static bool NonVisual(SceneObject o) => o.Kind is SceneObjectKind.Sound or SceneObjectKind.Timer || (int)o.Kind is 7 or 26;
+    private static bool MapsProperty(SceneObject item, string field) => !NonVisual(item) || field is not
+        ("Native_018" or "Native_01C" or "Native_020" or "Native_024" or "Native_028" or "Native_02C" or "Native_030");
     private static IEnumerable<SaveRecord> NativeComponents(SaveRecord scene)
     {
         foreach (var root in new[] { scene.Record("Base0"), scene.Record("Base1") }.Concat(scene.Records("NonVisualComponents")))
@@ -39,7 +44,8 @@ public sealed partial class LmVm
                 ? Clone(old) : SaveDataCodec.CreateComponent((byte)item.Kind, version);
             m.Set(r, "Name", item.Name);
             foreach (var (field, property) in NativeProperties)
-                if (item.Properties.ContainsKey(property)) m.Set(r, field, item.Get(property));
+                if (MapsProperty(item, field) && item.Properties.ContainsKey(property))
+                    m.Set(r, field, version < 200 && field is "ZoomX" or "ZoomY" ? item.Get(property).AsFloat() * 256 : item.Get(property));
             if (item.Kind == SceneObjectKind.Timer)
             {
                 m.Set(r, "Script", item.Get(PropertyType.PR_ONNOTIFY)); m.Set(r, "Interval", item.Get(PropertyType.PR_DELAY));
@@ -56,9 +62,11 @@ public sealed partial class LmVm
                 // The native length is derived from Text, not from a separate count field.
                 var length = EventGlyph.SplitParameters(r.Text("Text")).Count;
                 var index = r.Fields.FindIndex(f => f.Name == "ItemFlags");
-                r.Fields[index] = new("ItemFlags", SaveStorage.FixedBytes, new byte[length], length);
+                var flags = new byte[length]; var oldFlags = (byte[])r.Fields[index].Value;
+                oldFlags.AsSpan(0, Math.Min(length, oldFlags.Length)).CopyTo(flags);
+                r.Fields[index] = new("ItemFlags", SaveStorage.FixedBytes, flags, length);
             }
-            if (item.Kind == SceneObjectKind.PreviewMenu)
+            if (item.Kind == SceneObjectKind.PreviewMenu && item.MenuItems.Count > 0)
             {
                 r["EnabledItems"].Value = item.MenuItems.Select(i => (byte)(i.Enabled ? 1 : 0)).ToArray();
                 r["VisibleItems"].Value = item.MenuItems.Select(i => (byte)(i.Visible ? 1 : 0)).ToArray();
@@ -67,9 +75,14 @@ public sealed partial class LmVm
             if (item.TextPlayback is { } text) m.Set(r, "PageIndex", text.PageIndex);
             return r;
         }
-        scene.Record("Base0")["Children"].Value = Scene.Children("").Where(o => !NonVisual(o)).Select(Capture).ToList();
+        foreach (var (root, name) in new[] { (scene.Record("Base0"), "\x01" + "BASE0"), (scene.Record("Base1"), "\x01" + "BASE1") })
+        {
+            m.Set(root, "Name", name); m.Set(root, "Native_020", Width); m.Set(root, "Native_024", Height); m.Set(root, "Native_030", true);
+        }
+        var cabinets = Scene.Objects.Where(o => o.Kind == SceneObjectKind.Cabinet && o.Parent.Length > 0 && o.Parent != SceneGraph.BackSurface && Scene.Find(o.Parent) is null);
+        scene.Record("Base0")["Children"].Value = Scene.Children("").Where(o => !NonVisual(o)).Concat(cabinets).Select(Capture).ToList();
         scene.Record("Base1")["Children"].Value = Scene.Children(SceneGraph.BackSurface).Where(o => !NonVisual(o)).Select(Capture).ToList();
-        scene["NonVisualComponents"].Value = Scene.Objects.Where(o => NonVisual(o) || o.Parent.Length > 0 && o.Parent != SceneGraph.BackSurface && Scene.Find(o.Parent) is null)
+        scene["NonVisualComponents"].Value = Scene.Objects.Where(o => NonVisual(o) || o.Kind != SceneObjectKind.Cabinet && o.Parent.Length > 0 && o.Parent != SceneGraph.BackSurface && Scene.Find(o.Parent) is null)
             .OrderBy(o => o.Order).Select(Capture).ToList();
         scene["PendingEvents"].Value = events.Select(e => m.Record("Event", m.S("Script", e.Script), m.S("Sender", e.Sender),
             new("EventType", SaveStorage.Byte, checked((byte)e.Kind)), I("CallDepth", StackDepth), L("Parameters", m.StringList(e.Parameters)))).ToList();
@@ -78,6 +91,7 @@ public sealed partial class LmVm
     }
     private void RestoreScene(SaveRecord scene, VmSaveSupplement? extra, Dictionary<string, TextPlayback>? texts)
     {
+        systemValues["@ActiveCompo"] = scene.Text("FocusedComponent");
         var records = new List<(SaveRecord Record, string Parent)>();
         void Walk(SaveRecord r, string parent)
         {
@@ -94,7 +108,8 @@ public sealed partial class LmVm
             var detail = details?.GetValueOrDefault(r.Text("Name"));
             var item = Scene.Create(r.Text("Name"), (SceneObjectKind)(r.Get<byte>("Type") & 0x7f), detail?.Parent ?? parent);
             foreach (var (field, property) in NativeProperties)
-                if (r.Fields.FirstOrDefault(f => f.Name == field) is { } value) item.Set(property, Value(value));
+                if (MapsProperty(item, field) && r.Fields.FirstOrDefault(f => f.Name == field) is { } value)
+                    item.Set(property, value.Storage == SaveStorage.Int32 && field is "ZoomX" or "ZoomY" ? Value(value).AsFloat() / 256 : Value(value));
             if (item.Kind == SceneObjectKind.Timer)
             {
                 item.Set(PropertyType.PR_ONNOTIFY, r.Text("Script")); item.Set(PropertyType.PR_DELAY, r.Get<int>("Interval"));

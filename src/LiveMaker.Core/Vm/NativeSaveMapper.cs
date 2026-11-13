@@ -39,7 +39,7 @@ internal sealed class NativeSaveMapper(Encoding encoding)
         SaveStorage.String => ((LsbString)f.Value).Text, SaveStorage.Byte => (byte)f.Value != 0,
         SaveStorage.Extended80 => ((Extended80)f.Value).Value, _ => (int)f.Value
     };
-    internal SaveRecord Parameter(LmVariable variable) => Record("Parameter", L("Dimensions", IntList(variable.Dimensions)),
+    internal SaveRecord Parameter(LmVariable variable) => Record("Parameter", L("Dimensions", IntList(variable.IsArray ? variable.Dimensions : [])),
         L("Elements", variable.Values.Select(v => Record("Value", Scalar("Value", v)))));
     internal SaveField Scalar(string name, LmValue value) => value.Type switch
     {
@@ -57,30 +57,41 @@ internal sealed class NativeSaveMapper(Encoding encoding)
         var values = parameter.Records("Elements").Select(e => Value(e["Value"])).ToArray();
         var variable = new LmVariable(type);
         var dimensions = parameter.Records("Dimensions").Select(d => d.Get<int>("Value")).ToArray();
-        variable.Resize(dimensions.Length == 0 ? [values.Length] : dimensions);
+        if (dimensions.Length > 0 || values.Length != 1) variable.Resize(dimensions.Length == 0 ? [values.Length] : dimensions);
         if (variable.Count != values.Length) throw new InvalidDataException("Saved variable dimensions do not match its elements.");
         for (var i = 0; i < values.Length; i++) variable.Set(values[i], i);
         var depth = r.Get<int>("CallDepth");
         var scope = r.Get<byte>("Persistent") != 0 ? VariableScope.Status : r.Get<byte>("Local") != 0 ? VariableScope.Local : depth >= 0 ? VariableScope.AutoDestroy : VariableScope.Global;
         return new(r.Text("Name"), variable, scope, depth);
     }
-    internal SaveRecord Database(MemoryDatabase database, bool status)
+    internal SaveRecord Database(MemoryDatabase database, bool status, SaveRecord? template = null)
     {
-        var result = Record("Database", I("Version", 100), L("Tables", database.Tables.Where(t => t.IsStatus == status).Select(Table)));
+        var result = Record("Database", I("Version", 100), L("Tables", database.Tables.Where(t => t.IsStatus == status)
+            .Select(t => Table(t, template?.Records("Tables").FirstOrDefault(r => r.Text("Name") == t.Name)))));
         if (!status) result.Fields.Add(S("SelectedTable", database.Active?.Name ?? ""));
         return result;
     }
-    private SaveRecord Table(MemoryTable table)
+    private SaveRecord Table(MemoryTable table, SaveRecord? original)
     {
-        var widths = table.Fields.Select(f => f.Type switch { OperandType.Integer => 4, OperandType.Float => 10, OperandType.Boolean => 1, _ => f.ByteLength }).ToArray();
-        return Record("Table", new("Type", SaveStorage.Byte, (byte)0), S("Name", table.Name), B("Persistent", table.IsStatus),
+        var sameSchema = original is not null && original.Records("Columns").Count == table.Fields.Count && original.Records("Columns")
+            .Select((c, i) => c.Text("Name") == table.Fields[i].Name && c.Get<byte>("Type") == (byte)table.Fields[i].Type).All(b => b);
+        var widths = sameSchema ? original!.Records("Columns").Select(c => c.Get<int>("Width")).ToArray()
+            : table.Fields.Select(f => f.Type switch { OperandType.Integer => 4, OperandType.Float => 10, OperandType.Boolean => 1, _ => f.ByteLength }).ToArray();
+        var previous = sameSchema ? ReadDatabase(Record("Database", L("Tables", [original!]))).Single() : null;
+        var result = Record("Table", new("Type", SaveStorage.Byte, (byte)0), S("Name", table.Name), B("Persistent", table.IsStatus),
             L("Columns", table.Fields.Select((f, i) => Record("Column", I("Width", widths[i]), S("Name", f.Name), new("Type", SaveStorage.Byte, (byte)f.Type)))),
-            L("Rows", table.Records.Select(row => Record("Row", row.Select((value, i) =>
+            L("Rows", table.Records.Select((row, rowIndex) => Record("Row", row.Select((value, i) =>
             {
+                if (previous is not null && rowIndex < previous.Records.Count && value.Equals(previous.Records[rowIndex][i]))
+                {
+                    var old = original!.Records("Rows")[rowIndex].Fields[i];
+                    return new SaveField(old.Name, old.Storage, ((byte[])old.Value).ToArray(), old.FixedLength);
+                }
                 var bytes = new byte[widths[i]];
                 switch (table.Fields[i].Type)
                 {
                     case OperandType.Integer: BinaryPrimitives.WriteInt32LittleEndian(bytes, value.AsInt()); break;
+                    case OperandType.Float when bytes.Length == 8: BinaryPrimitives.WriteDoubleLittleEndian(bytes, value.AsFloat()); break;
                     case OperandType.Float: Extended80.FromDouble(value.AsFloat()).RawBytes.Span.CopyTo(bytes); break;
                     case OperandType.Boolean: bytes[0] = (byte)(value.AsBool() ? 1 : 0); break;
                     default:
@@ -90,6 +101,13 @@ internal sealed class NativeSaveMapper(Encoding encoding)
                 }
                 return new SaveField(i.ToString(CultureInfo.InvariantCulture), SaveStorage.FixedBytes, bytes, bytes.Length);
             }).ToArray()))), I("SelectedRow", table.RecordNumber));
+        if (sameSchema)
+        {
+            result["Columns"].Value = original!.Records("Columns").Select(Clone).ToList();
+            result["Name"].Value = original["Name"].Value;
+            result["Persistent"].Value = original["Persistent"].Value;
+        }
+        return result;
     }
     internal IEnumerable<MemoryTable> ReadDatabase(SaveRecord database)
     {

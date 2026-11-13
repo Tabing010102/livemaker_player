@@ -82,6 +82,7 @@ public sealed partial class LmVm : IDisposable
     {
         encoding ??= new();
         var vm = new LmVm(new VfsScriptSource(files, encoding), options, encoding) { Files = files };
+        if (files.SaveDirectory is not null) vm.AttachSaves(new(encoding, files.SaveDirectory, files.GameDirectory));
         if (VmProjectLoader.Load(files, encoding) is { } project) { vm.LoadProject(project); vm.Start(project.InitialScript.Text); }
         else vm.Start("ゲームメイン.lsb");
         return vm;
@@ -203,6 +204,8 @@ public sealed partial class LmVm : IDisposable
     {
         if (playback.VisibleText.Length == 0) return;
         PageCount++;
+        currentRead = new(playback.Origin.Script, playback.Origin.Instruction, playback.PageIndex);
+        readMessageBox = owner.Name; readMarks.Add(currentRead);
         if (playback.RecordHistory) RecordHistory(owner, playback);
         Diagnostics.Emit(new(Now, "page", playback.VisibleText, playback.Origin, owner.Name, playback.PageIndex));
     }

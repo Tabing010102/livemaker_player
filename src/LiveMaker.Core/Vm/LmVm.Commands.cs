@@ -80,6 +80,7 @@ public sealed partial class LmVm
             case CommandType.TextClr:
                 Scene.Find(Evaluate(command, "Target").AsString())?.TextPlayback?.Finish(); return;
             case CommandType.ClrHist: ClearHistory(); return;
+            case CommandType.ClrRead: readMarks.Clear(); currentRead = null; readMessageBox = ""; return;
             case CommandType.GameSave:
                 saveRequest = new(false, Evaluate(command, "No").AsInt(), Evaluate(command, "Caption").AsString(),
                     command.Get<LsbString>("Page").Text, command.Arguments.TryGetValue("Label", out var label) ? (uint)label : 0); return;
@@ -191,6 +192,7 @@ public sealed partial class LmVm
                 else if (nested.SuspendedAt is { } started)
                 {
                     nested.NextTimerTick += Now - started; nested.TextPlayback?.ShiftClock(Now - started); nested.SuspendedAt = null;
+                    if (mediaStops.ContainsKey(nested.Name)) mediaStops[nested.Name] += Now - started;
                     if (nested.Kind == SceneObjectKind.Sound) Audio.SetPaused(nested.Name, nested.Get(PropertyType.PR_PAUSED).AsBool(), Now);
                 }
             }

@@ -29,6 +29,7 @@ internal sealed class VmSaveSupplement
     public List<SavedFrame> Frames { get; set; } = [];
     public List<SavedObject> Objects { get; set; } = [];
     public List<SavedEvent> Events { get; set; } = [];
+    public List<VmHistoryEntry> History { get; set; } = [];
     public Dictionary<string, SavedValue> SystemValues { get; set; } = [];
     public Dictionary<string, long> MediaStops { get; set; } = [];
     public uint RandomState { get; set; }

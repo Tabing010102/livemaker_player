@@ -19,6 +19,8 @@ public sealed partial class LmVm
     private SaveRecord? statusTemplate;
     private readonly List<VmHistoryEntry> historyEntries = [];
     private readonly HashSet<VmReadMark> readMarks = [];
+    private VmReadMark? currentRead;
+    private string readMessageBox = "";
     private bool disposed;
     public IReadOnlyList<VmHistoryEntry> History => historyEntries;
     public IReadOnlySet<VmReadMark> ReadMarks => readMarks;
@@ -36,6 +38,8 @@ public sealed partial class LmVm
             var extra = ReadSupplement("LMPLAYER_STATUS", status);
             ApplyStrings(status, extra);
             statusTemplate = status;
+            currentRead = status.Text("ReadScript").Length == 0 ? null : new(status.Text("ReadScript"), status.Get<int>("ReadCommand"), status.Get<int>("ReadPage"));
+            readMessageBox = status.Text("ReadMessageBox");
             RestoreVariables(status, status: true);
             Expressions.Database.Restore(Mapper.ReadDatabase(status.Record("Database")), true, null);
             RestoreDbStrings(extra);
@@ -54,6 +58,9 @@ public sealed partial class LmVm
         SaveStatus(); disposed = true;
     }
     public string GetSaveCaption(int slot) => Saves?.GetCaption(slot) ?? "";
+    /// <summary>Deterministic continuation fingerprint, excluding persistent status and host/diagnostic counters.</summary>
+    public string GetSaveFingerprint() => Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+        CaptureSupplement(CaptureGame(), status: false), VmSaveJson.Default.VmSaveSupplement)));
     public bool SaveGame(int slot, string caption, string afterLoadScript = "", uint afterLoadLabel = 0)
     {
         if (slot < 0 || caption.Length == 0) return false;
@@ -92,6 +99,8 @@ public sealed partial class LmVm
         if (Saves is null) return;
         var m = Mapper; var r = statusTemplate is null ? SaveDataCodec.CreateStatus() : Clone(statusTemplate);
         WriteVariables(r, true);
+        m.Set(r, "ReadScript", currentRead?.Script ?? ""); m.Set(r, "ReadCommand", currentRead?.Command ?? 0);
+        m.Set(r, "ReadPage", currentRead?.Page ?? 0); m.Set(r, "ReadMessageBox", readMessageBox);
         r["ReadMarks"].Value = readMarks.OrderBy(v => v.Script, StringComparer.Ordinal).ThenBy(v => v.Command).ThenBy(v => v.Page)
             .GroupBy(v => v.Script).Select(g =>
             {
@@ -104,7 +113,7 @@ public sealed partial class LmVm
                 return m.Record("ReadMarks", m.S("Script", g.Key), I("Count", index),
                     new("CommandIndices", SaveStorage.FixedBytes, commands, commands.Length), new("PageIndices", SaveStorage.FixedBytes, pages, pages.Length));
             }).ToList();
-        r["Database"].Value = m.Database(Expressions.Database, true);
+        r["Database"].Value = m.Database(Expressions.Database, true, r.Record("Database"));
         var extra = CaptureSupplement(r, status: true);
         Saves.Put("STATUSSAVEDATA", r);
         Saves.Put("LMPLAYER_STATUS", JsonSerializer.SerializeToUtf8Bytes(extra, VmSaveJson.Default.VmSaveSupplement));
@@ -114,13 +123,18 @@ public sealed partial class LmVm
     public SaveRecord CaptureGame(string caption = "snapshot", string afterLoadScript = "", uint afterLoadLabel = 0)
     {
         var m = Mapper; var r = gameTemplate is null ? SaveDataCodec.CreateGame() : Clone(gameTemplate);
+        if (afterLoadScript.Length > 0)
+        {
+            var target = Target(afterLoadScript, afterLoadLabel);
+            afterLoadScript = target.Path; afterLoadLabel = checked((uint)target.Pc);
+        }
         m.Set(r, "Caption", caption); m.Set(r, "AfterLoadScript", afterLoadScript); m.Set(r, "AfterLoadLabel", checked((int)afterLoadLabel));
         r["Scene"].Value = CaptureScene(r.Record("Scene"), r.Get<int>("Version"));
         r["Histories"].Value = CaptureHistory(r.Records("Histories"));
         r["Project"].Value = CaptureProject();
         WriteVariables(r, false);
         m.Set(r, "HistoryMaxCount", systemValues["@HistoryMaxCount"]);
-        r["Database"].Value = m.Database(Expressions.Database, false);
+        r["Database"].Value = m.Database(Expressions.Database, false, r.Record("Database"));
         return r;
     }
     private void WriteVariables(SaveRecord r, bool status)
@@ -137,14 +151,18 @@ public sealed partial class LmVm
                 // Preserve Extended payloads, legacy duplicate encodings, scalar dimensions and flag bits when unchanged.
                 var decoded = m.ReadVariable(original);
                 if (decoded is not null && decoded.Variable.Type == e.Variable.Type && decoded.Variable.Values.SequenceEqual(e.Variable.Values)
-                    && decoded.Variable.Dimensions.SequenceEqual(e.Variable.Dimensions)) return Clone(original);
+                    && decoded.Variable.IsArray == e.Variable.IsArray && decoded.Variable.Dimensions.SequenceEqual(e.Variable.Dimensions)) return Clone(original);
             }
             return encoded;
         }).ToList();
         variables.AddRange(old.Where(v => (v.Get<byte>("Type") & 0x7f) == 0).Select(Clone));
         r["Variables"].Value = variables;
     }
-    private void RestoreVariables(SaveRecord r, bool status) => Expressions.Variables.Restore(r.Records("Variables").Select(Mapper.ReadVariable).OfType<VariableEntry>(), status);
+    private void RestoreVariables(SaveRecord r, bool status)
+    {
+        if (r.Records("Variables").Any(v => (v.Get<byte>("Type") & 0x7f) == 0)) ReportUnimplemented("save", "variable-reference");
+        Expressions.Variables.Restore(r.Records("Variables").Select(Mapper.ReadVariable).OfType<VariableEntry>(), status);
+    }
     private SaveCommandKind ResolveSaveCommand(string path, int pc)
     {
         var script = scripts.Load(path);
@@ -220,7 +238,7 @@ public sealed partial class LmVm
         // Validate companion text before replacing the live scene.
         var texts = extra?.Objects.Where(o => o.Text is not null).ToDictionary(o => o.Name, o => TextPlayback.Restore(o.Text!, Now), StringComparer.OrdinalIgnoreCase);
         if (extra is null && NativeComponents(r.Record("Scene")).Any(c => c.Fields.Any(f => f.Name == "GlyphStateBytes" && ((byte[])f.Value).Length > 0)))
-            throw new InvalidDataException("Native glyph-layout state import is not yet supported; status, captions and resources remain available.");
+            throw new InvalidDataException($"Native glyph-layout state import is not yet supported at {project.Text("Script")} [pc={project.Get<int>("PC")}]; status, captions and resources remain available.");
         Scene.Clear(); frames.Clear(); events.Clear(); activeEvents.Clear(); mediaStops.Clear(); Flip = null;
         RestoreVariables(r, false);
         Expressions.Database.Restore(Mapper.ReadDatabase(r.Record("Database")), false, r.Record("Database").Text("SelectedTable"));
@@ -229,6 +247,7 @@ public sealed partial class LmVm
         Width = r.Record("Scene").Get<int>("Width"); Height = r.Record("Scene").Get<int>("Height");
         RestoreScene(r.Record("Scene"), extra, texts);
         RestoreHistory(r.Records("Histories"));
+        if (extra is not null) { historyEntries.Clear(); historyEntries.AddRange(extra.History); HistoryCount = historyEntries.Count; }
         systemValues["@HistoryMaxCount"] = r.Get<int>("HistoryMaxCount");
         var queue = r.Record("Scene").Records("PendingEvents");
         for (var i = 0; i < queue.Count; i++)
@@ -295,11 +314,12 @@ public sealed partial class LmVm
         extra.Objects = Scene.Objects.OrderBy(o => o.Order).Select(o => new SavedObject(o.Name, o.Parent, o.Order, o.Origin,
             o.Properties.ToDictionary(p => p.Key, p => SavedValue.From(p.Value)), o.TextPlayback?.Save(o.SuspendedAt ?? Now),
             o.MenuItems.Select(i => new SavedMenuItem(i.Name, i.Group, i.Enabled, i.Visible, i.Selected, i.Checked)).ToArray(),
-            o.NextTimerTick - (o.SuspendedAt ?? Now), o.SuspendedAt is not null, o.MediaWasPlaying,
+            o.NextTimerTick - (o.SuspendedAt ?? Now), Scene.InCabinet(o), o.MediaWasPlaying,
             o.Kind == SceneObjectKind.Sound ? Audio.GetPlayback(o.Name) : null)).ToList();
         extra.Events = events.Select(e => new SavedEvent(e.Key, e.Origin)).ToList();
+        extra.History = historyEntries.ToList();
         extra.SystemValues = systemValues.ToDictionary(p => p.Key, p => SavedValue.From(p.Value));
-        extra.MediaStops = mediaStops.ToDictionary(p => p.Key, p => p.Value - Now);
+        extra.MediaStops = mediaStops.ToDictionary(p => p.Key, p => p.Value - (Scene.Find(p.Key)?.SuspendedAt ?? Now));
         extra.RandomState = Expressions.Functions.RandomState; extra.TempVariable = Expressions.TempVariable;
         extra.PageCount = PageCount; extra.State = State; extra.Location = Location;
         extra.Flip = Flip is { } flip ? flip with { StartMs = flip.StartMs - Now } : null;
@@ -308,7 +328,9 @@ public sealed partial class LmVm
     private VmSaveSupplement? ReadSupplement(string key, SaveRecord native)
     {
         if (Saves?.Find(key) is not { } entry) return null;
-        var extra = JsonSerializer.Deserialize(entry.GetBytes(), VmSaveJson.Default.VmSaveSupplement) ?? throw new InvalidDataException("Empty VM save supplement.");
+        VmSaveSupplement extra;
+        try { extra = JsonSerializer.Deserialize(entry.GetBytes(), VmSaveJson.Default.VmSaveSupplement) ?? throw new InvalidDataException("Empty VM save supplement."); }
+        catch (JsonException ex) { throw new InvalidDataException("Invalid VM save supplement.", ex); }
         if (extra.Version != 1 || extra.NativeHash != Convert.ToHexStringLower(SHA256.HashData(SaveDataCodec.Write(native))))
             throw new InvalidDataException("VM save supplement does not match the native slot.");
         return extra;
@@ -337,7 +359,6 @@ public sealed partial class LmVm
     {
         historyEntries.Add(new(owner.Name, playback.HistoryText, playback.Origin.Script, playback.Origin.Instruction, playback.PageIndex,
             Options.CalendarEpoch.AddMilliseconds(Now).ToOADate()));
-        readMarks.Add(new(playback.Origin.Script, playback.Origin.Instruction, playback.PageIndex));
         TrimHistory();
     }
     private void ClearHistory() { historyEntries.Clear(); HistoryCount = 0; }

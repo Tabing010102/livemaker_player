@@ -48,7 +48,7 @@ public static class ExpressionConstants
     private static readonly Dictionary<string, LmValue> Values = new(StringComparer.OrdinalIgnoreCase)
     {
         ["TRUE"] = true, ["FALSE"] = false, ["PT_INT"] = 1, ["PT_FLOAT"] = 2, ["PT_BOOL"] = 3, ["PT_STR"] = 4,
-        ["BACKSURFACE"] = "\x02", ["FRONTSURFACE"] = "", ["ALL"] = "ALL",
+        ["BACKSURFACE"] = SceneGraph.BackSurface, ["FRONTSURFACE"] = "", ["ALL"] = "ALL",
         ["VkmBACK"] = 8, ["VkmTAB"] = 9, ["VkmRETURN"] = 13, ["VkmSHIFT"] = 16, ["VkmCONTROL"] = 17,
         ["VkmALT"] = 18, ["VkmPAUSE"] = 19, ["VkmCAPITAL"] = 20, ["VkmESCAPE"] = 27, ["VkmSPACE"] = 32,
         ["VkmPAGEUP"] = 33, ["VkmPAGEDOWN"] = 34, ["VkmEND"] = 35, ["VkmHOME"] = 36,

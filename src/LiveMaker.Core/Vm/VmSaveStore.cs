@@ -50,6 +50,15 @@ public sealed class VmSaveStore
     {
         var entry = Find(SlotKey(slot));
         if (entry is null) return "";
+        if (Find(ExtraKey(slot)) is { } companion)
+        {
+            try
+            {
+                var extra = System.Text.Json.JsonSerializer.Deserialize(companion.GetBytes(), VmSaveJson.Default.VmSaveSupplement);
+                if (extra is { Version: 1, Strings.Length: > 0 } && extra.NativeHash == Convert.ToHexStringLower(SHA256.HashData(entry.GetBytes()))) return extra.Strings[0];
+            }
+            catch (System.Text.Json.JsonException) { }
+        }
         if (entry.Record is not null) return entry.Record.Text("Caption");
         using var reader = new BinaryReader(new MemoryStream(entry.Data));
         reader.ReadInt32(); var length = reader.ReadInt32();
