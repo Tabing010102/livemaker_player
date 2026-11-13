@@ -37,8 +37,9 @@ public sealed class MotionSource(CinemaTimeline timeline)
     public MotionSourceState EvaluateFrame(long elapsedFrame, CinemaPoint anchorPosition = default,
         CinemaPoint parentOrigin = default, bool repeat = false, MotionHostKind kind = MotionHostKind.Image, int hostPriority = 0)
     {
-        var (frame, _) = Timeline.ResolveFrame(elapsedFrame, repeat);
-        var element = Timeline.LastMotionElement(frame);
+        var (frame, cycle) = Timeline.ResolveFrame(elapsedFrame, repeat);
+        var element = Timeline.LastMotionElement(frame, cycle > 0 ? Timeline.RepeatStartFrame : 0);
+        if (element is null && cycle > 0) element = Timeline.LastMotionElement(Timeline.DurationFrames - 1);
         if (element is not null)
         {
             var document = Timeline.Document;

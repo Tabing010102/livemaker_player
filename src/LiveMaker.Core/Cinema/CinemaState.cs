@@ -45,6 +45,7 @@ public sealed record CinemaElement(int TrackIndex, int RootTrackIndex, int Prior
 public sealed record CinemaWipeState(int TrackIndex, CinemaWipe Parameters, long LocalFrame, long DurationFrames,
     int FromSurface, int ToSurface)
 {
+    /// <summary>Endpoint-normalized progress; effect-specific raster timing belongs to the renderer.</summary>
     public double Progress => DurationFrames <= 1 ? 1 : (double)LocalFrame / (DurationFrames - 1);
 }
 public sealed record CinemaSoundState(int TrackIndex, int RootTrackIndex, string Source, long PositionFrames,

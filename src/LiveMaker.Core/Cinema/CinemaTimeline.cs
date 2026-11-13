@@ -154,7 +154,7 @@ public sealed class CinemaTimeline
         return (RepeatStartFrame + (elapsed - DurationFrames) % period, 1 + (elapsed - DurationFrames) / period);
     }
 
-    internal CinemaElement? LastMotionElement(long frame)
+    internal CinemaElement? LastMotionElement(long frame, long minimumAppliedFrame = 0)
     {
         // Native motion writes one host, in file order; gaps retain the last applied host state.
         int selected = -1; long latest = -1;
@@ -162,6 +162,7 @@ public sealed class CinemaTimeline
         {
             if (Document.Tracks[i].Content is CinemaSound or CinemaWipe || durations[i] <= 0 || starts[i] > frame) continue;
             long applied = Math.Min(frame, starts[i] + durations[i] - 1);
+            if (applied < minimumAppliedFrame) continue;
             if (applied >= latest) { latest = applied; selected = i; }
         }
         return selected == -1 ? null : ElementAt(selected, latest);

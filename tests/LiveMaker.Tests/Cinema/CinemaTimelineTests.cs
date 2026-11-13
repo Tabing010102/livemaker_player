@@ -196,4 +196,16 @@ public sealed class CinemaTimelineTests
         var pose = Assert.Single(timeline.EvaluateFrame(4).Elements).Pose;
         Assert.Equal(40, pose.BlurSpan); Assert.Equal(50, pose.BlurDelay); Assert.Equal(default, pose.Position);
     }
+
+    [Fact]
+    public void MotionHoldsThePreviousCycleDuringAnEmptyLoopPrefix()
+    {
+        var timeline = new CinemaTimeline(CinemaFixture.Document(112, true, 3, default, false,
+            new(CinemaFixture.Image(source: "intro"), 2), new(CinemaFixture.Image(source: "tail"), 3, Start: 5)));
+        var motion = new MotionSource(timeline);
+        Assert.Equal("intro", Assert.IsType<CinemaImageState>(motion.EvaluateFrame(3).Element!.Content).Source);
+        var repeated = motion.EvaluateFrame(8, repeat: true).Element!;
+        Assert.Equal("tail", Assert.IsType<CinemaImageState>(repeated.Content).Source);
+        Assert.Equal(2, repeated.LocalFrame);
+    }
 }
