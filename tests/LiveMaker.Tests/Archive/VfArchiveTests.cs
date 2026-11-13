@@ -157,6 +157,86 @@ public sealed class VfArchiveTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ChecksumsDistinguishStoredAndDecodedData()
+    {
+        using var directory = new ArchiveTemporaryDirectory();
+        var path = directory.File("checksums.dat");
+        using (var writer = new VfWriter(path))
+        {
+            writer.Add("raw-checksum", "content"u8, VfCompressionMethod.EncryptedZlib, encryptionFlag: 0);
+            writer.Add("decoded-checksum", "content"u8, VfCompressionMethod.EncryptedZlib, encryptionFlag: 1);
+            writer.Write();
+        }
+        using (var archive = VfArchive.Open(path))
+        {
+            var raw = archive.GetEntry("raw-checksum");
+            var decoded = archive.GetEntry("decoded-checksum");
+            Assert.Equal(VfChecksum.Compute(archive.ReadRaw(raw)), raw.Checksum);
+            Assert.Equal(VfChecksum.Compute("content"u8), decoded.Checksum);
+            Assert.Equal(archive.Read(raw, verifyChecksum: true), archive.Read(decoded, verifyChecksum: true));
+        }
+        var bytes = File.ReadAllBytes(path);
+        // Corrupt the first checksum, leaving the compressed streams intact.
+        var headerSize = 18 + 22 * 2 + "raw-checksum".Length + "decoded-checksum".Length;
+        bytes[headerSize - 10] ^= 1;
+        File.WriteAllBytes(path, bytes);
+        using var corrupt = VfArchive.Open(path);
+        Assert.Throws<InvalidDataException>(() => corrupt.Read("raw-checksum", verifyChecksum: true));
+    }
+
+    [Fact]
+    public void MissingSplitVolumeIsReportedAndWriterDoesNotOverwrite()
+    {
+        using var directory = new ArchiveTemporaryDirectory();
+        var path = directory.File("parts.ext");
+        using (var writer = new VfWriter(path, new VfWriterOptions { VolumeSize = 32 }))
+        {
+            writer.Add("entry", new byte[77], VfCompressionMethod.None);
+            writer.Write();
+        }
+        File.Delete(directory.File("parts.001"));
+        Assert.Throws<FileNotFoundException>(() => VfArchive.Open(path, volumeSize: 32));
+        var original = File.ReadAllBytes(path);
+        using (var writer = new VfWriter(path))
+        {
+            Assert.Throws<IOException>(writer.Write);
+        }
+        Assert.Equal(original, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void StandalonePayloadEndingInLvIsNotMistakenForATrailer()
+    {
+        using var directory = new ArchiveTemporaryDirectory();
+        var path = directory.File("tail.dat");
+        using (var writer = new VfWriter(path))
+        {
+            writer.Add("entry", [0, 0, 0, 0, (byte)'l', (byte)'v'], VfCompressionMethod.None);
+            writer.Write();
+        }
+        using var archive = VfArchive.Open(path);
+        Assert.False(archive.HasTrailer);
+    }
+
+    [Fact]
+    public void ExplicitGbkNamesAndRawNameBytesArePreserved()
+    {
+        using var directory = new ArchiveTemporaryDirectory();
+        var path = directory.File("gbk.dat");
+        var encoding = new LmEncoding("gbk").GameEncoding;
+        using (var writer = new VfWriter(path, new VfWriterOptions { NameEncoding = encoding }))
+        {
+            writer.Add("汉语.txt", "content"u8);
+            writer.Write();
+        }
+        using var archive = VfArchive.Open(path, encoding);
+        var entry = Assert.Single(archive.Entries);
+        Assert.Equal("汉语.txt", entry.Name);
+        Assert.Equal(encoding.GetBytes(entry.Name), entry.RawNameBytes.ToArray());
+        Assert.Equal("content"u8.ToArray(), archive.Read(entry, verifyChecksum: true));
+    }
+
+    [Fact]
     public void SampleArchiveMatchesEveryPylivemakerFile()
     {
         using var archive = VfArchive.Open(TestResources.SampleGameDirectory);
@@ -170,7 +250,7 @@ public sealed class VfArchiveTests(ITestOutputHelper output)
         long bytes = 0;
         foreach (var entry in archive.Entries)
         {
-            var actual = archive.Read(entry);
+            var actual = archive.Read(entry, verifyChecksum: true);
             var expected = File.ReadAllBytes(GamePath.GetContainedPath(expectedDirectory, entry.Name));
             Assert.True(actual.AsSpan().SequenceEqual(expected), $"Different decoded bytes: {entry.Name}");
             bytes += actual.Length;

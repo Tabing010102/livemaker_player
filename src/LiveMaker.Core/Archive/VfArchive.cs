@@ -150,18 +150,20 @@ public sealed class VfArchive : IDisposable
         using var reader = new BinaryReader(file, Encoding.UTF8, leaveOpen: true);
         var signature = ReadExact(reader, 2);
         var executable = signature.AsSpan().SequenceEqual("MZ"u8);
+        uint trailerOffset = 0;
         if (file.Length >= 6)
         {
             file.Position = file.Length - 6;
             var tail = ReadExact(reader, 6);
             HasTrailer = tail.AsSpan(4).SequenceEqual("lv"u8);
+            trailerOffset = BinaryPrimitives.ReadUInt32LittleEndian(tail);
             if (executable)
             {
                 if (!HasTrailer)
                 {
                     throw new InvalidDataException("EXE has no LiveMaker trailer.");
                 }
-                ArchiveOffset = BinaryPrimitives.ReadUInt32LittleEndian(tail);
+                ArchiveOffset = trailerOffset;
             }
         }
         if (executable && !HasTrailer)
@@ -264,6 +266,10 @@ public sealed class VfArchive : IDisposable
         {
             throw new InvalidDataException("VF directory must fit in the first data volume.");
         }
+        if (!executable)
+        {
+            HasTrailer = HasTrailer && !IsSplit && trailerOffset == 0 && file.Length == endOffset + 6;
+        }
         foreach (var volume in volumes)
         {
             handles.Add(File.OpenHandle(volume, FileMode.Open, FileAccess.Read, FileShare.Read, FileOptions.RandomAccess));
@@ -326,9 +332,9 @@ public sealed class VfArchive : IDisposable
 
     private static int ExtensionPriority(string path) => System.IO.Path.GetExtension(path).ToUpperInvariant() switch
     {
-        ".ext" or ".EXT" => 0,
-        ".exe" or ".EXE" => 1,
-        ".dat" or ".DAT" => 2,
+        ".EXT" => 0,
+        ".EXE" => 1,
+        ".DAT" => 2,
         _ => 3,
     };
 
