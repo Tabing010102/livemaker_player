@@ -45,13 +45,56 @@ public sealed class ReturnGlyph(TextBreak kind) : Glyph(GlyphType.Return)
 public sealed class IndentGlyph() : Glyph(GlyphType.Indent);
 public sealed class UndentGlyph() : Glyph(GlyphType.Undent);
 
-public sealed class EventGlyph(LsbString value) : Glyph(GlyphType.Event)
+public sealed class EventGlyph : Glyph
 {
-    public LsbString Value { get; set; } = value;
-    public bool HasPrefix => Value.Text.StartsWith('\x01');
-    public string[] Parts => Value.Text.Split("\r\n", StringSplitOptions.None);
-    public string Name => HasPrefix ? Parts[0][1..] : Parts[0];
-    public IReadOnlyList<string> Arguments => Parts[1..];
+    public EventGlyph(LsbString serializedValue) : base(GlyphType.Event)
+    {
+        EndBatch = serializedValue.Text.StartsWith('\x01');
+        OriginalBytes = serializedValue.OriginalBytes;
+        if (!EndBatch) Payload = serializedValue;
+        else if (serializedValue.IsUnmodified)
+            Payload = LsbString.FromBytes(serializedValue.OriginalBytes.Span[serializedValue.Encoding.GetByteCount("\x01")..], serializedValue.Encoding);
+        else Payload = LsbString.FromText(serializedValue.Text[1..], serializedValue.Encoding);
+    }
+
+    /// <summary>Event text without the on-disk END prefix. END controls batching, not event dispatch type.</summary>
+    public LsbString Payload { get; set; }
+    public bool EndBatch { get; set; }
+    public ReadOnlyMemory<byte> OriginalBytes { get; }
+    public bool IsBatchBoundaryOnly => EndBatch && Payload.Text.Length == 0;
+    public IReadOnlyList<string> Parameters => SplitParameters(Payload.Text);
+    public string Name => GetParameter(0);
+    public IReadOnlyList<string> Arguments => Parameters.Skip(1).ToArray();
+    public string GetParameter(int index)
+    {
+        var parameters = Parameters;
+        return index >= 0 && index < parameters.Count ? parameters[index] : "";
+    }
+
+    /// <summary>Delphi TStrings.SetTextStr: CRLF/CR/LF, no extra terminal item, NUL terminates the payload.</summary>
+    public static IReadOnlyList<string> SplitParameters(string payload)
+    {
+        var parts = new List<string>();
+        var p = 0;
+        while (p < payload.Length && payload[p] != '\0')
+        {
+            var start = p;
+            while (p < payload.Length && payload[p] is not ('\r' or '\n' or '\0')) p++;
+            parts.Add(payload[start..p]);
+            if (p < payload.Length && payload[p] == '\r') p++;
+            if (p < payload.Length && payload[p] == '\n') p++;
+        }
+        return parts;
+    }
+
+    internal void Write(BinaryWriter writer)
+    {
+        var prefix = EndBatch ? Payload.Encoding.GetBytes("\x01") : [];
+        var bytes = Payload.GetBytes();
+        writer.Write((uint)(prefix.Length + bytes.Length));
+        writer.Write(prefix);
+        writer.Write(bytes);
+    }
 }
 
 public sealed class VariableGlyph(bool isHistory = false) : Glyph(isHistory ? GlyphType.HistChar : GlyphType.Variable)
@@ -262,7 +305,7 @@ public sealed class TpWord
                 if (v >= 105) { w.Write(d.PaddingLeft); w.Write(d.PaddingRight); w.Write(d.NoHeight); }
                 break;
             case ReturnGlyph r: w.Write((byte)r.Kind); break;
-            case EventGlyph e: e.Value.Write(w); break;
+            case EventGlyph e: e.Write(w); break;
             case VariableGlyph variable:
                 w.Write(variable.Decorator);
                 if (v > 100) w.Write(variable.Unknown3);

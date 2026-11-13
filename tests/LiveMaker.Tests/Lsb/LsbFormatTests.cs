@@ -18,7 +18,8 @@ public sealed class LsbFormatTests
     [Fact]
     public void AllSyntheticScriptsParseAndRoundTrip()
     {
-        var files = Directory.GetFiles(TestResources.FixturesDirectory, "*.lsb", SearchOption.AllDirectories);
+        var files = Directory.GetFiles(TestResources.FixturesDirectory, "*.lsb", SearchOption.AllDirectories)
+            .Where(f => !string.Equals(Path.GetFileName(Path.GetDirectoryName(f)), "lsb", StringComparison.Ordinal)).ToArray();
         Assert.Equal(35, files.Length);
         foreach (var file in files) AssertRoundTrip(file);
     }
@@ -114,5 +115,54 @@ public sealed class LsbFormatTests
         Assert.Throws<InvalidDataException>(() => LsbScript.Read(data.AsMemory(0, data.Length - 1), Encoding));
         data[0] = 118;
         Assert.Throws<InvalidDataException>(() => LsbScript.Read(data, Encoding));
+    }
+
+    [Theory]
+    [InlineData(103)]
+    [InlineData(104)]
+    [InlineData(105)]
+    [InlineData(106)]
+    [InlineData(107)]
+    [InlineData(108)]
+    [InlineData(109)]
+    [InlineData(110)]
+    [InlineData(111)]
+    [InlineData(112)]
+    [InlineData(113)]
+    [InlineData(114)]
+    [InlineData(115)]
+    [InlineData(116)]
+    [InlineData(117)]
+    public void All64CommandLayoutsMatchReferenceForEachVersion(int version)
+    {
+        var script = AssertRoundTrip(TestResources.FixturePath("lsb", $"all-commands-v{version}.lsb"));
+        Assert.Equal(64, script.Commands.Count);
+        Assert.Equal(Enum.GetValues<CommandType>(), script.Commands.Select(c => c.Type));
+        var flip = script.Commands.Single(c => c.Type == CommandType.Flip);
+        Assert.Equal(version >= 107, flip.Arguments.ContainsKey("StopEvent"));
+        Assert.Equal(version == 117, flip.Arguments.ContainsKey("DifferenceOnly"));
+        Assert.Equal(version >= 105, script.Commands.Single(c => c.Type == CommandType.GameSave).Arguments.ContainsKey("Label"));
+        var image = script.Commands.Single(c => c.Type == CommandType.ImgNew);
+        Assert.Equal(PropertyType.PR_NAME, Assert.Single(image.Components).Property);
+        var stringOperand = Assert.IsType<Operand.String>(image.Components[0].Expression.Operations[0].Operands[0]);
+        Assert.Equal(@"literal\n", stringOperand.Value.Text);
+        Assert.Equal(CalcFunction.IntToStr, image.Components[0].Expression.Operations[1].Function);
+    }
+
+    [Fact]
+    public void ModifiedModelIsActuallySerialized()
+    {
+        var bytes = File.ReadAllBytes(TestResources.FixturePath("lsb", "all-commands-v117.lsb"));
+        var script = LsbScript.Read(bytes, Encoding);
+        script.Commands[3].Get<LsbString>("Name").Text = "edited label";
+        var expression = script.Commands[14].Get<LiveParser>("Calc");
+        expression.Operations[0].Operands.Clear();
+        expression.Operations[0].Operands.Add(new Operand.Float(Extended80.FromDouble(-0.125)));
+        expression.Operations[1].Operands.Add(new Operand.Boolean(255));
+        var result = LsbScript.Read(script.Write(), Encoding);
+        Assert.Equal("edited label", result.Commands[3].Get<LsbString>("Name").Text);
+        var operations = result.Commands[14].Get<LiveParser>("Calc").Operations;
+        Assert.Equal(-0.125, Assert.IsType<Operand.Float>(operations[0].Operands[0]).Value.Value);
+        Assert.Equal((byte)255, Assert.IsType<Operand.Boolean>(operations[1].Operands[1]).RawValue);
     }
 }
