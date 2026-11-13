@@ -1,6 +1,6 @@
 # Phase 4：历史、文本播放、已读与 PropMotion
 
-日期：2026-11-14；实现状态以合入的 `main@d33281b` 为准。属性数字沿用 [组件文档](components.md) 的零基约定。
+日期：2026-11-14；实现状态以合入的 `main@02997bb`（含 P2-INT）为准。属性数字沿用 [组件文档](components.md) 的零基约定。
 静态地址是样例运行时 VA；本轮因 IDA worker 上限，新增函数先用研究副本 PE 的 x86 指令离线复核，
 不是原版动态实验。可复查入口汇总在 [IDA 地图追加](../ida-landmarks.md)。
 **已实现**：P2-INT 的 glyph→富文本、Decorator 继承、字体链、正文与 caret 同源排版，沿用 COMP-INT-02；

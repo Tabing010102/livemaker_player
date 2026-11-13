@@ -1,6 +1,6 @@
 # Phase 4：组件、属性与输入契约
 
-日期：2026-11-14；适用对象为样例 LV3 运行时与 LSB v117。实现状态以合入的 `main@d33281b` 为准。
+日期：2026-11-14；适用对象为样例 LV3 运行时与 LSB v117。实现状态以合入的 `main@02997bb`（含 P2-INT）为准。
 总索引见 [phase4-semantics.md](../phase4-semantics.md)。手册位置为同名 CP932 HTML 的去标签文本行号。
 
 ## 1. 读表约定与最先修正的边界
@@ -32,7 +32,7 @@
 | PRIORITY 12 | I；**同父节点**中较大者靠前；同值前后不定 | graphic.html:654、interface.html:969；确认 |
 | CLIPLEFT 116 / CLIPTOP 117 / CLIPWIDTH 118 / CLIPHEIGHT 119 | I；矩形裁剪连同孩子；宽或高为 0 表示不裁剪 | graphic.html:684、interface.html:999；确认 |
 | ALPHA 11 | I；0–254 普通透明、255 不透明、256–511 加算。图像基类构造默认 255 | COMP-MEDIA-03、`122464`；确认 |
-| BRIGHTNESS 42 | I；本目标原生默认 255，setter 夹 0–255；不是默认 100，也不是手册所述的加性 -255…255 | COMP-CM-04；确认本目标差异 |
+| BRIGHTNESS 42 | I；本目标原生图像默认 255，setter 夹 0–255；与手册的 -255…255 及当前 Player 加性模型有差异 | COMP-CM-04；确认本目标差异 |
 | ZOOMX 7 / ZOOMY 132 | I；**256=1 倍**，128=半，512=双倍 | 手册；样例缩略图 256→288→256；确认 |
 | FLOATZOOMX 168 / FLOATZOOMY 169 | F；1=1 倍；与整数 zoom 互相更新，不能存成两个无关值 | 手册；`122464` 写 Extended 1；确认 |
 | ANGLE 31 / FLOATANGLE 167 | I/F；整数 256 一周，实数 2π 一周；与 Cinema 内部“度”不同 | 手册；确认 |
