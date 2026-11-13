@@ -1,0 +1,194 @@
+using LiveMaker.Core.Expressions;
+using LiveMaker.Core.Formats.Gal;
+using LiveMaker.Core.Formats.Image;
+using LiveMaker.Core.Formats.Lcm;
+using LiveMaker.Core.Formats.Lmt;
+using LiveMaker.Core.Formats.Lpm;
+using LiveMaker.Core.Formats.Lsb;
+using LiveMaker.Core.Host;
+
+namespace LiveMaker.Core.Vm;
+
+public sealed partial class LmVm
+{
+    private readonly Dictionary<string, (int Width, int Height, int Count)> imageSizes = new(StringComparer.OrdinalIgnoreCase);
+    private void CreateObject(LsbCommand command, SceneObjectKind kind)
+    {
+        var nameExpression = command.Components.FirstOrDefault(c => c.Property == PropertyType.PR_NAME)?.Expression;
+        var name = nameExpression is null ? "" : Expressions.Evaluator.Evaluate(nameExpression).AsString();
+        if (name.Length == 0) { ReportUnimplemented("object", "unnamed:" + kind); return; }
+        var item = Scene.Create(name, kind);
+        foreach (var parameter in command.Components)
+        {
+            if (parameter.Property == PropertyType.PR_NAME || parameter.Expression.Operations.Count == 0) continue;
+            SetProperty(name, parameter.Property, Expressions.Evaluator.Evaluate(parameter.Expression));
+        }
+        if (kind == SceneObjectKind.Timer) item.NextTimerTick = Now + Math.Max(0, item.Get(PropertyType.PR_DELAY).AsInt());
+        if (kind == SceneObjectKind.Sound)
+        {
+            Audio.Play(name, item.Get(PropertyType.PR_REPEAT).AsBool(), Now);
+            Audio.SetPaused(name, item.Get(PropertyType.PR_PAUSED).AsBool(), Now); item.MediaWasPlaying = Audio.GetPlayback(name).Playing;
+        }
+        if (kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu)
+        {
+            systemValues["@SelIndex"] = -1; systemValues["@SelStr"] = "";
+            QueueObjectEvent(item, PropertyType.PR_ONOPENING); QueueObjectEvent(item, PropertyType.PR_ONOPENED);
+        }
+    }
+    public LmValue GetProperty(string name, PropertyType property)
+    {
+        if (!Enum.IsDefined(property)) { ReportUnimplemented("prop", ((int)property).ToString(System.Globalization.CultureInfo.InvariantCulture)); return 0; }
+        var item = Scene.Find(name);
+        if (item is null) return PropertyDefaults.Value(property);
+        if (item.Kind == SceneObjectKind.Sound)
+        {
+            var playback = Audio.GetPlayback(name);
+            switch (property)
+            {
+                case PropertyType.PR_INDEX: return (int)playback.PositionMs;
+                case PropertyType.PR_COUNT: return (int)playback.DurationMs;
+                case PropertyType.PR_PLAYING: return playback.Playing && !playback.Paused;
+                case PropertyType.PR_REPEATPOS: return (int)playback.RepeatPositionMs;
+            }
+        }
+        if (item.TextPlayback is { } text)
+        {
+            switch (property)
+            {
+                case PropertyType.PR_TEXT: return text.VisibleText;
+                case PropertyType.PR_INDEX: return text.PageIndex;
+                case PropertyType.PR_COUNT: return text.PageCount;
+                case PropertyType.PR_PLAYING: return text.Playing;
+                case PropertyType.PR_CARETX: return Measure(item).CaretX;
+                case PropertyType.PR_CARETY: return Measure(item).CaretY;
+                case PropertyType.PR_CARETHEIGHT: return Measure(item).LineHeight;
+            }
+        }
+        if (property == PropertyType.PR_COMPOTYPE) return NativeKind(item.Kind);
+        return item.Get(property);
+    }
+    private TextMetrics Measure(SceneObject item) => TextMeasurer.Measure(new(item.TextPlayback?.VisibleText ?? item.Get(PropertyType.PR_TEXT).AsString(),
+        item.Get(PropertyType.PR_FONTNAME).AsString(), item.Get(PropertyType.PR_FONTHEIGHT).AsInt(), item.Get(PropertyType.PR_WIDTH).AsInt(), item.Get(PropertyType.PR_LINESPACE).AsInt()));
+    public void SetProperty(string name, PropertyType property, LmValue value)
+    {
+        if (!Enum.IsDefined(property)) { ReportUnimplemented("prop", ((int)property).ToString(System.Globalization.CultureInfo.InvariantCulture)); return; }
+        if (Scene.Find(name) is not { } item) return;
+        if (property == PropertyType.PR_NAME) { Scene.Rename(item, value.AsString()); return; }
+        if (property == PropertyType.PR_PARENT) { Scene.Reparent(item, value.AsString()); return; }
+        item.Set(property, value);
+        if (property == PropertyType.PR_SOURCE) LoadObjectSource(item, value.AsString());
+        if (property == PropertyType.PR_TEXT && item.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu)
+        {
+            item.MenuItems.Clear(); item.MenuItems.AddRange(EventGlyph.SplitParameters(value.AsString()).Select(s => new MenuItem(s)));
+        }
+        if (property == PropertyType.PR_INDEX) item.TextPlayback?.SetPage(value.AsInt(), Now);
+        if (property == PropertyType.PR_TEXT && value.AsString().Length == 0) item.TextPlayback?.ClearVisible();
+        if (property is PropertyType.PR_PAUSED or PropertyType.PR_DELAY && item.Kind == SceneObjectKind.Timer) item.NextTimerTick = Now + Math.Max(0, item.Get(PropertyType.PR_DELAY).AsInt());
+        if (item.Kind == SceneObjectKind.Sound)
+        {
+            if (property == PropertyType.PR_PAUSED) Audio.SetPaused(name, value.AsBool(), Now);
+            if (property == PropertyType.PR_INDEX) Audio.Seek(name, value.AsInt(), Now);
+            if (property is PropertyType.PR_VOLUME or PropertyType.PR_BALANCE) Audio.SetVolume(name, item.Get(PropertyType.PR_VOLUME).AsFloat(), item.Get(PropertyType.PR_BALANCE).AsFloat());
+        }
+    }
+    private void LoadObjectSource(SceneObject item, string source)
+    {
+        if (source.Length == 0 || source.StartsWith('$')) return;
+        if (Files?.Exists(source) != true) { ReportUnimplemented("resource", source); return; }
+        var bytes = Files.ReadAllBytes(source);
+        if (item.Kind == SceneObjectKind.Sound)
+        {
+            Audio.Load(item.Name, source, bytes, Now); return;
+        }
+        if (item.Kind == SceneObjectKind.PreviewMenu)
+        {
+            var menu = LpmReader.Read(bytes, Expressions.Encoding.GameEncoding);
+            item.MenuItems.Clear(); item.MenuItems.AddRange(menu.Buttons.Select(b => new MenuItem(b.Name, b.Group)));
+            item.Set(PropertyType.PR_WIDTH, menu.Width); item.Set(PropertyType.PR_HEIGHT, menu.Height); return;
+        }
+        if (!imageSizes.TryGetValue(source, out var size))
+        {
+            if (bytes.AsSpan().StartsWith("Gale"u8))
+            {
+                var gal = GalDecoder.Decode(bytes, Expressions.Encoding.GameEncoding); size = (gal.Width, gal.Height, gal.Frames.Count);
+            }
+            else if (bytes.AsSpan().StartsWith("LiveCinema"u8) || bytes.AsSpan().StartsWith("LiveMotion"u8))
+            {
+                var cinema = bytes.AsSpan().StartsWith("LiveCinema"u8) ? LcmReader.Read(bytes, Expressions.Encoding.GameEncoding) : LmtReader.Read(bytes, Expressions.Encoding.GameEncoding);
+                size = (cinema.Width, cinema.Height, 1); ReportUnimplemented("media", "timeline:" + source);
+            }
+            else if (item.Kind is SceneObjectKind.Image or SceneObjectKind.Tile or SceneObjectKind.Button or SceneObjectKind.Box)
+            {
+                var image = StandardImageCodec.Decode(bytes); size = (image.Width, image.Height, 1);
+            }
+            else { ReportUnimplemented("media", source); return; }
+            imageSizes[source] = size;
+        }
+        item.Set(PropertyType.PR_ORIGWIDTH, size.Width); item.Set(PropertyType.PR_ORIGHEIGHT, size.Height);
+        item.Set(PropertyType.PR_WIDTH, size.Width); item.Set(PropertyType.PR_HEIGHT, size.Height); item.Set(PropertyType.PR_COUNT, size.Count);
+    }
+    private void UpdateObjects()
+    {
+        foreach (var item in Scene.Objects.OrderBy(o => o.Order).ToArray())
+        {
+            if (Scene.Find(item.Name) != item) continue;
+            if (Scene.InCabinet(item)) continue;
+            if (!item.Get(PropertyType.PR_PAUSED).AsBool())
+            {
+                if (item.Kind == SceneObjectKind.Timer && Now >= item.NextTimerTick)
+                {
+                    QueueObjectEvent(item, PropertyType.PR_ONNOTIFY);
+                    item.NextTimerTick = Now + Math.Max(1, item.Get(PropertyType.PR_DELAY).AsInt());
+                    if (item.Get(PropertyType.PR_AUTOSCRAP).AsBool()) Scene.Delete(item.Name);
+                }
+                else if (item.Kind == SceneObjectKind.Sound)
+                {
+                    var playing = Audio.GetPlayback(item.Name).Playing;
+                    if (item.MediaWasPlaying && !playing) QueueObjectEvent(item, PropertyType.PR_ONPLAYEND);
+                    item.MediaWasPlaying = playing;
+                }
+                if (item.TextPlayback is { } text) text.Advance(this, item);
+                QueueObjectEvent(item, PropertyType.PR_ONIDLE);
+                if (item.Get(PropertyType.PR_HANDLEKEY).AsBool())
+                    foreach (var key in Input.KeysClicked) QueueObjectEvent(item, PropertyType.PR_ONKEYDOWN, [key.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+            }
+        }
+    }
+    /// <summary>Headless convenience input. Real hosts may use hit testing and QueueObjectEvent directly.</summary>
+    public void AutoInput(int choice = 0)
+    {
+        Input.LeftDown = !Input.LeftDown;
+        if (!Input.LeftDown) return;
+        Input.LeftClick = true; Input.KeysClicked.Add(13); Input.KeysRepeated.Add(13);
+        var menu = Scene.Objects.LastOrDefault(o => o.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu && o.Get(PropertyType.PR_VISIBLE).AsBool()
+            && (o.Kind == SceneObjectKind.Menu || o.Get(PropertyType.PR_HANDLEKEY).AsBool())
+            && !o.Get(PropertyType.PR_PAUSED).AsBool() && o.MenuItems.Any(i => i.Enabled && i.Visible) && o.Get(PropertyType.PR_ONSELECT).AsString().Length != 0);
+        if (menu is not null) { SelectMenu(menu.Name, choice); return; }
+        var message = Scene.Objects.LastOrDefault(o => o.TextPlayback is not null);
+        if (message is null) return;
+        QueueObjectEvent(message, PropertyType.PR_ONLBTNDOWN);
+        if (message.TextPlayback is { AtPageBoundary: true } page && message.Get(PropertyType.PR_ONPLAYEND).AsString().Length == 0)
+        {
+            if (page.PageIndex + 1 < page.PageCount) page.SetPage(page.PageIndex + 1, Now); else page.Finish();
+        }
+        if (message.Get(PropertyType.PR_ONNOTIFY).AsString().Length == 0) message.Set(PropertyType.PR_TEXTPAUSED, false);
+    }
+    public bool SelectMenu(string name, int choice)
+    {
+        if (Scene.Find(name) is not { } menu) return false;
+        var available = menu.MenuItems.Select((item, index) => (item, index)).Where(p => p.item.Enabled && p.item.Visible).ToArray();
+        if (available.Length == 0) return false;
+        var selected = available[Math.Clamp(choice, 0, available.Length - 1)]; selected.item.Selected = true;
+        systemValues["@SelIndex"] = selected.index; systemValues["@SelStr"] = selected.item.Name;
+        Diagnostics.Emit(new(Now, "choice", selected.item.Name, Location, name));
+        QueueObjectEvent(menu, PropertyType.PR_ONSELECT, [selected.item.Name, selected.index.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+        if (menu.Get(PropertyType.PR_AUTOSCRAP).AsBool()) CloseMenu(name);
+        return true;
+    }
+    private void CloseMenu(string name)
+    {
+        if (Scene.Find(name) is not { } item) return;
+        QueueObjectEvent(item, PropertyType.PR_ONCLOSING); QueueObjectEvent(item, PropertyType.PR_ONCLOSED); Scene.Delete(name);
+    }
+    private static int NativeKind(SceneObjectKind kind) => (int)kind;
+}

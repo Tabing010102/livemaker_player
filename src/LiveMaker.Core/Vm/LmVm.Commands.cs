@@ -1,0 +1,185 @@
+using LiveMaker.Core.Expressions;
+using LiveMaker.Core.Formats.Lsb;
+
+namespace LiveMaker.Core.Vm;
+
+public sealed record FlipState(int Wipe, long StartMs, long DurationMs, bool Reverse, IReadOnlyList<string> Targets)
+{
+    public double Progress(long now) => DurationMs <= 0 ? 1 : Math.Clamp((now - StartMs) / (double)DurationMs, 0, 1);
+}
+
+public sealed partial class LmVm
+{
+    public FlipState? Flip { get; private set; }
+    private LmValue Evaluate(LsbCommand command, string field, LmValue? fallback = null) => command.Arguments.TryGetValue(field, out var value)
+        && value is LiveParser { Operations.Count: > 0 } expression ? Expressions.Evaluator.Evaluate(expression) : fallback ?? LmValue.Zero;
+    private void Execute(Frame frame, LsbCommand command)
+    {
+        bool Condition() => Evaluate(command, "Calc", LmValue.From(true)).AsBool();
+        switch (command.Type)
+        {
+            case CommandType.Comment: case CommandType.Label: return;
+            case CommandType.Calc: case CommandType.WhileInit: Evaluate(command, "Calc"); return;
+            case CommandType.VarNew:
+                var type = (OperandType)command.Get<byte>("Type");
+                Expressions.Variables.Declare(command.Get<LsbString>("Name").Text, type, (VariableScope)command.Get<byte>("Scope"),
+                    () => Evaluate(command, "InitVal", LmValue.Default(type))); return;
+            case CommandType.VarDel: Expressions.Variables.Delete(command.Get<LsbString>("Name").Text); return;
+            case CommandType.If:
+                frame.Branches[command.Indent] = Condition();
+                if (!frame.Branches[command.Indent]) frame.Pc = NextSibling(frame, frame.Pc, command.Indent);
+                return;
+            case CommandType.Elseif: case CommandType.Else:
+                if (frame.Branches.GetValueOrDefault(command.Indent))
+                {
+                    do { frame.Pc = NextSibling(frame, frame.Pc, command.Indent); }
+                    while (frame.Pc < frame.Script.Commands.Count && frame.Script.Commands[frame.Pc].Indent == command.Indent
+                        && frame.Script.Commands[frame.Pc].Type is CommandType.Else or CommandType.Elseif && ++frame.Pc > 0);
+                }
+                else
+                {
+                    frame.Branches[command.Indent] = command.Type == CommandType.Else || Condition();
+                    if (!frame.Branches[command.Indent]) frame.Pc = NextSibling(frame, frame.Pc, command.Indent);
+                }
+                return;
+            case CommandType.Jump:
+                if (Condition()) Jump(frame, command.Get<LabelReference>("Page")); return;
+            case CommandType.Call:
+                if (Condition())
+                {
+                    var target = command.Get<LabelReference>("Page");
+                    var parameters = command.Get<List<LiveParser>>("Params").Select(p => Expressions.Evaluator.Evaluate(p).AsString()).ToArray();
+                    Push(target.Page.Text, target.Label, parameters, frame.Sender, command.Get<LsbString>("Result").Text, null);
+                }
+                return;
+            case CommandType.Exit: if (Condition()) Return(); return;
+            case CommandType.While: if (!Condition()) frame.Pc = EndIndex(frame, command.Get<uint>("End")); return;
+            case CommandType.WhileLoop:
+                Evaluate(command, "Calc"); frame.Pc = checked((int)command.Get<uint>("Start")); return;
+            case CommandType.Break: if (Condition()) frame.Pc = EndIndex(frame, command.Get<uint>("End")); return;
+            case CommandType.Continue: if (Condition()) frame.Pc = checked((int)command.Get<uint>("Start")); return;
+            case CommandType.Wait:
+                if (Condition())
+                {
+                    var time = Evaluate(command, "Time").AsInt();
+                    frame.Wait = new(() => Evaluate(command, "Calc", LmValue.From(true)).AsBool(), time > 0 ? Now + time : null, Evaluate(command, "StopEvent").AsBool());
+                }
+                return;
+            case CommandType.GetProp: SetVariable(command.Get<LsbString>("VarName").Text, GetProperty(Evaluate(command, "ObjName").AsString(), PropertyDefaults.FromRuntimeId(Evaluate(command, "ObjProp").AsInt()))); return;
+            case CommandType.SetProp: SetProperty(Evaluate(command, "ObjName").AsString(), PropertyDefaults.FromRuntimeId(Evaluate(command, "ObjProp").AsInt()), Evaluate(command, "Value")); return;
+            case CommandType.ObjDel:
+                foreach (var name in EventGlyph.SplitParameters(Evaluate(command, "Name").AsString())) Scene.Delete(name); return;
+            case CommandType.TextIns:
+                var textTarget = Evaluate(command, "Target").AsString();
+                var message = Scene.Find(textTarget) ?? Scene.Create(textTarget, SceneObjectKind.Message);
+                var playback = new TextPlayback(command.Text!, Location!, Evaluate(command, "Hist", LmValue.From(true)).AsBool(), Now);
+                message.TextPlayback = playback; message.Set(PropertyType.PR_TEXTPAUSED, false);
+                QueueObjectEvent(message, PropertyType.PR_ONPLAYSTART, ["0"]);
+                if (Evaluate(command, "Wait").AsBool()) frame.Wait = new(() => !playback.Finished, null, Evaluate(command, "StopEvent").AsBool());
+                return;
+            case CommandType.TextClr:
+                Scene.Find(Evaluate(command, "Target").AsString())?.TextPlayback?.Finish(); return;
+            case CommandType.ClrHist: HistoryCount = 0; return;
+            case CommandType.SaveCabinet: case CommandType.LoadCabinet: Cabinet(command); return;
+            case CommandType.MenuClose: CloseMenu(Evaluate(command, "Target").AsString()); return;
+            case CommandType.MovieStop:
+                var stopTarget = Evaluate(command, "Target").AsString();
+                Audio.SetPaused(stopTarget, true, Now); Scene.Find(stopTarget)?.Set(PropertyType.PR_PLAYING, false); return;
+            case CommandType.MediaPlay:
+                var playTarget = Evaluate(command, "Target").AsString();
+                Audio.Play(playTarget, Scene.Find(playTarget)?.Get(PropertyType.PR_REPEAT).AsBool() ?? false, Now); return;
+            case CommandType.Flip:
+                BeginFlip(frame, command); return;
+            case CommandType.PCReset:
+                ResetProgramCounter(command.Get<LabelReference>("Page"), command.Get<byte>("AllClear") != 0); return;
+            case CommandType.Reset:
+                Scene.Clear(); Expressions.Variables.Clear(); frames.Clear(); events.Clear(); activeEvents.Clear();
+                var reset = command.Get<LabelReference>("Page"); Push(reset.Page.Text, reset.Label, [], "", "", null); return;
+            case CommandType.Terminate: State = VmState.Terminated; return;
+            case CommandType.DoEvent: frame.Wait = new(() => false, Now, false); return;
+            default:
+                if (ObjectKind(command.Type) is { } kind) CreateObject(command, kind);
+                else ReportUnimplemented("cmd", command.Type.ToString());
+                return;
+        }
+    }
+    private static int NextSibling(Frame frame, int start, uint indent)
+    {
+        while (start < frame.Script.Commands.Count && frame.Script.Commands[start].Indent > indent) start++;
+        return start;
+    }
+    private static int EndIndex(Frame frame, uint index) => index == uint.MaxValue ? frame.Script.Commands.Count : checked((int)index);
+    private void Jump(Frame frame, LabelReference target)
+    {
+        var (path, script, pc) = Target(target.Page.Text, target.Label);
+        frame.Path = path; frame.Script = script; frame.Pc = pc; frame.Branches.Clear(); frame.Wait = null;
+    }
+    private void ResetProgramCounter(LabelReference target, bool allClear)
+    {
+        // Events interrupt the regular execution stack; reset that suspended continuation.
+        var firstEvent = frames.FindIndex(f => f.IsEvent);
+        var regularEnd = firstEvent < 0 ? frames.Count : firstEvent;
+        var index = allClear ? 0 : Math.Max(0, regularEnd - 1);
+        var (path, script, pc) = Target(target.Page.Text, target.Label);
+        for (var i = regularEnd - 1; i >= index; i--) if (i > 0) Expressions.Variables.ReturnFrom(i);
+        if (index < frames.Count)
+        {
+            frames[index].Path = path; frames[index].Script = script; frames[index].Pc = pc; frames[index].Wait = null; frames[index].Branches.Clear();
+            if (allClear && regularEnd > 1) frames.RemoveRange(1, regularEnd - 1);
+        }
+        else Push(path, (uint)pc, [], "", "", null);
+    }
+    private void BeginFlip(Frame frame, LsbCommand command)
+    {
+        var wipe = Evaluate(command, "Wipe").AsInt(); var time = Math.Max(0, Evaluate(command, "Time").AsInt());
+        var targets = command.Get<List<LiveParser>>("Targets").SelectMany(p => EventGlyph.SplitParameters(Expressions.Evaluator.Evaluate(p).AsString())).ToArray();
+        var stay = Evaluate(command, "Act").AsInt() != 0;
+        foreach (var item in Scene.Objects.ToArray())
+        {
+            if (item.Parent == SceneGraph.BackSurface) Scene.Reparent(item, "");
+            else if (item.Parent.Length == 0 && targets.Contains(item.Name, StringComparer.OrdinalIgnoreCase) != stay) Scene.Reparent(item, SceneGraph.BackSurface);
+        }
+        if (Evaluate(command, "Delete").AsBool()) foreach (var item in Scene.Children(SceneGraph.BackSurface).ToArray()) Scene.Delete(item.Name);
+        Flip = new(wipe, Now, wipe == 0 ? 0 : time, Evaluate(command, "Reverse").AsBool(), targets);
+        if (wipe is not (0 or 1)) ReportUnimplemented("wipe", wipe.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (wipe != 0 && time > 0) frame.Wait = new(() => Now < Flip.StartMs + Flip.DurationMs, Now + time, Evaluate(command, "StopEvent").AsBool());
+    }
+    private static SceneObjectKind? ObjectKind(CommandType command) => command switch
+    {
+        CommandType.BoxNew => SceneObjectKind.Box, CommandType.ImgNew or CommandType.MapImgNew => SceneObjectKind.Image,
+        CommandType.MesNew => SceneObjectKind.Message, CommandType.Timer => SceneObjectKind.Timer, CommandType.Sound => SceneObjectKind.Sound,
+        CommandType.Cinema => SceneObjectKind.Cinema, CommandType.Movie => SceneObjectKind.Movie,
+        CommandType.Caption => SceneObjectKind.Caption, CommandType.CGCaption => SceneObjectKind.CgCaption, CommandType.Menu => SceneObjectKind.Menu,
+        CommandType.PrevMenuNew => SceneObjectKind.PreviewMenu, CommandType.Button => SceneObjectKind.Button, CommandType.TileNew => SceneObjectKind.Tile,
+        CommandType.EditNew => SceneObjectKind.Edit, CommandType.SliderNew => SceneObjectKind.Slider, CommandType.ScrollbarNew => SceneObjectKind.Scrollbar,
+        CommandType.GaugeNew => SceneObjectKind.Gauge, _ => null
+    };
+    private void Cabinet(LsbCommand command)
+    {
+        var nameExpression = command.Components.FirstOrDefault(p => p.Property == PropertyType.PR_NAME)?.Expression;
+        var name = nameExpression is null ? "" : Expressions.Evaluator.Evaluate(nameExpression).AsString();
+        var targets = command.Get<List<LiveParser>>("Targets").SelectMany(p => EventGlyph.SplitParameters(Expressions.Evaluator.Evaluate(p).AsString())).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var exclude = Evaluate(command, "Act").AsBool();
+        var save = command.Type == CommandType.SaveCabinet;
+        var candidates = Scene.Children(save ? SceneGraph.BackSurface : name).Where(o => o.Kind != SceneObjectKind.Cabinet && targets.Contains(o.Name) != exclude).ToArray();
+        if (save && Scene.Find(name) is null) Scene.Create(name, SceneObjectKind.Cabinet, "\x03");
+        foreach (var item in candidates)
+        {
+            Scene.Reparent(item, save ? name : SceneGraph.BackSurface);
+            foreach (var nested in new[] { item }.Concat(Scene.DrawOrder(item.Name)))
+            {
+                if (save)
+                {
+                    nested.SuspendedAt = Now;
+                    if (nested.Kind == SceneObjectKind.Sound) Audio.SetPaused(nested.Name, true, Now);
+                }
+                else if (nested.SuspendedAt is { } started)
+                {
+                    nested.NextTimerTick += Now - started; nested.TextPlayback?.ShiftClock(Now - started); nested.SuspendedAt = null;
+                    if (nested.Kind == SceneObjectKind.Sound) Audio.SetPaused(nested.Name, nested.Get(PropertyType.PR_PAUSED).AsBool(), Now);
+                }
+            }
+        }
+        if (!save && !Scene.Children(name).Any()) Scene.Delete(name);
+    }
+}

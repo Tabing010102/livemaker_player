@@ -1,0 +1,123 @@
+using LiveMaker.Core.Expressions;
+using LiveMaker.Core.Formats.Lsb;
+
+namespace LiveMaker.Core.Vm;
+
+public enum SceneObjectKind
+{
+    Box = 2, Button = 3, Cinema = 4, Edit = 5, Image = 8, Caption = 9, Menu = 12, Message = 13,
+    Timer = 15, Movie = 16, Sound = 17, Tile = 20, Slider = 21, Scrollbar = 22, Gauge = 23,
+    CgCaption = 24, PreviewMenu = 25, Cabinet = 27
+}
+public sealed class MenuItem(string name, int group = 0)
+{
+    public string Name { get; } = name;
+    public int Group { get; } = group;
+    public bool Enabled { get; set; } = true;
+    public bool Visible { get; set; } = true;
+    public bool Selected { get; set; }
+    public bool Checked { get; set; }
+}
+
+public sealed class SceneObject
+{
+    internal SceneObject(string name, SceneObjectKind kind, long order)
+    {
+        Name = name; Kind = kind; Order = order;
+        properties[PropertyType.PR_VISIBLE] = true; properties[PropertyType.PR_ALPHA] = 255;
+        properties[PropertyType.PR_ZOOMX] = 100; properties[PropertyType.PR_ZOOMY] = 100;
+        properties[PropertyType.PR_FLOATZOOMX] = 100.0; properties[PropertyType.PR_FLOATZOOMY] = 100.0;
+        properties[PropertyType.PR_FONTHEIGHT] = 24; properties[PropertyType.PR_TEXTDELAY] = 256;
+        properties[PropertyType.PR_VOLUME] = 100; properties[PropertyType.PR_BRIGHTNESS] = 100;
+    }
+    private readonly Dictionary<PropertyType, LmValue> properties = [];
+    public string Name { get; internal set; }
+    public SceneObjectKind Kind { get; }
+    public long Order { get; }
+    public string Parent { get; internal set; } = "";
+    public IReadOnlyDictionary<PropertyType, LmValue> Properties => properties;
+    public List<MenuItem> MenuItems { get; } = [];
+    public TextPlayback? TextPlayback { get; internal set; }
+    public long NextTimerTick { get; internal set; }
+    public bool MediaWasPlaying { get; internal set; }
+    public long? SuspendedAt { get; internal set; }
+    public LmValue Get(PropertyType property) => property switch
+    {
+        PropertyType.PR_NAME => Name, PropertyType.PR_PARENT => Parent,
+        _ => properties.GetValueOrDefault(property, PropertyDefaults.Value(property))
+    };
+    public void Set(PropertyType property, LmValue value) => properties[property] = value;
+}
+
+public static class PropertyDefaults
+{
+    // The serialized masks include PR_NONE; expression numeric property constants do not.
+    public static PropertyType FromRuntimeId(int id) => (PropertyType)(id + 1);
+    public static int ToRuntimeId(PropertyType property) => (int)property - 1;
+    public static LmValue Value(PropertyType property) => property.ToString().StartsWith("PR_ON", StringComparison.Ordinal)
+        || property is PropertyType.PR_NAME or PropertyType.PR_PARENT or PropertyType.PR_SOURCE or PropertyType.PR_TEXT
+        or PropertyType.PR_FONTNAME or PropertyType.PR_TAG or PropertyType.PR_CURSOR ? LmValue.Empty : LmValue.Zero;
+}
+
+public sealed class SceneGraph
+{
+    public const string BackSurface = "\x02";
+    private readonly Dictionary<string, SceneObject> objects = new(StringComparer.OrdinalIgnoreCase);
+    private long nextOrder;
+    public IReadOnlyCollection<SceneObject> Objects => objects.Values;
+    public event Action<SceneObject>? Removed;
+    public SceneObject? Find(string name) => objects.GetValueOrDefault(name);
+    public SceneObject Create(string name, SceneObjectKind kind, string parent = "")
+    {
+        Delete(name);
+        var item = new SceneObject(name, kind, nextOrder++); objects.Add(name, item); Reparent(item, parent); return item;
+    }
+    public void Reparent(SceneObject item, string parent)
+    {
+        parent = NormalizeRoot(parent);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { item.Name };
+        var walk = parent;
+        while (Find(walk) is { } ancestor)
+        {
+            if (!seen.Add(walk)) throw new InvalidOperationException("Scene parent cycle.");
+            walk = ancestor.Parent;
+        }
+        item.Parent = parent;
+    }
+    public bool Delete(string name)
+    {
+        if (!objects.Remove(name, out var item)) return false;
+        foreach (var child in objects.Values.Where(o => string.Equals(o.Parent, name, StringComparison.OrdinalIgnoreCase)).ToArray()) Delete(child.Name);
+        Removed?.Invoke(item); return true;
+    }
+    public void Rename(SceneObject item, string name)
+    {
+        if (string.Equals(item.Name, name, StringComparison.Ordinal)) return;
+        if (objects.TryGetValue(name, out var existing) && existing != item) Delete(name);
+        var children = Children(item.Name).ToArray(); objects.Remove(item.Name); item.Name = name; objects[name] = item;
+        foreach (var child in children) child.Parent = name;
+    }
+    public void Clear() { foreach (var name in objects.Keys.ToArray()) Delete(name); }
+    public IEnumerable<SceneObject> Children(string parent) => objects.Values.Where(o => string.Equals(o.Parent, NormalizeRoot(parent), StringComparison.OrdinalIgnoreCase))
+        .OrderBy(o => o.Get(PropertyType.PR_PRIORITY).AsInt()).ThenBy(o => o.Order);
+    public IEnumerable<SceneObject> DrawOrder(string parent = "")
+    {
+        foreach (var child in Children(parent)) { yield return child; foreach (var nested in DrawOrder(child.Name)) yield return nested; }
+    }
+    public bool InPrimary(SceneObject item)
+    {
+        while (Find(item.Parent) is { } parent) item = parent;
+        return NormalizeRoot(item.Parent).Length == 0;
+    }
+    public bool InCabinet(SceneObject item)
+    {
+        while (true) { if (item.Kind == SceneObjectKind.Cabinet) return true; if (Find(item.Parent) is not { } parent) return false; item = parent; }
+    }
+    public (int X, int Y) Position(SceneObject item)
+    {
+        var x = item.Get(PropertyType.PR_LEFT).AsInt(); var y = item.Get(PropertyType.PR_TOP).AsInt();
+        while (Find(item.Parent) is { } parent) { x += parent.Get(PropertyType.PR_LEFT).AsInt(); y += parent.Get(PropertyType.PR_TOP).AsInt(); item = parent; }
+        return (x, y);
+    }
+    public static string NormalizeRoot(string parent) => parent is "\x01" or "FRONTSURFACE" ? "" : parent == "BACKSURFACE" ? BackSurface : parent;
+}

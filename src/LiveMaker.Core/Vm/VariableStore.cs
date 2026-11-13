@@ -24,7 +24,7 @@ public sealed class VariableStore
             entries.Add(entry);
         }
         else if (entry.Scope == VariableScope.Status) return entry.Variable;
-        entry.Variable.Set(initialize());
+        entry.Variable.SetScalar(initialize());
         return entry.Variable;
     }
     public bool Delete(string name) => Find(name) is { } entry && entries.Remove(entry);
