@@ -94,6 +94,8 @@ public sealed class ExecutionTests
         vm.AutoInput(); vm.Update(101); vm.Update(102);
         Assert.Equal(["ab", "c"], pages.Select(p => p.Detail));
         Assert.DoesNotContain(vm.Diagnostics.Unimplemented, e => e.Kind == "event");
+        Assert.Equal(VmState.Waiting, vm.State);
+        vm.AdvanceText(vm.Scene.Find("message")!); vm.Update(103);
         Assert.Equal(VmState.Completed, vm.State);
     }
     [Fact]

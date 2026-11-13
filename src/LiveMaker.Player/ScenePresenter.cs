@@ -101,12 +101,17 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                     case SceneObjectKind.Message: case SceneObjectKind.Caption: case SceneObjectKind.CgCaption: case SceneObjectKind.Edit:
                         var layout = text.Layout(obj);
                         var textClip = Intersect(clip, bounds with { Height = height > 0 ? height : vm.Height });
-                        Add(new TextItem(layout, position)
+                        if (obj.TextPlayback is { DisplayOnly: true, ViewHeight: > 0 } view)
+                            textClip = Intersect(textClip, bounds with { Height = view.ViewHeight });
+                        var textPosition = position - new Vector2(0, obj.TextPlayback?.ScrollY ?? 0);
+                        Add(new TextItem(layout, textPosition)
                         {
-                            Clip = textClip, HoverLink = hover ? Hover?.Text?.HitTestLink(lastMouse - Hover.TextOrigin) : null,
+                            RevealProgress = obj.TextPlayback is { } playback ? layout.VisibleCount(playback.GlyphIndex) : float.PositiveInfinity,
+                            Opacities = obj.TextPlayback is { } fading ? layout.Elements.Where(e => !e.IsRuby).Select(e => fading.Opacity(Math.Max(e.Fragment.SourceIndex, e.Fragment.EndSourceIndex), vm.Now, N(PropertyType.PR_DELAY))).ToArray() : null,
+                            Clip = textClip, HoverLink = hover ? Hover?.Text?.HitTestLink(lastMouse - Hover.TextOrigin, obj.TextPlayback is { } visible ? layout.VisibleCount(visible.GlyphIndex) : int.MaxValue) : null,
                             LinkColor = VmTextMeasurer.Color(N(PropertyType.PR_FONTLINKCOLOR)), HoverLinkColor = VmTextMeasurer.Color(N(PropertyType.PR_FONTHOVERCOLOR))
                         });
-                        Hit(bounds with { Height = height > 0 ? height : Math.Max(1, layout.Size.Y) }, layout: layout, textOrigin: position);
+                        Hit(bounds with { Height = height > 0 ? height : Math.Max(1, layout.Size.Y) }, layout: layout, textOrigin: textPosition);
                         break;
                     case SceneObjectKind.Menu:
                         var style = text.Style(obj);

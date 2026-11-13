@@ -41,7 +41,7 @@ internal sealed class RaylibTextRenderer(FontProvider fonts, TextureCache images
             throw new InvalidOperationException("Re-layout text at the current output scale before rendering.");
         foreach (var e in item.Layout.Elements)
         {
-            float opacity = TextLayoutResult.RevealOpacity(e.RevealIndex, item.RevealProgress);
+            float opacity = item.Opacities is { } opacities && e.RevealIndex < opacities.Count ? opacities[e.RevealIndex] : TextLayoutResult.RevealOpacity(e.RevealIndex, item.RevealProgress);
             if (opacity <= 0) continue;
             Vector2 position = viewport.ToOutput(item.Position + e.Position);
             if (e.Fragment is InlineImage inline)
