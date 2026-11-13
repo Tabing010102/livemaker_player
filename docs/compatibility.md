@@ -520,3 +520,46 @@
 - 可信等级：确认。Q3 格式和普通组件动作已解决；`MotionSource.GetOwnedProperties` 给出精确宿主类别掩码。粒子/火焰、转场、拖影光栅化是明确的后续呈现项。
 - 亮度差异：手册描述 -255 黑/255 白，本目标 TLiveImage 构造 `124F44` 默认 255，setter `125150` 夹到 0–255，`12500C` 只在 <255 时处理。时间轴不含亮度通道，输出 NativeBrightness=255 表示源默认；不可把这个数直接传给加性亮度着色器。
 - 实现与边界：`Core/Cinema/`；宿主显式移动时更新 capturedHostXY；不要把上一帧动作造成的位置写回再次累计为基准。详见 [时间轴设计](design/cinema.md)。
+
+## P6-LSC 源编译语义补记（2026-11-14）
+
+### COMP-LSC-01：两种源码存储与预处理
+
+- 语义：XML v200 的 Param 是启用属性表；Params/Targets 可用 U+0002/CRLF 分隔文本。
+  LiveMakerB101–104 的指令逐行 hex 解码、XOR 0x77 后按 CP932 解码；N 是最大指令编号，需 N+1 行属性表。
+  B104 最后一行属性表也做 XOR；图形指令的完整槽序列必须按表过滤，不能执行残留非启用属性。
+- IFDEF/IFNDEF/ENDIF 在源文件中可带 Mute=1，该标志不取消预处理；LPR Const 空 Value 为未定义。
+  Comment 和普通静音指令/控制块不进入运行序列。
+- 出处：172 个官方文件、86 个对应样例 LSB、pylivemaker 版本头与指令结构参考。
+- 可信等级：当前语料确认；未对其它源码版本作推断。
+- 实现/测试：`LscReader`、`LscReaderTests`、`LscCorpusTests`；完整统计在 [`lsc.md`](formats/lsc.md)。
+
+### COMP-LSC-02：源 While 展开与连接运算优先级
+
+- 语义：While 的 Init/Calc/Loop 展开为 WhileInit/While/体/WhileLoop；两个补充指令的 NotUpdate=0。
+  Continue 转到更新式，Break 转到循环后；源序号与编译后索引分别保留。
+- `"エディット" ++ i - 3` 的原版 IR 先做 `i-3` 再连接；`++` 的优先级低于加减，不能与加减同级左结合。
+- 出处：官方 `メッセージボックス/イベント.lsc` 源序号 759 附近两个 ObjName，与样例对应 LSB；
+  59 对循环补充指令的调度位对照；官方 `sequence.html` 的循环语义。
+- 可信等级：上述实例与整批对应 IR 确认；所有运算符的完整优先级表仍未穷举。
+- 实现/测试：只小改 `ExpressionParser` 优先级；合成循环 Break/Continue、字符串/算术测试与样例全套回归。
+
+### COMP-LSC-03：原生常量编码与现有 VM 分歧
+
+- 语义：对应源/LSB 确认 `BACKSURFACE="\x01"`、FL_STAY=1、FL_OUT=0、WP_NONE=0、WP_FADE=1、
+  WP_BLINDV=3、IM_NONE=0、IM_ALL=1、IM_RCLICK=4、IM_DONTCARE=3、VkmWheelDown=256、VkmWheelUp=257。
+  IM_DONTCARE 是文字输入的 IME 模式常量，不是鼠标透过位。
+- 出处：START、システムメニュー/選択時、メッセージボックス/アイドル時、文字列入力及组件字段的源/LSB 对照。
+  IM_CLICK=2、IM_LCLICK=8 的未用组合仍属布局推定；本语料没有对应运行验证。
+- 可信等级：上列实际命中值确认；未命中值不作已确认语义。
+- 现有差异：基线 ExpressionConstants 的 BACKSURFACE 为 `"\x02"`，SceneGraph.NormalizeRoot 又把 `"\x01"` 作为表画面。
+  本读取器输出原生字面值，未越界修改并行 Player/VM 的场景逻辑；集成协调者应统一修正并回归 Flip/Cabinet。
+
+### COMP-LSC-04：原生文本宏与样式证据界限
+
+- 语义：`{CGNEW …}` 等是 `[Tag]` 模板宏，不是同名引擎事件；%N 实参替换后再编译原生标签。
+  `<EVENT VALUE="…\n…" END>` 生成 CRLF 参数串和 EndBatch；`<CLEAR>` 为翻页，正文物理换行不直接产生 BR。
+- 出处：官方 `text.html`、两个 live.lpr 的宏定义、52 个 TextIns；首场景额外执行测试到达第一文本页。
+- 可信等级：宏、事件、换行/翻页和速度的语料行为较高；默认装饰记录、颜色/字体名/Ruby 的字段由样例佐证。
+- 未决：TextDecorator 其余字号/字体样式/边框/阴影槽位只采用暂定布局，未与原生编译产物逐字段对照；
+  `%常量名%` 宏扩展、完整条件/链接排版也不在本批文本的覆盖内。详细限制见 [`lns.md`](formats/lns.md)。

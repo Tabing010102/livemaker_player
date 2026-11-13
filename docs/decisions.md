@@ -327,3 +327,18 @@ uv run --with pylivemaker tool/prepare_test_resources.py
 - 原格式字段保留：OpacityCurve 加 RotationCurve 正名别名，ExtraPosition 加 BlurSpan/BlurDelay，Parameter 加 Priority；不破坏原字节与格式层调用方。
 - 粒子/火焰先输出参数、范围及明确未实现状态；拖影/转场输出已求值参数。这些不阻塞 35 个真实文件的全时长求值。
 - 设计、出处、验证统计与集成提示见 [`design/cinema.md`](design/cinema.md)；图片/报告仅存 worktree 的 `tmp/cinema/`。
+
+## D-P6-LSC-01：提前支持直接工程加载（2026-11-14）
+
+- 172 个官方 LSC 中 42 个 XML v200、130 个 LiveMakerB101–104；两个入口统一编译为现有 LSB v117 / LMU8 模型。
+  复用 ExpressionParser、LiveParser、TpWord、VM；不生成游戏目录内的中间 LSB，也不安装编辑器。
+- `LprProject` 提供常量、标签宏、启动设置；LPB 优先，缺失时由 `VmProjectLoader` 将 LPR 映射为启动设置。
+  VFS 各层 `.lsb` 优先、同名 `.lsc` 回退；Transform/翻译缓存接口继续适用。
+- 符号标签保留在 Page 字符串，由 VM 现有引用解析器处理；源 GameSave 的 Page 也可带标签，
+  后续存档宿主应使用同一引用解析规则，不能假定 Label 数值非零。
+- `.lns`/`.prj` 是编辑器二进制，runimage 已包含生成的运行流程和富文本；只实现 TextIns 标记编译。
+  pylivemaker 的读取入口和标记编译器不足以直接加载原生工程，采用独立的语料驱动实现。
+- Q9 的替代目标部分达成：mes-control 可以直接初始化至标题，显式进入首场景后首句验证通过；
+  ADV-TYPE1 是缺少游戏专属生成脚本的模板，直接加载将准确报告缺失标签，不能作为完整测试游戏。
+- 86 个同名小说系统脚本的逐文件对照、修正项、trace 阻塞和后续样式证据边界见
+  [`formats/lsc.md`](formats/lsc.md)、[`lpr.md`](formats/lpr.md)、[`lns.md`](formats/lns.md)。
