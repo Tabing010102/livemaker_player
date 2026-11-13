@@ -129,7 +129,7 @@ public sealed class ExpressionParser
         "&" or "&&" => (OperatorType.And, 3), "==" => (OperatorType.Equal, 4), "<>" or "!=" => (OperatorType.NotEqual, 4),
         ">" => (OperatorType.Greater, 5), "<" => (OperatorType.Less, 5), ">=" => (OperatorType.GreaterOrEqual, 5), "<=" => (OperatorType.LessOrEqual, 5),
         "<<" => (OperatorType.ShiftLeft, 6), ">>" => (OperatorType.ShiftRight, 6),
-        "+" => (OperatorType.Plus, 7), "-" => (OperatorType.Minus, 7), "++" => (OperatorType.Concat, 7),
-        "*" => (OperatorType.Multiply, 8), "/" => (OperatorType.Divide, 8), "%" => (OperatorType.Modulo, 8), _ => null
+        "+" => (OperatorType.Plus, 8), "-" => (OperatorType.Minus, 8), "++" => (OperatorType.Concat, 7),
+        "*" => (OperatorType.Multiply, 9), "/" => (OperatorType.Divide, 9), "%" => (OperatorType.Modulo, 9), _ => null
     };
 }

@@ -10,7 +10,8 @@ namespace LiveMaker.Core.Formats.Lpr;
 public sealed class LprProject
 {
     public Dictionary<string, Dictionary<string, string>> Sections { get; } = new(StringComparer.OrdinalIgnoreCase);
-    public IReadOnlyDictionary<string, string> Constants => NamedValues("Const");
+    public IReadOnlyDictionary<string, string> Constants => NamedValues("Const").Where(p => p.Value.Length != 0)
+        .ToDictionary(p => p.Key, p => p.Value, StringComparer.OrdinalIgnoreCase);
     public IReadOnlyDictionary<string, string> Tags => NamedValues("Tag");
     public string Get(string section, string key, string fallback = "") => Sections.GetValueOrDefault(section)?.GetValueOrDefault(key) ?? fallback;
 

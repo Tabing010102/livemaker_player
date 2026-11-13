@@ -26,6 +26,13 @@ public static class LscReader
             var root = XDocument.Load(reader, LoadOptions.PreserveWhitespace | LoadOptions.SetLineInfo).Root;
             if (root?.Name != "Page" || (string?)root.Element("Version") != "200") throw new InvalidDataException("Expected LSC XML Page version 200.");
             source = root.Element("Command")?.Elements("Item").ToList() ?? throw new InvalidDataException("Missing LSC Command list.");
+            if (root.Element("Param") is { } parameterTable)
+                foreach (var command in source)
+                {
+                    var name = (string?)command.Attribute("Command") ?? "";
+                    if (parameterTable.Element(name) is { } mask)
+                        FilterComponents(command, mask.Elements().Where(e => e.Value == "1").Select(e => Property(e.Name.LocalName)).ToHashSet());
+                }
         }
         return Compile(source, new(project?.Constants), project?.Tags);
     }
@@ -38,6 +45,7 @@ public static class LscReader
         var maskStart = version >= 104 ? 5 : 4;
         if (lines.Length < maskStart || !int.TryParse(lines[maskStart - 1], CultureInfo.InvariantCulture, out var lastCommand) || lastCommand is < 0 or > 63)
             throw new InvalidDataException("Invalid text LSC parameter table.");
+        if (lines.Length < maskStart + lastCommand + 1) throw new InvalidDataException("Truncated text LSC parameter table.");
         var result = new List<XElement>();
         for (var i = maskStart + lastCommand + 1; i < lines.Length; i++)
         {
@@ -76,6 +84,17 @@ public static class LscReader
                     else element.Add(new XElement(names[j], args[j]));
                 }
                 if (type == CommandType.Flip) element.Add(new XElement("Param", new XElement("Item", Value(element, "Param0")), new XElement("Item", Value(element, "Param1"))));
+                if (CommandSchema.Fields(type, 117).Any(f => f.Kind == FieldKind.Components))
+                {
+                    if ((int)type > lastCommand) throw new InvalidDataException($"Missing {type} component mask.");
+                    var maskText = lines[maskStart + (int)type];
+                    // B104 starts XOR encoding on the final mask row, before the first command.
+                    if (version == 104 && (int)type == lastCommand)
+                        maskText = encoding.Decode(Convert.FromHexString(maskText).Select(b => (byte)(b ^ 0x77)).ToArray());
+                    var mask = maskText.Split('\t', StringSplitOptions.RemoveEmptyEntries)
+                        .Select(p => (PropertyType)(int.Parse(p, CultureInfo.InvariantCulture) + 1)).ToHashSet();
+                    FilterComponents(element, mask);
+                }
                 result.Add(element);
             }
             catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidDataException)
@@ -97,7 +116,8 @@ public static class LscReader
         void CloseLoop()
         {
             var loop = loops.Pop();
-            var tail = New(CommandType.WhileLoop, loop.Source, loop.Line);
+            var tail = New(CommandType.WhileLoop, loop.Source, script.Commands.LastOrDefault()?.LineNumber ?? loop.Line);
+            tail.NotUpdate = 0;
             tail.Arguments["Calc"] = expressions.Compile(Value(loop.Source, "Loop")); tail.Arguments["Start"] = (uint)loop.Start;
             foreach (var command in loop.Continues) command.Arguments["Start"] = (uint)script.Commands.Count;
             Add(tail);
@@ -109,20 +129,21 @@ public static class LscReader
         {
             var item = source[line]; var type = ParseCommand((string?)item.Attribute("Command") ?? "");
             var indent = Number((string?)item.Attribute("Indent"));
-            if (mutedIndent is { } mute && indent > mute) continue;
-            mutedIndent = null;
-            if (Number((string?)item.Attribute("Mute")) != 0) { if (type != CommandType.Comment) mutedIndent = indent; continue; }
+            // Editor preprocessor directives are marked Mute=1 even when active.
             if (type is CommandType.IFDEF or CommandType.IFNDEF)
             { conditionals.Push(expressions.IsDefined(Value(item, "Const")) == (type == CommandType.IFDEF)); continue; }
             if (type == CommandType.ENDIF)
             { if (!conditionals.TryPop(out _)) throw new InvalidDataException("Unmatched LSC ENDIF."); continue; }
+            if (mutedIndent is { } mute && indent > mute) continue;
+            mutedIndent = null;
+            if (Number((string?)item.Attribute("Mute")) != 0) { if (type != CommandType.Comment) mutedIndent = indent; continue; }
             if (conditionals.Contains(false) || type == CommandType.Comment) continue;
             while (loops.Count > 0 && indent <= loops.Peek().Indent) CloseLoop();
             try
             {
                 if (type == CommandType.While)
                 {
-                    var init = New(CommandType.WhileInit, item, (uint)line); init.Arguments["Calc"] = expressions.Compile(Value(item, "Init")); Add(init);
+                    var init = New(CommandType.WhileInit, item, (uint)line); init.NotUpdate = 0; init.Arguments["Calc"] = expressions.Compile(Value(item, "Init")); Add(init);
                     var start = New(CommandType.While, item, (uint)line); start.Arguments["Calc"] = expressions.Compile(Value(item, "Calc")); start.Arguments["End"] = 0U;
                     loops.Push((indent, script.Commands.Count, item, (uint)line, [], [])); Add(start); continue;
                 }
@@ -130,13 +151,14 @@ public static class LscReader
                 foreach (var field in CommandSchema.Fields(type, 117))
                 {
                     var value = Value(item, field.Name);
+                    if (field.Name == "Page" && expressions.IsDefined(value)) value = expressions.EvaluateConstant(value).AsString();
                     switch (field.Kind)
                     {
                         case FieldKind.Components:
                             foreach (var child in item.Elements())
                                 if (TryProperty(child.Name.LocalName, out var property)) command.Components.Add(new(property, expressions.Compile(child.Value)));
                             break;
-                        case FieldKind.Expression: command.Arguments[field.Name] = expressions.Compile(value); break;
+                        case FieldKind.Expression: command.Arguments[field.Name] = expressions.Compile(value.Length == 0 && field.Name == "DifferenceOnly" ? "FALSE" : value); break;
                         case FieldKind.String: command.Arguments[field.Name] = Text(value); break;
                         case FieldKind.Byte: command.Arguments[field.Name] = checked((byte)Number(value)); break;
                         case FieldKind.UInt32: command.Arguments[field.Name] = 0U; break;
@@ -199,6 +221,13 @@ public static class LscReader
             "PR_PARAM1" => "PR_PARAM", "PR_PADDINGRIGHT" => "PR_PADDING_RIGHT", _ => name
         };
         return Enum.TryParse(mapped, out property) && property != PropertyType.PR_NONE && Enum.IsDefined(property);
+    }
+    private static PropertyType Property(string name) => TryProperty(name, out var property) ? property : throw new InvalidDataException($"Unknown LSC property '{name}'.");
+    private static void FilterComponents(XElement command, HashSet<PropertyType> mask)
+    {
+        if (!CommandSchema.Fields(ParseCommand((string)command.Attribute("Command")!), 117).Any(f => f.Kind == FieldKind.Components)) return;
+        foreach (var child in command.Elements().ToArray())
+            if (TryProperty(child.Name.LocalName, out var property) && !mask.Contains(property)) child.Remove();
     }
     private static CommandType ParseCommand(string name) => Enum.TryParse<CommandType>(name, out var type) && Enum.IsDefined(type)
         ? type : throw new InvalidDataException($"Unknown LSC command '{name}'.");

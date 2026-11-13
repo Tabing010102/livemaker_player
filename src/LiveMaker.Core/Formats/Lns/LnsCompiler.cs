@@ -129,6 +129,7 @@ public sealed class LnsCompiler
         if (!styles.TryGetValue(style, out var index))
         {
             index = word.Decorators.Count; styles.Add(style, index);
+            // Color, font name and ruby are corpus-confirmed; remaining style slots are provisional (docs/formats/lns.md).
             word.Decorators.Add(new TextDecorator { Unknown2 = style.Color, Unknown3 = style.BorderColor, Unknown4 = style.Size,
                 Unknown5 = style.FontStyle, Unknown6 = style.NoBreak, Unknown7 = style.ShadowColor, Unknown8 = Text(style.Font), Ruby = Text(style.Ruby), Unknown10 = style.Border, Unknown11 = style.Shadow });
         }
