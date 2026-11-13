@@ -24,6 +24,7 @@ public sealed partial class LmVm
             SetProperty(name, parameter.Property, Expressions.Evaluator.Evaluate(parameter.Expression));
         }
         if (item.Cinema is not null) UpdateCinema(item);
+        if (kind == SceneObjectKind.Button) UpdateControl(item);
         if (kind == SceneObjectKind.Timer) item.NextTimerTick = Now + Math.Max(0, item.Get(PropertyType.PR_DELAY).AsInt());
         if (kind == SceneObjectKind.Sound)
         {
@@ -34,7 +35,9 @@ public sealed partial class LmVm
         if (kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu)
         {
             systemValues["@SelIndex"] = -1; systemValues["@SelStr"] = "";
-            QueueObjectEvent(item, PropertyType.PR_ONOPENING); QueueObjectEvent(item, PropertyType.PR_ONOPENED);
+            item.Control.Phase = MenuPhase.Opening;
+            item.Control.PhaseUntil = Now + Math.Max(0, item.Get(PropertyType.PR_DELAY).AsInt());
+            QueueObjectEvent(item, PropertyType.PR_ONOPENING);
         }
     }
     public LmValue GetProperty(string name, PropertyType property)
@@ -47,6 +50,8 @@ public sealed partial class LmVm
             if (property == PropertyType.PR_PLAYING) return !item.Get(PropertyType.PR_PAUSED).AsBool();
             if (property == PropertyType.PR_NAME && motion.Anonymous) return "";
         }
+        if (item.Kind == SceneObjectKind.Button && property == PropertyType.PR_PLAYING)
+            return !item.Control.Animation.Finished && ControlVisual.ButtonSource(item).Length > 0 && !CinemaPaused(item);
         if (property == PropertyType.PR_COUNT && item.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu) return item.MenuItems.Count;
         if (item.Cinema is { } cinema)
         {
@@ -82,6 +87,8 @@ public sealed partial class LmVm
             }
         }
         if (property == PropertyType.PR_COMPOTYPE) return NativeKind(item.Kind);
+        if (property is PropertyType.PR_WIDTH or PropertyType.PR_HEIGHT or PropertyType.PR_ORIGWIDTH or PropertyType.PR_ORIGHEIGHT && item.Kind is SceneObjectKind.Menu or SceneObjectKind.Slider or SceneObjectKind.Scrollbar or SceneObjectKind.Gauge)
+        { var size = GetControlSize(item); return property is PropertyType.PR_WIDTH or PropertyType.PR_ORIGWIDTH ? size.Width : size.Height; }
         return item.Get(property);
     }
     private TextMetrics Measure(SceneObject item) => TextMeasurer.Measure(new(item.TextPlayback?.VisibleText ?? item.Get(PropertyType.PR_TEXT).AsString(),
@@ -94,14 +101,18 @@ public sealed partial class LmVm
         if (property == PropertyType.PR_NAME) { Scene.Rename(item, value.AsString()); return; }
         if (property == PropertyType.PR_PARENT) { Scene.Reparent(item, value.AsString()); return; }
         item.Set(property, value);
+        SetControlProperty(item, property, value);
         if (property == PropertyType.PR_ZOOMX) item.Set(PropertyType.PR_FLOATZOOMX, value.AsFloat() / 256);
         if (property == PropertyType.PR_ZOOMY) item.Set(PropertyType.PR_FLOATZOOMY, value.AsFloat() / 256);
         if (property == PropertyType.PR_FLOATZOOMX) item.Set(PropertyType.PR_ZOOMX, (int)Math.Round(value.AsFloat() * 256));
         if (property == PropertyType.PR_FLOATZOOMY) item.Set(PropertyType.PR_ZOOMY, (int)Math.Round(value.AsFloat() * 256));
+        if (property == PropertyType.PR_ANGLE) item.Set(PropertyType.PR_FLOATANGLE, value.AsFloat() * Math.Tau / 256);
+        if (property == PropertyType.PR_FLOATANGLE) item.Set(PropertyType.PR_ANGLE, (int)Math.Round(value.AsFloat() * 256 / Math.Tau));
         if (property == PropertyType.PR_SOURCE) LoadObjectSource(item, value.AsString());
         if (property == PropertyType.PR_TEXT && item.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu)
         {
-            item.MenuItems.Clear(); item.MenuItems.AddRange(EventGlyph.SplitParameters(value.AsString()).Select(s => new MenuItem(s)));
+            item.MenuItems.Clear(); item.MenuItems.AddRange(EventGlyph.SplitParameters(value.AsString()).Select((s, i) => new MenuItem(s, originalIndex: i)));
+            item.Control.ActiveIndex = -1;
         }
         if (property == PropertyType.PR_INDEX && item.TextPlayback is not null) StartTextPage(item, value.AsInt());
         if (property == PropertyType.PR_TEXT && value.AsString().Length == 0) ClearText(item);
@@ -137,8 +148,9 @@ public sealed partial class LmVm
         if (item.Kind == SceneObjectKind.PreviewMenu)
         {
             var menu = LpmReader.Read(bytes, Expressions.Encoding.GameEncoding);
+            item.MenuItems.Clear(); item.MenuItems.AddRange(menu.Buttons.Select((b, i) => new MenuItem(b.Name, b.Group, i)));
+            item.Control.ActiveIndex = -1;
             item.PreviewMenu = menu; item.PreviewSelection = null;
-            item.MenuItems.Clear(); item.MenuItems.AddRange(menu.Buttons.Select(b => new MenuItem(b.Name, b.Group)));
             item.Set(PropertyType.PR_WIDTH, menu.Width); item.Set(PropertyType.PR_HEIGHT, menu.Height); return;
         }
         if (bytes.AsSpan().StartsWith("LiveCinema"u8) || bytes.AsSpan().StartsWith("LiveMotion"u8))
@@ -160,7 +172,9 @@ public sealed partial class LmVm
             imageSizes[source] = size;
         }
         item.Set(PropertyType.PR_ORIGWIDTH, size.Width); item.Set(PropertyType.PR_ORIGHEIGHT, size.Height);
-        item.Set(PropertyType.PR_WIDTH, size.Width); item.Set(PropertyType.PR_HEIGHT, size.Height); item.Set(PropertyType.PR_COUNT, size.Count);
+        if (item.Kind is not (SceneObjectKind.Tile or SceneObjectKind.Slider or SceneObjectKind.Scrollbar or SceneObjectKind.Gauge))
+        { item.Set(PropertyType.PR_WIDTH, size.Width); item.Set(PropertyType.PR_HEIGHT, size.Height); }
+        item.Set(PropertyType.PR_COUNT, size.Count);
     }
     private void UpdateObjects()
     {
@@ -168,10 +182,12 @@ public sealed partial class LmVm
         foreach (var item in Scene.Objects.OrderBy(o => o.Order).ToArray())
         {
             if (Scene.Find(item.Name) != item) continue;
-            UpdateCinema(item);
+            if (item.Kind != SceneObjectKind.Button) UpdateCinema(item);
             UpdatePreviewSelection(item);
             if (Scene.Find(item.Name) != item) continue;
             if (Scene.InCabinet(item)) continue;
+            UpdateControl(item);
+            if (Scene.Find(item.Name) != item) continue;
             if (!item.Get(PropertyType.PR_PAUSED).AsBool())
             {
                 if (item.Kind == SceneObjectKind.Timer && Now >= item.NextTimerTick)
@@ -192,8 +208,6 @@ public sealed partial class LmVm
                     text.Advance(this, item); Location = previousLocation;
                 }
                 QueueObjectEvent(item, PropertyType.PR_ONIDLE);
-                if (item.Get(PropertyType.PR_HANDLEKEY).AsBool())
-                    foreach (var key in Input.KeysClicked) QueueObjectEvent(item, PropertyType.PR_ONKEYDOWN, [key.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
             }
         }
     }
@@ -202,7 +216,7 @@ public sealed partial class LmVm
     {
         Input.LeftDown = !Input.LeftDown;
         if (!Input.LeftDown) return;
-        Input.LeftClick = true; Input.KeysClicked.Add(13); Input.KeysRepeated.Add(13);
+        Input.LeftClick = true;
         var menu = Scene.Objects.LastOrDefault(o => o.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu && Scene.InPrimary(o) && o.Get(PropertyType.PR_VISIBLE).AsBool()
             && !Scene.InCabinet(o)
             && (o.Kind == SceneObjectKind.Menu || o.Get(PropertyType.PR_HANDLEKEY).AsBool())
@@ -232,18 +246,15 @@ public sealed partial class LmVm
         if (menu.PreviewSelection is { Complete: false }) return false;
         var available = menu.MenuItems.Select((item, index) => (item, index)).Where(p => p.item.Enabled && p.item.Visible).ToArray();
         if (available.Length == 0) return false;
-        var selected = available[Math.Clamp(choice, 0, available.Length - 1)]; selected.item.Selected = true;
-        systemValues["@SelIndex"] = selected.index; systemValues["@SelStr"] = selected.item.Name;
-        Diagnostics.Emit(new(Now, "choice", selected.item.Name, Location, name));
-        QueueObjectEvent(menu, PropertyType.PR_ONSELECT, [selected.item.Name, selected.index.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
-        if (menu.Kind == SceneObjectKind.PreviewMenu) StartPreviewSelection(menu, selected.index);
-        else if (menu.Get(PropertyType.PR_AUTOSCRAP).AsBool()) CloseMenu(name);
-        return true;
+        return ActivateMenuItem(name, available[Math.Clamp(choice, 0, available.Length - 1)].index);
     }
     private void CloseMenu(string name)
     {
         if (Scene.Find(name) is not { } item) return;
-        QueueObjectEvent(item, PropertyType.PR_ONCLOSING); QueueObjectEvent(item, PropertyType.PR_ONCLOSED); Scene.Delete(name);
+        if (item.Control.Phase is MenuPhase.Closing or MenuPhase.Closed) return;
+        QueueObjectEvent(item, PropertyType.PR_ONCLOSING);
+        item.Control.Phase = MenuPhase.Closing; item.Control.PhaseUntil = Now + Math.Max(0, item.Get(PropertyType.PR_DELAY).AsInt());
+        if (item.Control.PhaseUntil == Now) { item.Control.Phase = MenuPhase.Closed; QueueObjectEvent(item, PropertyType.PR_ONCLOSED); Scene.Delete(name); }
     }
     private static int NativeKind(SceneObjectKind kind) => (int)kind;
 }

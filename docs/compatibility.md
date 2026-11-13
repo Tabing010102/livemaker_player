@@ -718,6 +718,64 @@
   字体与图像缩放使用现代后端，不保证原版整数舍入逐像素一致。
 - 验证：SceneHierarchyClipIndependentAlphaAndBackCaptureShareGeometry、样例三页 GPU 验收。
 
+## P4-UI 控件实现补记（2026-11-14）
+
+### COMP-UI-01：控件状态、分组与用户改值
+
+- Button 的 clicked/pressed 不同，ONNOTIFY 与 ONPLAYEND 分开；非零组互斥，ALLOWALLUP 的最后显式设置同步同组。
+  PrevMenu 的 Down 图是 selected，Settle 图是确认，Dis 图是禁用；Group=-1 独立 toggle，不能套 Button 组规则。
+- Slider/Scrollbar 的程序 VALUE 设置不派 ONNOTIFY；用户操作只在值变化时以新值字符串通知。
+  Slider 垂直向上增，Scrollbar 垂直向下增。Gauge 的全区间 DELAY 与损失等待 DURATION 分开计时。
+- 出处：官方 interface/calc；P4-R [组件 §4–7](research/phase4/components.md#4-button19-条创建) 与其原生键表证据。
+  确认公开事件和方向；Group=-1 为较可信。空状态源回退、像素取整和反向边界是当前策略。
+- 实现：`Vm/Controls/`、`ScenePresenter.Controls.cs`；合成测试检查通知、独立 checked/selected、组、方向与时钟。
+
+### COMP-UI-02：状态图拼接格与菜单几何
+
+- Slider/Scrollbar/Gauge 的 SOURCE 两格、THUMBSOURCE 三格、BUTTONSOURCE 六格，Menu scroll 七格、check 两格，
+  都是**图片横向等分**，不是 GAL 帧号。样例 slider bar 为 300×6（两格各150×6），thumb 39×16（三格），button 96×16（六格）。
+- 出处：手册 interface 的“順に並べておくこと”；样例图像像素及上述尺寸，真实 Slider 拖动前后截图。
+  确认该样例布局；其它布局方向未作原版动态对照。BARSIZE 作为条长另加两端按钮，来自样例历史脚本减去两个按钮高的表达式，较可信。
+- Menu 原始项索引保持不变；ROWCOUNT/TOPINDEX 只影响行窗口。WIDTH 与 ORIGHEIGHT 必须在 ONOPENING 中可查询，
+  样例 `選択メニュー/オープン前.lsb:3/11` 分别读取 runtime ID 5/91 居中。九宫格边/中心平铺，非拉伸。
+- 几何与索引为手册/样例确认；本播放器的字体度量与行槽余白仍不声称逐像素等同原版。
+
+### COMP-UI-03：焦点、捕获、编辑与输入快照
+
+- @KeyPush 电平、@KeyClick 边沿、@KeyRepeat 首次/周期脉冲均不因读取而消费；键盘事件带同轮全部键号。
+  Menu 不循环，PrevMenu 文件顺序循环；@ActiveCompo 为单焦点。来源：P4-R 输入/键盘原生链，确认。
+- 玩家输入按 painter 次序反向命中，继承祖先裁剪、可见/暂停限制；mask 默认 alpha≥128，做逆变换采样。
+  捕获对象接收区域外 release，区外 release 不确认；400/50ms repeat、Tab 导航、同优先级稳定顺序属于实现策略，
+  等待研究文档 §9 的受控原版实验，不冒充精确原生时序。
+- Edit ONNOTIFY 仍是 `(键号, 当前提交文本)`，组字不写 PR_TEXT；Win32 完整提交队列连接到 Unicode 字素编辑。
+  官方单行/只读/通知语义确认；IME 转换模式请求的现代系统效果有平台限制。
+- Cabinet 冻结控件专用时钟；播放器补充条目保存活动项、选中/勾选、值、Edit 光标、Gauge 和动画剩余状态，
+  读档取消设备捕获及未提交组字。此为播放器恢复策略；未新增未经证实的原生字段映射。
+- CAPTURELINK=true 按链接文字命中；Menu/PrevMenu 在按下边沿确认并让脚本先禁用正文 idle，
+  失效 idle 不派发。依据样例工具栏与高优先级消息矩形重叠，以及 `プレビューメニュー処理:選択時`
+  清空消息 ONIDLE 的代码，较可信；完整原生鼠标时序仍待研究 §9 的受控实验。
+- 页完成瞬间 AUTO/LOAD/CLOSE 的空格来自脚本禁用图；等待输入稳定后恢复。首句 SKIP 仍禁用，
+  依据同脚本的 `既読` 条件和 `小ボタン無効.gal`，不是遗漏绘制普通图。
+
+### COMP-UI-04：ロード菜单的数组返回前置条件
+
+- 样例 `ノベルシステム/■関数.lsb:16 [pc18]` 对 `@Result` 执行 SetArray(50)，随后逐项填入存档标题；
+  Call 的结果目标接收整张数组。旧标量 @Result 在此抛出“requires a writable variable argument”。
+- 已为调用帧增加可写数组结果并复制返回维度/元素，挂起时进入保存补充字段。
+  证据为样例编译指令与合成调用/存读档测试；确认该用法，不把它推广为任意表达式自动传引用。
+
+### COMP-UI-05：历史滚动条与文本只展示接口
+
+- 默认历史注册格式后，MAX/VALUE 使用像素而非记录下标；`MAX = @HistoryCount - 履歴用ボックス高さ`，
+  首屏显示最新内容。用户改值的 ONNOTIFY 首参数传给 CallHist 的 Index，Count 为历史框高。
+  滚轮脚本自行 SetProp(VALUE) 并 CallHist；程序 setter 不能再追加用户通知。
+- 来源：样例 `ノベルシステム/シナリオ回想/初期化.lsb` 的创建、`履歴呼び出し`、`アイドル時`，
+  mes-control 同名 `.lsc`，以及 `システムメニュー/選択時.lsc` 的「シナリオ回想」分支。可信等级：脚本契约确认。
+- 样例由 LOG 直接进入；mes-control 由对话工具栏 SYSTEM →「シナリオ回想」进入，返回先回系统菜单。
+  全部沿游戏脚本和通用控件输入执行，显示使用 P4-TEXT 的 `DisplayOnly`，不再播放正文事件或增加已读。
+- mes-control 的键盘处理以 Exit 返回，历史滚轮处理在 ONIDLE；显式 Exit 返回后仍需处理本轮队列，
+  否则滚轮边沿在下一轮前清除。这是 VM 的调度修正，合成测试同时检查 idle 仅读一次与根 Wait 正常续行。
+
 ### COMP-TEXT-01：稳定页、等待清空及已读提交
 
 - 语义：消息装满与页结束产生 ONPLAYEND；COUNT 是布局后页数；TextIns.Wait 等到清空。

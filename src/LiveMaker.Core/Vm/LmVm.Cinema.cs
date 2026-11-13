@@ -98,6 +98,11 @@ public sealed partial class LmVm
             animation.Set(PropertyType.PR_PAUSED, CinemaPaused(item));
             RefreshCinemaPause(animation); preview.LastUpdate = Now;
         }
+        foreach (var control in item.MenuItems.Select(i => i.Animation).Prepend(item.Control.Animation))
+            if (control.MotionOwner is { } motion)
+            {
+                motion.Set(PropertyType.PR_PAUSED, CinemaPaused(item)); RefreshCinemaPause(motion);
+            }
     }
 
     private void RestartCinema(SceneObject item)

@@ -11,7 +11,10 @@ internal sealed record SavedValue(OperandType Type, double Number, string Text)
     internal LmValue Value() => Type switch { OperandType.String => Text, OperandType.Float => Number, OperandType.Boolean => Number != 0, _ => (int)Number };
 }
 internal sealed record SavedWait(CommandType Kind, string Target, long? Remaining, bool StopEvents);
-internal sealed record SavedFrame(string ResultVariable, SavedValue Result, bool IsEvent, string? EventKey, Dictionary<uint, bool> Branches, SavedWait? Wait);
+internal sealed record SavedFrame(string ResultVariable, SavedValue Result, bool IsEvent, string? EventKey, Dictionary<uint, bool> Branches, SavedWait? Wait,
+    SavedValue[]? ResultItems = null, int[]? ResultShape = null);
+internal sealed record SavedMenuItem(string Name, int Group, bool Enabled, bool Visible, bool Selected, bool Checked,
+    int OriginalIndex = -1, bool Settled = false, bool Leaving = false, SavedControlAnimation? Animation = null);
 internal sealed record SavedPlayedGlyph(int Index, string? Value) { public int LayoutIndex { get; init; } public double? RevealedAgo { get; init; } }
 internal sealed record SavedText(byte[] Text, ScriptLocation Origin, bool RecordHistory, int GlyphIndex, int PageIndex,
     bool Playing, bool Boundary, bool Finished, bool Reported, double Remaining, string Visible, string History, SavedPlayedGlyph[] Played)
@@ -26,9 +29,9 @@ internal sealed record SavedText(byte[] Text, ScriptLocation Origin, bool Record
     public double FadeRemaining { get; init; }
     public bool NegativeWait { get; init; }
 }
-internal sealed record SavedMenuItem(string Name, int Group, bool Enabled, bool Visible, bool Selected, bool Checked);
 internal sealed record SavedObject(string Name, string Parent, long Order, ScriptLocation? Origin,
-    Dictionary<PropertyType, SavedValue> Properties, SavedText? Text, SavedMenuItem[] Menu, long TimerRemaining, bool Suspended, bool MediaWasPlaying, AudioPlayback? Audio)
+    Dictionary<PropertyType, SavedValue> Properties, SavedText? Text, SavedMenuItem[] Menu, long TimerRemaining, bool Suspended, bool MediaWasPlaying, AudioPlayback? Audio,
+    SavedControl? Control = null)
 {
     public SavedCinema? Cinema { get; init; }
     public SavedPreviewSelection? PreviewSelection { get; init; }

@@ -212,7 +212,7 @@ public sealed partial class LmVm
                 }
                 else if (nested.SuspendedAt is { } started)
                 {
-                    nested.NextTimerTick += Now - started; nested.TextPlayback?.ShiftClock(Now - started); nested.SuspendedAt = null;
+                    nested.NextTimerTick += Now - started; nested.TextPlayback?.ShiftClock(Now - started); ShiftControlClock(nested, Now - started); nested.SuspendedAt = null;
                     if (mediaStops.ContainsKey(nested.Name)) mediaStops[nested.Name] += Now - started;
                     if (nested.Kind == SceneObjectKind.Sound) Audio.SetPaused(nested.Name, nested.Get(PropertyType.PR_PAUSED).AsBool(), Now);
                 }
