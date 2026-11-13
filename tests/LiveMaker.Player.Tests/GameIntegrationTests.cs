@@ -24,7 +24,7 @@ public sealed class GameIntegrationTests
         var result = GameApplication.Execute(new(game)
         {
             Hidden = true, VirtualTime = true, AutoClick = true, ExitAfterPages = 3, ExitMs = 35000,
-            ScreenshotDirectory = Path.Combine(AppContext.BaseDirectory, "player-acceptance")
+            ScreenshotDirectory = TestArtifacts.DirectoryFor("player-acceptance")
         });
         Assert.Empty(result.Errors); Assert.DoesNotContain(result.State, new[] { VmState.Faulted, VmState.Terminated });
         Assert.Equal((800, 600), (result.Width, result.Height));
@@ -47,7 +47,7 @@ public sealed class GameIntegrationTests
     public void SceneHierarchyClipIndependentAlphaAndBackCaptureShareGeometry()
     {
         RequireGpu();
-        var directory = Path.Combine(AppContext.BaseDirectory, "empty-game"); Directory.CreateDirectory(directory);
+        var directory = TestArtifacts.DirectoryFor("empty-game");
         using var files = GameFileSystem.Open(directory);
         using var window = new PlayerWindow(100, 100, 200, 240, true);
         using var fonts = new FontProvider(SystemFontCatalog.ScanSystem());

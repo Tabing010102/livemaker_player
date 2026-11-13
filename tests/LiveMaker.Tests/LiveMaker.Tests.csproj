@@ -13,6 +13,7 @@
     <ProjectReference Include="../../src/LiveMaker.Media/LiveMaker.Media.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../TestArtifacts.cs" Link="TestSupport/TestArtifacts.cs" />
     <None Include="../fixtures/**/*" Link="fixtures/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Using Include="Xunit" />
   </ItemGroup>
