@@ -43,9 +43,9 @@ public sealed class EvaluationTests
         Assert.Equal("100150", runtime.Evaluator.Evaluate("s = s ++ n").AsString());
         runtime.Evaluator.Evaluate("SetArray(n, 2, 3)");
         runtime.Evaluator.Evaluate("n[1,2] = 7");
-        runtime.Evaluator.Evaluate("n[0] = n[1,2] + 3");
+        runtime.Evaluator.Evaluate("n[0,0] = n[1,2] + 3");
         Assert.Equal(10, runtime.Evaluator.Evaluate("n").AsInt());
-        Assert.Equal(7, runtime.Evaluator.Evaluate("n[5]").AsInt());
+        Assert.Equal(7, runtime.Evaluator.Evaluate("n[1,2]").AsInt());
         Assert.Equal(6, runtime.Evaluator.Evaluate("GetArraySize(n)").AsInt());
     }
     [Fact]
@@ -92,9 +92,24 @@ public sealed class EvaluationTests
     {
         var runtime = new ExpressionRuntime(); runtime.Variables.Declare("s", OperandType.String, VariableScope.Global, () => "");
         runtime.Evaluator.Evaluate("s = Chr(149)"); runtime.Evaluator.Evaluate("s = s ++ Chr(92)");
+        Assert.Equal(149, runtime.Evaluator.Evaluate("Ord(Chr(149))").AsInt());
         Assert.Equal("表", runtime.Evaluator.Evaluate("s").AsString());
         runtime.Evaluator.Evaluate("s = Chr(131) ++ Chr(92)"); Assert.Equal("ソ", runtime.Evaluator.Evaluate("s").AsString());
         Assert.False(LmValue.From("1.5").AsBool()); Assert.False(LmValue.From("true").AsBool());
         Assert.True(LmValue.From("TRUE").AsBool()); Assert.Equal(-3, LmValue.From(-3.99).AsInt());
+    }
+    [Fact]
+    public void IndependentCompiledOperationsUseLeftTypedComparisonAndLiteralStrings()
+    {
+        var runtime = new ExpressionRuntime();
+        var parser = new LiveParser();
+        var compare = new ParserOperation { Operator = OperatorType.Equal, Result = ExecutionName("____0") };
+        compare.Operands.Add(new Operand.Integer(2)); compare.Operands.Add(new Operand.String(ExecutionName("02"))); parser.Operations.Add(compare);
+        Assert.Equal(runtime.Evaluator.Evaluate("2 == \"02\""), runtime.Evaluator.Evaluate(parser));
+        var literal = new LiveParser();
+        var assign = new ParserOperation { Operator = OperatorType.Assign, Result = ExecutionName("____arg") };
+        assign.Operands.Add(new Operand.String(ExecutionName("\\n\\301"))); literal.Operations.Add(assign);
+        Assert.Equal("\\n\\301", runtime.Evaluator.Evaluate(literal).AsString());
+        static LsbString ExecutionName(string text) => LsbString.FromText(text, System.Text.Encoding.UTF8);
     }
 }

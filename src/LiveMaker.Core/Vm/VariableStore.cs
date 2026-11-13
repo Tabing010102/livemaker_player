@@ -29,6 +29,12 @@ public sealed class VariableStore
     }
     public bool Delete(string name) => Find(name) is { } entry && entries.Remove(entry);
     public void ReturnFrom(int depth) => entries.RemoveAll(e => e.OwnerDepth == depth);
+    public void RemoveFrameDepth(int depth)
+    {
+        ReturnFrom(depth);
+        for (var i = 0; i < entries.Count; i++)
+            if (entries[i].OwnerDepth > depth) entries[i] = entries[i] with { OwnerDepth = entries[i].OwnerDepth - 1 };
+    }
     public void Clear(bool keepStatus = true) => entries.RemoveAll(e => !keepStatus || e.Scope != VariableScope.Status);
     private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 }

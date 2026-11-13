@@ -62,7 +62,7 @@ public sealed partial class LmVm
     public long InstructionCount { get; private set; }
     public long PageCount { get; private set; }
     public int HistoryCount { get; private set; }
-    public int StackDepth => Math.Max(0, frames.Count - 1);
+    public int StackDepth => frames.Count == 0 ? 0 : frames.Count - 1 + (frames[0].IsEvent ? 1 : 0);
     public int PendingEventCount => events.Count;
     public VmState State { get; private set; } = VmState.Ready;
     public ScriptLocation? Location { get; private set; }
@@ -179,7 +179,7 @@ public sealed partial class LmVm
         var script = sender.Get(kind).AsString(); if (script.Length == 0) return;
         var key = kind == PropertyType.PR_ONNOTIFY && sender.Kind == SceneObjectKind.Message ? null : sender.Name + ":" + kind;
         if (key is not null && !activeEvents.Add(key)) return;
-        events.Enqueue(new(script, sender.Name, kind, parameters ?? [], key, Location));
+        events.Enqueue(new(script, sender.Name, kind, parameters ?? [], key, sender.TextPlayback?.Origin ?? sender.Origin ?? Location));
     }
     private void DispatchNext()
     {

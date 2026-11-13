@@ -28,12 +28,13 @@ public sealed class SceneObject
         properties[PropertyType.PR_ZOOMX] = 100; properties[PropertyType.PR_ZOOMY] = 100;
         properties[PropertyType.PR_FLOATZOOMX] = 100.0; properties[PropertyType.PR_FLOATZOOMY] = 100.0;
         properties[PropertyType.PR_FONTHEIGHT] = 24; properties[PropertyType.PR_TEXTDELAY] = 256;
-        properties[PropertyType.PR_VOLUME] = 100; properties[PropertyType.PR_BRIGHTNESS] = 100;
+        properties[PropertyType.PR_VOLUME] = 1000; properties[PropertyType.PR_BRIGHTNESS] = 100;
     }
     private readonly Dictionary<PropertyType, LmValue> properties = [];
     public string Name { get; internal set; }
     public SceneObjectKind Kind { get; }
     public long Order { get; }
+    public ScriptLocation? Origin { get; internal set; }
     public string Parent { get; internal set; } = "";
     public IReadOnlyDictionary<PropertyType, LmValue> Properties => properties;
     public List<MenuItem> MenuItems { get; } = [];

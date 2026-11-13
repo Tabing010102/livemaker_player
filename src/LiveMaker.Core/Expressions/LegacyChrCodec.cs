@@ -7,10 +7,12 @@ internal sealed class LegacyChrCodec(Encoding encoding)
 {
     public string Character(int code)
     {
-        byte[] bytes = code > 255 ? [(byte)(code >> 8), (byte)code] : [(byte)code];
+        byte[] bytes = [(byte)code];
         try { return encoding.GetString(bytes); }
         catch (DecoderFallbackException) { return string.Concat(bytes.Select(b => (char)(0xdc00 + b))); }
     }
+    public int Ordinal(string text) => text.Length == 0 ? 0 : text[0] is >= '\udc00' and <= '\udcff'
+        ? text[0] - 0xdc00 : encoding.GetBytes(LiveMaker.Core.Text.LegacyByteView.JCopy(text, 1, 1))[0];
     public string Concat(string left, string right)
     {
         var text = left + right;

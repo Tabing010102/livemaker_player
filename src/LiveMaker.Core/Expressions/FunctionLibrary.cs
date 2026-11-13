@@ -64,7 +64,7 @@ public sealed class FunctionLibrary(ExpressionRuntime runtime)
                 var character = LegacyByteView.JCopy(S(0), 1, 1);
                 return string.Concat(Enumerable.Repeat(character, Math.Clamp(I(1), 0, 1_000_000)));
             case CalcFunction.Chr: return runtime.Characters.Character(I(0));
-            case CalcFunction.Ord: return S(0).Length == 0 ? 0 : runtime.Encoding.GameEncoding.GetBytes(LegacyByteView.JCopy(S(0), 1, 1))[0];
+            case CalcFunction.Ord: return runtime.Characters.Ordinal(S(0));
             case CalcFunction.AddDelimiter: return S(1).Length == 0 ? "" : S(1) + S(0);
             case CalcFunction.IsDelimiter:
                 var at = runtime.Bytes.Copy(S(1), I(2), 1);
@@ -102,7 +102,7 @@ public sealed class FunctionLibrary(ExpressionRuntime runtime)
             case CalcFunction.CopyArray:
                 A(0).RequireArray().Replace(A(1).Values.ToArray()); return 0;
             case CalcFunction.CopyMem:
-                var target = A(0).RequireArray(); var source = A(1).RequireArray();
+                var target = A(0).RequireArray(); var source = A(1).Reference?.Variable ?? throw new ExpressionEvaluationException("CopyMem requires an array source.");
                 if (target.Type != source.Type || target.Count != source.Count) throw new ExpressionEvaluationException("CopyMem requires matching type and size.");
                 for (var i = 0; i < target.Count; i++) target.Set(source.Get(i), i); return 0;
             case CalcFunction.FillMem:

@@ -12,12 +12,14 @@ namespace LiveMaker.Core.Vm;
 public sealed partial class LmVm
 {
     private readonly Dictionary<string, (int Width, int Height, int Count)> imageSizes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, long> mediaStops = new(StringComparer.OrdinalIgnoreCase);
     private void CreateObject(LsbCommand command, SceneObjectKind kind)
     {
         var nameExpression = command.Components.FirstOrDefault(c => c.Property == PropertyType.PR_NAME)?.Expression;
         var name = nameExpression is null ? "" : Expressions.Evaluator.Evaluate(nameExpression).AsString();
         if (name.Length == 0) { ReportUnimplemented("object", "unnamed:" + kind); return; }
         var item = Scene.Create(name, kind);
+        item.Origin = Location;
         foreach (var parameter in command.Components)
         {
             if (parameter.Property == PropertyType.PR_NAME || parameter.Expression.Operations.Count == 0) continue;
@@ -28,6 +30,7 @@ public sealed partial class LmVm
         {
             Audio.Play(name, item.Get(PropertyType.PR_REPEAT).AsBool(), Now);
             Audio.SetPaused(name, item.Get(PropertyType.PR_PAUSED).AsBool(), Now); item.MediaWasPlaying = Audio.GetPlayback(name).Playing;
+            Audio.SetVolume(name, item.Get(PropertyType.PR_VOLUME).AsFloat() / 1000, item.Get(PropertyType.PR_BALANCE).AsFloat() / 10000);
         }
         if (kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu)
         {
@@ -88,7 +91,7 @@ public sealed partial class LmVm
         {
             if (property == PropertyType.PR_PAUSED) Audio.SetPaused(name, value.AsBool(), Now);
             if (property == PropertyType.PR_INDEX) Audio.Seek(name, value.AsInt(), Now);
-            if (property is PropertyType.PR_VOLUME or PropertyType.PR_BALANCE) Audio.SetVolume(name, item.Get(PropertyType.PR_VOLUME).AsFloat(), item.Get(PropertyType.PR_BALANCE).AsFloat());
+            if (property is PropertyType.PR_VOLUME or PropertyType.PR_BALANCE) Audio.SetVolume(name, item.Get(PropertyType.PR_VOLUME).AsFloat() / 1000, item.Get(PropertyType.PR_BALANCE).AsFloat() / 10000);
         }
     }
     private void LoadObjectSource(SceneObject item, string source)
@@ -129,6 +132,7 @@ public sealed partial class LmVm
     }
     private void UpdateObjects()
     {
+        foreach (var stopped in mediaStops.Where(p => p.Value <= Now).Select(p => p.Key).ToArray()) { Scene.Delete(stopped); mediaStops.Remove(stopped); }
         foreach (var item in Scene.Objects.OrderBy(o => o.Order).ToArray())
         {
             if (Scene.Find(item.Name) != item) continue;
@@ -147,7 +151,11 @@ public sealed partial class LmVm
                     if (item.MediaWasPlaying && !playing) QueueObjectEvent(item, PropertyType.PR_ONPLAYEND);
                     item.MediaWasPlaying = playing;
                 }
-                if (item.TextPlayback is { } text) text.Advance(this, item);
+                if (item.TextPlayback is { } text)
+                {
+                    var previousLocation = Location; Location = text.Origin;
+                    text.Advance(this, item); Location = previousLocation;
+                }
                 QueueObjectEvent(item, PropertyType.PR_ONIDLE);
                 if (item.Get(PropertyType.PR_HANDLEKEY).AsBool())
                     foreach (var key in Input.KeysClicked) QueueObjectEvent(item, PropertyType.PR_ONKEYDOWN, [key.ToString(System.Globalization.CultureInfo.InvariantCulture)]);

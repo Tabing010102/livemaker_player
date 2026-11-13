@@ -112,8 +112,9 @@ public sealed partial class LmVm
                 Files.WriteAllBytes(S(0), GalEncoder.Encode(image)); return true;
             case CalcFunction.DeleteStack:
                 var index = I(0);
-                if ((uint)index >= StackDepth) return false;
-                Expressions.Variables.ReturnFrom(index + 1); frames.RemoveAt(index); Expressions.Variables.Depth = StackDepth; return true;
+                if (index < 0 || index >= frames.Count - 1) return false;
+                if (frames[index].EventKey is { } removedKey) activeEvents.Remove(removedKey);
+                Expressions.Variables.RemoveFrameDepth(index); frames.RemoveAt(index); Expressions.Variables.Depth = StackDepth; return true;
             default: return null;
         }
     }

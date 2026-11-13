@@ -84,10 +84,17 @@ public sealed partial class LmVm
             case CommandType.MenuClose: CloseMenu(Evaluate(command, "Target").AsString()); return;
             case CommandType.MovieStop:
                 var stopTarget = Evaluate(command, "Target").AsString();
-                Audio.SetPaused(stopTarget, true, Now); Scene.Find(stopTarget)?.Set(PropertyType.PR_PLAYING, false); return;
+                var stopTime = Math.Max(0, Evaluate(command, "Time").AsInt());
+                if (stopTime == 0) Scene.Delete(stopTarget);
+                else
+                {
+                    mediaStops[stopTarget] = Now + stopTime; ReportUnimplemented("audio", "fade-out");
+                    if (Evaluate(command, "Wait").AsBool()) frame.Wait = new(() => Scene.Find(stopTarget) is not null, Now + stopTime, Evaluate(command, "StopEvent").AsBool());
+                }
+                return;
             case CommandType.MediaPlay:
                 var playTarget = Evaluate(command, "Target").AsString();
-                Audio.Play(playTarget, Scene.Find(playTarget)?.Get(PropertyType.PR_REPEAT).AsBool() ?? false, Now); return;
+                Audio.Seek(playTarget, 0, Now); Audio.Play(playTarget, Scene.Find(playTarget)?.Get(PropertyType.PR_REPEAT).AsBool() ?? false, Now); return;
             case CommandType.Flip:
                 BeginFlip(frame, command); return;
             case CommandType.PCReset:
@@ -125,7 +132,8 @@ public sealed partial class LmVm
         if (index < frames.Count)
         {
             frames[index].Path = path; frames[index].Script = script; frames[index].Pc = pc; frames[index].Wait = null; frames[index].Branches.Clear();
-            if (allClear && regularEnd > 1) frames.RemoveRange(1, regularEnd - 1);
+            if (allClear && regularEnd > 1)
+                for (var i = 1; i < regularEnd; i++) { Expressions.Variables.RemoveFrameDepth(1); frames.RemoveAt(1); }
         }
         else Push(path, (uint)pc, [], "", "", null);
     }

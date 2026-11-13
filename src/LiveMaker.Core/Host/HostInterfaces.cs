@@ -15,6 +15,7 @@ public interface IAudioHost
     void Stop(string name);
     void SetPaused(string name, bool paused, long now);
     void Seek(string name, double positionMs, long now);
+    /// <summary>Volume is 0..1, balance is -1..1; script property units are converted by the VM.</summary>
     void SetVolume(string name, double volume, double balance);
     AudioPlayback GetPlayback(string name);
     void Update(long now);
