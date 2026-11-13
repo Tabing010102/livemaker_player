@@ -149,7 +149,7 @@ public sealed partial class LmVm
     }
     private void UpdateObjects()
     {
-        foreach (var stopped in mediaStops.Where(p => p.Value <= Now).Select(p => p.Key).ToArray()) { Scene.Delete(stopped); mediaStops.Remove(stopped); }
+        foreach (var stopped in mediaStops.Where(p => p.Value <= Now && (Scene.Find(p.Key) is not { } item || !Scene.InCabinet(item))).Select(p => p.Key).ToArray()) { Scene.Delete(stopped); mediaStops.Remove(stopped); }
         foreach (var item in Scene.Objects.OrderBy(o => o.Order).ToArray())
         {
             if (Scene.Find(item.Name) != item) continue;
@@ -189,10 +189,11 @@ public sealed partial class LmVm
         if (!Input.LeftDown) return;
         Input.LeftClick = true; Input.KeysClicked.Add(13); Input.KeysRepeated.Add(13);
         var menu = Scene.Objects.LastOrDefault(o => o.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu && Scene.InPrimary(o) && o.Get(PropertyType.PR_VISIBLE).AsBool()
+            && !Scene.InCabinet(o)
             && (o.Kind == SceneObjectKind.Menu || o.Get(PropertyType.PR_HANDLEKEY).AsBool())
             && !o.Get(PropertyType.PR_PAUSED).AsBool() && o.MenuItems.Any(i => i.Enabled && i.Visible) && o.Get(PropertyType.PR_ONSELECT).AsString().Length != 0);
         if (menu is not null) { SelectMenu(menu.Name, choice); return; }
-        var message = Scene.Objects.LastOrDefault(o => o.TextPlayback is not null);
+        var message = Scene.Objects.LastOrDefault(o => o.TextPlayback is not null && !Scene.InCabinet(o));
         if (message is null) return;
         AdvanceText(message);
     }
@@ -208,7 +209,7 @@ public sealed partial class LmVm
     }
     public bool SelectMenu(string name, int choice)
     {
-        if (Scene.Find(name) is not { } menu) return false;
+        if (Scene.Find(name) is not { } menu || Scene.InCabinet(menu)) return false;
         if (menu.PreviewSelection is { Complete: false }) return false;
         var available = menu.MenuItems.Select((item, index) => (item, index)).Where(p => p.item.Enabled && p.item.Visible).ToArray();
         if (available.Length == 0) return false;

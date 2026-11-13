@@ -36,5 +36,10 @@ public sealed class VariableStore
             if (entries[i].OwnerDepth > depth) entries[i] = entries[i] with { OwnerDepth = entries[i].OwnerDepth - 1 };
     }
     public void Clear(bool keepStatus = true) => entries.RemoveAll(e => !keepStatus || e.Scope != VariableScope.Status);
+    internal void Restore(IEnumerable<VariableEntry> restored, bool status)
+    {
+        entries.RemoveAll(e => (e.Scope == VariableScope.Status) == status);
+        entries.AddRange(restored);
+    }
     private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 }

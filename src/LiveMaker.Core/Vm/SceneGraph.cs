@@ -34,7 +34,7 @@ public sealed class SceneObject
     private readonly Dictionary<PropertyType, LmValue> properties = [];
     public string Name { get; internal set; }
     public SceneObjectKind Kind { get; }
-    public long Order { get; }
+    public long Order { get; internal set; }
     public ScriptLocation? Origin { get; internal set; }
     public string Parent { get; internal set; } = "";
     public IReadOnlyDictionary<PropertyType, LmValue> Properties => properties;
@@ -55,6 +55,10 @@ public sealed class SceneObject
     public void Set(PropertyType property, LmValue value)
     {
         if (!properties.TryGetValue(property, out var previous) || !previous.Equals(value)) { properties[property] = value; Revision++; }
+    }
+    internal void RestoreProperties(IReadOnlyDictionary<PropertyType, LmValue> restored)
+    {
+        properties.Clear(); foreach (var (key, value) in restored) properties[key] = value; Revision++;
     }
 }
 
@@ -83,6 +87,7 @@ public sealed class SceneGraph
         Delete(name);
         var item = new SceneObject(name, kind, nextOrder++); objects.Add(name, item); Reparent(item, parent); return item;
     }
+    internal void RestoreOrder(SceneObject item, long order) { item.Order = order; nextOrder = Math.Max(nextOrder, order + 1); }
     public void Reparent(SceneObject item, string parent)
     {
         parent = NormalizeRoot(parent);
@@ -93,14 +98,16 @@ public sealed class SceneGraph
             if (!seen.Add(walk)) throw new InvalidOperationException("Scene parent cycle.");
             walk = ancestor.Parent;
         }
+        var previous = item.Parent;
         item.Parent = parent;
         Reparented?.Invoke(item);
+        RemoveEmptyCabinet(previous);
     }
     public bool Delete(string name)
     {
         if (!objects.Remove(name, out var item)) return false;
         foreach (var child in objects.Values.Where(o => string.Equals(o.Parent, name, StringComparison.OrdinalIgnoreCase)).ToArray()) Delete(child.Name);
-        Removed?.Invoke(item); return true;
+        Removed?.Invoke(item); RemoveEmptyCabinet(item.Parent); return true;
     }
     public void Rename(SceneObject item, string name)
     {
@@ -110,6 +117,10 @@ public sealed class SceneGraph
         foreach (var child in children) child.Parent = name;
     }
     public void Clear() { foreach (var name in objects.Keys.ToArray()) Delete(name); }
+    private void RemoveEmptyCabinet(string name)
+    {
+        if (Find(name) is { Kind: SceneObjectKind.Cabinet } && !objects.Values.Any(o => string.Equals(o.Parent, name, StringComparison.OrdinalIgnoreCase))) Delete(name);
+    }
     public IEnumerable<SceneObject> Children(string parent) => objects.Values.Where(o => string.Equals(o.Parent, NormalizeRoot(parent), StringComparison.OrdinalIgnoreCase))
         .OrderBy(o => o.Get(PropertyType.PR_PRIORITY).AsInt()).ThenBy(o => o.Order);
     public IEnumerable<SceneObject> DrawOrder(string parent = "")
@@ -131,5 +142,5 @@ public sealed class SceneGraph
         while (Find(item.Parent) is { } parent) { x += parent.Get(PropertyType.PR_LEFT).AsInt(); y += parent.Get(PropertyType.PR_TOP).AsInt(); item = parent; }
         return (x, y);
     }
-    public static string NormalizeRoot(string parent) => parent == "FRONTSURFACE" ? FrontSurface : parent == "BACKSURFACE" ? BackSurface : parent;
+    public static string NormalizeRoot(string parent) => parent == "FRONTSURFACE" ? FrontSurface : parent is "\x02" or "BACKSURFACE" ? BackSurface : parent;
 }

@@ -24,7 +24,7 @@ public sealed class GameIntegrationTests
         var result = GameApplication.Execute(new(game)
         {
             Hidden = true, VirtualTime = true, AutoClick = true, ExitAfterPages = 3, ExitMs = 35000,
-            ScreenshotDirectory = TestArtifacts.DirectoryFor("player-acceptance")
+            ScreenshotDirectory = TestArtifacts.DirectoryFor("player-acceptance"), SaveDirectory = TestArtifacts.DirectoryFor("player-saves")
         });
         Assert.Empty(result.Errors); Assert.DoesNotContain(result.State, new[] { VmState.Faulted, VmState.Terminated });
         Assert.Equal((800, 600), (result.Width, result.Height));

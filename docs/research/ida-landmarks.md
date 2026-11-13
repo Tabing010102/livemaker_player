@@ -420,3 +420,24 @@ SHA-256 与本文 §1 相同，ImageBase=`10000`。该 `.i64` 仍为复制时的
 
 “待命名”是建议描述，不代表函数已被 IDA 识别为这些名称；函数内块和数据表不得误建为独立函数。
 CC111、BGFile、DifferenceOnly 的整体未决状态保留，不以某一条指令或字符串缺席替代完整调用链。
+
+## 13. P4-SAVEINT：基础字段与原生恢复边界（2026-11-14）
+
+本轮只使用分配的 `livemaker_save`（`tmp/ida_save/Game_runtime.exe.i64`）做读取、反编译，
+未改名、未写其它代理的 IDB。结束时调用 `idb_save` 返回 `Worker for session 'livemaker_save' is not reachable`；
+随后 `idb_list` 已不列出该会话，故没有尝试新建会话。P4-SAVE 原有已保存地标不受本轮命名修改影响。
+
+| VA | 观察 |
+| --- | --- |
+| `16D76C` | 再核 Control 读取顺序；仍按固定字段和递归 children 消费，不按 PR 枚举直接索引 |
+| `16C1A4` | 纵向合成取实例 `+1C`（top）与 `+2C`（offsetY），同时处理缩放、父对象及翻转 |
+| `16C99C` / `16C9D0` | 直接返回实例 `+28` / `+2C`；与纵向合成及官方定义交叉用于 offsetX/Y |
+| `16C740` | 直接返回实例 `+30`；与 P4-R 的 visible 路径一致 |
+| `16C7B8` / `16C924` / `16CA58` | 分别取 `+34` / `+38` / `+80`；本轮不进一步命名或猜测 PR 对应 |
+
+官方 slot 的消息框 `Native_018/01C/020/024 = 20/29/418/105`，与组件定义相符；
+TpWordState 中当前名为 `Source` 的字符串实际样本值是字体名 `ＭＳ ゴシック`，不能作为脚本或 glyph 源路径。
+该 Mes 的 `Native_104=00000001.lsb`、`Native_100=7`、`PageIndex=28`；
+`MessageData.Format` 也引用同一脚本/指令，`GlyphStateBytes` 长 4049。
+播放器原生导入当前在这个布局依赖块前明确停止，尚未将其解码为可继续运行的 TextPlayback。
+字段转储与实际 CLI 失败位置保存在工作区 `tmp/p4-saveint/official-slot.txt`、`trace-official.log`。

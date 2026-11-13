@@ -4,6 +4,11 @@ namespace LiveMaker.Core.Formats.SaveDat;
 
 internal sealed partial class SaveStreamReader
 {
+    internal SaveRecord NewComponent(byte type, int targetVersion, bool tagged)
+    {
+        version = targetVersion;
+        return Component(type, tagged);
+    }
     private SaveRecord Scene() => Build("Scene", r =>
     {
         Fields(r, "iii", "Width Height Native_044");
@@ -20,7 +25,11 @@ internal sealed partial class SaveStreamReader
 
     private SaveRecord Component(byte type, bool tagged) => Build("Component", r =>
     {
-        if (tagged) type = B(r, "Type");
+        if (tagged)
+        {
+            if (create) Add(r, "Type", SaveStorage.Byte, type);
+            else type = B(r, "Type");
+        }
         var kind = type & 0x7f;
         if (kind is 0 or 10 or > 27) throw new InvalidDataException($"Unknown saved component type {type} at 0x{r.Offset:X}.");
         Fields(r, "siis", "Name Native_010 Native_014 Native_00C");
@@ -151,6 +160,7 @@ internal sealed partial class SaveStreamReader
 
     private void Parser(SaveRecord r, string name)
     {
+        if (create) { Add(r, name, SaveStorage.Parser, new LiveParser()); return; }
         var reader = new LsbBinaryReader(data[position..], options.Encoding);
         var value = LiveParser.Read(reader);
         Take(reader.Position);

@@ -41,7 +41,7 @@ public sealed class SaveDatFile
             SaveRecord? record = null;
             if (string.Equals(entry.Name, "STATUSSAVEDATA", StringComparison.OrdinalIgnoreCase))
                 record = SaveDataCodec.ReadStatus(data, options);
-            else if (TryGetSlotNumber(entry.Name, out _))
+            else if (options.ParseGames && TryGetSlotNumber(entry.Name, out _))
                 record = SaveDataCodec.ReadGame(data, options);
             result.Entries.Add(new SaveDatEntry
             {

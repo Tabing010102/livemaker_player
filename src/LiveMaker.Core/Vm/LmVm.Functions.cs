@@ -97,19 +97,31 @@ public sealed partial class LmVm
                 return 0;
             case CalcFunction.GetHistoryCount: return HistoryCount;
             case CalcFunction.GetHistoryMaxCount: return systemValues["@HistoryMaxCount"];
-            case CalcFunction.SetHistoryMaxCount: systemValues["@HistoryMaxCount"] = Math.Max(0, I(0)); HistoryCount = Math.Min(HistoryCount, Math.Max(0, I(0))); return 0;
+            case CalcFunction.SetHistoryMaxCount: systemValues["@HistoryMaxCount"] = Math.Max(0, I(0)); TrimHistory(); return 0;
             case CalcFunction.GetDisplayMode:
                 if ((uint)I(0) >= SystemHost.DisplayModes.Count || arguments.Count < 5) return false;
                 var mode = SystemHost.DisplayModes[I(0)]; arguments[1].Set(mode.Width); arguments[2].Set(mode.Height); arguments[3].Set(mode.BitsPerPixel); arguments[4].Set(mode.RefreshRate); return true;
-            case CalcFunction.GetSaveCaption: return SystemHost.GetSaveCaption(I(0));
+            case CalcFunction.GetSaveCaption: return Saves is null ? SystemHost.GetSaveCaption(I(0)) : GetSaveCaption(I(0));
             case CalcFunction.OpenUrl: return SystemHost.OpenUrl(S(0));
             case CalcFunction.SetWallPaper: return SystemHost.SetWallPaper(S(0), I(1));
             case CalcFunction.ExtractFile: return SystemHost.ExtractFile(arguments[0].Values.Select(v => v.AsString()).ToArray(), B(1, true), S(2));
-            case CalcFunction.CopyFile: return Files is not null && SystemHost.CopyFile(Files, S(0), S(1));
+            case CalcFunction.CopyFile:
+                if (Files is not null && S(1).StartsWith("save:", StringComparison.OrdinalIgnoreCase) && Files.Exists(S(0)))
+                { EnsureSaves(); Files.WriteAllBytes(S(1), Files.ReadAllBytes(S(0))); return true; }
+                return Files is not null && SystemHost.CopyFile(Files, S(0), S(1));
             case CalcFunction.SaveScreen:
-                var image = ScreenCapture.Capture(I(1, Width) == 0 ? Width : I(1, Width), I(2, Height) == 0 ? Height : I(2, Height), B(3));
+                var captureWidth = I(1) == 0 ? Width : I(1); var captureHeight = I(2) == 0 ? Height : I(2);
+                if (captureWidth <= 0 || captureHeight <= 0 || Files is null ||
+                    !(S(0).StartsWith("mem:", StringComparison.OrdinalIgnoreCase) || S(0).StartsWith("save:", StringComparison.OrdinalIgnoreCase))) return false;
+                var image = ScreenCapture.Capture(captureWidth, captureHeight, B(3));
                 if (image is null || Files is null) return false;
-                Files.WriteAllBytes(S(0), GalEncoder.Encode(image)); return true;
+                if (S(0).StartsWith("save:", StringComparison.OrdinalIgnoreCase)) EnsureSaves();
+                Files.WriteAllBytes(S(0), GalEncoder.Encode(image));
+                var captureName = Archive.GamePath.ParseReference(S(0)).Path;
+                deleteCapturesAtExit.Remove(captureName);
+                if (I(4) == 1) deleteCapturesAtExit.Add(captureName);
+                else if (I(4) == 2) ReportUnimplemented("save", "capture-delete-on-uninstall");
+                return true;
             case CalcFunction.DeleteStack:
                 var index = I(0);
                 if (index < 0 || index >= frames.Count - 1) return false;

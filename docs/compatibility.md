@@ -432,7 +432,7 @@
 - 可信等级：上述手册规则确认；自动点击、没有 ONNOTIFY 的 PAUSE 回退是播放器扩展。
 - 实现与测试：TextPlayback、HostAndSceneTests；页段与虚拟字速测试。
 - 未决：自动装满框分页、Ruby/图片宽度、已读记录、FormatHist 的像素历史、CallHist、Q6 名字表换行。
-  当前 HistoryCount 仅未格式化页计数，未把 FormatHist 当作已实现。
+  P4-SAVEINT 已保存已求值的历史文本/来源与已读页；FormatHist/CallHist 的完整呈现仍未实现。
 
 ### COMP-VM-06：首批函数的引用参数和 TSV
 
@@ -489,7 +489,8 @@
   MediaPlay 从头播放；MovieStop 到期停止并销毁，时间为毫秒。
 - 出处：官方 `graphic.html` Flip、`object.html` Cabinet、`media.html` MediaPlay/MediaStop。
 - 可信等级：手册规则确认；FADE 线性进度、快进时钟补偿、无头无声等待是播放器实现。
-- 实现与测试：SceneGraph、LmVm.Commands/Objects；真实音频淡出、动画、Cabinet 持久化未实现。
+- 实现与测试：SceneGraph、LmVm.Commands/Objects；P4-SAVEINT 已接入 Cabinet 持久化和冻结时钟，
+  完整媒体/动画的原版动态对照仍未完成。
 
 ## P4-CM 时间轴语义补记（2026-11-14）
 
@@ -554,7 +555,8 @@
 - 出处：START、システムメニュー/選択時、メッセージボックス/アイドル時、文字列入力及组件字段的源/LSB 对照。
   合并 main `d33281b` 后，COMP-INT-03 的原生名字数组证据进一步确认 IM_CLICK=2、IM_LCLICK=3，读取器已修正。
 - 可信等级：上列实际命中值及 P2-INT 的枚举表确认；不再采用位掩码推定。
-- P4-CMINT 已统一 ExpressionConstants 与 SceneGraph：`BACKSURFACE="\x01"`，表画面为空串；不再把 `"\x01"` 归为表画面。
+- P4-CMINT / P4-SAVEINT 已统一 ExpressionConstants 与 SceneGraph：`BACKSURFACE="\x01"`，表画面为空串；不再把 `"\x01"` 归为表画面。
+  `"\x02"` 仅保留为旧播放器内部的后台别名，不是原生常量。
   `SurfaceTests` 覆盖原生字面值建于裏、子组件跟随、FL_STAY / FL_OUT 与切换后删除。Flip 的搬移规则依据
   官方 `graphic.html`：原裏移到表，FL_OUT 移走指定表对象，FL_STAY 保留指定表对象，其余移到裏。
 
@@ -630,6 +632,28 @@
 - 可信等级：确认静态完整链。
 - 集成建议：在 TSV 导入边界实现逻辑字符反转义，与 Q13 的表达式 lexer 共用规则但区分调用场合；
   不对全部字符串、已编译 LSB 操作数或每次 DB 取值统一反转义。
+  P4-SAVEINT 已实现这一导入边界；表头不转义，数据行只转义一次，名字表/历史换行测试通过。
+
+### COMP-SAVEINT-01：当前 VM 往返与原版互通的区别
+
+- 语义依据：沿用 COMP-SAVE-01–04 的状态边界。GameLoad 不回滚当前持久变量、持久 DB 和已读；
+  AfterLoadScript 先 Call，再回到已保存的下一条指令。符号回调先解析为脚本与指令索引。
+- 播放器实现：原生条目 + hash 绑定补充条目；保存全部现有属性、文本进度/求值结果、队列/帧、
+  菜单项、历史和相对时钟。Cabinet 中对象不接收自动输入，冻结媒体停止期限，空柜自动销毁。
+- 可信等级：Status/回调/Cabinet 边界来自既有手册与 IDA；补充条目和剩余时钟重定位为播放器设计。
+- 实测：合成与样例新 VM 往返通过；官方 v138 的 Status/caption 可导入，slot 0 在
+  `00000001.lsb PC=7` 的原生 GlyphState 恢复处明确拒绝。不能宣称写出槽位可由原版正确继续。
+- 未决：原生字形树、全部组件属性、Frame 标志和事件种类，以及现阶段未实现组件的专用状态。
+  详见 [`save.md`](design/save.md)。
+
+### COMP-SAVEINT-02：原生 Control 的基础字段对齐
+
+- 对齐：共同头 `+10` 对应 priority、`+0C` 对应 tag；Control `+18/+1C` 为 left/top，
+  `+20/+24` 为 width/height，`+28/+2C` 为 offsetX/offsetY，`+30` 为 visible。
+- 出处：官方存档中消息框 `(20,29,418,105)`、土台、背景等与官方组件定义交叉；
+  IDA `16C1A4` 的纵向合成使用 `+1C`、`+2C`；`16C99C/16C9D0/16C740` 为对应直接 getter。
+- 可信等级：布局/偏移确认，语义对齐较可信；其它 `Native_*` 不按偏移猜 PR ID。
+  这些 Control 字段不应用到非可视 Sound/Timer 的同偏移字段。
 
 ## P2-INT 集成语义补记（2026-11-14）
 
