@@ -35,6 +35,7 @@ public sealed class NameTable
 
     public string Path { get; }
     public int Count => rows.Count;
+    public IEnumerable<(string Image, string Name)> Items => rows.Select(row => (row[imageColumn], StripNewline(row[textColumn])));
     public static NameTable Parse(string text, string path = DefaultPath) => new(text, path);
 
     public static NameTable? Load(ISurveyFileSource source, Encoding encoding, string path = DefaultPath)

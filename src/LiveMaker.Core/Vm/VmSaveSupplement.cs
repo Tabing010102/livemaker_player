@@ -25,6 +25,7 @@ internal sealed record SavedText(byte[] Text, ScriptLocation Origin, bool Record
     public string PendingNativeEvents { get; init; } = "";
     public double FadeRemaining { get; init; }
     public bool NegativeWait { get; init; }
+    public int[] LocalizedConsumedControls { get; init; } = [];
 }
 internal sealed record SavedMenuItem(string Name, int Group, bool Enabled, bool Visible, bool Selected, bool Checked);
 internal sealed record SavedObject(string Name, string Parent, long Order, ScriptLocation? Origin,

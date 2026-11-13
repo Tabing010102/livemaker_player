@@ -11,6 +11,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/LiveMaker.Core/LiveMaker.Core.csproj" />
     <ProjectReference Include="../../src/LiveMaker.Media/LiveMaker.Media.csproj" />
+    <ProjectReference Include="../../src/LiveMaker.Cli/LiveMaker.Cli.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../TestArtifacts.cs" Link="TestSupport/TestArtifacts.cs" />
