@@ -144,6 +144,7 @@ public sealed partial class LmVm
         r["Histories"].Value = CaptureHistory(r.Records("Histories"));
         r["Project"].Value = CaptureProject();
         WriteVariables(r, false);
+        CaptureVariableStack(r);
         m.Set(r, "HistoryMaxCount", systemValues["@HistoryMaxCount"]);
         r["Database"].Value = m.Database(Expressions.Database, false, r.Record("Database"));
         return r;
@@ -255,6 +256,7 @@ public sealed partial class LmVm
         if (extra is null) texts = RestoreNativeTexts(r);
         Scene.Clear(); frames.Clear(); events.Clear(); activeEvents.Clear(); mediaStops.Clear(); Flip = null; saveRequest = null;
         RestoreVariables(r, false);
+        RestoreVariableStack(r);
         Expressions.Database.Restore(Mapper.ReadDatabase(r.Record("Database")), false, r.Record("Database").Text("SelectedTable"));
         RestoreDbStrings(extra);
         frames.AddRange(restored); Expressions.Variables.Depth = StackDepth;
