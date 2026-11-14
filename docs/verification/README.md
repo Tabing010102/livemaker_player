@@ -1,8 +1,9 @@
 # LiveMaker 3 实机验证套件（P6-KIT，第一批）
 
-套件把 **11 项自动实验、6 项人工实验** 放进一个可单独选择的菜单，自动保存变量、时间序列和截图。
+套件把 **18 项实验（11 项自动、7 项人工）** 放进一个可单独选择的菜单，自动保存变量、时间序列和截图。
 生成器只复制原版运行时并打包，不执行它；开发验证只运行本项目 Player / trace。
 原版是否启动、原生存档互通和真实设备表现，最终由用户运行本套件确定。
+本批构建、独立检查及隐藏Player基线的验收记录见[acceptance.md](acceptance.md)。
 
 ## 1. 生成与独立检查
 
@@ -63,16 +64,17 @@ dotnet run --no-build --project src/LiveMaker.Cli -- verify-compare `
 `Run-Player.ps1` 使用隐藏窗口、16ms 虚拟帧、自动选择第一菜单项，随后运行 trace；
 前 37.5 秒每 250ms 采集呈现帧，脚本另存 51 张逻辑面 GAL。
 保存 `player.log`、`player-runtime.log`、`player-report.json`、`trace.log`、`player/save.dat`、`player/captures/` 和完整性报告。
+自动Player及后续场景用`--coverage`将覆盖率写入各自报告；trace另写`trace-coverage.json`，便于区分未触达、资源诊断与`unimpl`。
 显式日志路径使所有证据留在给定输出目录。
 自比较应 `Equal=True, Complete=True`，进程退出码 0。
-随后复用 P5-REL JSON 场景运行器，执行重复选择、Unicode提交/淡入淡出和两个离焦场景的日志通道检查，
-结果分别在 `scenario-repeat-selection/`、`scenario-host-controls/`、`scenario-focus-continue/`、`scenario-focus-pause/`。
+随后复用 P5-REL JSON 场景运行器，执行重复选择、Unicode提交/淡入淡出、缺失Movie源和两个离焦场景的日志通道检查，
+结果分别在 `scenario-repeat-selection/`、`scenario-host-controls/`、`scenario-movie-missing/`、`scenario-focus-continue/`、`scenario-focus-pause/`。
 场景定义在 `verification/scenarios/`。隐藏虚拟时钟运行不会验证实际离焦冻结或真实IME。
-另跑临时背景的冷/暖加载，输出 `transient-cold/`、`transient-warm/`；有官方构建时，继续运行P5-REL的
+另从Player生成的slot14恢复并导出slot24（`interop-from-player/`），再跑临时背景的冷/暖加载，输出 `transient-cold/`、`transient-warm/`；有官方构建时，继续运行P5-REL的
 official-cg、official-recollection、official-continue三个场景及官方原始slot0。
 
 **完整性表示实验流程和观测文件到齐，不表示 VM 所有语义已兼容。**
-基线 `d17f152` 的已知缺项：`PushVar/PopVar`、`DBAddField/DBInsert/DBSetInt`、
+合并 `86cb698` 后复测仍存在的缺项：`PushVar/PopVar`、`DBAddField/DBInsert/DBSetInt`、
 `ParticleNew/FireNew/MemoNew/WaveNew`（读档回调另有 `DBGetInt`）；粒子/火焰 Cinema 呈现与拖影也尚未支持。
 这些探针保留给原版执行，新播放器会记录 `unimpl`；例如 slot14 的原生 PushVar 栈为空是缺口，不能解释为原版行为。
 
@@ -143,6 +145,7 @@ Compress-Archive -Path "$run\native\save.dat", "$run\captures", "$run\frames.jso
 | captions / 28 | 三种HA对齐的Caption/12×26字图；两行不同长度、空格、未知?、重复A映射与尾空行；三个同字图。另跑省略Name的双轴zoom，截图200ms/终态/页码1及2。 | FIX-VIS-01～03 |
 | transient-save / 29 | 合成mem:__workscr.gal背景并保存其引用，像素不进save.dat。 | FIX-SAVE-01 |
 | transient-load / 30 | 冷启动直接读slot29，或先用NEW MENU覆写mem再读；记录FileExists并拍读入/清理/剧情恢复三个阶段。 | FIX-SAVE-01 |
+| movie-missing / 31 | Movie前写检查点；创建不存在的AVI，记录立即存在性/PLAYING、ONPLAYEND和最长5秒的播放结束等待，满5秒后再存最终属性/截图。 | COMP-ACC2-01 |
 
 默认值的属性顺序：`ALPHA, BRIGHTNESS, VISIBLE, PAUSED, WIDTH, HEIGHT, DELAY, REPEAT, VOLUME,
 COUNT, INDEX, FONTHEIGHT, IGNOREMOUSE, CAPTUREMASK, PRIORITY, ZOOMX, ZOOMY, REWINDONLOAD`（均省略 `PR_`）。
@@ -355,7 +358,24 @@ pwsh -NoProfile -File verification/Run-VisiblePlayer.ps1 -Player $player -Kit $s
 再分别停在LOAD确认、保存备注、密码框，记录字体/DPI、文字边界和裁切。上下文副本另用800×600推导坐标。
 这一路不使用合成槽位比较器；选择对应PNG用`verify-compare --images`比较，并填写结果表中的FIX-VIS-02。
 
-## 11. 扩展实验
+## 11. COMP-ACC2-01：Movie 源文件不存在
+
+使用新输出目录启动原版，菜单选择 **Missing Movie source**。目标`missing-probe.avi`有意不放入归档。
+脚本在Movie之前先写slot31（caption=`before missing movie`）；创建后的立即存在性、PLAYING、ONPLAYEND事件
+及条件等待耗时记录在`vk_movie_*`。条件等待最多5秒，最后满5秒保存`save:movie-missing.gal`，
+以caption=`movie-missing`覆盖slot31并返回菜单。
+
+- 若弹窗，先留在弹窗至少一秒，再记录文字并确认；采集器会另存同进程前景窗口的`dialog-*.png`，
+  `frames.jsonl`包含其标题、哈希和图像引用。记录是否必须确认才继续、是否直接退出、是否一直停留。
+- 若只有前检查点，说明最终观测未完成；`verify-compare --slot 31`会报告缺截图。保留该存档仍有诊断价值。
+- 若最终检查点存在，比较`vk_movie_exists_initial`、`vk_movie_playing_initial`、`vk_movie_wait_ms`、
+  最终`vk_movie_exists/PLAYING/INDEX/COUNT`与事件列表。wait_ms接近5000且仍PLAYING，表示条件等待到时，
+  不能写成正常播放结束；弹窗期间墙钟与脚本时钟的差别通过外部时间线判读。
+- 将同一目录两次传给`verify-compare ... --slot 31`可导出完整观测；用`scenario-movie-missing/saves`
+  对比新Player基线。其继续执行是COMP-ACC2-01的实现策略，原版结果由本实验确定。
+- 填写结果表中的`COMP-ACC2-01`，附对话框、最后画面和存档；没有弹窗/事件也应明确记录。
+
+## 12. 扩展实验
 
 在 `VerificationCatalog.Experiments` 增加稳定ID、槽位、问题/来源/限制；在 `VerificationScripts` 增加LSC构造，
 使用 `Capture` 注册必须出现的截图，用 `vk_` 前缀记录观测，`Finish` 写非空caption。

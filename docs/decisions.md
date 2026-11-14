@@ -504,7 +504,7 @@ uv run --with pylivemaker tool/prepare_test_resources.py
   补足SaveScreen不含转场混合的限制。采集器不注入、不合成用户输入。
 - 比较器按vk_变量身份及维度/元素、PushVar/返回帧数量、测试DB和RGB截图比较；缺失两侧同样失败。
   时间/随机效果/字体光栅仍须人工判读。IME、多DPI、音频设备以及录音用结果模板记录。
-- 8个自动项目可以顺序全跑，3个人工项目单独选择；所有未知结果继续作为待确认，不因基线自比较一致而提升可信等级。
+- 第一批最终为11个自动项目顺序全跑、7个人工项目单独选择；所有未知结果继续作为待确认，不因基线自比较一致而提升可信等级。
   基线VM暴露的PushVar/DB及程序化效果缺项在套件说明中列出，本任务未修改VM语义。
 
 ### D-P6-KIT-02：追加离焦、光标与重复选择实验
@@ -515,6 +515,17 @@ uv run --with pylivemaker tool/prepare_test_resources.py
   只有推导viewport/逻辑坐标时明确标为Derived，不冒充逐帧renderer遥测。
 - P4-ACC的暂停淡出加入自动slot25；重复选择用合成标题式PrevMenu及确认动画，slot26记录事件/调用深度。
   新Player复用P5-REL JSON场景运行器，真实原版仍由用户操作并记录实际间隔。
+
+### D-P6-KIT-03：官方源码构建与追加视觉/缺失视频观测
+
+- FIX-VIS/FIX-SAVE同时提供合成探针与完整官方mes-control构建。后者从LPR合成LPB，81份LSC显式转为CP932，
+  跨脚本符号标签解析为目标指令索引；原始v138存档另作输入。资源保持原字节，构建无需官方编辑器。
+- `LsbScript.Write(format, legacyEncoding)`仅在调用方显式指定时转码源IR的字符串和TpWord字符；默认往返继续保留原始字节。
+  这允许同一Unicode源IR输出原生CP932与UTF-8扩展，两次写回互不污染。
+- 原生GameSave/Load的自然调度提交沿用main；套件的普通保存命令使用NotUpdate=0形成检查点，Timer中的保存等事件返回提交。
+  隐藏Player复测slot14/24、29/30与官方Continue，观测本身保留已知PushVar/DB缺项。
+- COMP-ACC2-01用独立人工项目：创建前slot31、创建后即时属性、ONPLAYEND、最多5秒的PR_PLAYING条件等待及最终截图。
+  既保留弹窗/中止前证据，也通过等待耗时与最终PLAYING区分立即继续和到时返回；没有原版执行证据时不提升兼容性结论。
 
 ## D-P5-FIX-01：内容尺寸、图片字体与可解释的资源说明（2026-11-14）
 
