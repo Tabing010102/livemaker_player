@@ -216,6 +216,7 @@ try {
     }
 } catch {
     Write-Json "$Output/fatal-error.json" @{timestampUtc=[DateTime]::UtcNow.ToString('O');message=$_.Exception.Message;stack=$_.ScriptStackTrace}
+    Write-Host '验证中断，已采集的数据和进度将在退出前保存。请把错误文字一起反馈。' -ForegroundColor Yellow
     throw
 } finally {
     try { if (!$DryRun -and ("VerificationHostProbe" -as [type])) { Restore-Wallpaper }; if ($script:state) { Save-State; Export-Feedback | Out-Null } }

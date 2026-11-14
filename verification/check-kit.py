@@ -168,7 +168,15 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("kit", type=Path)
     args = parser.parse_args()
-    print(json.dumps(check(args.kit), indent=2))
+    counts = check(args.kit)
+    batches = [p for p in args.kit.rglob("*") if p.is_file() and p.suffix.lower() in (".cmd", ".bat")]
+    for path in batches:
+        data = path.read_bytes()
+        assert data and data.isascii(), f"Batch launcher must contain ASCII only: {path}"
+        remainder = data.replace(b"\r\n", b"")
+        assert data.endswith(b"\r\n") and b"\r" not in remainder and b"\n" not in remainder, f"Batch launcher must use CRLF: {path}"
+    counts["batch_launchers"] = len(batches)
+    print(json.dumps(counts, indent=2))
 
 
 if __name__ == "__main__":

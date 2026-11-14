@@ -13,6 +13,8 @@
 - 原版复制到`kit/work/native-<uuid>`，存档收集到结果树；不会写入原始样例。
   主机检查记录显示像素/DPI、winmm音频/MIDI输出名；设备名不能证明实际输出，另询问非默认映射器。
 - `先读我.txt`和`.cmd`是用户入口；脚本与JSON定义、NativeCapture/HostProbe源码均随生成包提供。
+  批处理内容仅ASCII、无BOM、CRLF换行，由`.gitattributes`固定；中文提示由PowerShell输出，批处理保留其退出码。
+  验收必须经过`cmd.exe /c`并关闭标准输入，覆盖中文/空格路径、参数传递和完整必做流程，不能只直接调用`.ps1`。
 - 独立检查器始终核对每份VF的CRC、清单SHA和散文件；相同名称+SHA的LSB/GAL只做一次pylivemaker解析/像素解码，
   后续入口复用该次已验证结果，避免数十份直接入口重复解码相同2048平方大图。不同字节和LPB入口仍独立验证。
 

@@ -53,6 +53,23 @@
   `353e13b876d7d9ad0a583a0a71f8fe16691155e998620aa285cad84ae5830db7`。
   汇总`acceptance-a0c03d9.json`；结束后自己的Player/CLI/ffmpeg/ffprobe进程残留0，见`process-cleanup-a0c03d9.json`。
 
+## 双击入口修复（2026-11-14）
+
+- 协调者用关闭标准输入的`cmd.exe /c`发现原入口在运行PowerShell前即被cmd错误拆分；之前直接调用`.ps1`的演练未覆盖这一层。
+- 仓库模板及最终套件各检查到1个`.cmd`、0个`.bat`。入口改为ASCII、无BOM、CRLF；`.gitattributes`为两种扩展固定CRLF。
+  删除`chcp`和批处理中的中文；找不到pwsh时给英文提示，中断说明由PowerShell输出；`pause`后保留PowerShell退出码。
+- 新增批处理字节回归及两组真实cmd启动测试：中文/空格路径、关闭stdin、转发参数、退出码0/7；`check-kit.py`同步核验套件内所有批处理字节。
+- `tmp/verify-kit/final-a0c03d9`就地更新入口、`scripts/Start-Verification.ps1`和`check-kit.py`。
+  这些文件不在资源manifest哈希清单内；`kit-manifest.json`及`build-info.json`哈希保持一致。替换前后哈希见`tmp/p6-kit2/cmd-launcher-fix/updated-files.json`。
+- `dotnet build -m:1 --no-restore`为0警告/0错误；设置全部资源/GPU/音色库/媒体变量后`dotnet test --no-build`为944/944通过、0跳过。
+  `check-kit.py`通过，包含1个ASCII/CRLF入口及既有全部资源/PLAY输入检查；缺pwsh分支在关闭stdin时输出英文提示并返回1。
+- 使用`cmd.exe /c ""<套件>\开始验证.cmd" -DryRun -Only automatic -Output "<证据>/single""`，重定向并关闭stdin：
+  退出0、stderr为空、automatic完成、生成1个ZIP；然后去掉`-Only automatic`运行全部必做，18项完成、8项可选跳过、69次Player运行、0 watchdog。
+- 从同一`.cmd`再次打开完整进度，退出0，全部26个步骤目录不变；单步、必做和续做三份ZIP分析均缺件0、哈希错误0。
+  完整命令、stdout/stderr、进度和分析均在`tmp/p6-kit2/cmd-launcher-fix/`，ZIP移至其`feedback/{single,required,resume}/`。
+- 套件根目录没有演练ZIP、`results/`或`results-dryrun/`，首次用户运行会新建进度；`work/bundle`与`work/cold-font-cache`保留，
+  仅为.NET解包和字体缓存，不携带实验进度；冷启动步骤仍先预备缓存、等待真实重启。
+
 ## 待用户/协调者的边界
 
 - 原版启动、原生非空PushVar、真实IME、多DPI、设备声音/overlay等尚无用户数据；演练不关闭这些问题。
