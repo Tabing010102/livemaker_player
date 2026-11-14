@@ -305,3 +305,32 @@ PCM 采样峰值约 0.86/0.82/1.02 MiB，欠载帧 0/72000/0。slot2 的 72000 �
 未发现音频解码主导的 >100ms 帧；其它 VM/字体阶段仍有 410.5/337.2/298.8ms 最大帧。
 其中官方 104.64ms 帧里的 WAV 解码仅 2.97ms；保留完整归因边界，不把“出现音频操作”误写成“音频造成长帧”。
 后续合入 main 51db8da 后，trace 11,732 行与该 main 相同，fresh-VM 指纹亦一致。
+
+## 7. P6-MIDI：系统音色库与快速 seek
+
+系统库在 VFS 初始化后后台读取一次，DLS→SF2 全在内存；本机 235 乐器/1498 region/495 波形，
+生成 SF2 **3,421,848 字节**。单测冷路径观测约 **277 ms / 92,926,096 累计分配字节**，
+Player 后台观测 **206.5 ms**；这是一次性分配和本机时间，不是常驻堆或性能保证。
+无整曲 PCM 常驻，依旧计每 voice 的有界窗口；SoundFont、事件表、转换中间数组不算 PCM 预算。
+
+沿用 §6 的同一深层 slot 2，先复制 `tmp/p6-media/soak/sample-deep/saves` 到独立目录，再运行隐藏 Player：
+
+```powershell
+./src/LiveMaker.Player/bin/Debug/net10.0/LiveMaker.Player.exe <Game.exe> `
+  --hidden --auto-click --auto-click-after-ms 3000 --load-slot 2 --save-dir <存档副本> `
+  --timeout-ms 30000 --wall-timeout-ms 50000 --perf-interval-ms 1000 `
+  --perf-log <perf.jsonl> --report <result.json> --log <player.log>
+```
+
+清除 `LM_SOUNDFONT` 的默认 auto 日志确认系统 gm.dls；另用 `--midi-bank <GeneralUser-GS-1.471.sf2>` 同入口对照。
+两次均退出 0、32 个页面、无 watchdog，全部采样的最终 `caches.audio.underrunFrames`：
+
+| 入口/版本 | 欠载输出帧 | 48 kHz 时间 | 证据（`tmp/p6-midi/`） |
+| --- | ---: | ---: | --- |
+| P6-MEDIA 原先 GeneralUser 远 seek | 72000 | 1500 ms | 旧 `tmp/p6-media/soak` |
+| P6-MIDI auto → gm.dls | **0** | **0 ms** | `deep-auto-fixed/perf.jsonl` |
+| P6-MIDI 指定 GeneralUser GS | **153** | **3.19 ms** | `deep-sf2/perf.jsonl` |
+
+均达到 ≤100 ms 的验收目标。seek 按事件而非已跳过秒数重建，旧音符和效果历史不合成；
+下一 Note On 之前的乐谱空隙不是欠载。普通未 seek PCM 仍与整段逐样本一致，随机 seek 后的差异与测试见 `audio.md`。
+该对照是 30 秒恢复实验，不替代 §6 的 15 分钟长跑，最终回归清单见 [`phase6-midi.md`](../research/phase6-midi.md)。

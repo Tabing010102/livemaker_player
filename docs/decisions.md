@@ -231,9 +231,15 @@ uv run --with pylivemaker tool/prepare_test_resources.py
   性能限本机单曲；未与原版 Windows MIDI 音色逐采样或听感对照。
 
 <a id="q11"></a>
-## D011 / Q11：SoundFont 来源与分发（2026-11-14，部分确定）
+## D011 / Q11：音色库来源与分发（2026-11-14，P6-MIDI 采用）
 
-- 首先支持用户指定或独立下载音色库。已验证 **GeneralUser GS 1.471**，是否随播放器分发待定。
+- 默认来源链为用户 SF2 → 自动发现 SF2 → Windows 系统 `gm.dls` → 保持时间线的静音。
+  `MidiBank.Candidates` 集中定义顺序；`--midi-bank auto|system|none|FILE` 可直接覆盖来源策略，便于后续调整。
+- Windows 的 `gm.dls` 只读，以内存 SF2 接入 MeltySynth；不缓存到磁盘，不分发系统文件或其转换结果。
+  原版自己音序并向 winmm MIDI 设备发送消息；默认 mapper 并不保证所有用户都选中 Microsoft GS Wavetable Synth。
+  DLS 包络/控制器与驱动声音并非严格相同，近似范围及实机实验见 [`audio.md`](design/audio.md#p6-midi)。
+- **发布默认不带音色库**。显式 `build/publish.ps1 -SoundFont FILE.sf2 -SoundFontLicense FILE` 将用户 SF2 和完整许可放进包的
+  `LiveMaker.Player/soundfonts/`，清单记录两者 SHA-256；不自动下载。已验证 **GeneralUser GS 1.471** 可作此可选来源。
 - 文件为 31,281,186 字节；固定镜像提交 `8fe2798d527f1dfa2d58baf78ac7b1820a575703`；
   SHA-256 `F45B6B4A68B6BF3D792FCBB6D7DE24DC701A0F89C5900A21EF3AAECE993B839A`。
 - 作者 License v2.0 允许私人/商业音乐创作、用于软件项目及修改音色库或包装；网站转载可链接作者页面

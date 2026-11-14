@@ -325,7 +325,7 @@
 | Q5 | TTC face | [内存拆分方案](decisions.md#q5)已迁入 Media，五个 face/本地化名称测试通过 |
 | Q6 | 事件脚本 / 名字表换行 | 已解决，COMP-Q6-01–02：41/42 分支差异；TSV 导入反转义 |
 | Q7 | Call / 作用域 | COMP-VM-01 补齐 0–3、同名复用/遮蔽、普通返回；scope 3 的持久化已确认（COMP-SAVE-02）；非常规栈重排仍待验证 |
-| Q11 | SoundFont | [许可与分发](decisions.md#q11)已有进展，随包分发待定 |
+| Q11 | 音色库 | 默认 SF2 优先、自动发现、系统 gm.dls、静音；默认不分发，用户 SF2 可选打包，见 [D011](decisions.md#q11) |
 | Q13 | 表达式字符串 | 已解决，COMP-0007–0009；Q6 的名字表换行见 COMP-Q6-02 |
 
 ### COMP-P3-01：富文本表项计数与翻译后的重算
@@ -1088,7 +1088,8 @@
 
 - 来源：既有 COMP-INT-01、COMP-FX-04；live.dll 的 liveOggStrman/liveWmp 缓冲区与播放位置接口；独立离线 PCM 对照。
 - 解码进度不改变长度；混音器整数相位决定 INDEX。暂停停止位置及淡变，seek 不重置 fade，循环仍用已确认的 MIDI 首事件/显式 OGG RepeatPos。
-- 主线程最多解码首个 4096 帧，worker 有界前取；后台从头重建的已就绪 OGG/MIDI 波形与离线参考逐样本相同。
+- 主线程最多解码首个 4096 帧，worker 有界前取；OGG 从头重建、MIDI 不 seek 的正常播放与离线参考逐样本相同。
+  P6-MIDI 的显式 MIDI seek 改为事件追溯，历史音符/效果不再重建，见 COMP-MIDI-01。
 - 欠载输出静音并推进时钟、记录帧数，属于播放器调度约定；尚未测量原版设备 underrun 时是停时钟、继续静音还是重复缓冲。
   不把流式接口存在本身当作该行为的证明。实机最小实验 MEDIA-M1 见 `design/video.md`。
 
@@ -1159,3 +1160,49 @@
   拒绝原版 Desktop/MyDocuments 写入扩展是项目约束。可信等级：**明确的播放器策略**。
 - `--inactive project` 读取 LPB Flag3，LPR 项目沿用 Setting.StopOnDeactive，来源 COMP-KIT-02。
   字段接线及显式覆盖自动测试通过，真实失焦冻结沿用 REL-M2 实验。
+
+### COMP-MIDI-01：原版 seek 追溯非 note 事件
+
+- `19E3C4→D8290` 是位置 setter；`D7A78` 按毫秒找前驱事件。目标游标改变时先 `D77CC` 发各通道 `B0+n 7B 00`（CC123）。
+  向前从当前游标、向后从 0 处理至目标游标前，跳过 event kind 1/2（Note On/Off）；其余走 `D7D40`，包括 program、CC、pitch bend、SysEx、tempo。
+  kind 8 的系统消息后 Sleep(10)，最后更新 timeGetTime 并恢复音序线程；无 PCM 重算或旧 note 重触发。
+- 来源：指定 `p6_media_runtime` 会话反编译及 `D8290` 完整汇编复核；**目标软件路径确认**。
+  CC123 是否仍有 sustain/release 尾音取决于设备，听感交 MIDI-M2。
+- 播放器以精确请求帧为界，从默认状态重建 controller，不追溯 notes/效果。与原版前驱游标/保留设备残态有细微差异，
+  但结果不再取决于 seek 历史，首次深层恢复也不必合成已跳过的整曲。
+
+### COMP-MIDI-02：播放 reset、暂停与循环
+
+- `19E114` 的 Play 路径打开设备后调用 `D8C2C`，长消息是 `1C3C88` 的六字节 **F0 7E 7F 09 01 F7（GM System On）**。
+  不是 GS reset；文件自带 SysEx 通过 `D7D40→D8090→D7FEC` 转发。
+- `19E1BC` 记下毫秒位置，再经 `D8430` 停止音序、Sleep(1)、发 16 通道 CC123；恢复经 Play 和保存位置路径进入。
+  `D7BC7..D7BFC` 普通循环只发 CC123、游标回 0、时钟回首事件；不发 CC121、GM reset 或恢复已发声 note。
+- 来源：以上指定 IDA 主链、既有 COMP-FX-04；**确认**。播放器正常循环为首次 PCM 段重复、暂停留窗口，
+  不宣称已经复制原设备残态；恢复/踏板差异列在 MIDI-M2。
+
+### COMP-MIDI-03：音量与淡变经 CC7 缩放
+
+- `19E478` 保存内部 volume，计算 `volume / 100 + 100`（内部约 -10000..0）并调用 `D85D0(controller=7)`；
+  后者设置 16 通道的 scale，再由 `D84D8` 输出 `原始CC值 × scale / 100`。曲内 CC7 经 `D7D40` 先写原值表，再缩放发送。
+  淡变改变此 volume setter，发出的都是离散整数 CC7，不是 `midiOutSetVolume` 或额外 master-volume SysEx。
+- 来源：`19E478/D85D0/D84D8`、winmm import/调用点；**确认**。MIDI 文件自己的 SysEx 仍可改变设备主音量。
+  播放器继续用 PCM 线性 gain/fade，CC7 的非线性增益曲线/量化与原版未逐样本等同。
+
+### COMP-MIDI-04：MidiPort 在管理器与状态变量中的存储
+
+- 原生 manager `+18h` 存 UI 端口序号，0 为 `MIDI マッパー`；调用 midiOutOpen 时减一成为 MIDI_MAPPER(-1)。
+  `@MidiPort` 是名称：系统变量 setter `178F18` case45 → `19E7E4` 在 manager `+14h` 的列表找名 → `19E824` 改序号；
+  切换已打开设备时暂停、关旧端口、开新端口，再追溯原位置。构造 `19E4B8` 默认序号 0。
+- 官方两份小说系统 `システムメニュー/オプションMIDI選択時.lsc` 保存
+  `ステータスMIDIポート = @MidiPort`，`START.lsc` 非空时写回 `@MidiPort`。
+  这是 LPB 初始化的状态变量，随 **STATUSSAVEDATA** 持久化（COMP-SAVE-02），不是普通 slot 的 MIDI 设备字段。
+- 来源：上述 IDA、官方 LiveMakerB104 解码文本及 LPB 状态设置；**确认**。证据摘录 `tmp/p6-midi/midiport-{decoded,lpb}.txt`。
+  Player 的音色库选择属于宿主配置；现有 VM 的端口变量兼容占位不实际连接硬件 MIDI，非默认设备交 MIDI-M3。
+
+### COMP-MIDI-05：系统 DLS 音源和效果是兼容策略
+
+- Windows `gm.dls` 只读转内存 SF2，235 乐器含 GM128/9鼓组，本机解析和合成非静音确认。
+  region、wave、EG1/EG2、LFO、声像、衰减、键/力度缩放的支持及近似详见 [`audio.md`](design/audio.md#p6-midi)。
+- winmm Microsoft GS Wavetable Synth 无 CC91/93 效果的依据是 [外部实验](https://zumi.neocities.org/stuff/msgs/)，
+  **中等可信度**，本机听感尚待 MIDI-M1。DLS profile 关闭 MeltySynth reverb/chorus，用户 SF2 保留默认效果。
+  同一采样库不等于同一合成器；不宣称原版与 Player 波形/设备完全一致。
