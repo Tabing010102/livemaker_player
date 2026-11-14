@@ -37,10 +37,16 @@ internal sealed record SavedObject(string Name, string Parent, long Order, Scrip
     public SavedCinema? Cinema { get; init; }
     public SavedPreviewSelection? PreviewSelection { get; init; }
     public SavedPropertyMotion? PropertyMotion { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SavedVisual? Visual { get; init; }
 }
 internal sealed record SavedPropertyMotion(string Target, PropertyType Property, double Value, int DurationMs, int MoveType,
     double InitialValue, long ElapsedMs, bool Initialized, bool Anonymous, long? TargetOrder);
-internal sealed record SavedCinema(long PositionTicks, long Frame, bool Complete, bool HasLooped, int AnchorX, int AnchorY, long SoundCursor);
+internal sealed record SavedCinema(long PositionTicks, long Frame, bool Complete, bool HasLooped, int AnchorX, int AnchorY, long SoundCursor)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Cinema.SavedCinemaEffects? Effects { get; init; }
+}
 internal sealed record SavedPreviewSelection(int Index, long ElapsedMs, bool Complete, SavedCinema? Cinema);
 internal sealed record SavedEvent(string? Key, ScriptLocation? Origin);
 internal sealed record SavedDbStrings(string Table, string[][] Rows);

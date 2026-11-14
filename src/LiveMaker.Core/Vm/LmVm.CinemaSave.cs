@@ -6,7 +6,7 @@ public sealed partial class LmVm
 {
     private static SavedCinema? CaptureCinema(SceneCinema? cinema) => cinema is null ? null : new(
         cinema.Clock.Position.Ticks, cinema.Frame, cinema.Clock.IsComplete, cinema.HasLooped,
-        cinema.Anchor.X, cinema.Anchor.Y, cinema.SoundCursor);
+        cinema.Anchor.X, cinema.Anchor.Y, cinema.SoundCursor) { Effects = cinema.Effects?.Capture() };
 
     private void RestoreCinema(SceneObject item, SavedCinema? saved)
     {
@@ -19,6 +19,7 @@ public sealed partial class LmVm
             cinema.Frame = Math.Clamp(saved.Frame, -1, Math.Max(-1, cinema.Timeline.DurationFrames - 1));
             cinema.HasLooped = saved.HasLooped; cinema.Anchor = new(saved.AnchorX, saved.AnchorY);
             cinema.SoundCursor = saved.SoundCursor;
+            if (saved.Effects is { } effects) { cinema.Effects = new(effects.Seed); cinema.Effects.Restore(effects); }
         }
         else if (cinema.Motion is null)
         {

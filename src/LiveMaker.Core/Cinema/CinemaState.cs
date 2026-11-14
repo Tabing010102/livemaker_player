@@ -37,11 +37,23 @@ public sealed record CinemaTextState(CinemaText Style) : CinemaElementContent;
 public sealed record CinemaBoxState(int Width, int Height, int Color, int BorderWidth, int BorderColor) : CinemaElementContent;
 public sealed record CinemaTileState(int Width, int Height, CinemaPoint Scroll, CinemaPoint Spacing);
 public sealed record CinemaProceduralState(CinemaEffect Parameters, long LocalFrame, CinemaPoint Size,
-    string UnimplementedReason) : CinemaElementContent;
+    string UnimplementedReason = "") : CinemaElementContent
+{
+    public Vm.ParticleParameters? Particle { get; init; }
+    public string Source => Parameters.Source ?? "";
+    public int Delay { get; init; }
+    public int DelayRange { get; init; }
+    public CinemaPoint Appear { get; init; }
+    public CinemaPoint AppearRange { get; init; }
+    public int Power { get; init; }
+}
 
 /// <summary>Elements are ordered back-to-front; TrackIndex retains the original file order.</summary>
 public sealed record CinemaElement(int TrackIndex, int RootTrackIndex, int Priority, int Surface,
-    long LocalFrame, CinemaPose Pose, CinemaElementContent Content);
+    long LocalFrame, CinemaPose Pose, CinemaElementContent Content)
+{
+    public IReadOnlyList<CinemaElement> Trail { get; init; } = [];
+}
 public sealed record CinemaWipeState(int TrackIndex, CinemaWipe Parameters, long LocalFrame, long DurationFrames,
     int FromSurface, int ToSurface)
 {

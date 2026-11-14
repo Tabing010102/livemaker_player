@@ -60,6 +60,7 @@ public sealed partial class LmVm
             }
             if (item.Kind == SceneObjectKind.Cinema && item.Cinema is { } cinema) m.Set(r, "Index", (int)cinema.Frame);
             if (item.PropertyMotion is { } motion) CaptureNativePropertyMotion(r, item, motion);
+            CaptureNativeVisual(item, r);
             if (r.Fields.Any(f => f.Name == "Children"))
                 r["Children"].Value = Scene.Children(item.Name).Where(o => !NonVisual(o)).Select(Capture).ToList();
             if (item.Kind == SceneObjectKind.Menu)
@@ -164,6 +165,7 @@ public sealed partial class LmVm
             }
             RestoreCinema(item, detail?.Cinema);
             RestorePropertyMotion(item, r, detail?.PropertyMotion);
+            RestoreVisual(item, r, detail?.Visual);
             if (detail?.PreviewSelection is { } selection && (uint)selection.Index < item.MenuItems.Count)
             {
                 StartPreviewSelection(item, selection.Index);

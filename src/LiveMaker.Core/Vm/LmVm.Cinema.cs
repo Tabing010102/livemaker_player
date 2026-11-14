@@ -31,6 +31,8 @@ public sealed partial class LmVm
         {
             Anchor = new(item.Get(PropertyType.PR_LEFT).AsInt(), item.Get(PropertyType.PR_TOP).AsInt())
         };
+        if (timeline.Document.Tracks.Any(t => t.Kind is CinemaTrackKind.Particle or CinemaTrackKind.Fire))
+            item.Cinema.Effects = new(Expressions.Functions.RandomState ^ unchecked((uint)item.Order * 2654435761U));
         item.Set(PropertyType.PR_ORIGWIDTH, timeline.Document.Width); item.Set(PropertyType.PR_ORIGHEIGHT, timeline.Document.Height);
         item.Set(PropertyType.PR_WIDTH, timeline.Document.Width); item.Set(PropertyType.PR_HEIGHT, timeline.Document.Height);
         item.Set(PropertyType.PR_COUNT, (int)timeline.DurationFrames);
@@ -146,6 +148,7 @@ public sealed partial class LmVm
     {
         var cinema = item.Cinema!;
         cinema.Snapshot = cinema.Timeline.EvaluateFrame(cinema.Frame) with { IsComplete = cinema.Clock.IsComplete };
+        cinema.Effects?.Evaluate(cinema.Timeline, cinema.Frame);
         if (cinema.Motion is null) return;
         long elapsed = cinema.HasLooped ? cinema.Timeline.DurationFrames + cinema.Frame - cinema.Timeline.RepeatStartFrame : cinema.Frame;
         var kind = item.Kind switch { SceneObjectKind.Box => MotionHostKind.Box, SceneObjectKind.Tile => MotionHostKind.Tile,

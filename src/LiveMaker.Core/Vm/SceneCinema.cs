@@ -18,6 +18,7 @@ public sealed class SceneCinema
     public CinemaPlayback Clock { get; } = new();
     public MotionSource? Motion { get; }
     public CinemaSnapshot Snapshot { get; internal set; }
+    public CinemaEffects? Effects { get; internal set; }
     public MotionSourceState? MotionState { get; internal set; }
     public CinemaPoint Anchor { get; internal set; }
     public long Frame { get; internal set; }
