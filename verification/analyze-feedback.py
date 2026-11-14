@@ -38,6 +38,9 @@ def analyze(path):
         expected_hash = state.get("kitSha256", "").lower()
         if hashlib.sha256(archive.read("kit-manifest.json")).hexdigest() != expected_hash:
             summary["integrityErrors"].append("kit-manifest.json does not match progress")
+        build_hash = state.get("buildInfoSha256")
+        if build_hash and ("build-info.json" not in names or hashlib.sha256(archive.read("build-info.json")).hexdigest() != build_hash.lower()):
+            summary["integrityErrors"].append("build-info.json does not match progress")
         for item in read("artifact-inventory.json", []):
             name = item["path"]
             if name not in names:
@@ -53,7 +56,7 @@ def analyze(path):
             prefix = record.get("directory", "")
             row = {"id": step["id"], "title": step["title"], "references": step.get("references", []),
                    "status": record.get("status", "not-run"), "startedUtc": record.get("startedUtc"), "endedUtc": record.get("endedUtc"),
-                   "reason": record.get("error", record.get("reason", "")), "answers": record.get("answers", []), "comparisons": [], "missing": [], "audio": [], "midiBanks": []}
+                   "reason": record.get("error", record.get("reason", "")), "answers": record.get("answers", []), "comparisons": [], "missing": [], "audio": [], "midiBanks": [], "logicalPages": []}
             for run in record.get("runs", []):
                 for expected in run.get("expected", []):
                     name = f"{prefix}/{run['path']}/{expected}"
@@ -80,6 +83,12 @@ def analyze(path):
                            "changedImages": sum(i["DifferentPixels"] != 0 for i in report["Images"]), "errors": report["Errors"]}
                 row["comparisons"].append(compact)
                 all_comparisons.append((step["id"], comparison.get("slot"), report))
+            if record.get("status") == "completed":
+                for page in step.get("logicalPages", []):
+                    image = f"{prefix}/player-baseline/gpu/{page}.png"
+                    row["logicalPages"].append({"page": page, "playerImage": image, "nativeFrames": f"{prefix}/native/frames.jsonl"})
+                    if image not in names:
+                        row["missing"].append(image)
             summary["missing"].extend(row["missing"])
             summary["steps"].append(row)
         for experiment in manifest["Experiments"]:
@@ -103,7 +112,7 @@ def markdown(result):
     lines = ["# 实机反馈摘要", "", f"文件：{result['zip']}", "", f"**演练数据：{result['dryRun']}**。演练不证明原版、IME、DPI或听感通过。", "",
              "|步骤|状态|自动比较|原因/缺项|", "|---|---|---|---|"]
     for row in result["steps"]:
-        comparisons = "; ".join(f"slot {r['slot'] or 'auto'}: 完整={r['complete']}, 相等={r['equal']}, 值差={r['differences']}, 图差={r['changedImages']}" for r in row["comparisons"])
+        comparisons = "; ".join(f"slot {r['slot'] if r['slot'] is not None else 'auto'}: 完整={r['complete']}, 相等={r['equal']}, 值差={r['differences']}, 图差={r['changedImages']}" for r in row["comparisons"])
         lines.append(f"|{cell(row['id'])} {cell(row['title'])}|{row['status']}|{cell(comparisons)}|{cell(row['reason'])} {cell('; '.join(row['missing']))}|")
     lines += ["", "## 每项实验", "", "|ID/槽位|比较结果|", "|---|---|"]
     for row in result["experiments"]:
@@ -123,6 +132,10 @@ def markdown(result):
         for audio in row["audio"]:
             metrics = audio["metrics"]
             lines.append(f"- {row['id']}/{audio['run']}: WASAPI frames={metrics.get('Frames', 0)}, peak={metrics.get('Peak')}, RMS={metrics.get('Rms')}, error={cell(metrics.get('Error', metrics.get('error', '')))}")
+    lines += ["", "## PLAY同逻辑页配对索引", "", "以剧情文字、菜单、片尾位置识别原版帧；下列命名基线不可与原版启动毫秒直接配对。"]
+    for row in result["steps"]:
+        for page in row["logicalPages"]:
+            lines.append(f"- {row['id']}/{page['page']}: `{page['playerImage']}`；原版帧索引 `{page['nativeFrames']}`（待人工同页配对）。")
     lines += ["", "## 缺失/完整性", ""]
     if result.get("lastGuideError"):
         lines.append("- 引导异常记录（可能已经重做）：" + cell(result["lastGuideError"].get("message")))

@@ -1,0 +1,14 @@
+{
+  "name": "player-reads-native-resave",
+  "timeoutMs": 30000,
+  "steps": [
+    { "action": "wait", "ms": 1000 },
+    { "action": "load", "slot": 1 },
+    { "action": "wait", "ms": 1500 },
+    { "action": "capture", "name": "native-resave-loaded" },
+    { "action": "key", "key": "Enter" },
+    { "action": "wait", "ms": 1000 },
+    { "action": "capture", "name": "native-resave-continued" },
+    { "action": "save", "slot": 1, "caption": "VERIFY returned" }
+  ]
+}

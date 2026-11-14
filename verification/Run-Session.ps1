@@ -8,7 +8,7 @@ param(
     [ValidateRange(20,5000)][int]$IntervalMs = 100,
     [ValidateSet('project','pause','continue')][string]$Inactive = 'project',
     [string]$SoundFont, [string]$MidiBank = 'system', [string]$FontCache, [int]$LoadSlot = -1,
-    [switch]$DryRun, [switch]$AutoClick, [switch]$RecordAudio,
+    [switch]$DryRun, [switch]$AutoClick, [switch]$RecordAudio, [switch]$Automated,
     [string]$LocaleEmulator = 'C:\Program Files (x86)\Locale.Emulator\LEProc.exe'
 )
 $ErrorActionPreference = 'Stop'
@@ -18,10 +18,12 @@ New-Item -ItemType Directory -Force "$Output/saves","$Output/captures" | Out-Nul
 if ($ImportSave) { Copy-Item $ImportSave "$Output/saves/save.dat"; Copy-Item $ImportSave "$Output/imported-save.dat" }
 $requestedEngine = $Engine
 if ($DryRun) { $Engine = 'Player' }
+if ($Automated -and ($Engine -ne 'Player' -or !$Scenario)) { throw 'Automated runs require a Player scenario.' }
+$wallSeconds=if($Automated){240}else{$Seconds+15}
 $settings = @{ logicalWidth=640; logicalHeight=480; gameSource='loose' }
 if (Test-Path "$Game/recording-settings.json") { $settings = Get-Content "$Game/recording-settings.json" -Raw | ConvertFrom-Json -AsHashtable }
 if (!("NativeCapture" -as [type])) { Add-Type -Path "$PSScriptRoot/NativeCapture.cs" }
-$metadata = [ordered]@{ requestedEngine=$requestedEngine; actualEngine=$Engine; dryRun=[bool]$DryRun; case=$Case; startedUtc=[DateTime]::UtcNow.ToString('O'); seconds=$Seconds; intervalMs=$IntervalMs; inactive=$Inactive; watchdog=$false }
+$metadata = [ordered]@{ requestedEngine=$requestedEngine; actualEngine=$Engine; dryRun=[bool]$DryRun; automated=[bool]$Automated; case=$Case; startedUtc=[DateTime]::UtcNow.ToString('O'); seconds=$Seconds; intervalMs=$IntervalMs; inactive=$Inactive; watchdog=$false }
 $process = $null; $launcher = $null; $native = $null; $stdout = $null; $stderr = $null
 $recorder=$null
 $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -41,15 +43,16 @@ try {
         $start.Environment['DOTNET_BUNDLE_EXTRACT_BASE_DIR']="$Kit/work/bundle"
         $start.Environment.Remove('LM_SOUNDFONT') | Out-Null
         if (Test-Path "$Kit/media/ffmpeg.exe") { $start.Environment['LM_FFMPEG']="$Kit/media/ffmpeg.exe"; $start.Environment['LM_FFPROBE']="$Kit/media/ffprobe.exe" }
-        $arguments = @((Join-Path $Game $settings.gameSource), '--save-dir', "$Output/saves", '--timeout-ms', ($Seconds*1000).ToString(), '--wall-timeout-ms', (($Seconds+15)*1000).ToString(),
+        $arguments = @((Join-Path $Game $settings.gameSource), '--save-dir', "$Output/saves", '--timeout-ms', ($Seconds*1000).ToString(), '--wall-timeout-ms', ($wallSeconds*1000).ToString(),
             '--inactive', $Inactive, '--captures', "$Output/gpu", '--capture-at-ms', '250,500,1000,3000,5000,10000,20000,30000',
             '--report', "$Output/player-report.json", '--log', "$Output/player.log", '--perf-log', "$Output/perf.jsonl", '--coverage')
         if ($SoundFont) { $arguments += @('--soundfont',$SoundFont) }
         else { $arguments += @('--midi-bank',$MidiBank) }
         if ($FontCache) { $arguments += @('--font-cache',$FontCache) }
         if ($LoadSlot -ge 0) { $arguments += @('--load-slot',$LoadSlot.ToString()) }
-        if ($DryRun) {
+        if ($DryRun -or $Automated) {
             $arguments += @('--hidden','--virtual-time','--frame-ms','32')
+            if ($Automated) { $arguments+='--no-audio' }
             if (!$Scenario) {
                 $steps = switch ($Case) {
                     'input' { @(@{action='click';target='A'},@{action='click';target='finish'},@{action='wait';slot=18}) }
@@ -66,7 +69,7 @@ try {
                 }
             }
         }
-        if ($Scenario) { $arguments += @('--scenario',$Scenario) }
+        if ($Scenario) { Copy-Item $Scenario "$Output/scenario-input.json"; $arguments += @('--scenario',$Scenario) }
         elseif ($AutoClick) { $arguments += @('--auto-click','--click-ms','160') }
         foreach ($argument in $arguments) { $start.ArgumentList.Add($argument) }
         $process = [Diagnostics.Process]::Start($start)
@@ -88,7 +91,7 @@ try {
         if (!$process) { throw '30秒内未找到原版窗口；请记录弹窗，并选择跳过或重做。' }
     }
     $lastHash=''; $lastFile=$null; $lastDialogHash=''; $lastDialogFile=$null
-    while (!$process.HasExited -and $clock.Elapsed.TotalSeconds -lt ($Seconds+20)) {
+    while (!$process.HasExited -and $clock.Elapsed.TotalSeconds -lt ($wallSeconds+5)) {
         $process.Refresh()
         if (!$DryRun -and $process.MainWindowHandle -ne 0) {
             try {

@@ -62,11 +62,12 @@ try {
     if (!("VerificationWallpaper" -as [type])) { Add-Type -Path "$PSScriptRoot/WallpaperRecovery.cs" }
     Restore-Wallpaper
     $hash=(Get-FileHash "$Kit/kit-manifest.json").Hash
+    $buildHash=if(Test-Path "$Kit/build-info.json"){(Get-FileHash "$Kit/build-info.json").Hash}else{''}
     if (Test-Path $statePath) {
         $script:state=Get-Content $statePath -Raw | ConvertFrom-Json -AsHashtable
-        if ($state.kitSha256 -ne $hash -or $state.dryRun -ne [bool]$DryRun) { throw '套件版本/演练标记与既有进度不同，请使用新的结果目录。' }
+        if ($state.kitSha256 -ne $hash -or $state.buildInfoSha256 -ne $buildHash -or $state.dryRun -ne [bool]$DryRun) { throw '套件版本/演练标记与既有进度不同，请使用新的结果目录。' }
     } else {
-        $script:state=@{schema=2;kitSha256=$hash;dryRun=[bool]$DryRun;startedUtc=[DateTime]::UtcNow.ToString('O');steps=@{};reboot=$null}
+        $script:state=@{schema=2;kitSha256=$hash;buildInfoSha256=$buildHash;dryRun=[bool]$DryRun;startedUtc=[DateTime]::UtcNow.ToString('O');steps=@{};reboot=$null}
     }
     $steps=@(Get-Content "$PSScriptRoot/guide-steps.json" -Raw | ConvertFrom-Json -AsHashtable)
     if (Test-Path "$Kit/guide-extra.json") { $steps+=@(Get-Content "$Kit/guide-extra.json" -Raw | ConvertFrom-Json -AsHashtable) }
@@ -75,6 +76,7 @@ try {
     Copy-Item "$Kit/kit-manifest.json" $Output -Force
     Write-Json "$Output/guide-steps.json" $steps
     if (Test-Path "$Kit/build-info.json") { Copy-Item "$Kit/build-info.json" $Output -Force }
+    if (Test-Path "$Kit/play-inputs/inputs.json") { Copy-Item "$Kit/play-inputs/inputs.json" "$Output/play-inputs.json" -Force }
     foreach ($id in $Redo) { $state.steps.Remove($id) }
     $drive=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($Kit))
     $osInfo=Get-CimInstance Win32_OperatingSystem -Property LastBootUpTime,TotalVisibleMemorySize
@@ -150,16 +152,18 @@ try {
                         if ($run.soundFont) { $args.SoundFont=Join-Path $Kit $run.soundFont }
                         if ($run.midiBank) { $args.MidiBank=$run.midiBank }
                         if ($run.fontCache) { $args.FontCache=$run.fontCache }
+                        if ($run.scenario) { $args.Scenario=Join-Path $Kit "scripts/scenarios/$($run.scenario)" }
+                        if ($run.automated) { $args.Automated=$true }
                         if ($run.ContainsKey('loadSlot')) { $args.LoadSlot=[int]$run.loadSlot }
                         if ($DryRun -and $run.dryScenario) { $args.Scenario=Join-Path $Kit "scripts/scenarios/$($run.dryScenario)" }
                         if ($DryRun -and $run.game -eq 'official-mes-control' -and !$args.Scenario) {
                             $args.Scenario=Join-Path $Kit $(if($run.name.StartsWith('cold-',[StringComparison]::Ordinal)){'scripts/scenarios/official-continue.json'}else{'scripts/scenarios/official-cg.json'})
                         }
-                        if ($DryRun -and $run.game -eq 'sample-context' -and $step.kind -notin 'reboot','soak') { $args.Scenario=Join-Path $Kit 'scripts/scenarios/sample-title.json' }
+                        if ($DryRun -and $run.game -eq 'sample-context' -and !$args.Scenario -and $step.kind -notin 'reboot','soak') { $args.Scenario=Join-Path $Kit 'scripts/scenarios/sample-title.json' }
                         if ($DryRun -and $run.name.StartsWith('warm-', [StringComparison]::Ordinal)) { $args.Scenario=Join-Path $Kit 'scripts/scenarios/transient-direct-warm.json' }
                         if ($run.instructions) { Write-Host $run.instructions }
                         Write-Host "现在运行：$($run.name)（$($run.engine)）"
-                        if (!$DryRun) { [void](Read-Host '准备好后按回车；完成真人操作后正常关闭游戏窗口') }
+                        if (!$DryRun -and !$run.automated) { [void](Read-Host '准备好后按回车；完成真人操作后正常关闭游戏窗口') }
                         & "$PSScriptRoot/Run-Session.ps1" @args
                         $record.runs+=@{name=$run.name;engine=$run.engine;path=$run.name;expected=@('host.json') + $(if($run.engine -eq 'Player' -or $DryRun){@('player-report.json','player.log')}else{@()})}
                         Save-State
@@ -177,8 +181,10 @@ try {
                     foreach ($compare in $comparisons | Where-Object { $null -ne $_ }) {
                         $compareIndex++; $destination="$current/compare-$compareIndex"
                         $reference=Resolve-Evidence $compare.reference $current; $playerResult=Resolve-Evidence $compare.player $current
-                        $arguments=@('verify-compare',"$reference/saves","$playerResult/saves",'--kit',$Kit,'--output',$destination)
+                        $comparisonKit=if($compare.game){Join-Path $Kit $compare.game}else{$Kit}
+                        $arguments=@('verify-compare',"$reference/saves","$playerResult/saves",'--kit',$comparisonKit,'--output',$destination)
                         if ($compare.ContainsKey('slot')) { $arguments+=@('--slot',$compare.slot.ToString()) }
+                        if ($compare.allVariables) { $arguments+='--all-variables' }
                         & "$Kit/bin/LiveMaker.Cli/lmplayer.exe" @arguments > "$current/compare-$compareIndex.log" 2>&1
                         $code=$LASTEXITCODE
                         $record.comparisons+=@{path="compare-$compareIndex/report.json";exitCode=$code;slot=$compare.slot}

@@ -1,0 +1,11 @@
+{
+  "name": "dry-native-checkpoint-roundtrip",
+  "timeoutMs": 30000,
+  "steps": [
+    { "action": "wait", "ms": 1000 },
+    { "action": "load", "slot": 0 },
+    { "action": "wait", "ms": 1500 },
+    { "action": "capture", "name": "checkpoint-loaded" },
+    { "action": "save", "slot": 1, "caption": "VERIFY dry roundtrip" }
+  ]
+}

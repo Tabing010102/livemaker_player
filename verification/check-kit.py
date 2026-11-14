@@ -137,6 +137,30 @@ def check(kit, decoded=None):
         else:
             assert entry["BlockedReason"]
             assert not (kit / entry["Directory"] / "native" / "Verify.exe").exists()
+    if (kit / "play-inputs" / "inputs.json").exists():
+        checkpoints = json.loads((kit / "play-inputs" / "inputs.json").read_text(encoding="utf-8-sig"))
+        for checkpoint in checkpoints:
+            route = kit / "play-inputs" / "routes" / (checkpoint["route"] + ".json")
+            assert hashlib.sha256(route.read_bytes()).hexdigest() == checkpoint["routeSha256"].lower()
+            game_manifest = kit / checkpoint["game"] / "kit-manifest.json"
+            assert hashlib.sha256(game_manifest.read_bytes()).hexdigest() == checkpoint["gameManifestSha256"].lower()
+            for selection in [checkpoint] + ([checkpoint["baseline"]] if "baseline" in checkpoint else []):
+                selected_path = kit / selection["save"]
+                generated_path = kit / selection["generatedSave"]
+                assert hashlib.sha256(selected_path.read_bytes()).hexdigest() == selection["sha256"].lower()
+                assert hashlib.sha256(generated_path.read_bytes()).hexdigest() == selection["inputSha256"].lower()
+                with LMArchive(selected_path) as selected, LMArchive(generated_path) as generated:
+                    assert hashlib.sha256(selected.read("GAMESAVEDATA0")).hexdigest() == selection["slotSha256"]
+                    for name in selected.namelist():
+                        source_name = {"GAMESAVEDATA0": "GAMESAVEDATA" + str(selection["originalSlot"]),
+                                       "LMPLAYER_VM_0": "LMPLAYER_VM_" + str(selection["originalSlot"])}.get(name, name)
+                        assert selected.read(name, skip_checksum=False) == generated.read(source_name, skip_checksum=False)
+        sample = kit / "sample-context"
+        for asset in json.loads((sample / "kit-manifest.json").read_text(encoding="utf-8-sig"))["Assets"]:
+            with (sample / asset["Path"]).open("rb") as source:
+                assert hashlib.file_digest(source, "sha256").hexdigest() == asset["Sha256"]
+        counts["play_checkpoints"] = len(checkpoints)
+        counts["play_continuation_baselines"] = sum("baseline" in c for c in checkpoints)
     return counts
 
 

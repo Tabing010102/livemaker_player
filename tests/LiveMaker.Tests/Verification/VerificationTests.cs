@@ -19,6 +19,35 @@ public sealed class VerificationTests
     private static LsbString Text(string text) => LsbString.FromText(text, LmEncoding.Cp932);
 
     [Fact]
+    public void SelectedCheckpointRetainsNativeAndStatusBytesAndRemapsOnlyArchiveKeys()
+    {
+        string root = TestArtifacts.DirectoryFor("verification/selection-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var save = new SaveDatFile();
+            save.Entries.Add(new() { Name = "STATUSSAVEDATA", Record = SaveDataCodec.CreateStatus() });
+            save.Entries.Add(new() { Name = "GAMESAVEDATA14", Record = SaveDataCodec.CreateGame() });
+            save.Entries.Add(new() { Name = "GAMESAVEDATA20", Record = SaveDataCodec.CreateGame() });
+            save.Entries.Add(new() { Name = "LMPLAYER_VM_14", Data = "opaque-companion"u8.ToArray() });
+            save.Entries.Add(new() { Name = "save:required.bin", Data = [7, 8, 9] });
+            string input = Path.Combine(root, "input.dat"), output = Path.Combine(root, "selected", "save.dat"); save.Write(input);
+            var selection = VerificationSaveInput.SelectSlot(input, output, 14); Assert.Equal(0, selection.TargetSlot);
+            using var a = VfArchive.Open(input); using var b = VfArchive.Open(output);
+            byte[] Read(VfArchive file, string name) => file.Read(file.Entries.Single(e => e.Name == name));
+            Assert.Equal(Read(a, "GAMESAVEDATA14"), Read(b, "GAMESAVEDATA0"));
+            Assert.Equal(Read(a, "STATUSSAVEDATA"), Read(b, "STATUSSAVEDATA"));
+            Assert.Equal(Read(a, "LMPLAYER_VM_14"), Read(b, "LMPLAYER_VM_0"));
+            Assert.Equal(new byte[] { 7, 8, 9 }, Read(b, "save:required.bin"));
+            Assert.DoesNotContain(b.Entries, e => e.Name == "GAMESAVEDATA20");
+            string kit = Path.Combine(root, "kit"); Directory.CreateDirectory(kit);
+            VerificationCatalog.WriteManifest(Path.Combine(kit, "kit-manifest.json"), new(1, "game-context", [], [], []));
+            var report = VerificationComparer.Compare(Path.GetDirectoryName(output)!, Path.GetDirectoryName(output)!, kit, Path.Combine(root, "report"), 0, allVariables: true);
+            Assert.True(report.Complete); Assert.True(report.Equal); Assert.True(report.ComparedValues >= 4);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public void AuthoredNamedCinemaUsesPredecessorTimingAndNativeNamesWithoutEditorAssets()
     {
         var document = LcmReader.Read(VerificationCinemaWriter.Images(false, true), LmEncoding.Cp932);
@@ -96,6 +125,10 @@ public sealed class VerificationTests
             var changed = VerificationComparer.Compare(a, b, kit, Path.Combine(root, "changed"));
             Assert.True(changed.Complete); Assert.False(changed.Equal);
             Assert.Contains(changed.Differences, d => d.Delta == 3); Assert.Equal(1, Assert.Single(changed.Images).DifferentPixels);
+            var game = VerificationComparer.Compare(a, b, kit, Path.Combine(root, "full-game"), 0, allVariables: true);
+            Assert.True(game.Complete); Assert.Empty(game.Images);
+            Assert.Contains(game.Differences, d => d.Key.StartsWith("slot/0/chapter@", StringComparison.Ordinal) && d.Reference == "12" && d.Player == "15");
+            Assert.Contains(game.Differences, d => d.Key.StartsWith("status/ending_unlocked@", StringComparison.Ordinal) && d.Reference == "12" && d.Player == "15");
             Assert.True(File.Exists(Path.Combine(root, "changed", "diff", "probe.png")));
             var paired = VerificationComparer.CompareImageFiles(Path.Combine(root, "changed", "reference", "probe.png"),
                 Path.Combine(root, "changed", "player", "probe.png"), Path.Combine(root, "paired"));
@@ -109,7 +142,10 @@ public sealed class VerificationTests
         {
             var slot = SaveDataCodec.CreateGame(); slot["Caption"].Value = Text("complete");
             slot.Records("Variables").Add(Variable("vk_done", 1)); slot.Records("Variables").Add(Variable("vk_value", value));
+            slot.Records("Variables").Add(Variable("chapter", value));
             var save = new SaveDatFile(); save.Entries.Add(new() { Name = "GAMESAVEDATA0", Record = slot });
+            var status = SaveDataCodec.CreateStatus(); status.Records("Variables").Add(Variable("ending_unlocked", value));
+            save.Entries.Add(new() { Name = "STATUSSAVEDATA", Record = status });
             save.Entries.Add(new() { Name = "save:probe.gal", Data = GalEncoder.Encode(new(1, 1, [red, 20, 30, 255])) });
             save.Write(Path.Combine(directory, "save.dat"));
         }

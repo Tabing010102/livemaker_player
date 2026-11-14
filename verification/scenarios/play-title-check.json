@@ -1,0 +1,8 @@
+{
+  "name": "dry-restart-status-check",
+  "timeoutMs": 30000,
+  "steps": [
+    { "action": "wait", "ms": 15000 },
+    { "action": "capture", "name": "restarted-title" }
+  ]
+}

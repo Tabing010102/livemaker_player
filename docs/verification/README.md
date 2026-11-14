@@ -81,7 +81,7 @@ uv run --no-project --with pylivemaker python verification/check-kit.py $kit
 官方项目没有现成live.lpb，因此从live.lpr生成设置/持久变量及单盘目录表；81份LSC显式转为CP932，
 跨脚本Jump/Call与GameSave的符号标签链接为编译PC。原版资源字节保留，提供原始v138存档作为独立输入。
 检查器核对官方VF/81份LSB/LPB及304个GAL与官方源文件逐字节一致；pylivemaker对其中部分多层Gale的alpha解码有限制，
-不将这些未改动资源声称为pylivemaker逐像素验证通过。主套件的9个合成GAL（含多帧确认图）均独立解码。
+不将这些未改动资源声称为pylivemaker逐像素验证通过。主套件的13个合成GAL（含多帧确认图、粒子及地图）均独立解码。
 
 ## 2. 先跑我们的播放器
 
@@ -458,6 +458,8 @@ pwsh -NoProfile -File verification/Run-VisiblePlayer.ps1 -Player $player -Kit $s
 |MIDI-M1，audio.md|midi-bank → midi-listen/43|两首真实MIDI各前10秒＋显式CC91/93合成；Player强制system，记录可用的@MidiPort；固定音量真人评审|
 |MIDI-M2，audio.md|midi-bank → midi-state/44、midi-restore/45|3秒slot46检查点；program/CC7/11/64/RPN/bend与跨中点长音；暂停、循环、重启及欠载日志|
 |MIDI-M3，audio.md|可选midi-device|非默认设备切换及重启设置持久化，保留原版STATUSSAVEDATA；无非默认设备则跳过|
+|PLAY-M1，playthrough.md §7|sample-save合并中章；play-official-10/20/23；play-normal|自动重放生成官方10/20/23和样例15/20；各自仅把选中槽的归档键映射到界面第一格，状态字节不改。原版在第二格（官方）或第8格（样例）重存，再由Player自动读回并导出普通/永久变量|
+|PLAY-M2，playthrough.md §7|play-official-10/20/23、play-normal；可选play-true/corrupt/sacrifice|片尾、回标题、重启、CG/回想；Player自动场景给同逻辑页基线。普通/真从分支前开始，堕落/生贄从合法战斗解锁后的末段开始，后二者仅验证末段与保持，不宣称重新产生解锁|
 
 ### 新观测的判读
 
@@ -468,3 +470,27 @@ pwsh -NoProfile -File verification/Run-VisiblePlayer.ps1 -Player $player -Kit $s
   第二轨AuthoredStart故意写999但Previous=0，实际起点应为60帧，能识别错误地独立使用AuthoredStart。
 - 新版运行时启动、原生非空PushVar读取、真实IME/音频/DPI、LFT等均由用户结果判定。
   开发演练的自动答案和虚拟时钟截图只证明收集流程可走通。
+
+## 14. 通关检查点的生成与往返
+
+`Prepare-Kit.ps1`在发布后自动调用`Prepare-PlayInputs.ps1`，不读取`tmp/p6-play`既有存档：
+
+- 官方路线直接在新构建的`official-mes-control/loose`重放，和原版归档中的LSB版本/PC一致。
+  分别停在`short-ending-start`、`long-ending-start`及完整长路线标题。
+- 样例由`new-sample-routes.ps1`生成四条合法输入路线，从空白Status开始，用Release CLI、1亿步/900秒墙钟上限。
+  普通/真停在`ending-branch`，保留未产生本结局解锁的输入；堕落/生贄停在`ending-unlocked`避免让用户重打最后战斗。
+  普通中章slot15复用于SF-01/02及PLAY-M1，减少重复操作。
+- `play-inputs/inputs.json`包含路线/资源清单/源存档/选中slot裸数据/输出存档的SHA-256，及指令、虚拟时间、资源诊断。
+  生成日志和原始路线存档留在`play-inputs/generated`；它们不进入用户反馈ZIP。
+- `verify-select-slot`只复制选中槽到`GAMESAVEDATA0`，伴随`LMPLAYER_VM_N`改名为`LMPLAYER_VM_0`；
+  游戏状态、Status、companion与所需save资源的字节不改，保留原始哈希。没有修改剧情/数值/解锁变量。
+  独立检查器用pylivemaker核对VF CRC和源/目标裸数据逐字节相等。无缩略图不代表空槽，以标题为准。
+- 普通/真Player视觉基线另从该分支检查点合法续行到slot21，再运行既有结局场景；保持原版输入的未解锁Status不被覆盖。
+- 官方10/20/23、样例中章和四种最终分支均采原版新槽→隐藏Player读回/推进/重存；官方23需从标题进入下一可保存页。
+  隐藏自动基线使用虚拟时钟、240秒墙钟上限，真人只运行原版结局片段与重启检查；必做标称合计57分钟。
+  普通/真续行基线另记SHA-256及源slot21，独立检查器也验证其归档键映射和全部保留条目字节。
+- `verify-compare --slot N --all-variables --kit <游戏上下文>`同时导出普通变量、Status、DB和执行位置；
+  sample-context会从native/Verify.exe只读解析脚本。原版重存与Player续行之间的时间/局部栈变化不自动判失败。
+  用户截图按剧情页/菜单/片尾位置人工配对，不能按启动毫秒硬对齐；反馈分析提供命名Player基线、原版帧索引和场景输入。
+
+更新main后建议完整验收包含新增18场景，使用`build/run-scenarios.ps1 -WallSeconds 900`，避免四条样例路线准备阶段的180秒默认限制。

@@ -1,0 +1,11 @@
+{
+  "name": "dry-middle-chapter-save-flow",
+  "timeoutMs": 30000,
+  "steps": [
+    { "action": "wait", "ms": 1000 },
+    { "action": "load", "slot": 0 },
+    { "action": "wait", "ms": 1500 },
+    { "action": "capture", "name": "middle-chapter" },
+    { "action": "save", "slot": 7, "caption": "VERIFY map" }
+  ]
+}

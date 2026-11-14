@@ -19,7 +19,7 @@ public sealed record VerificationComparison(string KitId, bool Equal, bool Compl
 public static class VerificationComparer
 {
     /// <summary>Compares observations, never the VM supplement or native scheduling/OS fields.</summary>
-    public static VerificationComparison Compare(string referenceDirectory, string playerDirectory, string kitDirectory, string outputDirectory, int? selectedSlot = null)
+    public static VerificationComparison Compare(string referenceDirectory, string playerDirectory, string kitDirectory, string outputDirectory, int? selectedSlot = null, bool allVariables = false)
     {
         var output = Path.GetFullPath(outputDirectory);
         foreach (var input in new[] { referenceDirectory, playerDirectory, kitDirectory })
@@ -39,10 +39,10 @@ public static class VerificationComparer
             if (!reference.Slots.TryGetValue(slot, out var a)) errors.Add("reference missing " + key);
             if (!player.Slots.TryGetValue(slot, out var b)) errors.Add("player missing " + key);
             if (a is null || b is null) continue;
-            var left = Variables(a); var right = Variables(b);
+            var left = Variables(a, allVariables); var right = Variables(b, allVariables);
             foreach (var (name, value) in left) referenceValues.Add(key + "/" + name, value);
             foreach (var (name, value) in right) playerValues.Add(key + "/" + name, value);
-            if (left.Count == 0 || right.Count == 0) errors.Add("No vk_ observations in " + key);
+            if (left.Count == 0 || right.Count == 0) errors.Add("No observations in " + key);
             foreach (var name in left.Keys.Union(right.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal))
             {
                 left.TryGetValue(name, out var x); right.TryGetValue(name, out var y); compared++;
@@ -50,13 +50,28 @@ public static class VerificationComparer
                 double? delta = double.TryParse(x, CultureInfo.InvariantCulture, out var nx) && double.TryParse(y, CultureInfo.InvariantCulture, out var ny) ? ny - nx : null;
                 differences.Add(new(key + "/" + name, x ?? "<missing>", y ?? "<missing>", delta));
             }
-            if (slot == 0)
+            if (slot == 0 && !allVariables)
             {
                 if (!a.Records("Variables").Any(v => v.Text("Name") == "vk_done" && v.Record("Value").Records("Elements").Any(e => e.Get<int>("Value") == 1))) errors.Add("reference did not complete the automatic suite");
                 if (!b.Records("Variables").Any(v => v.Text("Name") == "vk_done" && v.Record("Value").Records("Elements").Any(e => e.Get<int>("Value") == 1))) errors.Add("player did not complete the automatic suite");
             }
         }
-        IEnumerable<string> expectedImages = selectedSlot is null ? manifest.ExpectedScreenshots : selectedSlot == 18 ? ["save:input-final.gal"]
+        if (allVariables)
+        {
+            if (reference.Status is null || player.Status is null) errors.Add("Missing STATUSSAVEDATA for full-variable comparison.");
+            else
+            {
+                var left = Variables(reference.Status, true); var right = Variables(player.Status, true);
+                foreach (var (name, value) in left) referenceValues.Add("status/" + name, value);
+                foreach (var (name, value) in right) playerValues.Add("status/" + name, value);
+                foreach (var name in left.Keys.Union(right.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal))
+                {
+                    compared++; left.TryGetValue(name, out var x); right.TryGetValue(name, out var y);
+                    if (x != y) differences.Add(new("status/" + name, x ?? "<missing>", y ?? "<missing>"));
+                }
+            }
+        }
+        IEnumerable<string> expectedImages = allVariables ? [] : selectedSlot is null ? manifest.ExpectedScreenshots : selectedSlot == 18 ? ["save:input-final.gal"]
             : selectedSlot == 30 ? ["save:transient-load.gal", "save:transient-cleanup.gal", "save:transient-story.gal"]
             : selectedSlot == 31 ? ["save:movie-missing.gal"]
             : selectedSlot == 33 ? ["save:named-before.gal", "save:named-after.gal", "save:named-chain.gal"]
@@ -113,7 +128,7 @@ public static class VerificationComparer
     {
         File.WriteAllText(Path.Combine(output, "report.json"), JsonSerializer.Serialize(result, VerificationJson.Readable.VerificationComparison));
         var markdown = new StringBuilder($"# 实机验证比较\n\n套件：{result.KitId}\n\n结果：{(result.Equal ? "一致" : "有差异或未完成")}；完整性：{result.Complete}；比较值：{result.ComparedValues}。\n\n");
-        markdown.AppendLine("仅比较 vk_ 观测变量和脚本截图。转场中间帧、随机粒子、IME、设备听感另按清单审阅；非零差异不自动等同语义错误。\n");
+        markdown.AppendLine("默认比较 vk_ 观测变量和脚本截图；--all-variables 同时导出普通变量及持久状态，用于真实游戏往返。转场中间帧、随机粒子、IME、设备听感另按清单审阅；非零差异不自动等同语义错误。\n");
         foreach (var error in result.Errors) markdown.AppendLine("- 缺失/错误：" + error);
         markdown.AppendLine("\n## 变量差异\n\n|键|原版/参考|播放器|数值差|\n|---|---|---|---|");
         foreach (var difference in result.Differences) markdown.AppendLine(CultureInfo.InvariantCulture, $"|{Cell(difference.Key)}|{Cell(difference.Reference)}|{Cell(difference.Player)}|{difference.Delta?.ToString("R", CultureInfo.InvariantCulture)}|");
@@ -126,26 +141,37 @@ public static class VerificationComparer
     private static void WriteImage(string path, RgbaImage image)
     { Directory.CreateDirectory(Path.GetDirectoryName(path)!); using var stream = File.Create(path); StandardImageCodec.WritePng(image, stream); }
 
-    private static Dictionary<string, string> Variables(SaveRecord slot)
+    private static Dictionary<string, string> Variables(SaveRecord slot, bool all = false)
     {
         var result = new Dictionary<string, string>(StringComparer.Ordinal); var occurrences = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var variable in slot.Records("Variables"))
         {
-            var name = variable.Text("Name"); if (!name.StartsWith("vk_", StringComparison.Ordinal)) continue;
+            var name = variable.Text("Name"); if (!all && !name.StartsWith("vk_", StringComparison.Ordinal)) continue;
             var identity = name + "@" + variable.Get<int>("CallDepth").ToString(CultureInfo.InvariantCulture) + ":" + variable.Get<byte>("Local").ToString(CultureInfo.InvariantCulture);
             int ordinal = occurrences.GetValueOrDefault(identity); occurrences[identity] = ordinal + 1;
             var key = identity + "/" + ordinal.ToString(CultureInfo.InvariantCulture);
             var value = variable.Record("Value"); result[key + "/type"] = variable.Get<byte>("Type").ToString(CultureInfo.InvariantCulture);
             result[key + "/shape"] = string.Join(',', value.Records("Dimensions").Select(d => d.Get<int>("Value").ToString(CultureInfo.InvariantCulture)));
+            if ((variable.Get<byte>("Type") & 0x7f) == 0)
+            { result[key + "/expression"] = value.Text("Expression"); result[key + "/target"] = value.Text("TargetName"); continue; }
             var elements = value.Records("Elements");
             for (int i = 0; i < elements.Count; i++) result[key + "/" + i.ToString(CultureInfo.InvariantCulture)] = elements[i]["Value"].Value switch
             { LsbString s => s.Text, Extended80 f => f.Value.ToString("R", CultureInfo.InvariantCulture), IFormattable f => f.ToString(null, CultureInfo.InvariantCulture), _ => throw new InvalidDataException("Unexpected observation value.") };
         }
-        if (result.Count != 0)
+        if (result.Count != 0 || all)
         {
-            result["@state/pushed-groups"] = slot.Records("VariableStack").Count.ToString(CultureInfo.InvariantCulture);
-            result["@state/return-frames"] = slot.Record("Project").Records("Frames").Count.ToString(CultureInfo.InvariantCulture);
-            foreach (var table in slot.Record("Database").Records("Tables").Where(t => t.Text("Name").StartsWith("vk_", StringComparison.Ordinal)))
+            if (slot.Kind == "Game")
+            {
+                result["@state/pushed-groups"] = slot.Fields.Any(f => f.Name == "VariableStack") ? slot.Records("VariableStack").Count.ToString(CultureInfo.InvariantCulture) : "0";
+                result["@state/return-frames"] = slot.Record("Project").Records("Frames").Count.ToString(CultureInfo.InvariantCulture);
+                if (all)
+                {
+                    result["@state/script"] = slot.Record("Project").Text("Script");
+                    result["@state/pc"] = slot.Record("Project").Get<int>("PC").ToString(CultureInfo.InvariantCulture);
+                }
+            }
+            else if (all) result["@state/read-mark-groups"] = slot.Records("ReadMarks").Count.ToString(CultureInfo.InvariantCulture);
+            foreach (var table in slot.Record("Database").Records("Tables").Where(t => all || t.Text("Name").StartsWith("vk_", StringComparison.Ordinal)))
             {
                 var key = "@state/db/" + table.Text("Name");
                 result[key + "/columns"] = table.Records("Columns").Count.ToString(CultureInfo.InvariantCulture);
@@ -158,7 +184,8 @@ public static class VerificationComparer
         return result;
     }
 
-    private sealed record Results(Dictionary<int, SaveRecord> Slots, Dictionary<string, RgbaImage> Images);
+    private sealed record Results(Dictionary<int, SaveRecord> Slots, Dictionary<string, RgbaImage> Images)
+    { public SaveRecord? Status { get; set; } }
     private static Results ReadResults(string directory, string kit, List<string> errors, string side)
     {
         var result = new Results([], new(StringComparer.OrdinalIgnoreCase)); var path = Path.Combine(directory, "save.dat");
@@ -171,6 +198,7 @@ public static class VerificationComparer
                 var bytes = archive.Read(entry, verifyChecksum: true);
                 if (SaveDatFile.TryGetSlotNumber(entry.Name, out var slot))
                     result.Slots.Add(slot, SaveDataCodec.ReadGame(bytes, new SaveReadOptions { ResolveCommand = Resolve }));
+                else if (entry.Name.Equals("STATUSSAVEDATA", StringComparison.OrdinalIgnoreCase)) result.Status = SaveDataCodec.ReadStatus(bytes);
                 else if (entry.Name.StartsWith("save:", StringComparison.OrdinalIgnoreCase) && entry.Name.EndsWith(".gal", StringComparison.OrdinalIgnoreCase))
                     result.Images.Add(entry.Name, GalDecoder.Decode(bytes).Frames[0].Composite);
             }
@@ -181,8 +209,8 @@ public static class VerificationComparer
 
         SaveCommandKind Resolve(string script, int pc)
         {
-            var filename = GamePath.GetContainedPath(Path.Combine(kit, "loose"), script);
-            var parsed = LsbScript.Read(File.ReadAllBytes(filename), LmEncoding.Cp932);
+            using var files = GameFileSystem.Open(Directory.Exists(Path.Combine(kit, "loose")) ? Path.Combine(kit, "loose") : Path.Combine(kit, "native", "Verify.exe"));
+            var parsed = new LiveMaker.Core.Vm.VfsScriptSource(files, new()).Load(script);
             if ((uint)pc >= parsed.Commands.Count) return SaveCommandKind.None;
             return parsed.Commands[pc].Type switch
             { CommandType.Wait => SaveCommandKind.Wait, CommandType.Flip => SaveCommandKind.Flip, CommandType.MovieStop => SaveCommandKind.MovieStop, CommandType.TextIns => SaveCommandKind.TextIns, _ => SaveCommandKind.None };

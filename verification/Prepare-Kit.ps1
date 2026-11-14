@@ -36,7 +36,9 @@ if(Test-Path $license){Copy-Item $license "$Output/media/LICENSE.txt"}
 Copy-Item "$media/generator-version.txt" "$Output/media/generator-version.txt"
 Set-Content "$Output/测试文件/中文路径/测试.txt" '中文路径读取测试：仅此测试文本。' -Encoding utf8BOM
 & "$PSScriptRoot/Prepare-SampleContext.ps1" -Output "$Output/sample-context" -SampleGame $SampleGame
+& "$PSScriptRoot/Prepare-PlayInputs.ps1" -Kit $Output -Repository $repo
 $extra=@(Get-Content "$PSScriptRoot/guide-midi.json" -Raw | ConvertFrom-Json -AsHashtable)
+$extra+=@(Get-Content "$Output/play-inputs/guide-play.json" -Raw | ConvertFrom-Json -AsHashtable)
 if($ExtraSteps){$extra+=@(Get-Content $ExtraSteps -Raw | ConvertFrom-Json -AsHashtable)}
 $extra | ConvertTo-Json -Depth 30 | Set-Content "$Output/guide-extra.json" -Encoding utf8
 $sha=(& git -C $repo rev-parse HEAD).Trim()
