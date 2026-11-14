@@ -58,6 +58,8 @@ public sealed class TextPresentationTests
             ScreenshotDirectory = TestArtifacts.DirectoryFor("official-native"), SaveDirectory = TestArtifacts.DirectoryFor("official-native-saves")
         });
         Assert.Empty(result.Errors); var page = Assert.Single(result.Captures, c => c.Kind == "page");
+        Assert.DoesNotContain("resource:mem:__workscr.gal", result.Missing);
+        Assert.Contains(result.ResourceNotices, n => n.Kind == "restored-transient-missing" && n.Source == "mem:__workscr.gal");
         Assert.True(page.TextPixels > 50); Assert.NotEmpty(page.Text);
         Assert.All(result.Captures, c => Assert.Equal(640, StandardImageCodec.Decode(File.ReadAllBytes(c.Path)).Width));
     }

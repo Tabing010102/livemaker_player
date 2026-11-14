@@ -45,6 +45,7 @@ public sealed record GameRunResult(VmState State, long TimeMs, long Instructions
     public bool Fullscreen { get; init; }
     public float DpiScale { get; init; }
     public IReadOnlyList<string> LocalizationChanges { get; init; } = [];
+    public IReadOnlyList<ResourceNotice> ResourceNotices { get; init; } = [];
 }
 
 public static class GameApplication
@@ -229,7 +230,7 @@ public static class GameApplication
         {
             Scenario = scenario?.Report(vm.Now), StartupMs = startupMs, WallMs = totalClock.Elapsed.TotalMilliseconds,
             Title = window.Title, Cursor = window.CursorSource, LoadedCursors = window.LoadedCursors, Fullscreen = window.Fullscreen, DpiScale = window.Dpi.X,
-            LocalizationChanges = localization.Changes
+            LocalizationChanges = localization.Changes, ResourceNotices = vm.Diagnostics.ResourceNotices.ToArray()
         };
         if (options.Report is not null) PlayerReports.Write(options.Report, result);
         return result;

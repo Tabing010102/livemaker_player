@@ -147,13 +147,15 @@ public sealed partial class LmVm
         SetCinemaProperty(item, property, value);
         if (property is PropertyType.PR_PAUSED or PropertyType.PR_ANIPAUSED) RefreshCinemaPause(item);
     }
-    private void LoadObjectSource(SceneObject item, string source)
+    private void LoadObjectSource(SceneObject item, string source, bool restoredSource = false)
     {
         StopCinemaSounds(item); item.Cinema = null;
         if (source.Length == 0 || source.StartsWith('$')) return;
         var resolved = Files?.Resolve(source);
         if (resolved is null)
         {
+            if (restoredSource && source.StartsWith("mem:", StringComparison.OrdinalIgnoreCase))
+                restoredMemorySources.Add(GamePath.ParseReference(source).Path);
             if (item.Kind == SceneObjectKind.Sound) Audio.Stop(item.Name);
             else if (item.Kind == SceneObjectKind.PreviewMenu) { item.PreviewMenu = null; item.PreviewSelection = null; item.MenuItems.Clear(); }
             else ResetMissingImage(item);

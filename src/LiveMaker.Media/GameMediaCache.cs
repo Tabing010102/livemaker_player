@@ -45,6 +45,7 @@ public sealed class GameMediaCache(GameFileSystem files, Encoding encoding)
         if (source.StartsWith("mem:", StringComparison.OrdinalIgnoreCase) || source.StartsWith("save:", StringComparison.OrdinalIgnoreCase))
         {
             if (!files.Exists(source)) { images.Remove(key); if (missing.Add(source)) Diagnostic?.Invoke(source); return missingImage; }
+            missing.Remove(source);
             current = files.ReadAllBytes(source);
             var hash = Convert.ToHexString(SHA256.HashData(current));
             if (revisions.GetValueOrDefault(key) != hash) { images.Remove(key); revisions[key] = hash; }
