@@ -1,0 +1,20 @@
+{
+  "name": "mes-control-short-ending-and-persistent-unlock",
+  "prepareRoute": "../routes/official-short.json",
+  "prepareUntil": "short-ending-start",
+  "timeoutMs": 600000,
+  "steps": [
+    { "action": "wait", "target": "はじめから" },
+    { "action": "load", "slot": 10 },
+    { "action": "advance", "text": "次はマジデートか", "timeoutMs": 120000 },
+    { "action": "capture", "name": "ending-dialogue" },
+    { "action": "advance", "component": "背景", "property": "PR_SOURCE", "value": "グラフィック\\エンディング\\続く.gal", "timeoutMs": 60000 },
+    { "action": "wait", "ms": 500 },
+    { "action": "capture", "name": "ending-card" },
+    { "action": "advance", "target": "はじめから", "timeoutMs": 120000 },
+    { "action": "capture", "name": "returned-title" },
+    { "action": "click", "target": "シーン回想" },
+    { "action": "wait", "target": "CGサムネイル0" },
+    { "action": "capture", "name": "unlocked-recollection" }
+  ]
+}

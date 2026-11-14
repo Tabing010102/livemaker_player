@@ -1,0 +1,41 @@
+param(
+    [string] $Cli = (Join-Path $PSScriptRoot '../src/LiveMaker.Cli/bin/Release/net10.0/lmplayer.exe'),
+    [string] $SampleGame = $env:LM_SAMPLE_GAME,
+    [string] $OfficialDirectory = $env:LM_OFFICIAL_DIR,
+    [Parameter(Mandatory)] [string] $OutputDirectory,
+    [string] $Filter = 'official-*',
+    [int] $WallSeconds = 300,
+    [long] $Steps = 100000000
+)
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$Cli = [IO.Path]::GetFullPath($Cli)
+$OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
+New-Item -ItemType Directory -Force $OutputDirectory | Out-Null
+$results = foreach ($route in Get-ChildItem (Join-Path $PSScriptRoot 'routes') -Filter "$Filter.json" | Sort-Object Name) {
+    $game = if ($route.Name.StartsWith('sample-', [StringComparison]::Ordinal)) { $SampleGame } else { Join-Path $OfficialDirectory 'mes-control/runimage' }
+    if (!$game -or !(Test-Path $game)) { throw "Missing resource environment variable for $($route.Name)." }
+    $run = Join-Path $OutputDirectory ($route.BaseName + '-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory $run | Out-Null
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    & $Cli trace $game --fresh --route $route.FullName --fast --quiet-pages --steps $Steps --time-ms 36000000 `
+        --wall-seconds $WallSeconds --coverage (Join-Path $run 'coverage.json') --route-report (Join-Path $run 'route.json') `
+        --save-dir (Join-Path $run 'saves') *> (Join-Path $run 'trace.log')
+    $code = $LASTEXITCODE
+    $report = if (Test-Path (Join-Path $run 'coverage.json')) { Get-Content (Join-Path $run 'coverage.json') -Raw -Encoding utf8 | ConvertFrom-Json } else { $null }
+    $missing = @($report.Unimplemented | Where-Object Kind -in @('cmd', 'func', 'event'))
+    $passed = $code -eq 0 -and $report.Route.Completed -and !$report.Errors.Count -and !$missing.Count
+    $required = switch ($route.BaseName) {
+        'official-short' { @('00000048.lsb@39:5') }
+        'official-long' { @('00000048.lsb@39:5', '00000048.lsb@43:55') }
+        default { @() }
+    }
+    foreach ($page in $required) { if (!$report.Coverage.PageSegments.Executed.$page) { $passed = $false } }
+    [ordered]@{ Route = $route.BaseName; Passed = $passed; ExitCode = $code; WallMs = $watch.ElapsedMilliseconds;
+        Instructions = $report.Instructions; VirtualTimeMs = $report.VirtualTimeMs; Pages = $report.Coverage.PageSegments.Covered;
+        RequiredPages = @($required); Report = (Join-Path $run 'coverage.json') }
+}
+if (!$results) { throw 'No matching routes.' }
+$results | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $OutputDirectory 'suite.json') -Encoding utf8
+$results
+if (@($results | Where-Object { !$_.Passed }).Count) { exit 1 }

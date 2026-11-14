@@ -1,5 +1,6 @@
 param(
     [string] $Player = (Join-Path $PSScriptRoot '../src/LiveMaker.Player/bin/Debug/net10.0/LiveMaker.Player.exe'),
+    [string] $Cli = (Join-Path $PSScriptRoot '../src/LiveMaker.Cli/bin/Debug/net10.0/lmplayer.exe'),
     [string] $SampleGame = $env:LM_SAMPLE_GAME,
     [string] $OfficialDirectory = $env:LM_OFFICIAL_DIR,
     [Parameter(Mandatory)] [string] $OutputDirectory,
@@ -19,6 +20,17 @@ $results = foreach ($scenario in Get-ChildItem (Join-Path $PSScriptRoot 'scenari
     New-Item -ItemType Directory -Force $directory | Out-Null
     $saveDirectory = Join-Path $directory ('saves-' + [guid]::NewGuid().ToString('N'))
     $document = Get-Content $scenario.FullName -Raw -Encoding utf8 | ConvertFrom-Json
+    if ($document.prepareRoute) {
+        $route = [IO.Path]::GetFullPath((Join-Path $scenario.DirectoryName $document.prepareRoute))
+        $prepareArgs = @('trace', $game, '--fresh', '--route', $route, '--fast', '--quiet-pages', '--steps', '100000000',
+            '--time-ms', '36000000', '--wall-seconds', $WallSeconds, '--save-dir', $saveDirectory, '--coverage', (Join-Path $directory 'prepare.json'))
+        if ($document.prepareUntil) { $prepareArgs += @('--route-until', $document.prepareUntil) }
+        & $Cli @prepareArgs *> (Join-Path $directory 'prepare.log')
+        if ($LASTEXITCODE -ne 0) {
+            [ordered]@{ Scenario = $scenario.BaseName; ExitCode = 1; Watchdog = $false; WallMs = 0; Report = (Join-Path $directory 'prepare.json'); Phases = @() }
+            continue
+        }
+    }
     $phases = @($document) + @($document.restarts | Where-Object { $null -ne $_ })
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $phaseResults = for ($index = 0; $index -lt $phases.Count; $index++) {

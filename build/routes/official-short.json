@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "name": "mes-control-short-ending",
+  "seed": 1280127745,
+  "watches": [
+    { "name": "ステータス１回目クリア" }, { "name": "１回目クリア" },
+    { "name": "チラシ" }, { "name": "子供銀行の１００円" }, { "name": "ネルネ" },
+    { "name": "電気街探索" }, { "name": "公園探索" }
+  ],
+  "steps": [
+    { "id": "new-game", "select": "はじめから" },
+    { "id": "school", "select": "学校" },
+    { "id": "accept-flyer", "select": "うおーーGTE！とりあえず今はこれで我慢だ！" },
+    { "id": "shopping-street", "select": "商店街" },
+    { "id": "look-around-shop", "select": "ちょっと店内物色～" },
+    { "id": "deliver-to-toy-shop", "select": "玩具屋" },
+    { "id": "shrine", "select": "神社" },
+    { "id": "electric-town", "select": "電気街", "slot": 1 },
+    { "id": "park", "select": "公園" },
+    { "id": "short-ending-start", "action": "wait", "when": { "script": "00000048.lsb", "command": 39, "page": 0 }, "slot": 10 },
+    { "id": "short-ending-last-page", "action": "wait", "when": { "script": "00000048.lsb", "command": 39, "page": 5 } },
+    { "id": "unlocked-second-play", "action": "wait", "when": { "variables": [{ "name": "ステータス１回目クリア", "value": "TRUE" }] }, "slot": 11 },
+    { "id": "back-to-title", "action": "stop", "when": { "component": "選択メニュー", "source": "グラフィック\\タイトル\\ＧＴＥタイトルメニュー.lpm" }, "slot": 12 }
+  ]
+}

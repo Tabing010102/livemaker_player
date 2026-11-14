@@ -10,6 +10,9 @@ public sealed record ScenarioDocument
     public long TimeoutMs { get; set; } = 600000;
     public long StepTimeoutMs { get; set; } = 20000;
     public bool CapturePages { get; set; }
+    /// <summary>The suite generates this checkpoint by replaying player operations before launching the renderer.</summary>
+    public string? PrepareRoute { get; set; }
+    public string? PrepareUntil { get; set; }
     public List<ScenarioStep> Steps { get; set; } = [];
     /// <summary>The suite starts each phase in a fresh process, sharing this scenario's save directory.</summary>
     public List<ScenarioDocument> Restarts { get; set; } = [];
