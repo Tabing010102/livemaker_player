@@ -12,7 +12,7 @@ public sealed class VmSaveStore
     private readonly SaveReadOptions options;
     public SaveDatFile File { get; }
     public string? Path { get; }
-    public VmSaveStore(LmEncoding encoding, string? directory = null, string? gameDirectory = null)
+    public VmSaveStore(LmEncoding encoding, string? directory = null, string? gameDirectory = null, bool importLegacy = true)
     {
         options = new() { Encoding = encoding.GameEncoding, ParseGames = false };
         if (directory is not null)
@@ -27,7 +27,7 @@ public sealed class VmSaveStore
             }
             Path = System.IO.Path.Combine(directory, "save.dat");
         }
-        var source = Path is not null && System.IO.File.Exists(Path) ? Path : gameDirectory is not null
+        var source = Path is not null && System.IO.File.Exists(Path) ? Path : importLegacy && gameDirectory is not null
             ? System.IO.Path.Combine(gameDirectory, "save.dat") : null;
         File = source is not null && System.IO.File.Exists(source) ? SaveDatFile.Read(source, options) : new() { Encoding = encoding.GameEncoding };
     }

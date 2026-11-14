@@ -281,7 +281,8 @@ public sealed partial class LmVm
             var text = menu.Get(PropertyType.PR_TEXT).AsString(); var source = menu.Get(PropertyType.PR_SOURCE).AsString();
             if (menu == autoSelectedMenu && text == autoSelectedText && source == autoSelectedSource) return;
             if (menu.PreviewSelection is { Complete: false }) return;
-            if (SelectMenu(menu.Name, choose(menu, menu.MenuItems.Where(i => i.Enabled && i.Visible).ToArray())))
+            int selection = choose(menu, menu.MenuItems.Where(i => i.Enabled && i.Visible).ToArray());
+            if (selection >= 0 && SelectMenu(menu.Name, selection))
             { autoSelectedMenu = menu; autoSelectedText = text; autoSelectedSource = source; accepted?.Invoke(); }
             return;
         }
