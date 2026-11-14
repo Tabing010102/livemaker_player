@@ -170,14 +170,7 @@ public sealed class TraceCommand : ICliCommand
     }
     private static long Positive(string text) => long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var value) && value > 0
         ? value : throw new ArgumentException("Limits and intervals must be positive integers.");
-    internal static IEnumerable<string> ScriptPaths(GameFileSystem files)
-    {
-        var names = files.Archive?.Entries.Select(e => e.Name) ?? [];
-        names = names.Concat(Directory.EnumerateFiles(files.GameDirectory, "*", SearchOption.AllDirectories)
-            .Select(p => Path.GetRelativePath(files.GameDirectory, p)).Where(p => !p.StartsWith("translations" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)));
-        return names.Where(p => Path.GetExtension(p).Equals(".lsb", StringComparison.OrdinalIgnoreCase) || Path.GetExtension(p).Equals(".lsc", StringComparison.OrdinalIgnoreCase))
-            .Select(p => GamePath.ParseReference(p).Path).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal);
-    }
+    internal static IEnumerable<string> ScriptPaths(GameFileSystem files) => VfsScriptSource.EnumeratePaths(files);
 }
 
 internal sealed record TraceReport(string State, long Instructions, long DisplayedPages, long VirtualTimeMs, double ElapsedSeconds,
