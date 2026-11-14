@@ -115,7 +115,9 @@ public static class GameApplication
         if (perf is not null) { media.Operation = perf.Operation; audio.Operation = perf.Operation; fonts.Operation = perf.Operation; renderer.Operation = perf.Operation; }
         Startup("renderer-audio");
         var capture = new RendererScreenCapture { Renderer = renderer };
-        using var vm = new LmVm(scripts, new() { CollectCoverage = options.CollectCoverage }, encoding: encoding, textMeasurer: text, audio: audio, screenCapture: capture, video: video) { Files = files };
+        var system = new PlayerSystemHost(files, saveDirectory, encoding, window, capture,
+            interactive: !options.Hidden && !options.VirtualTime && options.Scenario is null);
+        using var vm = new LmVm(scripts, new() { CollectCoverage = options.CollectCoverage }, encoding: encoding, textMeasurer: text, audio: audio, screenCapture: capture, system: system, video: video) { Files = files };
         vm.AttachSaves(new(encoding, saveDirectory, files.GameDirectory));
         if (project is not null) vm.LoadProject(project);
         vm.Start(project?.InitialScript.Text ?? "ゲームメイン.lsb");

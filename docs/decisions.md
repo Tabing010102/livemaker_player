@@ -613,3 +613,15 @@ uv run --with pylivemaker tool/prepare_test_resources.py
 - 按原生 loader 和注册 key 实现 LivePixelFont v100，匹配内部名、字号、粗体、斜体，复用现有 TextLayout 与纹理合成。
 - 原生解析结构有 IDA 证据，实际语料仍为空；本机 installer 静态解包也没有 `.lft`。
   合成夹具只验证解析、边界与管线像素，灰阶值域/行方向/复杂基线标为待真实样本核对，详见 `formats/lft.md`。
+
+## D-P6-FUNC-01：完整函数分派、独立值栈和受限宿主（2026-11-14）
+
+- 用 171 项逐函数语义用例约束完整性，未知数值枚举继续使用诊断回退；五种图形指令的例外明确列出。
+- PushVar 值组单独建模，不绑定 Call 返回；v200 写入原生自描述组，旧 v138 的新增值栈进入哈希绑定 companion。
+  DB 新建字符串列保存容量+1，普通/持久分区沿用 Q2；DBDelete 的返回值冲突优先采用官方手册。
+- `Core/Host/SystemInteractions.cs` 承载文件对话框、Alert、IME 和标题枚举，Windows P/Invoke 隔离在 Player；
+  隐藏/无头不打开外部应用，实际导出局限播放器存档根。选中文件只读挂载 VFS，不放开任意绝对路径读取。
+- 为 Get/SetCinemaProp 最小扩展 LCM/LMT v113 名称读取；命名属性采用每组件写时复制，保留共享时间轴的不可变缓存约束。
+  属性修改以 companion 恢复，未将该扩展声称为原版可读的属性修改快照。
+- 研究只用分配的 p4_text；新官方运行时仅离线解包并静态读取，未启动或新开 IDA。
+  语义、完整清单、真机实验与验收证据见 [functions.md](design/functions.md)。

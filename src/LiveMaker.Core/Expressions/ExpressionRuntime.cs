@@ -61,6 +61,8 @@ public static class ExpressionConstants
     public static bool TryGet(string name, out LmValue value)
     {
         if (Values.TryGetValue(name, out value)) return true;
+        if (name.StartsWith("COP_", StringComparison.OrdinalIgnoreCase) && Enum.TryParse<Cinema.CinemaProperty>(name, true, out var cinemaProperty))
+        { value = (int)cinemaProperty; return true; }
         if (name.StartsWith("PR_", StringComparison.OrdinalIgnoreCase) && Enum.TryParse<PropertyType>(name, true, out var property)) { value = (int)property - 1; return true; }
         if (name.StartsWith("Vkm", StringComparison.OrdinalIgnoreCase))
         {

@@ -14,9 +14,10 @@ public sealed class SceneCinema
         Snapshot = timeline.EvaluateFrame(0);
     }
     public string Source { get; }
-    public CinemaTimeline Timeline { get; }
+    public CinemaTimeline Timeline { get; internal set; }
     public CinemaPlayback Clock { get; } = new();
-    public MotionSource? Motion { get; }
+    public MotionSource? Motion { get; internal set; }
+    internal Dictionary<(int Track, CinemaProperty Property), Expressions.LmValue> ClipOverrides { get; } = [];
     public CinemaSnapshot Snapshot { get; internal set; }
     public MotionSourceState? MotionState { get; internal set; }
     public CinemaPoint Anchor { get; internal set; }

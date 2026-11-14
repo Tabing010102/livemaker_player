@@ -106,8 +106,8 @@ public sealed class EvaluationTests
     {
         var runtime = new ExpressionRuntime(); var unknown = new List<string>();
         runtime.ReportUnimplemented = (kind, name) => unknown.Add(kind + ":" + name);
-        Assert.Equal(0, runtime.Evaluator.Evaluate("Alert(\"test\")").AsInt());
-        Assert.Equal(["func:Alert"], unknown);
+        Assert.Equal(0, runtime.Invoke((CalcFunction)255, []).AsInt());
+        Assert.Equal(["func:255"], unknown);
         Assert.Throws<ExpressionEvaluationException>(() => runtime.Evaluator.Evaluate("unknown + 1"));
     }
     [Fact]

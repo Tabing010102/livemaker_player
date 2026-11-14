@@ -1099,3 +1099,63 @@
   字体注册键由内部名、height、style bit0/bit1 构成，不能只按文件名或只按家族名匹配。
 - 可信等级：**结构/选择键有原生静态证据；灰阶和视觉定位未闭环**。没有找到真实样本；installer 已静态解包并确认无 `.lft`。
   解析和隐藏窗口合成字形验证已实现，`formats/lft.md` 明示其边界；MEDIA-M3 待取得样本后做原版对照。
+
+### COMP-FUNC-01：171 项函数与值栈的独立生命周期
+
+- 枚举实际为 0–170。PushVar 的实参先转名称字符串，保存可见变量的类型/名称/维度/元素；
+  缺失名称跳过，空组照样入栈。Pop 按当前作用域重新找名称，异类型替换、缺失重建；空栈返回 TRUE。
+- 来源：指定 `p4_text` 的 `18718E/18720C/18791C/187A30`，已有原生保存结构 `17E63A..17E64B`。
+  DeleteStack 的 `187225..1872DE` 只操作 Project 返回帧和变量 owner depth，不操作 PushVar 流。
+- 可信等级：**静态实现确认**；嵌套调用、重建变量、数组深拷贝、v200 原生往返和 v138 companion 已自动测试。
+  原版非空栈加载疑点未消除，继续由统一套件 slot14/24 验证。
+- 实现：`VariableStore.Stack.cs`、`LmVm.VariableStackSave.cs`；全函数清单与用例见 [functions.md](design/functions.md)。
+
+### COMP-FUNC-02：DB 游标、复制、字符串容量与多余插入值
+
+- 手册 calc.html 的 DB 全系列已接入。FindFirst/Last/Next/Prior 是游标移动，Locate 是条件查找。
+  Direct 操作首个匹配行且不移动活动表/行；条件比较按查询值的类型读取字段。
+- `109E54`：STR 的存储宽度为容量+1，保留 NUL；`10A52C`：负 RecNo 取消选择，上界失败不移动；
+  `10A6A4/10A6E4`：到边界失败不越界。`10BA2C` 排序保留游标序号。
+- `10BCCC`：重复创建激活已有表，status=false 清空结构/行，status=true 保留；
+  `10C4FC/10C5D4`：CopyTable 目标须存在且不同，追加须结构一致。
+- **DBInsert 多余实参忽略**：`184639..18475D` 先追加，再逐序号设置；多余列 setter 失败不撤销插入。
+  P6-KIT 的单列 `DBInsert(1,TRUE,"")` 是实际触发例；回归测试确保后续 DBSetInt/DBGetInt 为 73。
+- 删除行的副作用由 `10A76C` 确认；该目标始终返回零与手册成功 TRUE 冲突，播放器采用手册。
+  此返回值差异与等键排序的稳定性选择列入 [functions.md](design/functions.md) 的实机实验。
+- 可信等级：**手册与静态实现确认**，冲突点明确采用手册；普通/持久 DB 继续遵循 COMP-SAVE-02。
+
+### COMP-FUNC-03：宽度转换为 CP932 字符表
+
+- HanToZen 不是任意 Unicode NFKC：双字节字符直接复制，ASCII 与半角片假名使用固定表。
+  双引号→`”`、单引号→`’`、反斜线→`￥`、反引号→`‘`；カ/サ/タ/ハ行吸收浊点/半浊点，`ｳﾞ` 不合为 `ヴ`。
+- 来源：`6F028` 分支及 `6F9E0..6FC08` 的 CP932 常量；反向入口 `6FC0C`；手册两个宽度函数例。
+- 可信等级：**静态表及手册确认**。CP932 之外 Unicode 保留是播放器扩展；不依赖系统日文区域。
+  日期仍采用手册 1899-12-30 epoch，星期日=1；完整函数语义用例覆盖日期、数学、字符串与数组。
+
+### COMP-FUNC-04：编译后标记、Reset 与 ClrRead
+
+- Comment 的 `18F0FC`、IFDEF/IFNDEF/ENDIF 共同的 `18A958` 仅递增 PC。
+  三个编译标记没有运行时条件参数，条件编译属于 LSC→LSB 阶段。
+- Reset `195024` 清场景、普通变量、普通 DB、历史；`18BF8C` 明确清 Project+1Ch 返回栈。
+  AllClear 不参与该执行分支，已读/status/PushVar 值缓冲未由这些清理入口删除。
+- ClrRead `194AA4 → 135CAC` 清已读，不是 ClrHist；测试检查其 STATUSSAVEDATA 输出。
+- 来源：官方 sequence.html 与上述指定 IDA 会话；可信等级：**确认**。
+
+### COMP-FUNC-05：命名 Cinema 属性与新增版本头
+
+- 官方安装包的较新 LivePlayer 分派表包含 169/170；对应 `18A831/18A893`、属性包装器 `189974/189A60`。
+  其公共轨道 reader `14CD0C` 在 version≥113 时于旧公共头后读名称；常量表 `1C2D54` 共 101 项，SOURCE=65、NAME=100。
+- 来源：只解包安装包后的 PE/Capstone 静态读取；与 `calc.html` 的 Get/SetCinemaProp 示例交叉。
+  SHA-256、地址基准与提取路径见 [functions.md](design/functions.md) §6。没有新开 IDA 或运行原版。
+- 实现：v113 名称读取、每组件写时复制属性与 companion 恢复；旧文件无名称时无法匹配命名片段。
+  原版呈现、前驱链端点的交互与玩家修改的原生 slot 互通仍按 §8 实验核实。
+- 可信等级：**新版本头/常量/分派确认**；播放器的复制与补充保存策略已测试，完整视觉等价未声称验证。
+
+### COMP-FUNC-06：外部交互边界和 LPB 离焦接线
+
+- 文件选择成功写回 lvalue、取消不修改，目录加 `\`；IME 按存在的 Edit 交宿主；Alert/OpenUrl/壁纸均在 Player 实现。
+  无头与隐藏自动运行的外部交互返回 FALSE，避免阻塞自动运行。标准来源为 calc.html，平台接口使用 Win32 Unicode 版本。
+- 读取走 VFS，选中文件挂成明确的只读条目；导出/复制仅允许 save:/mem: 或播放器目录内路径。
+  拒绝原版 Desktop/MyDocuments 写入扩展是项目约束。可信等级：**明确的播放器策略**。
+- `--inactive project` 读取 LPB Flag3，LPR 项目沿用 Setting.StopOnDeactive，来源 COMP-KIT-02。
+  字段接线及显式覆盖自动测试通过，真实失焦冻结沿用 REL-M2 实验。
