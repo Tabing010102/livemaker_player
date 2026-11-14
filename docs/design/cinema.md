@@ -1,6 +1,6 @@
 # LiveCinema / LiveMotion 时间轴（P4-CM）
 
-日期：2026-11-14。实现：`LiveMaker.Core/Cinema/`。**Q3 的格式与普通组件动作播放语义已关闭**；粒子/火焰模拟、拖影像素历史及转场光栅化属于后续呈现集成。
+日期：2026-11-14。实现：`LiveMaker.Core/Cinema/`。**Q3 的格式与普通组件动作播放语义已关闭**；P4-FX已接共用转场光栅，粒子/火焰模拟和拖影像素历史仍待补齐。
 
 ## 1. API 与集成约定
 
@@ -159,8 +159,9 @@ dotnet test
 - PresentationItem 增加逻辑仿射变换和非 byte Alpha；GPU shader 将加算强度乘在 RGB 上，600 的强度 344 不夹成 255。
   隐藏窗口像素测试覆盖此值、旋转、平铺间隔、边框和文字。
 - `CinemaSnapshot.PrimarySurface` 明确当前内部表面。活动转场生成 `CinemaTransitionItem`，保留原类型、Source、两个参数与 Reverse。
-  支持 NONE / FADE / WHITE / BLACK / FLASH 的双缓冲合成；使用预乘中间层，避免透明图层二次变暗或泄漏背后的画面。
-  其余几何/遮罩效果安全切到目标，记 `unimpl:cinema-render wipe:*`；FADE 位移参数目前只保留。
+   P4-FX使用与Flip共用的0–38号效果、FADE位移、灰度图平铺和Reverse；使用预乘中间层，避免透明图层二次变暗或泄漏背后的画面。
+   几何公式为播放器策略，详见 [`effects.md`](effects.md)；未知编号记 `unimpl:cinema-render wipe:*` 并淡入。
+   亮度统一0…255/255中性，普通Cinema可减光；Motion拥有亮度时不叠乘宿主属性，元素默认255。
 - 粒子、火焰跳过并按类别仅报告一次；拖影保留当前帧并报告 `motion-blur`。文字的 TextMode、FontParameter、抗锯齿特有规则
   仍保留在模型，当前字体后端采用自身排版/抗锯齿，没有宣称与原版逐像素等价。
 

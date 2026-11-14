@@ -3,15 +3,18 @@ using MeltySynth;
 
 namespace LiveMaker.Media.Audio;
 
-public enum MidiLoopPolicy { FirstCc111, LastCc111, WholeFile }
+public enum MidiLoopPolicy { FirstCc111, LastCc111, WholeFile, FirstEvent }
 public sealed record MidiLoopMarker(int Track, long Tick, int Channel, int Value, double Seconds);
-public sealed record MidiMetadata(int Format, int Tracks, int PulsesPerQuarter, double Seconds, IReadOnlyList<MidiLoopMarker> LoopMarkers);
+public sealed record MidiMetadata(int Format, int Tracks, int PulsesPerQuarter, double Seconds, IReadOnlyList<MidiLoopMarker> LoopMarkers)
+{
+    public double FirstEventSeconds { get; init; }
+}
 
 public static class MidiDecoder
 {
     /// <summary>Offline synthesis keeps file I/O and SoundFont loading off the audio thread.</summary>
     public static AudioClip Decode(byte[] bytes, string? soundFontPath, out MidiMetadata metadata,
-        int sampleRate = 48000, MidiLoopPolicy loopPolicy = MidiLoopPolicy.FirstCc111)
+        int sampleRate = 48000, MidiLoopPolicy loopPolicy = MidiLoopPolicy.FirstEvent)
     {
         metadata = Inspect(bytes);
         long frames = checked((long)Math.Ceiling(metadata.Seconds * sampleRate));
@@ -19,6 +22,7 @@ public static class MidiDecoder
         {
             MidiLoopPolicy.FirstCc111 => metadata.LoopMarkers.FirstOrDefault()?.Seconds ?? 0,
             MidiLoopPolicy.LastCc111 => metadata.LoopMarkers.LastOrDefault()?.Seconds ?? 0,
+            MidiLoopPolicy.FirstEvent => metadata.FirstEventSeconds,
             _ => 0
         };
         long loopFrame = Math.Clamp((long)Math.Round(loopTime * sampleRate), 0, Math.Max(0, frames - 1));
@@ -41,7 +45,9 @@ public static class MidiDecoder
             throw new NotSupportedException("Expected SMF type 0/1 with PPQN timing.");
         var tempos = new List<(long Tick, int Value)>();
         var markers = new List<(int Track, long Tick, int Channel, int Value)>();
-        long lastTick = 0;
+        long lastTick = 0, firstTick = long.MaxValue;
+        int firstStatus = 0;
+        bool hasVolumeControl = false;
         int p = 8 + header;
         for (int track = 0; track < tracks; track++)
         {
@@ -58,6 +64,7 @@ public static class MidiDecoder
                 if (first >= 128) status = first;
                 else { status = running; pos--; }
                 if (status < 128) throw new InvalidDataException("Missing MIDI running status.");
+                if (tick < firstTick) { firstTick = tick; firstStatus = status; }
                 if (status == 255)
                 {
                     int type = Take(data, ref pos), size = Vlq(data, ref pos);
@@ -86,6 +93,7 @@ public static class MidiDecoder
                     int a = Take(data, ref pos), b = (status & 0xf0) is 0xc0 or 0xd0 ? 0 : Take(data, ref pos);
                     if ((a | b) >= 128) throw new InvalidDataException("Invalid MIDI data byte.");
                     if ((status & 0xf0) == 0xb0 && a == 111) markers.Add((track, tick, status & 15, b));
+                    if ((status & 0xf0) == 0xb0 && a == 7) hasVolumeControl = true;
                 }
             }
             lastTick = Math.Max(lastTick, tick);
@@ -105,7 +113,9 @@ public static class MidiDecoder
             return seconds + (target - current) * (double)tempo / ppqn / 1_000_000;
         }
         return new(format, tracks, ppqn, Seconds(lastTick), markers.OrderBy(m => m.Tick)
-            .Select(m => new MidiLoopMarker(m.Track, m.Tick, m.Channel, m.Value, Seconds(m.Tick))).ToArray());
+            .Select(m => new MidiLoopMarker(m.Track, m.Tick, m.Channel, m.Value, Seconds(m.Tick))).ToArray())
+        // The native loader inserts zero-time CC7 events before the first note when no CC7 exists.
+        { FirstEventSeconds = firstTick == long.MaxValue || !hasVolumeControl && firstStatus < 0xb0 ? 0 : Seconds(firstTick) };
     }
 
     private static int U16(ReadOnlySpan<byte> b, int p) => BinaryPrimitives.ReadUInt16BigEndian(b[p..]);

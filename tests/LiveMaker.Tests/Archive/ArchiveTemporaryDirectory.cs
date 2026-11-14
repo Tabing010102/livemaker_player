@@ -1,12 +1,12 @@
+using LiveMaker.Tests.TestSupport;
+
 namespace LiveMaker.Tests.Archive;
 
 internal sealed class ArchiveTemporaryDirectory : IDisposable
 {
     public ArchiveTemporaryDirectory()
     {
-        // Keep all generated fixtures inside this worktree's ignored build output.
-        Path = System.IO.Path.Combine(AppContext.BaseDirectory, "archive-tests", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(Path);
+        Path = TestArtifacts.DirectoryFor("archive-tests/" + Guid.NewGuid().ToString("N"));
     }
 
     public string Path { get; }

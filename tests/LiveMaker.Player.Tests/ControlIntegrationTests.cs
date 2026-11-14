@@ -172,8 +172,7 @@ public sealed class ControlIntegrationTests
         });
         File.WriteAllText(Path.Combine(directory, "ui-result.json"), JsonSerializer.Serialize(result, JsonOptions));
         Assert.Empty(result.Errors); Assert.True(driver.Completed, driver.Failure); AssertHistoryCaptures(result, "official");
-        // Non-basic transitions retain the existing Cinema integration fallback.
-        Assert.All(result.Missing, missing => Assert.Contains(missing, new[] { "wipe:3", "wipe:4" }));
+        Assert.Empty(result.Missing);
     }
     private static void AssertHistoryCaptures(GameRunResult result, string prefix)
     {

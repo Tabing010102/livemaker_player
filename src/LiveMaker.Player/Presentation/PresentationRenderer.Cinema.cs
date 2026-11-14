@@ -38,38 +38,15 @@ public sealed partial class PresentationRenderer
     private void DrawCinemaTransition(CinemaTransitionItem item)
     {
         var pair = cinemaTargets[preparedCinema[item]];
-        Raylib.EndBlendMode(); Raylib.EndShaderMode();
-        DrawPremultipliedLayer(pair.Result, 1, false);
-        Raylib.BeginShaderMode(shader); Blend(false);
+        Raylib.EndBlendMode();
+        Rlgl.SetBlendFactorsSeparate(1, item.Alpha > 255 ? 1 : 0x0303, 1, 0x0303, 0x8006, 0x8006);
+        Raylib.BeginBlendMode(BlendMode.CustomSeparate);
+        Raylib.DrawTextureRec(pair.Result.Texture, new(0, 0, OutputWidth, -OutputHeight), Vector2.Zero, Color.White);
     }
 
     private void ComposeCinemaTransition(CinemaTransitionItem item, RenderTexture2D fromLayer, RenderTexture2D toLayer)
     {
-        float p = Math.Clamp(item.Progress, 0, 1);
-        // Intermediate layers contain premultiplied color. Weight both color and alpha once.
-        switch (item.NativeType)
-        {
-            case 1: DrawPremultipliedLayer(fromLayer, 1 - p, true); DrawPremultipliedLayer(toLayer, p, true); break;
-            case 12: case 13:
-                DrawPremultipliedLayer(p < .5f ? fromLayer : toLayer, 1, false);
-                Fill(item.NativeType == 12 ? Color.White : Color.Black, 1 - Math.Abs(p * 2 - 1)); break;
-            case 14: DrawPremultipliedLayer(toLayer, 1, false); Fill(Color.White, 1 - p); break;
-            default: DrawPremultipliedLayer(toLayer, 1, false); break;
-        }
-        void Fill(Color color, float opacity)
-        {
-            Blend(false); color.A = (byte)MathF.Round(opacity * 255);
-            Raylib.DrawRectangleRec(OutputRect(item.Bounds), color); Raylib.EndBlendMode();
-        }
-    }
-
-    private void DrawPremultipliedLayer(RenderTexture2D target, float opacity, bool additive)
-    {
-        Rlgl.SetBlendFactorsSeparate(1, additive ? 1 : 0x0303, 1, additive ? 1 : 0x0303, 0x8006, 0x8006);
-        Raylib.BeginBlendMode(BlendMode.CustomSeparate);
-        byte tint = (byte)MathF.Round(opacity * 255);
-        Raylib.DrawTextureRec(target.Texture, new(0, 0, OutputWidth, -OutputHeight), Vector2.Zero, new Color(tint, tint, tint, tint));
-        Raylib.EndBlendMode();
+        ComposeTransition(fromLayer, toLayer, item.Bounds, new((FlipEffect)item.NativeType, item.Reverse, item.Parameter0, item.Parameter1, Mask: item.Mask), item.Progress, item.DurationMs);
     }
 
     private void ReleaseCinemaTransitions()

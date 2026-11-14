@@ -5,8 +5,9 @@ namespace LiveMaker.Core.Host;
 /// <summary>Silent, virtual-clock audio. Header-derived lengths keep script waits finite without a device.</summary>
 public sealed class HeadlessAudioHost : IAudioHost
 {
-    private sealed class Track(AudioDuration duration, long now)
+    private sealed class Track(AudioDuration duration, long now, bool midi)
     {
+        public bool Midi { get; } = midi;
         public AudioDuration Duration { get; set; } = duration;
         public double Position { get; set; }
         public long LastUpdate { get; set; } = now;
@@ -15,7 +16,7 @@ public sealed class HeadlessAudioHost : IAudioHost
         public bool Repeat { get; set; }
     }
     private readonly Dictionary<string, Track> tracks = new(StringComparer.OrdinalIgnoreCase);
-    public void Load(string name, string source, ReadOnlyMemory<byte> data, long now) => tracks[name] = new(AudioDuration.Read(data.Span), now);
+    public void Load(string name, string source, ReadOnlyMemory<byte> data, long now) => tracks[name] = new(AudioDuration.Read(data.Span), now, data.Span.StartsWith("MThd"u8));
     public void Play(string name, bool repeat, long now, double fadeInMs = 0)
     {
         if (!tracks.TryGetValue(name, out var track)) return;
@@ -35,7 +36,7 @@ public sealed class HeadlessAudioHost : IAudioHost
     {
         if (!tracks.TryGetValue(name, out var track)) return;
         track.Repeat = repeat;
-        if (positionMs is not null) track.Duration = track.Duration with { RepeatPositionMs = Math.Clamp(positionMs.Value, 0, Math.Max(0, track.Duration.Milliseconds - 1)) };
+        if (positionMs is not null && !track.Midi) track.Duration = track.Duration with { RepeatPositionMs = Math.Clamp(positionMs.Value, 0, Math.Max(0, track.Duration.Milliseconds - 1)) };
     }
     public AudioPlayback GetPlayback(string name) => tracks.TryGetValue(name, out var track)
         ? new(track.Duration.Milliseconds, track.Position, track.Playing, track.Paused, track.Duration.RepeatPositionMs) : default;
@@ -101,7 +102,8 @@ public readonly record struct AudioDuration(double Milliseconds, double RepeatPo
         if (data.Length < 14) throw new InvalidDataException("Truncated MIDI header.");
         var division = BinaryPrimitives.ReadUInt16BigEndian(data[12..]);
         var p = 8 + checked((int)BinaryPrimitives.ReadUInt32BigEndian(data[4..]));
-        var tempos = new List<(long Tick, int Tempo)> { (0, 500000) }; long endTick = 0; long? repeatTick = null;
+        var tempos = new List<(long Tick, int Tempo)> { (0, 500000) }; long endTick = 0, firstTick = long.MaxValue;
+        int firstStatus = 0; bool hasVolumeControl = false;
         while (p + 8 <= data.Length)
         {
             var size = checked((int)BinaryPrimitives.ReadUInt32BigEndian(data[(p + 4)..]));
@@ -113,6 +115,7 @@ public readonly record struct AudioDuration(double Milliseconds, double RepeatPo
                 tick += VariableLength(track, ref q);
                 if (q >= track.Length) throw new InvalidDataException("Truncated MIDI event.");
                 var status = track[q]; if (status >= 0x80) { q++; if (status < 0xf0) running = status; } else status = running;
+                if (tick < firstTick) { firstTick = tick; firstStatus = status; }
                 if (status == 0xff)
                 {
                     if (q >= track.Length) throw new InvalidDataException("Truncated MIDI meta event.");
@@ -131,7 +134,7 @@ public readonly record struct AudioDuration(double Milliseconds, double RepeatPo
                     if (status is < 0x80 or >= 0xf0) throw new InvalidDataException("Invalid MIDI running status.");
                     var length = (status & 0xf0) is 0xc0 or 0xd0 ? 1 : 2;
                     if (q + length > track.Length) throw new InvalidDataException("Truncated MIDI channel event.");
-                    if ((status & 0xf0) == 0xb0 && track[q] == 111) repeatTick ??= tick;
+                    if ((status & 0xf0) == 0xb0 && track[q] == 7) hasVolumeControl = true;
                     q += length;
                 }
             }
@@ -152,7 +155,9 @@ public readonly record struct AudioDuration(double Milliseconds, double RepeatPo
             }
             return (micros + (until - last) * (double)tempo / division) / 1000;
         }
-        return new(Milliseconds(endTick), Milliseconds(repeatTick ?? 0));
+        // Match MidiDecoder's native first-event policy, including zero-time default CC7 insertion.
+        long repeatTick = firstTick == long.MaxValue || !hasVolumeControl && firstStatus < 0xb0 ? 0 : firstTick;
+        return new(Milliseconds(endTick), Milliseconds(repeatTick));
     }
     private static int VariableLength(ReadOnlySpan<byte> data, ref int p)
     {

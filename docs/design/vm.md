@@ -19,6 +19,8 @@ vm.Update(16);
 - `VfsScriptSource` 缓存解析后的脚本，自动继承格式层的 LMU8 读取；`Transform` 是加载时变换入口。
   本线没有接入 `TranslationPackage`。测试使用 `MemoryScriptSource`。
 - `Scene.Objects`、`Scene.DrawOrder()` 暴露对象树、属性、菜单项、文本游标；同优先级按创建序号排序。
+- 可视组件同名创建/改名先将旧对象保留为首个可用的`_2`及递增后缀，保留父子和motion身份，再对新对象设置后续参数；
+  样例CHANGECG依赖`GetProp(name ++ "_2", …)`继承位置/Z。Timer/Sound/PropMotion继续替换，依据见COMP-FX-05。
   `TextPlayback.Text/GlyphIndex/PageIndex/VisibleText` 可供 Media 排版适配器使用。
 - `GetProperty/SetProperty` 的参数是格式层 `PropertyType`；表达式的数字属性常量通过
   `PropertyDefaults.FromRuntimeId/ToRuntimeId` 转换，不能直接强转。
@@ -109,8 +111,8 @@ Cabinet 按手册移动裏画面的指定/排除对象，加载回裏，空柜�
 | ISystemHost | 一个显示模式、无存档标题、外部操作 false；只允许 mem→mem 复制 | 可替换为带独立 save 挂载的宿主 |
 
 MediaPlay 回到起点；MovieStop 的零延迟删除立即生效，延迟删除保持虚拟等待；真实淡出仍记
-`unimpl:audio fade-out`。MIDI 使用文件遍历中首次 CC111，原版多点选择仍未确认。
-LCM/LMT 已经接入虚拟时钟、属性、完成事件和声音，详见 [`cinema.md`](cinema.md) §6；PropMotion 和其它未实现指令仍记账后跳过。
+`unimpl:audio fade-out`。MIDI无头/混音宿主均默认从原生首事件重复，CC111只作为显式扩展，见 [`audio.md`](audio.md)。
+LCM/LMT已接入虚拟时钟、属性、完成事件和声音，详见 [`cinema.md`](cinema.md) §6；PropMotion独立更新、等待和保存见 [`effects.md`](effects.md)。
 声音属性单位与手册存在冲突，见 COMP-VM-09；不要仅因 Media 使用 TimeSpan 就把脚本值乘 10000。
 
 ## trace

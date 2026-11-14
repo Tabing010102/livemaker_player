@@ -35,7 +35,10 @@ internal sealed record SavedObject(string Name, string Parent, long Order, Scrip
 {
     public SavedCinema? Cinema { get; init; }
     public SavedPreviewSelection? PreviewSelection { get; init; }
+    public SavedPropertyMotion? PropertyMotion { get; init; }
 }
+internal sealed record SavedPropertyMotion(string Target, PropertyType Property, double Value, int DurationMs, int MoveType,
+    double InitialValue, long ElapsedMs, bool Initialized, bool Anonymous, long? TargetOrder);
 internal sealed record SavedCinema(long PositionTicks, long Frame, bool Complete, bool HasLooped, int AnchorX, int AnchorY, long SoundCursor);
 internal sealed record SavedPreviewSelection(int Index, long ElapsedMs, bool Complete, SavedCinema? Cinema);
 internal sealed record SavedEvent(string? Key, ScriptLocation? Origin);
@@ -43,6 +46,7 @@ internal sealed record SavedDbStrings(string Table, string[][] Rows);
 internal sealed class VmSaveSupplement
 {
     public int Version { get; set; } = 1;
+    public int? BrightnessModel { get; set; }
     public string NativeHash { get; set; } = "";
     public string[] Strings { get; set; } = [];
     public List<SavedDbStrings> DatabaseStrings { get; set; } = [];

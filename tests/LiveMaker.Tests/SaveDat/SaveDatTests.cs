@@ -162,7 +162,7 @@ public sealed class SaveDatTests
 
     private sealed class SaveDirectory : IDisposable
     {
-        private readonly string path = Path.Combine(AppContext.BaseDirectory, "savedat-tests", Guid.NewGuid().ToString("N"));
+        private readonly string path = TestArtifacts.DirectoryFor("savedat-tests/" + Guid.NewGuid().ToString("N"));
         public SaveDirectory() => Directory.CreateDirectory(path);
         public string File(string name) => Path.Combine(path, name);
         public void Dispose() => Directory.Delete(path, recursive: true);

@@ -347,7 +347,7 @@
   唯一含循环标签的 OGG 是 DS-ba12o，LOOPLENGTH 超出该文件 PCM 时间线。
 - 出处：P2-M 独立 SMF tempo-map 与 NVorbis tags 全量普查；72 页本地手册未发现 CC111 定义，未使用 IDA。
 - 可信等级：标记和标签的数据分布确认；“首次 CC111→结尾”的原版兼容性是推测。
-- 实现：默认 FirstCc111，可选 LastCc111/WholeFile；OGG 默认采用宿主明确 repeat position，
+- 实现：P4-FX已按COMP-FX-04将默认改为FirstEvent；FirstCc111/LastCc111/WholeFile为显式扩展。OGG默认采用宿主明确repeat position，
   可选标签扩展严格验证帧区间。MIDI 循环采用离线 PCM 段，不宣称复现原生控制器/尾音累积。
 - 未决：原版多点选择、控制器恢复和 OGG 标签单位/是否读取，需后续原版实验或 IDA。
   详见 [音频设计](design/audio.md)。
@@ -704,7 +704,7 @@
 ### COMP-INT-03：几何、父子 alpha 与鼠标忽略枚举
 
 - 官方 `graphic.html`：整型 zoom 256 等倍，浮点 zoom 1 等倍；中心 offset 是图像锚点，
-  POSZOOMED 为真时 XY 也乘 zoom。brightness=255 纯白、-255 纯黑，0 为中性。
+  POSZOOMED 为真时 XY 也乘 zoom。手册brightness=255纯白、-255纯黑、0中性；本目标运行时的差异由COMP-FX-02覆盖。
   裁剪明确作用于子对象，宽/高任一为 0 不裁剪；优先级只在同父对象间比较。
 - 样例 `00000001.lsb` 第 125 条的全屏消息父容器 alpha=1、消息 alpha=255、文字白色；
   首句对话的父消息背景 alpha=200。父 alpha 不传播到子文字，和官方模板的“背景透明度”用法一致。
@@ -714,7 +714,7 @@
   应继续接收左键及移动。忽略某种点击时向下查找同位置的下一命中对象。
 - Flip 名字数组 `1BA30C` 以 WP_NONE 开始，39 项；WHITE/BLACK/FLASH 在索引 12/13/14
   （名字 `73FA8/73FBC/73FD0`），不是 2/3/4。数组初始化见 `7B004`。
-- 当前 brightness 中间值用 RGB 加法饱和，同优先级用创建顺序；这两项属于播放器策略。
+- P2-INT的RGB加性brightness策略已由P4-FX统一为本目标0…255乘性模型；同优先级仍用创建顺序。
   字体与图像缩放使用现代后端，不保证原版整数舍入逐像素一致。
 - 验证：SceneHierarchyClipIndependentAlphaAndBackCaptureShareGeometry、样例三页 GPU 验收。
 
@@ -833,10 +833,10 @@
 - 图像、文字、矩形、平铺使用 Timeline 求得的变换与 Alpha；Motion 的宿主所有权沿用 COMP-CM-04。
   加算 RGB 乘 `(nativeAlpha-256)/255`，不在呈现边界夹到 511；GPU 测试验证 alpha600 的暗红像素为135而非100。
   原版的端点/强度范围已在 COMP-CM 由 IDA 确认；超范围 DirectDraw 饱和与舍入仍待原版逐像素比较。
-- Cinema 内部两表面的 NONE/FADE/WHITE/BLACK/FLASH 使用透明预乘中间层；其它效果保留参数、报告缺口并切到目标。
+- Cinema内部两表面使用透明预乘中间层；P4-FX已接共用0–38号转场，公式证据边界见COMP-FX-03。
   粒子/火焰跳过，拖影只画当前帧，均显式记 `cinema-render`；文字特有对齐和抗锯齿尚未做原版画面对照。
 - 真实证据：样例白闪6帧和地图5帧由其 CREATECG 事件在正常初始化的 Player 场景重放；来源脚本和指令记录在 JSON。
-   mes-control 标题 LCM 不点击自然播放完成，再选择菜单到首句。所有窗口隐藏且自动退出；出处、复现和截图目录见 `design/cinema.md` §6。
+  mes-control 标题 LCM 不点击自然播放完成，再选择菜单到首句。所有窗口隐藏且自动退出；出处、复现和截图目录见 `design/cinema.md` §6。
 
 ### COMP-REL-01：窗口标题、自定义光标与离焦设置
 
@@ -849,3 +849,58 @@
   语义确认；LPB 的字节映射尚待验证，因此播放器仅从 LPR 读取，或接受 `--inactive` 显式策略。
 - 无边框全屏、窗口缩放快捷键、CUR 多图取最大项、隐藏自动化忽略失焦是本播放器宿主策略，
   不声称精确复刻原版窗口管理。多显示器 DPI/实际光标热点/IME 候选仍需实机人工对照。
+
+### COMP-FX-01：PropMotion 的更新、取整与保存
+
+- 来源：手册object.html、P4-R的P01/P02；本轮在`p4_cinema`复核`1440F8`，先捕获再求值、最后加delta的顺序确认。
+  独立type26、目标身份检查、完成删除、Paused/Playing与匿名用法沿用静态语料证据。
+- 新证据：`17FEC4`整数属性调用参数VMT+14；Float参数`175438→12AFC`临时加载x87控制字`1F32`，向零截断。
+  不能套用Cinema整数曲线的RoundToEven。`144298`保存Target、属性、终值、时长、类型、初值、`+34`累计ms、`+42`暂停位。
+- `16C454/123194`在缩放/中心计算之后加PLUSX/Y；`16E490/16E498/16E4CC`分别读写实例`+98/+9C`。
+  该偏移用于样例震屏，不改变LEFT/TOP或再次乘zoom。
+- 等级：上述路径确认；同属性多motion按创建序、负duration短路、Cabinet归属为显式策略，原版冲突边界未动态对照。
+- 验证：确定性运动/等待/暂停/删除/存档测试、样例原缩略图指令和匿名alpha的隐藏截图。
+
+### COMP-FX-02：亮度与缺图
+
+- 亮度采用本目标`124F44/125150/12500C`的255默认、0…255夹取、255跳过处理；取代COMP-INT-03的加性模型。
+  端点与范围确认，中间RGB乘`brightness/255`为呈现策略，未做原生逐像素舍入核对。
+- 普通组件/文字/独立Cinema同模，Motion拥有亮度时仍忽略宿主值。旧补充存档有显式亮度模型迁移。
+- 缺图依据`13F048/13F184..13F204`先释放旧图、建单帧8×8、零填充/透明色0；元信息确认、最终全透明较可信。
+  VM清旧状态并更新8×8/COUNT1/INDEX0，Player用透明占位，普通VFS失败契约保持。
+- 原始VF+散文件测试确认P4-R列出的`コマンド/0.gal`、带runimage前缀的ダミー、脸色ダミー三个路径均缺失。
+  不添加未经证实的补零/剥前缀/别名。诊断保留请求脚本、SourceLine、pc；它们不是主角表情消失的根因，见COMP-FX-05。
+
+### COMP-FX-03：共用转场与推测边界
+
+- 39个编号和参数单位来自官方graphic.html及`1BA30C`；样例16种动态效果来自P4-R事件普查，接口确认。
+  FlipState现传递两个参数、Source、DifferenceOnly，Cinema内部转场共用呈现器。
+- 光栅形状按手册含义实现；条/块默认大小、时序裁剪、角度/随机排列、波纹/扭曲曲线是播放器策略。
+  DifferenceOnly采用旧新整屏同位置像素比较；空/缺失mask退为相应普通淡入/白/黑，这两项为推测。
+- 验证：所有编号正反向端点、中间帧、遮罩平铺/差分、透明层和文字渐显；样例16组各5帧，实际旧图准备事件记录在JSON。
+  支持编号和截图变化不是原生逐像素一致性声明；原版对照设计见design/effects.md。
+
+### COMP-FX-04：MIDI 普通循环、TLoops 与 OGG
+
+- IDA主链：`19E114→D8290`播放/seek，`D7AD4`更新，普通repeat先`D77CC`发16通道CC123，再置游标0、位置为首事件时间。
+  `D7D40/D84D8`对所有CC走控制器表，无CC111分支；加载`D7854`清TLoops。
+- 对`+238`的全部MIDI代码引用只有构造、销毁、加载清空、重置flags和查询。TLoops getter`D86F4`仅被清空、重置、查询调用；
+  未发现本目标向此表添加循环记录的入口/回调。因而普通Sound MIDI采用首事件，而不是首CC111，**较可信**；不外推其它版本。
+- `D78D6..D79CC`额外确认无CC7时在首note类事件前插入16通道默认CC7，新增事件时间为0。
+  `FirstEvent`默认策略考虑此首位置插入；显式CC111/WholeFile保留。PCM循环不模拟原生持续控制器/混响累积。
+- OGG：离线DLL`1000339F`清RepeatPos+2C，`100029CC`导出setter写入，`10003E7A/10004012/1000418F`循环读取并seek。
+  目标类扫描无其它直接写入点，也无LOOPSTART/END/LENGTH常量，支持显式RepeatPos主链，**较可信**。
+  指定`p2_int_audio`会话已失效，未新建；DLL证据为PE/Capstone，所有decoder是否读取标签仍未完全闭环，扩展默认关闭。
+
+### COMP-FX-05：可视组件同名创建/改名保留旧对象
+
+- 来源：`p4_cinema` 的 `TLiveControl_SetName_PreserveDuplicate 16DA58`：命名冲突时从旧对象名生成可用的 `_2`、`_3`…，
+  识别≥2数字后缀并从该值继续探测，直接改旧对象实例+8，再给新对象赋原名。基类`16A404`冲突路径不同，不能推广为所有非可视组件都保留。
+- `TComImgNew_Execute 191750→TComObjectNew_ApplyParameters 18FF50` 先创建再逐项求值设置；`1C5130→1BB1A4`的171项顺序表以0/1/2开始，即NAME/PARENT/TAG。
+  关键契约：新名生效后，后续参数可以读取旧对象的备份名。这里没有改为预先求值全部参数。
+- 样例实证：`イベント.lsb` pc79/SourceLine87 从 `__nm ++ "_2"` 继承几何、Z和TAG；旧实现直接删除对象令フィーナ表情X300/Z250变为X0/Z0。
+  正确SOURCE一直是`立ち【表情普】真面目.gal` / `考える.gal`；`顔色`的`ダミー`来自另一变量/层，详细脚本位置见`design/effects.md`。
+- 实现：可视Create/Rename保留属性、Order、子树和Motion目标身份；无需删除通知。Timer/Sound/PropMotion沿用替换语义。
+  可信等级：可视重名算法和此脚本依赖**确认**；没有执行原版逐像素对照。
+- 验证：合成重名/数字后缀/父子/后续参数回归，样例逐指令轨迹与自然Player睁眼/闭眼截图。
+  三条资源诊断仍保留且脸部恢复，不能用“归档确实缺三个路径”解释用户的无脸截图。

@@ -56,6 +56,7 @@ public sealed partial class LmVm
                 m.Set(r, "PlayState", Audio.GetPlayback(item.Name).Playing);
             }
             if (item.Kind == SceneObjectKind.Cinema && item.Cinema is { } cinema) m.Set(r, "Index", (int)cinema.Frame);
+            if (item.PropertyMotion is { } motion) CaptureNativePropertyMotion(r, item, motion);
             if (r.Fields.Any(f => f.Name == "Children"))
                 r["Children"].Value = Scene.Children(item.Name).Where(o => !NonVisual(o)).Select(Capture).ToList();
             if (item.Kind == SceneObjectKind.Menu)
@@ -119,7 +120,10 @@ public sealed partial class LmVm
             item.TextPlayback = texts?.GetValueOrDefault(item.Name);
             if (detail is not null)
             {
-                item.RestoreProperties(detail.Properties.ToDictionary(p => p.Key, p => p.Value.Value()));
+                var restoredProperties = detail.Properties.ToDictionary(p => p.Key, p => p.Value.Value());
+                if (extra?.BrightnessModel is null && restoredProperties.TryGetValue(PropertyType.PR_BRIGHTNESS, out var oldBrightness))
+                    restoredProperties[PropertyType.PR_BRIGHTNESS] = (int)Math.Clamp(255L + oldBrightness.AsInt(), 0, 255);
+                item.RestoreProperties(restoredProperties);
                 Scene.RestoreOrder(item, detail.Order); item.Origin = detail.Origin;
             }
             var properties = item.Properties.ToArray();
@@ -153,6 +157,7 @@ public sealed partial class LmVm
                 if (item.Kind == SceneObjectKind.Menu) item.MenuItems.AddRange(EventGlyph.SplitParameters(item.Get(PropertyType.PR_TEXT).AsString()).Select((n, index) => new MenuItem(n, originalIndex: index)));
             }
             RestoreCinema(item, detail?.Cinema);
+            RestorePropertyMotion(item, r, detail?.PropertyMotion);
             if (detail?.PreviewSelection is { } selection && (uint)selection.Index < item.MenuItems.Count)
             {
                 StartPreviewSelection(item, selection.Index);
@@ -165,6 +170,12 @@ public sealed partial class LmVm
         }
         foreach (var item in Scene.Objects)
         {
+            if (item.PropertyMotion is { Initialized: true } motion)
+            {
+                var target = Scene.Find(motion.TargetName);
+                var order = details?.GetValueOrDefault(item.Name)?.PropertyMotion?.TargetOrder;
+                motion.Target = order is null || target?.Order == order ? target : null;
+            }
             if (Scene.InCabinet(item)) item.SuspendedAt = Now;
             RefreshCinemaPause(item);
         }

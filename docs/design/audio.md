@@ -60,15 +60,23 @@ WMP 在 DLL 内部将 100 ns 除以 10000。`MixerAudioHost` 使用毫秒/TimeSp
 - `K0mori(改).mid`：7.346278、66.121606、124.896934 秒有三个标记。
 - `魔王魂-3-テーマ13.mid`：0.5、123.408675 秒有两个标记。
 
-因此 `FirstCc111` 是**暂定兼容策略**，不是已核实的原版语义；可改为 `LastCc111`
-或 `WholeFile`。所有标记保留 track/tick/channel/value；取选中点到时间线结尾。
+P4-FX已将默认改为 `FirstEvent`：普通repeat回到事件游标0和首事件毫秒，依据指定IDA会话完整主链，见COMP-FX-04。
+`FirstCc111`、`LastCc111`、从文件0时刻开始的`WholeFile`保留为显式扩展。所有CC111标记继续保留track/tick/channel/value。
+加载器在文件无CC7时会在首个note类事件前插入零时刻的16通道CC7；若插入位置为0，则原生首事件时间也为0。
+否则首事件前的静音间隔在repeat时跳过。测试覆盖非零首事件、多个CC111和显式策略选择。
 离线 PCM 重复使用首次合成的段落，控制器/程序选择的进入状态由首次正向合成自然包含，
-但不模拟无限循环中的 sustain/reverb 累积。起点、多标记选择及循环状态恢复仍需原版核对。
+但不模拟无限循环中的sustain/reverb累积。原生每次循环发送16通道CC123并保留控制器状态；
+离线PCM没有残留MIDI note句柄，但也不等同持续事件合成器的音色/踏板/混响状态。该波形差异仍待后续实时序列器处理。
 
 官方 OGG 无循环标签；样例只有 `DS-ba12o.ogg` 含 `LOOPSTART=658432`、
 `LOOPLENGTH=40840448`，后者超出文件 PCM 时间线，不能盲目按帧使用。
 默认不应用标签，适配器优先设置显式 repeat position；`useLoopTags=true` 是可选扩展，
 只接受有效的帧区间（无效值拒绝），支持 LOOPSTART/LOOPEND/LOOPLENGTH。
+
+P4-FX补充静态证据：live.dll的RepeatPos字段+2C在构造时清0，导出setter写入，三个循环分支均读取此字段乘单位比例后seek。
+扫描目标类代码只有构造和setter两个直接写入点，DLL也没有LOOPSTART/END/LENGTH常量。这支持“本目标普通OGG循环使用显式位置”，
+但不是所有解码器路径绝不读取标签的完整证明。分配的`p2_int_audio`会话已不存在，未新建会话；DLL证据来自离线PE/Capstone，
+MIDI和TLoops用`p4_cinema`复核并保存IDB。标签扩展继续默认关闭。
 
 ## 验证
 

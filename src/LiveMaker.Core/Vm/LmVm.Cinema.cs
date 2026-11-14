@@ -19,7 +19,12 @@ public sealed partial class LmVm
         if (dynamic || !cinemaTimelines.TryGetValue(source, out var timeline))
         {
             var document = bytes.AsSpan().StartsWith("LiveMotion"u8) ? LmtReader.Read(bytes, Expressions.Encoding.GameEncoding) : LcmReader.Read(bytes, Expressions.Encoding.GameEncoding);
-            timeline = new(document, path => CinemaImageMetadata(SceneCinema.ResolveResource(source, path)));
+            var origin = Location ?? item.Origin;
+            timeline = new(document, path =>
+            {
+                var resolved = SceneCinema.ResolveResource(source, path); RecordResourceRequest(resolved, origin);
+                return CinemaImageMetadata(resolved);
+            });
             if (!dynamic) cinemaTimelines[source] = timeline;
         }
         item.Cinema = new(source, timeline, Now)
@@ -37,7 +42,7 @@ public sealed partial class LmVm
         bool dynamic = source.StartsWith("mem:", StringComparison.OrdinalIgnoreCase) || source.StartsWith("save:", StringComparison.OrdinalIgnoreCase);
         CinemaImageInfo? info;
         if (!dynamic && cinemaImages.TryGetValue(source, out info)) return info;
-        if (Files?.Exists(source) != true) { ReportUnimplemented("resource", source); return null; }
+        if (Files?.Exists(source) != true) { ReportMissingResource(source); return new([new(8, 8, 0)]); }
         var bytes = Files.ReadAllBytes(source);
         if (bytes.AsSpan().StartsWith("Gale"u8))
         {
@@ -164,7 +169,7 @@ public sealed partial class LmVm
             item.Set(PropertyType.PR_ANGLE, (int)Math.Round(pose.RotationDegrees * 256 / 360));
             item.Set(PropertyType.PR_FLOATANGLE, pose.RotationDegrees * Math.PI / 180);
         }
-        if (cinema.MotionState.OwnedProperties.HasFlag(MotionOwnedProperties.Brightness)) item.Set(PropertyType.PR_BRIGHTNESS, 0);
+        if (cinema.MotionState.OwnedProperties.HasFlag(MotionOwnedProperties.Brightness)) item.Set(PropertyType.PR_BRIGHTNESS, 255);
         if (cinema.MotionState.OwnedProperties.HasFlag(MotionOwnedProperties.ZoomedCoordinates)) item.Set(PropertyType.PR_POSZOOMED, false);
         if (cinema.MotionState.OwnedProperties.HasFlag(MotionOwnedProperties.Flip))
         { item.Set(PropertyType.PR_FLIPH, pose.FlipX); item.Set(PropertyType.PR_FLIPV, pose.FlipY); }

@@ -113,8 +113,10 @@ Core 的实现集中在 `Vm/Controls/`，Player 的控件绘制在 `ScenePresent
   `グラフィック\キャラ\立ち\表情\立ち【顔色】ダミー.gal`。
   前两项直接出现于 `00000537.lsb` / `00000AD8.lsb`，第三项由 `00000537.lsb` 拼接；
   样例归档中没有这些精确路径。测试仅容许这三项资源诊断，仍拒绝新增指令/函数/资源缺口。
-- mes-control 后续台词保留 `wipe:3`、`wipe:4` 的既有非基础转场降级，详见 Cinema 呈现边界；
-  测试仅容许这两项。两套流程的具体诊断均保存在各自 `ui-result.json`。
+  P4-FX已追清同轮截图的フィーナ无脸另有根因：同名ImgNew删除旧对象令CHANGECG继承几何失败；
+  按原生自动保留`表情_2`修复后，两种表情正确显示且这三项诊断仍在，见[`effects.md`](effects.md)。
+- P4-UI初轮 mes-control 的 `wipe:3`、`wipe:4` 降级已由P4-FX共用转场实现覆盖；合并后的该流程要求无Missing。
+  两套流程的具体诊断均保存在各自 `ui-result.json`。
 - 原版鼠标细节、精确逐像素对照、现代 IME 候选窗口以及原生存档完整反向互通仍沿用相关研究/设计中的未决边界。
 
 ### 最终验收（2026-11-14）
@@ -141,4 +143,5 @@ Core 的实现集中在 `Vm/Controls/`，Player 的控件绘制在 `ScenePresent
 
 所有历史视口均为 `DisplayOnly=true`，返回正文的源位置、页、glyph 和可见文本一致。
 VALUE 是全历史像素偏移，`ScrollY` 相对于本次拼接的首条记录，因此两者不必相等。
-两套流程的 `Errors` 均为空；`Missing` 仅包含上一节列出的角色资源与既有转场诊断。
+本节P4-UI初轮两套流程的 `Errors` 均为空；`Missing` 仅包含角色资源与当时的转场诊断。
+P4-FX合并后复验及修复后的截图放`tmp/p4-fx/controls/`，最终数字另见`effects.md`。
