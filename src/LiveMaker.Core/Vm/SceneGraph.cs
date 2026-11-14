@@ -85,7 +85,7 @@ public static class PropertyDefaults
     public static int ToRuntimeId(PropertyType property) => (int)property - 1;
     public static LmValue Value(PropertyType property) => property.ToString().StartsWith("PR_ON", StringComparison.Ordinal) || property.ToString().Contains("SOURCE", StringComparison.Ordinal)
         || property is PropertyType.PR_NAME or PropertyType.PR_PARENT or PropertyType.PR_SOURCE or PropertyType.PR_TEXT
-        or PropertyType.PR_FONTNAME or PropertyType.PR_TAG or PropertyType.PR_CURSOR ? LmValue.Empty : LmValue.Zero;
+         or PropertyType.PR_FONTNAME or PropertyType.PR_TAG or PropertyType.PR_CURSOR or PropertyType.PR_MAPTEXT ? LmValue.Empty : LmValue.Zero;
 }
 
 public sealed class SceneGraph

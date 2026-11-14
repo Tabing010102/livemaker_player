@@ -258,17 +258,18 @@ dotnet test --no-build
 
 ## 6. 已知问题
 
-本任务只记录以下兼容性问题；没有为这些场景修改 VM、媒体效果或本地化逻辑。路径均相对于
-`tmp/p5-rel/scenarios/84fce65/`，完整状态和脚本位置见各目录 `result.json`。
+表中原始现象来自 P5-REL，旧证据相对于 `tmp/p5-rel/scenarios/84fce65/`。
+REL-02～06 已由 P5-FIX 修复/核实；下表标注的新证据相对于 `tmp/p5-fix/scenarios/`，
+根因、来源和实机对照设计见 [captions.md](captions.md)，重跑结果见[第 7 节](#p5-fix)。
 
 | 编号 / 优先级 | 场景、步骤与现象 | 证据 | 疑似区域 / 建议 |
 | --- | --- | --- | --- |
 | REL-01 / 阻塞 | `sample-story` 第 36 步：第 8 槽真实保存成功并回标题读取；场景恢复后，在 `ノベルシステム/システムメニュー/セーブ.lsb:46 [pc=39]` 报 **Array index out of range**，VM Faulted，最后继续截图被阻塞 | `sample-story/saved-slot.png` 显示 `08. 00/01/01 00:00 P5-REL slot8`；`title-return.png`、`failure.png`；对应 `saves-*/save.dat` 保留 | 存档恢复/AfterLoad 回调、调用帧数组及小说系统续行；先以这份槽位和脚本位置复现，不能用直接宿主 LoadGame 的状态相等测试代替此 UI 往返 |
-| REL-02 / 画面 | mes-control CG/回想第 3 步：缩略图只剩细线或不可见；CG 的 `CGサムネイル0` 命中宽约 **0.453px**，回想约 **1.418px**，截图可见竖线；未实现项清单却为空 | `official-cg/cg-mode.png`、`official-recollection/recollection.png`，相应 snapshot 的 bounds | 缩略图初始缩放、PropMotion 终值和整数/浮点 zoom 的换算；需沿这些组件属性复核，不能仅按空 diagnostics 判通过 |
-| REL-03 / 画面 | LOAD 确认、保存备注及密码输入框的说明/标题空白，按钮和 Edit 可以操作；官方 LOAD 的 `ダイアログキャプション` bounds 为宽 **0**、高 **194** | `official-continue/load-confirm.png`（第 5 步）、`sample-story/save-confirm.png`、`sample-password/password-before.png` | Caption 自动尺寸/文本测量与裁剪；报告可见文本有说明串，但 GPU 画面未显示 |
-| REL-04 / 画面 | CG 页码显示类似 `10 / 2`；样例地图 HP/MP/LUK 字图的基线/范围异常，MP 值在顶部之外，相关 Caption 高度约 104、MP top=-41 | `official-cg/cg-mode.png`、`sample-story/first-choice.png`、`sample-story/failure.png` | CgCaption 字图度量、原始图片字体裁片/组件几何；与普通 TTF 字体问题分开核对 |
-| REL-05 / 资源诊断 | 官方原版存档续行报告 `resource:mem:__workscr.gal`，随后能正常进入地点选择 | `official-continue/result.json`、`loaded-continued.png` | 原生存档里的临时截图/背景恢复资源；检查是否需要重建，不妨碍本次续行 |
-| REL-06 / 资源诊断 | 样例回想/主流程保留 `runimage\\グラフィック\\キャラ\\ダミー.gal`、`グラフィック\\キャラ\\コマンド\\0.gal`、`グラフィック\\キャラ\\立ち\\表情\\立ち【顔色】ダミー.gal`；浏览空存档槽时另有 `save:__savescr4/7/9.gal` | `sample-recollection/result.json`、`sample-story/result.json` | 前三条沿用 P4-FX 已证实的缺失可选层；脸部现已正常。后者发生于空槽/保存前预览，宜区分预期空缩略图与真实读取失败，不应粗暴改写资源路径 |
+| REL-02 / 已修复 | 原 CG/回想缩略图宽仅 0.453/1.418px；现为 **116×89 / 363×101** | 新 `official-cg/cg-mode.png`、`official-recollection/recollection.png`、`geometry.json` | 空名称表达式被转成共同名称 `"0"`，两轴匿名 PropMotion 互相替换；改为空串缺省值。原有 256↔1.0 换算正确 |
+| REL-03 / 已修复 | 原 Caption 零宽并逐字换行；官方 LOAD 说明现为 **135×18**，保存备注/密码标题均可见 | 新 `official-continue/load-confirm.png`、`sample-story/save-confirm.png`、`sample-password/password-before.png` | Caption 自然尺寸用于 VM 查询和呈现，取消伪造 1px 换行/零宽裁剪，保留显式/祖先 clip |
+| REL-04 / 已修复 | 页码现为 **1/2**；状态栏 HP/MP 高 **26**、MP top=**27**，字图恢复 | 新 `official-cg/cg-mode.png`、`sample-story/first-choice.png` | CGCaption 原来误走 TTF 且把 atlas 高度 104 当组件高度；现按字格裁片。页码另因源码 Plus 被折叠到字符串目标而算出 `"10"`，已按原生 IR 保留计算→赋值边界 |
+| REL-05 / 已核实 | 原生槽位只保存 `mem:__workscr.gal` 引用，没有像素；加载回调清理菜单后正常续行 | 新 `official-continue/result.json`、`loaded-continued.png`；`tmp/p5-fix/tests-all/native-resources/restoration.json` | 记入 `resourceNotices/restored-transient-missing`；本槽位无需重建，未用当前标题截图冒充保存时背景。其它游戏持续依赖瞬态图仍需对照 |
+| REL-06 / 已分类 | 三条已证实缺失可选层仍保留 Missing；空槽缩略图改为独立说明 | 新 `sample-recollection/result.json`、`sample-story/result.json` | 仅模板路径且对应 GAMESAVEDATA 不存在时记 `empty-save-thumbnail`；已占用槽位缺图/其它路径/坏文件仍为实际失败，无路径改写 |
 | REL-07 / 已核实状态 | 样例页完成快照中工具栏全空白，随后恢复文字 | `sample-toolbar/page-003.png` → `next-page-boundary.png`、`hover-load.png`、`unhover.png`，详见下表 | 根因是脚本暂时禁用全部项，绘制 `小ボタン無効.gal`；稳定截图与页完成回调截图应分别解释 |
 
 ### REL-07：工具栏多时刻核对
@@ -299,3 +300,50 @@ SKIP 保持禁用，符合未读状态。这里观察到的是状态切换，不
 
 发布边界：CLI 裁剪仍因反射发现失败而关闭；LPB 离焦设置映射未确认。实机 DPI、光标热点、真实 IME、
 音频设备及原版存档互通按第 2 节与相关模块文档交给统一用户验收包。
+
+<a id="p5-fix"></a>
+## 7. P5-FIX 修复验收（2026-11-14）
+
+代码提交 `93d9b63`、`3113347`、`ed96fff`、`ee3866c`。在 `wt/p5-fix` 执行 `git merge main`，
+最新 main 为 `176ed60`，返回 Already up to date；随后执行下表检查。文档追加不改变受测二进制。
+证据均位于 `tmp/p5-fix/`。
+
+| 检查 | 结果 | 证据 |
+| --- | --- | --- |
+| 合并后 `dotnet build` | **0 警告，0 错误** | `build-merged.log` |
+| 三资源环境变量 + `LM_GPU_TESTS=1` + GeneralUser-GS 1.471，`dotnet test --no-build` | **443 通过，0 失败，0 跳过**；362.041 秒 | `test-all.log`、`tests-all/` |
+| 清除三资源变量、GPU、SoundFont，`dotnet test --no-build` | **370 通过，73 跳过，0 失败**；9.696 秒 | `test-no-resources.log`、`tests-no-resources/` |
+| `build/run-scenarios.ps1` 全量 | **9 通过，1 阻塞**；无 watchdog 超时 | `scenarios/suite.json`、`scenarios/summary.json` |
+| 原文/简体中文各运行到第 3 页 | 两者退出 0；状态栏 270×74、幸运字图 36×40 裁区 RGBA 字节均完全相同 | `luck-{original,zh-Hans}/page-003.png`、`luck-comparison.json` |
+
+新增 13 项回归（Theory 展开计数）：匿名两轴、算术/赋值、自然文字尺寸、字图几何与对齐、实际状态栏、
+资源分类/缓存与原生槽位、GPU 文本像素与 atlas 裁片、官方 CG 终态。所有测试/场景均自动退出隐藏窗口。
+全资源测试期间并行运行场景和两次语言截图，耗时仅作此次记录。
+
+### 十个场景逐项结果
+
+每个场景的完整步骤、bounds、来源位置及截图清单见 `scenarios/<名称>/result.json`。
+
+| 场景 | 通过步骤 / 总步骤 | 结果及重点观察 |
+| --- | --- | --- |
+| `official-cg` | 7/7 | 通过；缩略图 116×89、页码 1/2，正常回标题 |
+| `official-continue` | 13/13 | 通过；LOAD 说明 135×18，原生续行/地点选择完成；仅一条 restored-transient-missing 说明 |
+| `official-options` | 7/7 | 通过；选项界面往返，无 Missing |
+| `official-recollection` | 7/7 | 通过；首缩略图 363×101、页码 1/3，正常回标题 |
+| `official-story` | 10/10 | 通过；主流程与选择，无 Missing |
+| `sample-password` | 10/10 | 通过；密码说明/输入/取消均正常 |
+| `sample-recollection` | 6/6 | 通过；保留三条已知可选层缺图 |
+| `sample-settings` | 14/14 | 通过；设置操作/往返，无 Missing |
+| `sample-story` | 36/38 | REL-01 仍阻塞：第 36 个零基步骤在读档后 Faulted，`Array index out of range`；地图/状态栏/备注/保存/回标题截图已修复 |
+| `sample-toolbar` | 29/29 | 通过；禁用/恢复/悬停/覆盖层往返正常，保留三条已知可选层缺图 |
+
+`sample-story` 的槽位 8 已成功写入独立 save.dat。此轮空槽预览 4、7、10 进入
+`resourceNotices/empty-save-thumbnail`，不再混入 Missing；实际三条缺层保留。
+`sample-story` 的数组越界由 P4-ACC2 负责，本分支没有修改其存档/调用帧缺陷。
+
+### 原版对照边界
+
+画面修复已有 Player 像素和实际场景证据；原版的精确 TTF 基线、字图边界、未知字符/尾空行及
+加载时瞬态背景的逐帧差异仍交统一实机包。最小实验 FIX-VIS-01～03、FIX-SAVE-01 见
+[captions.md §4](captions.md#4-交给统一实机包的最小实验)。IDA 分配会话不可用，查询及保存失败已记录，
+本轮没有新的 IDA 地标。

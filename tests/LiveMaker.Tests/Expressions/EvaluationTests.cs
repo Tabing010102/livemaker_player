@@ -1,11 +1,34 @@
 using LiveMaker.Core.Expressions;
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Vm;
+using LiveMaker.Tests.Vm;
 
 namespace LiveMaker.Tests.Expressions;
 
 public sealed class EvaluationTests
 {
+    [Fact]
+    public void NumericPageExpressionIsEvaluatedBeforeAssigningTheStringCaption()
+    {
+        var runtime = new ExpressionRuntime();
+        runtime.Variables.Declare("s", OperandType.String, VariableScope.Global, () => "");
+        runtime.Variables.Declare("page", OperandType.Integer, VariableScope.Global, () => 0);
+        runtime.Variables.Declare("count", OperandType.Integer, VariableScope.Global, () => 12);
+        // This is the three-address sequence in the sample's CG thumbnail script, line 33.
+        var native = new LiveParser();
+        var divide = new ParserOperation { Operator = OperatorType.Divide, Result = ExecutionTests.Str("____0") };
+        divide.Operands.AddRange([new Operand.Variable(ExecutionTests.Str("page")), new Operand.Variable(ExecutionTests.Str("count"))]);
+        var plus = new ParserOperation { Operator = OperatorType.Plus, Result = ExecutionTests.Str("____1") };
+        plus.Operands.AddRange([new Operand.Integer(1), new Operand.Variable(ExecutionTests.Str("____0"))]);
+        var assign = new ParserOperation { Operator = OperatorType.Assign, Result = ExecutionTests.Str("s") };
+        assign.Operands.Add(new Operand.Variable(ExecutionTests.Str("____1"))); native.Operations.AddRange([divide, plus, assign]);
+        Assert.Equal("1", runtime.Evaluator.Evaluate(native).AsString());
+        Assert.Equal("1", runtime.Evaluator.Evaluate("s = 1 + page / count").AsString());
+        runtime.Evaluator.Evaluate("page = 12");
+        Assert.Equal("2", runtime.Evaluator.Evaluate("s = 1 + page / count").AsString());
+        Assert.Equal("1.5", runtime.Evaluator.Evaluate("s = 3 / 2.0").AsString());
+    }
+
     [Theory]
     [InlineData("2 + 3 * 4", "14")]
     [InlineData("(2 + 3) * 4", "20")]

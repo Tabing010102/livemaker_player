@@ -42,15 +42,9 @@ public sealed class ExpressionParser
             if (binary.Operator == OperatorType.Assign)
             {
                 if (left is not Operand.Variable variable) throw Error("Assignment requires a variable");
-                // Direct destinations determine numeric arithmetic type in the native evaluator.
-                if (right is Operand.Variable temporary && temporary.Name.Text.StartsWith("____text", StringComparison.Ordinal)
-                    && result.Operations.LastOrDefault() is { Operator: not OperatorType.ArrayAccess } last
-                    && last.Result.Text == temporary.Name.Text)
-                {
-                    last.Result.Text = variable.Name.Text;
-                    left = variable;
-                }
-                else left = Emit(OperatorType.Assign, [right], variable.Name.Text);
+                // Preserve the native compiler's temporary -> assignment boundary. Folding a
+                // numeric Plus into a string destination changes addition into concatenation.
+                left = Emit(OperatorType.Assign, [right], variable.Name.Text);
             }
             else left = Emit(binary.Operator, [left, right]);
         }
