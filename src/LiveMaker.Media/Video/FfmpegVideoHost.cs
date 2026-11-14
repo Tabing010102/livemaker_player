@@ -71,7 +71,7 @@ public sealed class FfmpegVideoHost(FfmpegBackend backend, MixerAudioHost audio)
         private long generation;
         private int disposed;
         private Frame? current;
-        public double PositionMs => current?.Index * (1000.0 / 30) ?? -1;
+        public double PositionMs => current is { } frame ? frame.Index * 1000.0 / 30 : -1;
         public Task Completion { get; }
         public VideoFrames(FfmpegBackend backend, FfmpegAsset asset)
         {
