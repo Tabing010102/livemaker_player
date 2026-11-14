@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory)][string]$Output,
     [string]$LocaleEmulator = 'C:\Program Files (x86)\Locale.Emulator\LEProc.exe',
     [string]$ImportSave,
+    [switch]$IncludeFrame,
     [ValidateRange(10, 1800)][int]$Seconds = 180,
     [ValidateRange(50, 5000)][int]$IntervalMs = 100
 )
@@ -19,6 +20,7 @@ Copy-Item -Recurse (Join-Path $Kit 'native') $native
 New-Item -ItemType Directory (Join-Path $Output 'native') | Out-Null
 Copy-Item (Join-Path $Kit 'kit-manifest.json') $Output
 Copy-Item (Join-Path $PSScriptRoot '../docs/verification/results-template.json') (Join-Path $Output 'results.json')
+if (Test-Path (Join-Path $Kit 'focus-variant.json')) { Copy-Item (Join-Path $Kit 'focus-variant.json') $Output }
 if ($ImportSave) {
     Copy-Item $ImportSave (Join-Path $native 'save.dat')
     Copy-Item $ImportSave (Join-Path $Output 'imported-save.dat')
@@ -30,7 +32,8 @@ $exe = Join-Path $native 'Verify.exe'
 $metadata = @{ startedUtc = [DateTime]::UtcNow.ToString('O'); os = [Environment]::OSVersion.VersionString; powershell = $PSVersionTable.PSVersion.ToString();
     executableSha256 = (Get-FileHash $exe -Algorithm SHA256).Hash; runDirectory = $native; intervalMs = $IntervalMs; seconds = $Seconds; importSave = [bool]$ImportSave }
 $metadata | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $Output 'host.json')
-Write-Output 'Select Run automatic suite (or Load player slot 14 for interop). Keep the game unobscured and not minimized.'
+if (Test-Path (Join-Path $Kit 'focus-variant.json')) { Write-Output 'Focus probe starts directly. After 3s, Alt+Tab away for 5s, return, then click Finish.' }
+else { Write-Output 'Select Run automatic suite (or Load player slot 14 for interop). Keep the game unobscured and not minimized.' }
 # Only this user-operated script launches the original runtime.
 Start-Process -FilePath $LocaleEmulator -ArgumentList @('-run', ('"' + $exe + '"')) -WorkingDirectory $native | Out-Null
 $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -46,7 +49,8 @@ while (!$game.HasExited -and $clock.Elapsed.TotalSeconds -lt $Seconds) {
     if ($game.MainWindowHandle -ne 0) {
         $time = $clock.ElapsedMilliseconds
         try {
-            $png = [NativeCapture]::Capture($game.MainWindowHandle)
+            $observation = [NativeCapture]::Observe($game.MainWindowHandle)
+            $png = if ($IncludeFrame) { [NativeCapture]::CaptureWindow($game.MainWindowHandle) } else { [NativeCapture]::Capture($game.MainWindowHandle) }
             $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($png))
             $name = $null
             if ($hash -ne $lastHash) {
@@ -54,7 +58,7 @@ while (!$game.HasExited -and $clock.Elapsed.TotalSeconds -lt $Seconds) {
                 [IO.File]::WriteAllBytes((Join-Path $captures $name), $png)
                 $lastHash = $hash
             }
-            @{ elapsedMs = $time; sha256 = $hash; file = $name; title = $game.MainWindowTitle } | ConvertTo-Json -Compress | Add-Content -Encoding utf8 (Join-Path $Output 'frames.jsonl')
+            @{ elapsedMs = $time; sha256 = $hash; file = $name; title = $game.MainWindowTitle; observation = $observation } | ConvertTo-Json -Depth 5 -Compress | Add-Content -Encoding utf8 (Join-Path $Output 'frames.jsonl')
         } catch {
             @{ elapsedMs = $time; error = $_.Exception.Message } | ConvertTo-Json -Compress | Add-Content -Encoding utf8 (Join-Path $Output 'frames.jsonl')
         }

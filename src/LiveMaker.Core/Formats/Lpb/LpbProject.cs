@@ -22,6 +22,8 @@ public sealed class LpbProject
     public byte? Flag2 { get; init; }
     public LsbString? AudioFormats { get; init; }
     public byte? Flag3 { get; init; }
+    /// <summary>Native v113+ StopOnDeactive flag (project +0x34); older runtimes default to false.</summary>
+    public bool StopOnDeactive => Flag3 is not (null or 0);
     public byte? Flag4 { get; init; }
     public byte? Flag5 { get; init; }
     public required LsbString InsertDiskPrompt { get; init; }

@@ -8,7 +8,11 @@ public sealed record VerificationExperiment(string Id, int Slot, string Title, b
     string Question, string References, string Observation, string Limitation);
 public sealed record VerificationAsset(string Path, string Sha256, long Bytes, string Origin);
 public sealed record VerificationManifest(int Schema, string KitId, IReadOnlyList<VerificationExperiment> Experiments,
-    IReadOnlyList<VerificationAsset> Assets, IReadOnlyList<string> ExpectedScreenshots);
+    IReadOnlyList<VerificationAsset> Assets, IReadOnlyList<string> ExpectedScreenshots)
+{
+    public IReadOnlyList<VerificationFocusVariant> FocusVariants { get; init; } = [];
+}
+public sealed record VerificationFocusVariant(string Directory, byte StopOnDeactive, int LpbByteOffset);
 
 public static class VerificationCatalog
 {
@@ -36,7 +40,13 @@ public static class VerificationCatalog
         new("interop-load", 24, "Load player slot 14", false, "原版能否读入播放器的slot14并正确调用AfterLoadScript？",
             "COMP-SAVE；design/save.md §原生映射与扩展内容", "在独立interop目录用播放器save.dat，菜单执行GameLoad(14)，slot24保存变量/DB/PopVar/Timer/音频检查。", "失败时保留弹窗、外部截图和未改动的导入save.dat。"),
         new("host", 19, "IME DPI audio checklist", false, "真实中文IME、多DPI、全屏、自定义光标、音频设备是否正确？",
-            "COMP-UI-03；design/player.md；design/audio.md", "编辑框+按钮+循环音频场景；填写docs/verification/results-template.json。", "必须使用新播放器可见窗口；隐藏窗口不能验证IME或真实设备。")
+            "REL-M1/M3；COMP-UI-03；design/player.md；design/audio.md", "编辑框+按钮+循环音频场景；填写docs/verification/results-template.json；外部采集记录DPI、坐标和光标热点。", "必须使用新播放器可见窗口；隐藏窗口不能验证IME或真实设备。"),
+        new("pause-fade", 25, "Paused fade clock", true, "暂停期间淡出冻结还是继续？",
+            "research/phase4-acceptance.md §7.2", "2秒合成WAV；500ms开始1秒MovieStop淡出、600ms暂停、2600ms恢复；每100ms采INDEX/PLAYING/Exists和实际elapsed。", "脚本调度会把目标时刻量化到帧，须用实际elapsed解释结果。"),
+        new("repeat-selection", 26, "Repeat confirmation selection", false, "确认动画内重复选择是重入、排队还是丢弃？",
+            "research/phase4-acceptance.md §7.1", "标题式双项PrevMenu、1秒确认GAL；记录ONSELECT开始/结束、ONPLAYEND、StackCount和相对tick；场景运行器在100/200/500ms附近重复点击。", "使用可重复的合成标题式菜单；原版真人点击记录实际间隔，不把近似操作时间写成精确100ms。"),
+        new("focus", 27, "Focus loss (REL-M2)", false, "LPB StopOnDeactive=0/1如何改变声音、文字和运动的离焦时钟？",
+            "REL-M2；COMP-KIT-02", "生成focus-continue/focus-pause两份仅LPB Flag3一字节不同的游戏；有声/渐显/运动场景每100ms记录，失焦5秒再返回。", "新Player的project模式当前只读LPR；LPB映射发现交协调者接入，不能将该缺口当原版规则。")
     ];
 
     public static void WriteManifest(string path, VerificationManifest manifest) =>
@@ -46,6 +56,8 @@ public static class VerificationCatalog
 [JsonSourceGenerationOptions(WriteIndented = true)]
 [JsonSerializable(typeof(VerificationManifest))]
 [JsonSerializable(typeof(VerificationComparison))]
+[JsonSerializable(typeof(VerificationFocusVariant))]
+[JsonSerializable(typeof(Dictionary<string, string>))]
 internal partial class VerificationJson : JsonSerializerContext
 {
     public static VerificationJson Readable { get; } = new(new JsonSerializerOptions

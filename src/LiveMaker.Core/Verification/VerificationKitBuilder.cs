@@ -1,6 +1,8 @@
 using System.Buffers.Binary;
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
+using System.Xml.Linq;
 using LiveMaker.Core.Archive;
 using LiveMaker.Core.Formats.Gal;
 using LiveMaker.Core.Formats.Lpb;
@@ -27,16 +29,16 @@ public static class VerificationKitBuilder
         var scripts = new VerificationScripts(); scripts.Build();
         var payload = new Dictionary<string, byte[]>(scripts.Files, StringComparer.Ordinal);
         LsbString Text(string text) => LsbString.FromText(text, LmEncoding.Cp932);
-        var project = new LpbProject
+        LpbProject Project(string initial, byte? stopOnDeactive) => new()
         {
             Version = template.Version, ProjectName = Text("LiveMaker Verification Kit v1"), Width = 640, Height = 480,
-            SecondaryWidth = 640, SecondaryHeight = 480, InitialScript = Text("main.lsb"), ExitScript = Text(""),
+            SecondaryWidth = 640, SecondaryHeight = 480, InitialScript = Text(initial), ExitScript = Text(""),
             ProjectDirectory = Text(""), Unknown3 = template.Unknown3, Flag1 = template.Flag1, Flag2 = template.Flag2,
-            AudioFormats = template.AudioFormats, Flag3 = template.Flag3, Flag4 = 0, Flag5 = template.Flag5,
+            AudioFormats = template.AudioFormats, Flag3 = stopOnDeactive, Flag4 = 0, Flag5 = template.Flag5,
             InsertDiskPrompt = Text("Verification media missing"), ExitPrompt = Text("Exit verification kit?")
         };
         // Flag4 enables a media/disk-presence prompt; this kit is a self-contained single-volume archive.
-        payload.Add("live.lpb", project.Write([new(Text(""), 0)]));
+        payload.Add("live.lpb", Project("main.lsb", template.Flag3).Write([new(Text(""), 0)]));
         AddSyntheticAssets(payload);
         using var archive = VfArchive.Open(Path.Combine(options.SampleGame, "Game.exe"));
         var ogg = archive.Entries.Single(e => Path.GetFileName(e.Name).Equals("DS-ba12o.ogg", StringComparison.OrdinalIgnoreCase));
@@ -70,7 +72,6 @@ public static class VerificationKitBuilder
         assets.Add(Asset("native/live.dll", dll, "LM_SAMPLE_GAME/live.dll"));
         assets.Add(Asset("runtime-prefix", runtime, "runtime-only sample stub"));
         var manifest = new VerificationManifest(1, VerificationCatalog.KitId, VerificationCatalog.Experiments, assets, scripts.Screenshots);
-        VerificationCatalog.WriteManifest(Path.Combine(output, "kit-manifest.json"), manifest);
         using var check = VfArchive.Open(Path.Combine(native, "Verify.exe"));
         foreach (var entry in check.Entries)
         {
@@ -80,7 +81,42 @@ public static class VerificationKitBuilder
         var lpb = LpbProject.Read(payload["live.lpb"], LmEncoding.Cp932);
         if (!lpb.Write().AsSpan().SequenceEqual(payload["live.lpb"]) || lpb.InitialScript.Text != "main.lsb" || lpb.ReadFolders().Count != 1)
             throw new InvalidDataException("LPB verification failed.");
+        var focus0 = Project("focus.lsb", 0).Write([new(Text(""), 0)]);
+        var focus1 = Project("focus.lsb", 1).Write([new(Text(""), 0)]);
+        var delta = Enumerable.Range(0, focus0.Length).Where(i => focus0[i] != focus1[i]).ToArray();
+        if (delta.Length != 1 || focus0[delta[0]] != 0 || focus1[delta[0]] != 1) throw new InvalidDataException("Focus variants must differ by exactly the StopOnDeactive byte.");
+        var variants = new[] { new VerificationFocusVariant("focus-continue", 0, delta[0]), new VerificationFocusVariant("focus-pause", 1, delta[0]) };
+        foreach (var variant in variants)
+        {
+            var variantRoot = Path.Combine(output, variant.Directory);
+            var variantFiles = new Dictionary<string, byte[]>(payload, StringComparer.Ordinal) { ["live.lpb"] = variant.StopOnDeactive == 0 ? focus0 : focus1 };
+            WriteVariant(variantRoot, variantFiles, options.RuntimePath, dll);
+            var variantAssets = assets.Select(a => a.Path == "live.lpb" ? Asset("live.lpb", variantFiles["live.lpb"], "REL-M2: native Flag3 StopOnDeactive=" + variant.StopOnDeactive) : a).ToArray();
+            VerificationCatalog.WriteManifest(Path.Combine(variantRoot, "kit-manifest.json"), manifest with { KitId = manifest.KitId + "-" + variant.Directory, Assets = variantAssets });
+            File.WriteAllText(Path.Combine(variantRoot, "focus-variant.json"), System.Text.Json.JsonSerializer.Serialize(variant, VerificationJson.Readable.VerificationFocusVariant));
+        }
+        manifest = manifest with { FocusVariants = variants };
+        VerificationCatalog.WriteManifest(Path.Combine(output, "kit-manifest.json"), manifest);
         return manifest;
+    }
+
+    private static void WriteVariant(string root, Dictionary<string, byte[]> files, string runtime, byte[] dll)
+    {
+        Directory.CreateDirectory(Path.Combine(root, "native")); Directory.CreateDirectory(Path.Combine(root, "loose"));
+        var exe = Path.Combine(root, "native", "Verify.exe");
+        using (var writer = new VfWriter(exe, new VfWriterOptions { ExecutablePrefixPath = runtime }))
+        {
+            foreach (var (name, bytes) in files.OrderBy(p => p.Key, StringComparer.Ordinal))
+            {
+                File.WriteAllBytes(Path.Combine(root, "loose", name), bytes);
+                if (!name.EndsWith(".lsc", StringComparison.Ordinal)) writer.Add(name, bytes);
+            }
+            writer.Write();
+        }
+        File.WriteAllBytes(Path.Combine(root, "native", "live.dll"), dll);
+        using var archive = VfArchive.Open(exe);
+        foreach (var entry in archive.Entries)
+            if (!archive.Read(entry, verifyChecksum: true).AsSpan().SequenceEqual(files[entry.Name])) throw new InvalidDataException("Variant VF mismatch.");
     }
 
     private static VerificationAsset Asset(string name, byte[] bytes, string origin) => new(name, Convert.ToHexStringLower(SHA256.HashData(bytes)), bytes.LongLength, origin);
@@ -126,6 +162,47 @@ public static class VerificationKitBuilder
             <?xml version="1.0" encoding="shift_jis"?><PrevMenu><Version>106</Version><BGFile>bg.gal</BGFile><Width>640</Width><Height>400</Height><Button><Item><Name>probe</Name><Path>button.gal</Path><Left>60</Left><Top>60</Top><Group>-1</Group><InImagePath/><OutImagePath/><DownImagePath/><DisImagePath/><SettleImagePath/></Item></Button></PrevMenu>
             """));
         files.Add("markers.mid", Midi());
+        files.Add("tone.wav", Tone());
+        files.Add("confirm.gal", ConfirmationAnimation(files["button.gal"]));
+        files.Add("repeat.lpm", Encoding.ASCII.GetBytes("""
+            <?xml version="1.0" encoding="shift_jis"?><PrevMenu><Version>106</Version><BGFile/><Width>640</Width><Height>400</Height><Button>
+            <Item><Name>A</Name><Path>button.gal</Path><Left>60</Left><Top>60</Top><Group>0</Group><SettleImagePath>confirm.gal</SettleImagePath></Item>
+            <Item><Name>B</Name><Path>button.gal</Path><Left>250</Left><Top>60</Top><Group>0</Group><SettleImagePath>confirm.gal</SettleImagePath></Item>
+            </Button></PrevMenu>
+            """));
+    }
+
+    private static byte[] Tone()
+    {
+        const int rate = 44100, frames = rate * 2;
+        using var output = new MemoryStream(); using var w = new BinaryWriter(output);
+        w.Write("RIFF"u8); w.Write(36 + frames * 2); w.Write("WAVEfmt "u8); w.Write(16); w.Write((short)1); w.Write((short)1);
+        w.Write(rate); w.Write(rate * 2); w.Write((short)2); w.Write((short)16); w.Write("data"u8); w.Write(frames * 2);
+        for (int i = 0; i < frames; i++) w.Write((short)(6000 * Math.Sin(i * 440.0 * Math.Tau / rate)));
+        return output.ToArray();
+    }
+
+    private static byte[] ConfirmationAnimation(byte[] first)
+    {
+        var image = GalDecoder.Decode(first).Frames[0].Composite;
+        var pixels = (byte[])image.Pixels.Clone();
+        for (int i = 0; i < pixels.Length; i += 4) (pixels[i], pixels[i + 2]) = (pixels[i + 2], pixels[i]);
+        var second = GalEncoder.Encode(new(image.Width, image.Height, pixels));
+        static (XElement Xml, byte[] Planes) Parts(byte[] data)
+        {
+            using var input = new MemoryStream(data); using var reader = new BinaryReader(input); input.Position = 8;
+            int length = reader.ReadInt32(); using var header = new MemoryStream(reader.ReadBytes(length));
+            using var zlib = new ZLibStream(header, CompressionMode.Decompress); var xml = XElement.Load(zlib);
+            return (xml, reader.ReadBytes(checked((int)(input.Length - input.Position))));
+        }
+        var a = Parts(first); var b = Parts(second); a.Xml.SetAttributeValue("Count", 2);
+        a.Xml.Element("Frame")!.SetAttributeValue("Delay", 500); b.Xml.Element("Frame")!.SetAttributeValue("Delay", 500);
+        a.Xml.Add(b.Xml.Element("Frame")!);
+        using var output = new MemoryStream(); using var w = new BinaryWriter(output); w.Write("GaleX200"u8);
+        using var compressed = new MemoryStream();
+        using (var zlib = new ZLibStream(compressed, CompressionLevel.Optimal, true)) zlib.Write(Encoding.UTF8.GetBytes(a.Xml.ToString(SaveOptions.DisableFormatting)));
+        w.Write(checked((int)compressed.Length)); w.Write(compressed.ToArray()); w.Write(a.Planes); w.Write(b.Planes);
+        return output.ToArray();
     }
 
     private static byte[] Midi()

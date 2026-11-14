@@ -1,6 +1,6 @@
 # LiveMaker 3 实机验证套件（P6-KIT，第一批）
 
-套件把 **8 项自动实验、3 项人工实验** 放进一个可单独选择的菜单，自动保存变量、时间序列和截图。
+套件把 **9 项自动实验、5 项人工实验** 放进一个可单独选择的菜单，自动保存变量、时间序列和截图。
 生成器只复制原版运行时并打包，不执行它；开发验证只运行本项目 Player / trace。
 原版是否启动、原生存档互通和真实设备表现，最终由用户运行本套件确定。
 
@@ -28,6 +28,7 @@ uv run --no-project --with pylivemaker python verification/check-kit.py $kit
 | `native/live.dll` | 从 `LM_SAMPLE_GAME` 复制的媒体库 |
 | `loose/` | 同一套编译脚本/资源、可审阅的 ASCII LSC XML；供新 Player 运行 |
 | `kit-manifest.json` | 实验问题、槽位、出处、限制、预期截图，以及所有输入 SHA-256/来源 |
+| `focus-continue/`、`focus-pause/` | REL-M2 专用两份完整游戏；各含native/loose/manifest，直接进入离焦实验；两份LPB仅Flag3一字节不同 |
 
 `live.lpb` 使用样例头部标志，标题改为 `LiveMaker Verification Kit v1`，初始脚本为 `main.lsb`，
 分辨率为 640×480，退出脚本和持久初始变量清空，目录表为盘号 0 的根目录。
@@ -55,8 +56,12 @@ dotnet run --no-build --project src/LiveMaker.Cli -- verify-compare `
 
 `Run-Player.ps1` 使用隐藏窗口、16ms 虚拟帧、自动选择第一菜单项，随后运行 trace；
 前 37.5 秒每 250ms 采集呈现帧，脚本另存 47 张逻辑面 GAL。
-保存 `player.log`、`trace.log`、`player/save.dat`、`player/captures/` 和完整性报告。
+保存 `player.log`、`player-runtime.log`、`player-report.json`、`trace.log`、`player/save.dat`、`player/captures/` 和完整性报告。
+显式日志路径使所有证据留在给定输出目录。
 自比较应 `Equal=True, Complete=True`，进程退出码 0。
+随后复用 P5-REL JSON 场景运行器，执行重复选择、Unicode提交/淡入淡出和两个离焦场景的日志通道检查，
+结果分别在 `scenario-repeat-selection/`、`scenario-host-controls/`、`scenario-focus-continue/`、`scenario-focus-pause/`。
+场景定义在 `verification/scenarios/`。隐藏虚拟时钟运行不会验证实际离焦冻结或真实IME。
 
 **完整性表示实验流程和观测文件到齐，不表示 VM 所有语义已兼容。**
 基线 `d17f152` 的已知缺项：`PushVar/PopVar`、`DBAddField/DBInsert/DBSetInt`、
@@ -83,10 +88,13 @@ pwsh -NoProfile -File verification/Run-Native.ps1 -Kit $kit -Output $run
 打开后选择第一项 **Run automatic suite**。自动实验约一分钟，最后显示 `DONE` 五秒并正常退出。
 每项也能从菜单单独运行；单项结束回菜单。人工项目单独选择，自动全跑不代替人工输入。
 
-采集器最多运行 180 秒，以 100ms 间隔抓客户区 PNG；相同帧只写一次，`frames.jsonl` 仍保留时间戳、哈希和引用。
+采集器最多运行 180 秒，以 100ms 间隔抓客户区 PNG（含系统光标）；相同帧只写一次，`frames.jsonl` 仍保留时间戳、哈希和引用。
 保持窗口可见、无遮挡、不最小化；这是外部显示面采集，原版 DirectDraw 若返回黑图，
 在 `results.json` 记录并用系统录屏保留转场过程。采集器到时停止截图并等待游戏正常退出；人工实验完成后关闭窗口即可收集存档。
 可用 `-Seconds 600 -IntervalMs 100` 延长操作时间。
+光标/窗口边界实验增加 `-IncludeFrame`，记录标题栏和边框。每帧另有客户区/窗口像素尺寸、DPI、前景状态、
+屏幕/客户区鼠标坐标、cursor handle和hotspot。`Derived*` 是按640×480及Win32客户区推算的viewport/逻辑坐标，
+不是直接读取渲染器内部状态；Player最终报告另有 `dpiScale/fullscreen/cursor/loadedCursors`。
 
 ### 结果位置
 
@@ -121,6 +129,9 @@ Compress-Archive -Path "$run\native\save.dat", "$run\captures", "$run\frames.jso
 | input / 18 | 真人操作见下节；记录 ordinal、相对tick、sender、事件属性、ParamStr。 | COMP-UI-03 |
 | interop-load / 24 | 独立运行目录导入新播放器slot14，菜单选 Load player slot 14。读取后的观测保存slot24。 | COMP-SAVEINT-01 |
 | host / 19 | 新播放器可见窗口：中文IME、DPI、全屏、光标和设备听感；清单见§7。 | COMP-UI-03、design/player.md |
+| pause-fade / 25 | 2秒合成WAV；目标500ms请求1秒MovieStop淡出、600ms暂停、2600ms恢复；按100ms目标间隔记录实际elapsed、INDEX、PLAYING、Exists。看暂停期对象是否被淡出删除。 | P4-ACC §7.2 |
+| repeat-selection / 26 | 标题式双项PrevMenu、两帧各500ms的确认GAL；记录down/ONSELECT开始及返回/ONPLAYEND、StackCount与相对tick。真人按A/B/A/B快速连选后点Finish。 | P4-ACC §7.1 |
+| focus / 27 | 声音、渐显文字、20秒位移与100ms计时器；每秒检查点，Finish后最终保存。用两份只差StopOnDeactive的生成物及Player三种inactive策略。 | REL-M2、COMP-KIT-02 |
 
 默认值的属性顺序：`ALPHA, BRIGHTNESS, VISIBLE, PAUSED, WIDTH, HEIGHT, DELAY, REPEAT, VOLUME,
 COUNT, INDEX, FONTHEIGHT, IGNOREMOUSE, CAPTUREMASK, PRIORITY, ZOOMX, ZOOMY, REWINDONLOAD`（均省略 `PR_`）。
@@ -138,6 +149,7 @@ dotnet run --no-build --project src/LiveMaker.Cli -- verify-compare native-frame
 ```
 
 该模式不推断时序、不缩放；尺寸不同会明确报差异。
+外部截图含光标，做转场像素配对时应把指针移到窗口外；GAL逻辑截图与GPU截图不含系统光标。
 
 PR_INDEX/COUNT能确认循环位置及计时，不能确认CC状态、混响或最后2048帧的实际PCM。
 OGG 已知 NVorbis 尾部少2048帧约46.4ms，需要用户回录声音才能判断静音填补是否可听；在结果表附录音路径即可。
@@ -176,7 +188,8 @@ $import = "$ws\tmp\p6-kit\player-from-native"
 New-Item -ItemType Directory $import
 Copy-Item "$run\native\save.dat" "$import\save.dat"
 dotnet run --no-build --project src/LiveMaker.Player -- "$kit\loose" --hidden --virtual-time `
-  --load-slot 14 --save-dir $import --exit-ms 180000 --soundfont $env:LM_SOUNDFONT
+  --load-slot 14 --save-dir $import --exit-ms 180000 --soundfont $env:LM_SOUNDFONT `
+  --log "$import\player.log" --report "$import\player-report.json"
 ```
 
 自动结果比较：
@@ -187,7 +200,7 @@ dotnet run --no-build --project src/LiveMaker.Cli -- verify-compare "$run\native
 # 只比较互通/输入观察槽：增加 --slot 24 或 --slot 18
 ```
 
-输出 `report.json`、中文 `report.md`、两边解出的PNG、逐像素RGB差异PNG。
+输出 `report.json`、中文 `report.md`、完整 `reference-values.json` / `player-values.json`、两边解出的PNG、逐像素RGB差异PNG。
 变量按名字/调用深度/Local标志/同名出现次数配对，保留类型、维度、每个元素和数值delta；
 还比较原生PushVar组数、返回帧数和 `vk_` DB 的列/行/单元原始字节。
 不比较原生完整文件哈希、OS时间、未知调度字段或播放器续行扩展。
@@ -196,26 +209,85 @@ dotnet run --no-build --project src/LiveMaker.Cli -- verify-compare "$run\native
 
 ## 7. 新播放器的真人设备检查
 
-以可见、真实时钟、真实音频运行，菜单选 **IME DPI audio checklist**：
+先使用现有自包含发布脚本（也可指向协调者提供的同版发布包）：
 
 ```powershell
-dotnet run --no-build --project src/LiveMaker.Player -- "$kit\loose" `
-  --save-dir "$ws\tmp\p6-kit\player-manual" --exit-ms 0 --soundfont $env:LM_SOUNDFONT
+./build/publish.ps1 -OutputDirectory "$ws\tmp\p6-kit\publish"
+$player = "$ws\tmp\p6-kit\publish\LiveMaker.Player\LiveMaker.Player.exe"
+pwsh -NoProfile -File verification/Run-VisiblePlayer.ps1 -Player $player -Kit $kit `
+  -Output "$ws\tmp\p6-kit\manual-m1" -Seconds 30 -Inactive project -SoundFont $env:LM_SOUNDFONT
+```
+
+菜单选 **IME DPI audio checklist**。可见采集器采用规范选项 `--timeout-ms 30000 --wall-timeout-ms 45000`，
+真实时钟/音频，自动抓含光标的整窗PNG和每100ms的Win32指标；并输出Player日志、报告和定时GPU图。
+每次换DPI/音频设备请使用新输出目录。独立启动的准确等价命令是：
+
+```powershell
+& $player "$kit\loose" --inactive project --scale 1 --timeout-ms 30000 --wall-timeout-ms 45000 `
+  --save-dir "$ws\tmp\p6-kit\manual-standalone\saves" --soundfont $env:LM_SOUNDFONT `
+  --captures "$ws\tmp\p6-kit\manual-standalone\gpu" --capture-at-ms 5000,10000,15000,20000,25000 `
+  --report "$ws\tmp\p6-kit\manual-standalone\report.json" --log "$ws\tmp\p6-kit\manual-standalone\player.log"
 ```
 
 | 项目 | 操作 | 填写结果 |
 |---|---|---|
 | 中文IME | 点编辑框，输入“中文输入测试”，未提交时移动caret、候选翻页、确认、取消；粘贴超过16字 | 候选是否跟随caret、仅移动caret时是否刷新、是否丢字/重复提交 |
-| 多DPI | 100%/150%/200%分别启动；有双屏时拖到另一DPI屏幕再输入 | 记录窗口像素/逻辑尺寸、字清晰度、候选位置、按钮点击偏移 |
-| 全屏 | 按当前Player `--help` 所列全屏快捷键切换，返回窗口后输入/点击 | 分辨率、黑边、布局、焦点和候选是否恢复 |
-| 光标 | 在左侧按钮内外移动，缩放/全屏后重复 | 自定义光标形状、热点与点击位置是否一致 |
+| REL-M1 多DPI | 100%/150%/200%分别启动；拖到另一DPI屏幕，再输入和点同一控件 | 记录窗口像素/逻辑尺寸、字清晰度、候选位置、按钮点击偏移；检查是否二次缩放 |
+| REL-M1 全屏/缩放 | 依次F11、Alt+Enter往返；Ctrl+Plus/Minus改变50/75/100/150/200%比例，返回后输入/点击 | 分辨率、黑边、布局、焦点、候选位置和原窗口尺寸是否恢复 |
+| REL-M3 光标 | 在左侧按钮内外移动并点边缘，再移到标题栏；缩放/全屏后重复 | 含系统光标的PNG、cursor handle/hotspot与坐标；手形/箭头切换、热点、离开后是否恢复 |
 | 音频设备 | 分别选扬声器/耳机为默认设备再启动；听完整MIDI至少3次循环 | 设备名、采样率、有无爆音/断音、循环音色/延音差异 |
 | 淡入淡出 | 点右侧按钮：1秒降到0，再1秒升到500 | 是否连续平滑、静音是否彻底、是否恢复原音量 |
 
 用 `results-template.json` 或生成的 `results.json` 填 `pass/fail/not-run/blocked`，附截图/录音文件名。
 不用为了填写而推断未观察的行为；无法运行的项目写明具体弹窗或最后步骤。
 
-## 8. 扩展实验
+## 8. REL-M2：只差离焦字段的两份构建
+
+已在指定IDA会话静态定位：`LPB v113+ Flag3 → TProjectSettings+52 → TProject+52`。
+`ApplicationEventsDeactivate (1B64F4)` 检查该字节，非零时停主计时器及媒体；
+`ApplicationEventsActivate (1B662C)` 恢复并重置基准时间。方法表给出完整事件名，详见COMP-KIT-02。
+生成器输出 `focus-continue`（0）和 `focus-pause`（1），二者LSB/素材完全相同、初始脚本都是focus.lsb。
+LPB写完后验证**恰好一个字节不同**；字节位置在manifest的FocusVariants与各自focus-variant.json里。
+不需要安装或操作官方编辑器。
+
+原版各做一遍，启动后约3秒Alt+Tab离开5秒，再返回，点(450,380)的Finish；随后正常关闭：
+
+```powershell
+pwsh -NoProfile -File verification/Run-Native.ps1 -Kit "$kit\focus-continue" `
+  -Output "$ws\tmp\p6-kit\native-focus0" -IncludeFrame -Seconds 60
+pwsh -NoProfile -File verification/Run-Native.ps1 -Kit "$kit\focus-pause" `
+  -Output "$ws\tmp\p6-kit\native-focus1" -IncludeFrame -Seconds 60
+```
+
+新Player对两份游戏分别以project/pause/continue运行（每次新目录）：
+
+```powershell
+foreach ($variant in 'focus-continue','focus-pause') {
+  foreach ($policy in 'project','pause','continue') {
+    pwsh -NoProfile -File verification/Run-VisiblePlayer.ps1 -Player $player -Kit "$kit\$variant" `
+      -Output "$ws\tmp\p6-kit\player-$variant-$policy" -Inactive $policy -Seconds 30 -SoundFont $env:LM_SOUNDFONT
+  }
+}
+```
+
+`vk_focus_events` 每行是 `[相对tick, 音频INDEX, 可见文本字节数, 运动块X]`，slot27每秒自动检查点，Finish后写最终值。
+外部日志的Foreground与wall时间能识别失焦区间。开关1的静态预期为冻结且回来不补跑，0为继续；同时记录声音是否独自继续、恢复跳帧、捕获残留。
+当前main的 `FocusPolicy` **project模式只读LPR，不读LPB Flag3**，本任务未改Player语义；
+两份LPB在当前Player project模式下都继续是已知接入缺口，pause/continue覆盖策略仍能作对照。
+
+## 9. P4-ACC 新增实验的操作与判读
+
+- **重复确认选择**：选 Repeat confirmation selection，A/B分别约(80,150)/(270,150)，首次选择后尽量在100/200/500ms再选B/A/B，等待至少3.5秒再点Finish。
+  日志含事件相对时间/调用深度/参数。观察同一确认周期内多次select-begin是否出现、返回顺序是否嵌套、是否仅最后一次/第一次生效。
+  采用合成标题式PrevMenu而不是复制官方整套标题资源；它固定1秒确认动画和700ms的ONSELECT处理，便于控制变量。
+  新Player的JSON场景用16ms帧，补偿场景步骤开销后实际重复间隔为96/192/496ms；原版真人操作以实际事件日志为准。
+- **暂停淡出**：已进入自动套件slot25；`vk_pausefade_*` 数组可区分淡出到期即删除与暂停期冻结后恢复再结束。
+  `Exists=0` 后的GetProp默认值不能当成有效播放位置，必须同时看存在性数组。
+- 用 `verify-compare ... --slot 25/26/27` 导出/比较对应观测；仅想查看一份结果也可把同一目录传两次，读取完整values.json。
+- REL-M1无法在当前公开报告中得到逐帧的真实renderer framebuffer/GetWindowScaleDPI/Viewport内部值；
+  采集器记录Win32实际像素/DPI及明确标记的推导值，Player最终报告给最后的DpiScale。需要逐帧内部遥测时由后续Player任务补入口。
+
+## 10. 扩展实验
 
 在 `VerificationCatalog.Experiments` 增加稳定ID、槽位、问题/来源/限制；在 `VerificationScripts` 增加LSC构造，
 使用 `Capture` 注册必须出现的截图，用 `vk_` 前缀记录观测，`Finish` 写非空caption。

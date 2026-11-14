@@ -13,6 +13,11 @@
   "effects": { "status": "not-run", "particle": "", "fire": "", "trails": "" },
   "lpm": { "status": "not-run", "magentaBackgroundVisible": "", "selectedFallback": "", "disabledFallback": "" },
   "defaults": { "status": "not-run", "rejectedComponent": "", "notes": "" },
+  "pauseFade": { "status": "not-run", "objectDeletedWhilePaused": "", "fadeContinuedOrFroze": "", "notes": "" },
+  "repeatSelection": { "status": "not-run", "nominalRepeatMs": [100, 200, 500], "actualRepeatMs": [], "reentrantQueuedOrDropped": "", "notes": "" },
+  "REL-M1": { "status": "not-run", "dpiPairs": [], "returnedToOriginalSize": "", "doubleScaling": "", "candidateOffset": "", "evidence": [] },
+  "REL-M2": { "status": "not-run", "variant": "", "lpbByteOffset": "", "playerInactivePolicy": "", "unfocusedWallMs": "", "textMotionAudioFrozen": "", "catchupOnReturn": "", "captureRemaining": "", "notes": "" },
+  "REL-M3": { "status": "not-run", "dpi": "", "buttonEdgeHotspot": "", "titleBarArrowRestored": "", "cursorVisibleInCapture": "", "evidence": [] },
   "input": {
     "status": "not-run",
     "steps": [

@@ -94,7 +94,12 @@ public sealed class VerificationTests
             using (var input = File.OpenRead(Path.Combine(sample, "Game.exe")))
             { var data = new byte[1_977_856]; input.ReadExactly(data); File.WriteAllBytes(prefix, data); }
             var manifest = VerificationKitBuilder.Build(new(kit, prefix, sample));
-            Assert.Equal(8, manifest.Experiments.Count(e => e.Automatic)); Assert.Equal(47, manifest.ExpectedScreenshots.Count);
+            Assert.Equal(9, manifest.Experiments.Count(e => e.Automatic)); Assert.Equal(47, manifest.ExpectedScreenshots.Count);
+            Assert.Equal(2, manifest.FocusVariants.Count);
+            var focus0 = File.ReadAllBytes(Path.Combine(kit, "focus-continue", "loose", "live.lpb"));
+            var focus1 = File.ReadAllBytes(Path.Combine(kit, "focus-pause", "loose", "live.lpb"));
+            Assert.Single(Enumerable.Range(0, focus0.Length), i => focus0[i] != focus1[i]);
+            Assert.False(LpbProject.Read(focus0, LmEncoding.Cp932).StopOnDeactive); Assert.True(LpbProject.Read(focus1, LmEncoding.Cp932).StopOnDeactive);
             Assert.Throws<IOException>(() => VerificationKitBuilder.Build(new(kit, prefix, sample)));
             var saves = Path.Combine(root, "saves");
             using var files = GameFileSystem.Open(Path.Combine(kit, "loose"), saveDirectory: saves);

@@ -16,6 +16,7 @@ internal sealed class VerificationScripts
     public void Build()
     {
         Main(); Transitions(); Compositing(); Midi(); Ogg(); SaveState(); Effects(); Lpm(); Defaults(); Input(); Host();
+        PauseFade(); RepeatSelection(); Focus();
         var all = new Script(); all.Var("vk_done", 1, "0");
         foreach (var experiment in VerificationCatalog.Experiments.Where(e => e.Automatic)) all.Call(experiment.Id + ".lsb");
         all.Calc("vk_done = 1"); all.Title("DONE - zip the results directory (save.dat and captures).");
@@ -133,7 +134,8 @@ internal sealed class VerificationScripts
         {
             s.Calc($"vk_{id}_index[{i}] = GetProp({Q(sound)}, PR_INDEX)");
             s.Calc($"vk_{id}_elapsed[{i}] = @TickCount - sample_clock");
-            s.Calc($"vk_{id}_playing[{i}] = Int(GetProp({Q(sound)}, PR_PLAYING))"); s.Wait(interval);
+            s.Calc($"vk_{id}_playing[{i}] = Int(GetProp({Q(sound)}, PR_PLAYING))");
+            s.Add("Wait", ("Calc", "TRUE"), ("Time", $"Max(1, {(i + 1) * interval} - (@TickCount - sample_clock))"), ("StopEvent", "FALSE"));
         }
     }
 
@@ -231,6 +233,67 @@ internal sealed class VerificationScripts
                 ("Value", N(volume)), ("Time", "1000"), ("MoveType", "0"), ("Paused", "FALSE")); fade.Wait(1100);
         }
         fade.Add("Exit", ("Calc", "TRUE")); Put("host-fade", fade);
+    }
+
+    private void PauseFade()
+    {
+        var s = new Script(); s.Stage("PAUSED FADE: fade at 500ms; pause 600ms; resume 2600ms");
+        s.Sound("fade_probe", "tone.wav", false); s.Var("fade_clock", 1, "@TickCount");
+        foreach (var field in new[] { "elapsed", "index", "playing", "exists" })
+        { s.Var("vk_pausefade_" + field, 1, "0"); s.Calc("SetArray(vk_pausefade_" + field + ", 36)"); }
+        for (int i = 0; i < 36; i++)
+        {
+            if (i == 5) s.Add("MovieStop", ("Target", Q("fade_probe")), ("Time", "1000"), ("Wait", "FALSE"), ("StopEvent", "FALSE"));
+            if (i == 6) s.Set("fade_probe", "PR_PAUSED", "TRUE");
+            if (i == 26) s.Set("fade_probe", "PR_PAUSED", "FALSE");
+            s.Calc($"vk_pausefade_elapsed[{i}] = @TickCount - fade_clock");
+            s.Calc($"vk_pausefade_index[{i}] = GetProp(\"fade_probe\", PR_INDEX)");
+            s.Calc($"vk_pausefade_playing[{i}] = Int(GetProp(\"fade_probe\", PR_PLAYING))");
+            s.Calc($"vk_pausefade_exists[{i}] = Int(Exists(\"fade_probe\"))");
+            s.Add("Wait", ("Calc", "TRUE"), ("Time", $"Max(1, {(i + 1) * 100} - (@TickCount - fade_clock))"), ("StopEvent", "FALSE"));
+        }
+        s.Delete("fade_probe"); Finish(s, "pause-fade", 25); Put("pause-fade", s);
+    }
+
+    private void RepeatSelection()
+    {
+        var s = new Script(); s.Stage("REPEAT: click A, B, A, B rapidly during confirmation; then Finish");
+        s.Var("repeat_clock", 1, "@TickCount"); s.Var("vk_repeat_events", 4, Q("")); s.Var("vk_repeat_done", 1, "0");
+        s.Object("PrevMenuNew", "repeat_menu", ("PR_PARENT", Q("stage")), ("PR_SOURCE", Q("repeat.lpm")), ("PR_TOP", "70"),
+            ("PR_ONSELECT", Q("repeat-select.lsb")), ("PR_ONPLAYEND", Q("repeat-end.lsb")), ("PR_ONLBTNDOWN", Q("repeat-down.lsb")));
+        s.Caption("repeat-help", "A=(80,150), B=(270,150). Target repeats at +100/+200/+500ms. Finish below.", 320);
+        s.Object("Button", "repeat_finish", ("PR_PARENT", Q("stage")), ("PR_SOURCE", Q("button.gal")), ("PR_LEFT", "450"), ("PR_TOP", "380"), ("PR_ONNOTIFY", Q("repeat-finish.lsb")));
+        s.Add("Wait", ("Calc", "vk_repeat_done == 0"), ("Time", "0"), ("StopEvent", "FALSE"));
+        Finish(s, "repeat-selection", 26); Put("repeat-selection", s);
+        foreach (var phase in new[] { "down", "select", "end" })
+        {
+            var handler = new Script();
+            void Log(string kind) => handler.Calc("vk_repeat_events = vk_repeat_events ++ IntToStr(@TickCount - repeat_clock) ++ \":" + kind + ":\" ++ IntToStr(@StackCount) ++ \":\" ++ ArrayToString(@ParamStr) ++ \"\\n\"");
+            Log(phase + "-begin");
+            if (phase == "select") { handler.Wait(700); Log("select-return"); }
+            handler.Add("Exit", ("Calc", "TRUE")); Put("repeat-" + phase, handler);
+        }
+        var finish = new Script(); finish.Calc("vk_repeat_done = 1"); finish.Add("Exit", ("Calc", "TRUE")); Put("repeat-finish", finish);
+    }
+
+    private void Focus()
+    {
+        var s = new Script(); s.Stage("REL-M2: after 3s Alt+Tab away for 5s; return, then Finish");
+        s.Var("focus_clock", 1, "@TickCount"); s.Var("vk_focus_events", 4, Q("")); s.Var("vk_focus_ticks", 1, "0"); s.Var("vk_focus_done", 1, "0");
+        s.Object("MesNew", "focus_text", ("PR_PARENT", Q("stage")), ("PR_LEFT", "20"), ("PR_TOP", "90"), ("PR_WIDTH", "590"), ("PR_HEIGHT", "180"));
+        s.Add("TextIns", ("Target", Q("focus_text")), ("Text", "<FONT NAME=Arial SIZE=24>Watch the text, moving square and MIDI while changing focus. " + new string('.', 240) + "</FONT>"), ("Hist", "FALSE"), ("Wait", "FALSE"), ("StopEvent", "FALSE"));
+        s.Box("focus_marker", 30, 290, 30, 30, "$00FFFF");
+        s.Add("PropMotion", ("Name", Q("focus_motion")), ("ObjName", Q("focus_marker")), ("ObjProp", "PR_LEFT"), ("Value", "570"), ("Time", "20000"), ("MoveType", "0"), ("Paused", "FALSE"));
+        s.Sound("focus_audio", "markers.mid", true);
+        s.Object("Timer", "focus_timer", ("PR_DELAY", "100"), ("PR_ONNOTIFY", Q("focus-tick.lsb")), ("PR_PAUSED", "FALSE"));
+        s.Object("Button", "focus_finish", ("PR_PARENT", Q("stage")), ("PR_SOURCE", Q("button.gal")), ("PR_LEFT", "450"), ("PR_TOP", "380"), ("PR_ONNOTIFY", Q("focus-finish.lsb")));
+        s.Add("Wait", ("Calc", "vk_focus_done == 0"), ("Time", "0"), ("StopEvent", "FALSE"));
+        s.Delete("focus_timer"); s.Delete("focus_audio"); s.Delete("focus_motion"); Finish(s, "focus", 27); Put("focus", s);
+        var tick = new Script(); tick.Calc("vk_focus_ticks = vk_focus_ticks + 1");
+        tick.Calc("vk_focus_events = vk_focus_events ++ IntToStr(@TickCount - focus_clock) ++ \",\" ++ IntToStr(GetProp(\"focus_audio\", PR_INDEX)) ++ \",\" ++ IntToStr(Length(GetProp(\"focus_text\", PR_TEXT))) ++ \",\" ++ IntToStr(GetProp(\"focus_marker\", PR_LEFT)) ++ \"\\n\"");
+        tick.Add("If", ("Calc", "vk_focus_ticks % 10 == 0")); tick.Save(27, "focus checkpoint"); tick.Commands[^1].SetAttributeValue("Indent", 1);
+        tick.Add("Exit", ("Calc", "TRUE")); Put("focus-tick", tick);
+        var finish = new Script(); finish.Calc("vk_focus_done = 1"); finish.Add("Exit", ("Calc", "TRUE")); Put("focus-finish", finish);
     }
 
     private void Capture(Script s, string name, bool automatic = true)

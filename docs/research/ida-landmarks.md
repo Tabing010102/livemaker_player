@@ -523,3 +523,16 @@ RepeatPos+2C直接写入只有1000339F清0、100029CC导出setter；10003E7A/100
 结果通道复用既有 `18E6E8/CEF84/CEE28`（EXE目录或LocalAppData/标题/save.dat）、
 `185D49..185E38`（SaveScreen强制绘制逻辑表/裏面）地标；不把逻辑面截图当作转场混合中间帧。
 新增采集器只由用户运行；启动最小集合见COMP-KIT-01及验证README。
+
+### P6-KIT 追加：REL-M2 离焦字段
+
+| VA | 语义 |
+|---|---|
+| `18CBEF..18CBFD` | LPB版本113起把Flag3读到TProjectSettings+52，旧版置0 |
+| `18D060` | 初始化复制settings+52到project+52 |
+| `1B40CC..1B4110` | Delphi方法表中的ApplicationEventsDeactivate/Activate名称及函数指针 |
+| `1B64F4` | ApplicationEventsDeactivate：检查Project+52，停26400主计时器，暂停各媒体及场景 |
+| `1B662C` | ApplicationEventsActivate：同字段门控，重启26410，timeGetTime重设1C4A2C，恢复媒体 |
+
+因此Flag3即StopOnDeactive。生成器无需编辑器即可构造仅该字节0/1的两份完整游戏。
+原版动态结果仍由用户采集；本轮仅静态核实并保存指定数据库。

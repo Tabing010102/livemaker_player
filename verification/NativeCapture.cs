@@ -8,12 +8,23 @@ using System.Text;
 public static class NativeCapture
 {
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] private struct Point { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] private struct CursorInfo { public int Size, Flags; public IntPtr Cursor; public Point Position; }
+    [StructLayout(LayoutKind.Sequential)] private struct IconInfo { public int Icon; public uint XHotspot, YHotspot; public IntPtr Mask, Color; }
     [StructLayout(LayoutKind.Sequential)] private struct BitmapInfo
     {
         public uint Size; public int Width, Height; public ushort Planes, BitCount;
         public uint Compression, SizeImage; public int XPels, YPels; public uint Used, Important;
     }
     [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")] private static extern IntPtr GetWindowDC(IntPtr window);
+    [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr window);
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr window, ref Point point);
+    [DllImport("user32.dll")] private static extern bool GetCursorInfo(ref CursorInfo info);
+    [DllImport("user32.dll")] private static extern bool GetIconInfo(IntPtr icon, out IconInfo info);
+    [DllImport("user32.dll")] private static extern bool DrawIconEx(IntPtr dc, int x, int y, IntPtr icon, int width, int height, uint step, IntPtr brush, uint flags);
     [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr window);
     [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr window, IntPtr dc);
     [DllImport("user32.dll")] private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
@@ -25,19 +36,66 @@ public static class NativeCapture
     [DllImport("gdi32.dll")] private static extern bool BitBlt(IntPtr dst, int x, int y, int w, int h, IntPtr src, int sx, int sy, uint mode);
     [DllImport("gdi32.dll")] private static extern int GetDIBits(IntPtr dc, IntPtr bitmap, uint first, uint lines, byte[] bits, ref BitmapInfo info, uint usage);
 
-    public static byte[] Capture(IntPtr window)
+    public sealed class Observation
+    {
+        public int ClientWidth { get; set; } public int ClientHeight { get; set; }
+        public int WindowWidth { get; set; } public int WindowHeight { get; set; }
+        public uint Dpi { get; set; } public bool Foreground { get; set; }
+        public long CursorHandle { get; set; } public bool CursorVisible { get; set; }
+        public int ScreenX { get; set; } public int ScreenY { get; set; }
+        public int ClientX { get; set; } public int ClientY { get; set; }
+        public uint HotspotX { get; set; } public uint HotspotY { get; set; }
+        public double DerivedScale { get; set; } public double DerivedViewportX { get; set; } public double DerivedViewportY { get; set; }
+        public double DerivedLogicalX { get; set; } public double DerivedLogicalY { get; set; }
+    }
+    public static Observation Observe(IntPtr window)
+    {
+        IntPtr awareness = SetThreadDpiAwarenessContext(new IntPtr(-4));
+        try
+        {
+            GetClientRect(window, out Rect client); GetWindowRect(window, out Rect rect);
+            var cursor = new CursorInfo { Size = Marshal.SizeOf<CursorInfo>() }; GetCursorInfo(ref cursor);
+            var point = cursor.Position; ScreenToClient(window, ref point);
+            uint x = 0, y = 0;
+            if (GetIconInfo(cursor.Cursor, out IconInfo icon))
+            { x = icon.XHotspot; y = icon.YHotspot; if (icon.Mask != IntPtr.Zero) DeleteObject(icon.Mask); if (icon.Color != IntPtr.Zero) DeleteObject(icon.Color); }
+            double scale = Math.Max(0.0001, Math.Min(client.Right / 640.0, client.Bottom / 480.0));
+            double vx = (client.Right - 640 * scale) / 2, vy = (client.Bottom - 480 * scale) / 2;
+            return new Observation { ClientWidth = client.Right, ClientHeight = client.Bottom, WindowWidth = rect.Right - rect.Left, WindowHeight = rect.Bottom - rect.Top,
+                Dpi = GetDpiForWindow(window), Foreground = GetForegroundWindow() == window, CursorHandle = cursor.Cursor.ToInt64(), CursorVisible = (cursor.Flags & 1) != 0,
+                ScreenX = cursor.Position.X, ScreenY = cursor.Position.Y, ClientX = point.X, ClientY = point.Y, HotspotX = x, HotspotY = y,
+                DerivedScale = scale, DerivedViewportX = vx, DerivedViewportY = vy, DerivedLogicalX = (point.X - vx) / scale, DerivedLogicalY = (point.Y - vy) / scale };
+        }
+        finally { if (awareness != IntPtr.Zero) SetThreadDpiAwarenessContext(awareness); }
+    }
+
+    public static byte[] Capture(IntPtr window) => Capture(window, false);
+    public static byte[] CaptureWindow(IntPtr window) => Capture(window, true);
+    private static byte[] Capture(IntPtr window, bool frame)
     {
         IntPtr awareness = SetThreadDpiAwarenessContext(new IntPtr(-4));
         IntPtr dc = IntPtr.Zero, memory = IntPtr.Zero, bitmap = IntPtr.Zero, old = IntPtr.Zero;
         try
         {
-            if (!GetClientRect(window, out Rect rect) || rect.Right <= 0 || rect.Bottom <= 0) throw new IOException("No client area (minimized or closed).");
-            int width = rect.Right, height = rect.Bottom;
+            bool valid = frame ? GetWindowRect(window, out Rect rect) : GetClientRect(window, out rect);
+            int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
+            if (!valid || width <= 0 || height <= 0) throw new IOException("No window area (minimized or closed).");
             if (width > 8192 || height > 8192) throw new IOException("Unexpected client dimensions.");
-            dc = GetDC(window); memory = CreateCompatibleDC(dc); bitmap = CreateCompatibleBitmap(dc, width, height);
+            dc = frame ? GetWindowDC(window) : GetDC(window); memory = CreateCompatibleDC(dc); bitmap = CreateCompatibleBitmap(dc, width, height);
             if (dc == IntPtr.Zero || memory == IntPtr.Zero || bitmap == IntPtr.Zero) throw new IOException("GDI allocation failed.");
             old = SelectObject(memory, bitmap);
             if (!BitBlt(memory, 0, 0, width, height, dc, 0, 0, 0x40CC0020)) throw new IOException("Client capture failed.");
+            var cursor = new CursorInfo { Size = Marshal.SizeOf<CursorInfo>() };
+            if (GetCursorInfo(ref cursor) && (cursor.Flags & 1) != 0 && GetIconInfo(cursor.Cursor, out IconInfo icon))
+            {
+                try
+                {
+                    var position = cursor.Position;
+                    if (frame) { position.X -= rect.Left; position.Y -= rect.Top; } else ScreenToClient(window, ref position);
+                    DrawIconEx(memory, position.X - (int)icon.XHotspot, position.Y - (int)icon.YHotspot, cursor.Cursor, 0, 0, 0, IntPtr.Zero, 3);
+                }
+                finally { if (icon.Mask != IntPtr.Zero) DeleteObject(icon.Mask); if (icon.Color != IntPtr.Zero) DeleteObject(icon.Color); }
+            }
             SelectObject(memory, old); old = IntPtr.Zero;
             var info = new BitmapInfo { Size = 40, Width = width, Height = -height, Planes = 1, BitCount = 32 };
             byte[] pixels = new byte[checked(width * height * 4)];

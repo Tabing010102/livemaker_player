@@ -29,6 +29,7 @@ public static class VerificationComparer
             ?? throw new InvalidDataException("Missing kit manifest.");
         if (manifest.Schema != 1) throw new InvalidDataException("Unsupported verification manifest schema.");
         var errors = new List<string>(); var differences = new List<VerificationDifference>(); var images = new List<VerificationImageComparison>(); int compared = 0;
+        var referenceValues = new Dictionary<string, string>(StringComparer.Ordinal); var playerValues = new Dictionary<string, string>(StringComparer.Ordinal);
         var reference = ReadResults(referenceDirectory, kitDirectory, errors, "reference");
         var player = ReadResults(playerDirectory, kitDirectory, errors, "player");
         IEnumerable<int> slots = selectedSlot is { } selected ? [selected] : manifest.Experiments.Where(e => e.Automatic).Select(e => e.Slot).Prepend(0);
@@ -39,6 +40,8 @@ public static class VerificationComparer
             if (!player.Slots.TryGetValue(slot, out var b)) errors.Add("player missing " + key);
             if (a is null || b is null) continue;
             var left = Variables(a); var right = Variables(b);
+            foreach (var (name, value) in left) referenceValues.Add(key + "/" + name, value);
+            foreach (var (name, value) in right) playerValues.Add(key + "/" + name, value);
             if (left.Count == 0 || right.Count == 0) errors.Add("No vk_ observations in " + key);
             foreach (var name in left.Keys.Union(right.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal))
             {
@@ -63,6 +66,8 @@ public static class VerificationComparer
         }
         var result = new VerificationComparison(manifest.KitId, errors.Count == 0 && differences.Count == 0 && images.All(i => i.DifferentPixels == 0),
             errors.Count == 0, compared, differences, images, errors);
+        File.WriteAllText(Path.Combine(output, "reference-values.json"), JsonSerializer.Serialize(referenceValues, VerificationJson.Readable.DictionaryStringString));
+        File.WriteAllText(Path.Combine(output, "player-values.json"), JsonSerializer.Serialize(playerValues, VerificationJson.Readable.DictionaryStringString));
         WriteReport(output, result); return result;
     }
 

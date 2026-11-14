@@ -962,3 +962,13 @@
   `verification/Run-Native.ps1` 是用户操作入口，开发阶段只编译采集器并验证脚本语法。
 - 套件设计/操作见[`verification/README.md`](verification/README.md)。比较器检测缺槽/缺截图、变量/数组与RGB像素差；
   自比较通过只证明结果通道与流程，不把程序化效果空画面、未实现PushVar等当作原生语义确认。
+
+### COMP-KIT-02：LPB Flag3 是 StopOnDeactive
+
+- 指定`p4_text`会话：`TProjectSettings_LoadLpb 18CAB4`在`18CBEF..18CBFD`对v113+读取字节到实例+52，旧版置0；
+  `18D060`把它复制到TProject+52。它正是当前LPB模型AudioFormats后的Flag3。
+- `1B40CC..1B4110`的方法表明确把`1B64F4`命名为ApplicationEventsDeactivate、`1B662C`命名为ApplicationEventsActivate。
+  Deactivate检查`*off_1C4DBC+52`，非零时停主计时器`26400`和各媒体；Activate重启`26410`，并以`timeGetTime`重置帧基准。
+- 可信等级：目标二进制的字段与停/启分支**确认**；真实设备、恢复不跳帧/声音同步仍由REL-M2对照。
+  格式层新增只读语义别名`StopOnDeactive`，保留Flag3原始字节；未改Player.FocusPolicy的LPB接入策略。
+- 验证套件生成focus-continue/focus-pause，LPB恰好一字节不同，全部脚本/素材相同，独立检查器也核对该约束。
