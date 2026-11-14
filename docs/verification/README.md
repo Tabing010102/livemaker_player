@@ -121,7 +121,10 @@ pwsh -NoProfile -File verification/Run-Native.ps1 -Kit $kit -Output $run
 ```
 
 它复制生成物到 `$kit/runs/native-<唯一编号>/`，运行目录记入 `$run/host.json`；正常退出后把存档复制到 `$run/native/`。
-等价的手动启动方式（使用生成目录）：
+`LEProc -run` 只使用 exe 旁边的 `Verify.exe.le.config`；没有时 Locale Emulator 会打开 LEGUI 让人新建配置，而不启动游戏。
+`Run-Native.ps1` / `Run-Session.ps1` 在启动前写入该文件（ja-JP、东京时区、不提权）。原版是 2007 年前的 Delphi 程序，
+`Process.MainWindowHandle` 会指向 0×0 的 `TApplication` 窗口，因此采集用 `NativeCapture.GameWindow` 选最大的可见非对话框窗口。
+等价的手动启动方式（使用生成目录；先把脚本里的配置写成 `Verify.exe.le.config`，或在 LEGUI 里选日语后保存）：
 
 ```powershell
 & 'C:\Program Files (x86)\Locale.Emulator\LEProc.exe' -run "$kit\native\Verify.exe"

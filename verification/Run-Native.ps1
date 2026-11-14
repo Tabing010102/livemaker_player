@@ -45,25 +45,44 @@ if ($settings.instructions) { Write-Output $settings.instructions }
 elseif (Test-Path (Join-Path $Kit 'focus-variant.json')) { Write-Output 'Focus probe starts directly. After 3s, Alt+Tab away for 5s, return, then click Finish.' }
 else { Write-Output 'Select Run automatic suite (or Load player slot 14 for interop). Keep the game unobscured and not minimized.' }
 # Only this user-operated script launches the original runtime.
+# LEProc -run only uses the per-application profile beside the exe; without it LE opens LEGUI instead of the game.
+Set-Content -LiteralPath "$exe.le.config" -Encoding utf8 -Value @'
+<?xml version="1.0" encoding="utf-8"?>
+<LEConfig>
+  <Profiles>
+    <Profile Name="LiveMaker verification (ja-JP)" Guid="5b0f3c2e-7d4a-4e61-9a8f-2c6d1e0b7a93" MainMenu="false">
+      <Parameter></Parameter>
+      <Location>ja-JP</Location>
+      <Timezone>Tokyo Standard Time</Timezone>
+      <RunAsAdmin>false</RunAsAdmin>
+      <RedirectRegistry>true</RedirectRegistry>
+      <IsAdvancedRedirection>false</IsAdvancedRedirection>
+      <RunWithSuspend>false</RunWithSuspend>
+    </Profile>
+  </Profiles>
+</LEConfig>
+'@
 Start-Process -FilePath $LocaleEmulator -ArgumentList @('-run', ('"' + $exe + '"')) -WorkingDirectory $native | Out-Null
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $game = $null
 while ($clock.Elapsed.TotalSeconds -lt 30 -and !$game) {
-    $game = Get-Process -Name Verify -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Select-Object -First 1
+    $game = Get-Process -Name Verify -ErrorAction SilentlyContinue | Where-Object { $_.Path -and [string]::Equals([IO.Path]::GetFullPath($_.Path), $exe, [StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
     if (!$game) { Start-Sleep -Milliseconds 100 }
 }
 if (!$game) { throw 'Native process not found after 30s. Record the LE/error dialog and return this directory.' }
+try { $null = $game.Handle } catch { }
 $lastHash = ''
 $lastDialogHash = ''
 $lastFrameFile = $null
 $lastDialogFile = $null
 while (!$game.HasExited -and $clock.Elapsed.TotalSeconds -lt $Seconds) {
     $game.Refresh()
-    if ($game.MainWindowHandle -ne 0) {
+    $window = [NativeCapture]::GameWindow($game.Id)
+    if ($window -ne 0) {
         $time = $clock.ElapsedMilliseconds
         try {
-            $observation = [NativeCapture]::Observe($game.MainWindowHandle, $settings.logicalWidth, $settings.logicalHeight)
-            $png = if ($IncludeFrame) { [NativeCapture]::CaptureWindow($game.MainWindowHandle) } else { [NativeCapture]::Capture($game.MainWindowHandle) }
+            $observation = [NativeCapture]::Observe($window, $settings.logicalWidth, $settings.logicalHeight)
+            $png = if ($IncludeFrame) { [NativeCapture]::CaptureWindow($window) } else { [NativeCapture]::Capture($window) }
             $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($png))
             if ($hash -ne $lastHash) {
                 $lastFrameFile = '{0:D8}.png' -f $time
@@ -73,7 +92,7 @@ while (!$game.HasExited -and $clock.Elapsed.TotalSeconds -lt $Seconds) {
             $dialogFile = $null
             $dialogTitle = $null
             $dialogHash = $null
-            $dialog = [NativeCapture]::OwnedForeground($game.MainWindowHandle)
+            $dialog = [NativeCapture]::OwnedForeground($window)
             if ($dialog -ne [IntPtr]::Zero) {
                 $dialogPng = [NativeCapture]::CaptureWindow($dialog)
                 $dialogHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($dialogPng))
@@ -85,7 +104,7 @@ while (!$game.HasExited -and $clock.Elapsed.TotalSeconds -lt $Seconds) {
                 }
                 $dialogFile = $lastDialogFile
             }
-            @{ elapsedMs = $time; sha256 = $hash; file = $lastFrameFile; title = $game.MainWindowTitle; observation = $observation;
+            @{ elapsedMs = $time; sha256 = $hash; file = $lastFrameFile; title = [NativeCapture]::Title($window); observation = $observation;
                 dialogFile = $dialogFile; dialogTitle = $dialogTitle; dialogSha256 = $dialogHash } | ConvertTo-Json -Depth 5 -Compress | Add-Content -Encoding utf8 (Join-Path $Output 'frames.jsonl')
         } catch {
             @{ elapsedMs = $time; error = $_.Exception.Message } | ConvertTo-Json -Compress | Add-Content -Encoding utf8 (Join-Path $Output 'frames.jsonl')

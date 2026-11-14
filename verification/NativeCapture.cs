@@ -16,6 +16,9 @@ public static class NativeCapture
         public uint Size; public int Width, Height; public ushort Planes, BitCount;
         public uint Compression, SizeImage; public int XPels, YPels; public uint Used, Important;
     }
+    private delegate bool EnumWindowsProc(IntPtr window, IntPtr parameter);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr parameter);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr window, out Rect rect);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
     [DllImport("user32.dll")] private static extern IntPtr GetWindowDC(IntPtr window);
@@ -54,6 +57,24 @@ public static class NativeCapture
         public double DerivedLogicalX { get; set; } public double DerivedLogicalY { get; set; }
     }
     public static Observation Observe(IntPtr window) => Observe(window, 640, 480);
+    // The original runtime is pre-2007 Delphi: a visible zero-size TApplication window owns the real game form,
+    // so Process.MainWindowHandle selects the wrong window. Pick the largest visible non-dialog window instead.
+    public static IntPtr GameWindow(int processId)
+    {
+        IntPtr best = IntPtr.Zero, dialog = IntPtr.Zero; long bestArea = 0, dialogArea = 0;
+        EnumWindows((window, _) =>
+        {
+            GetWindowThreadProcessId(window, out uint owner);
+            if (owner != (uint)processId || !IsWindowVisible(window)) return true;
+            var name = new StringBuilder(128); GetClassName(window, name, name.Capacity); string type = name.ToString();
+            if (type == "TApplication" || !GetClientRect(window, out Rect client)) return true;
+            long area = (long)client.Right * client.Bottom;
+            if (type == "#32770") { if (area > dialogArea) { dialog = window; dialogArea = area; } }
+            else if (area > bestArea) { best = window; bestArea = area; }
+            return true;
+        }, IntPtr.Zero);
+        return best != IntPtr.Zero ? best : dialog;
+    }
     public static IntPtr OwnedForeground(IntPtr window)
     {
         IntPtr foreground = GetForegroundWindow(); GetWindowThreadProcessId(window, out uint owner); GetWindowThreadProcessId(foreground, out uint active);

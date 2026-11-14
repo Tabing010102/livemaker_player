@@ -76,31 +76,51 @@ try {
         $stdout=$process.StandardOutput.ReadToEndAsync(); $stderr=$process.StandardError.ReadToEndAsync()
     } else {
         if (!(Test-Path $LocaleEmulator)) { throw '没有找到 Locale Emulator。' }
-        $native = "$Kit/work/native-$([guid]::NewGuid().ToString('N'))"
+        $native = [IO.Path]::GetFullPath("$Kit/work/native-$([guid]::NewGuid().ToString('N'))")
         Copy-Item -Recurse "$Game/native" $native
         if ($ImportSave) { Copy-Item $ImportSave "$native/save.dat" }
-        $exe = "$native/Verify.exe"
+        $exe = Join-Path $native 'Verify.exe'
         if (!(Test-Path $exe)) { throw '本实验缺少原版构建；请查看 kit-manifest.json 的 BlockedReason。' }
         $metadata.executableSha256=(Get-FileHash $exe).Hash
+        # LEProc -run only uses the per-application profile beside the exe; without it LE opens LEGUI instead of the game.
+        Set-Content -LiteralPath "$exe.le.config" -Encoding utf8 -Value @'
+<?xml version="1.0" encoding="utf-8"?>
+<LEConfig>
+  <Profiles>
+    <Profile Name="LiveMaker verification (ja-JP)" Guid="5b0f3c2e-7d4a-4e61-9a8f-2c6d1e0b7a93" MainMenu="false">
+      <Parameter></Parameter>
+      <Location>ja-JP</Location>
+      <Timezone>Tokyo Standard Time</Timezone>
+      <RunAsAdmin>false</RunAsAdmin>
+      <RedirectRegistry>true</RedirectRegistry>
+      <IsAdvancedRedirection>false</IsAdvancedRedirection>
+      <RunWithSuspend>false</RunWithSuspend>
+    </Profile>
+  </Profiles>
+</LEConfig>
+'@
         # This is the only native launch path. DryRun changes Engine above, before any native launch.
         $launcher=Start-Process $LocaleEmulator -ArgumentList @('-run',('"'+$exe+'"')) -WorkingDirectory $native -PassThru
         while ($clock.Elapsed.TotalSeconds -lt 30 -and !$process) {
-            $process=Get-Process -Name Verify -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Select-Object -First 1
+            $process=Get-Process -Name Verify -ErrorAction SilentlyContinue | Where-Object { $_.Path -and [string]::Equals([IO.Path]::GetFullPath($_.Path),$exe,[StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
             if (!$process) { Start-Sleep -Milliseconds 100 }
         }
         if (!$process) { throw '30秒内未找到原版窗口；请记录弹窗，并选择跳过或重做。' }
+        # The game was started by LEProc, not by us; keep a handle open so its exit code is still readable after it exits.
+        try { $null=$process.Handle } catch { $metadata.handleError=$_.Exception.Message }
     }
     $lastHash=''; $lastFile=$null; $lastDialogHash=''; $lastDialogFile=$null
     while (!$process.HasExited -and $clock.Elapsed.TotalSeconds -lt ($wallSeconds+5)) {
         $process.Refresh()
-        if (!$DryRun -and $process.MainWindowHandle -ne 0) {
+        $window=if ($Engine -eq 'Native') { [NativeCapture]::GameWindow($process.Id) } else { $process.MainWindowHandle }
+        if (!$DryRun -and $window -ne 0) {
             try {
-                $observation=[NativeCapture]::Observe($process.MainWindowHandle,$settings.logicalWidth,$settings.logicalHeight)
-                $dialog=[NativeCapture]::OwnedForeground($process.MainWindowHandle); $dialogFile=$null
-                $suppressHostDialog=$Case -eq 'host-functions' -and ($dialog -ne [IntPtr]::Zero -or [NativeCapture]::IsDialog($process.MainWindowHandle))
+                $observation=[NativeCapture]::Observe($window,$settings.logicalWidth,$settings.logicalHeight)
+                $dialog=[NativeCapture]::OwnedForeground($window); $dialogFile=$null
+                $suppressHostDialog=$Case -eq 'host-functions' -and ($dialog -ne [IntPtr]::Zero -or [NativeCapture]::IsDialog($window))
                 $frameFile=$null; $hash=$null
                 if ($observation.Foreground -and !$suppressHostDialog) {
-                    $png=[NativeCapture]::CaptureWindow($process.MainWindowHandle)
+                    $png=[NativeCapture]::CaptureWindow($window)
                     $hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($png))
                     if ($hash -ne $lastHash) { $lastFile=('{0:D8}.png' -f $clock.ElapsedMilliseconds); [IO.File]::WriteAllBytes("$Output/captures/$lastFile",$png); $lastHash=$hash }
                     $frameFile=$lastFile

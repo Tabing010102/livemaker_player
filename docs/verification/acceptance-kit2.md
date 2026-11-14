@@ -70,6 +70,22 @@
 - 套件根目录没有演练ZIP、`results/`或`results-dryrun/`，首次用户运行会新建进度；`work/bundle`与`work/cold-font-cache`保留，
   仅为.NET解包和字体缓存，不携带实验进度；冷启动步骤仍先预备缓存、等待真实重启。
 
+## 原版启动路径修复（2026-11-14）
+
+- 用户首次实跑时，原版步骤只弹出 LEGUI（`LEGUI - Verify.exe`），游戏没有启动，30 秒后报未找到原版窗口。
+  原因：`LEProc -run` 只读 exe 旁的 `Verify.exe.le.config`，每次运行复制出的新目录里没有该文件，LE 便打开 LEGUI 让人新建配置。
+  演练用 Player 代替原版，这条路径此前从未执行过。
+- 同一路径还有两个潜在问题：`Run-Session.ps1` 用混合 `/` 与 `\` 的路径与 `Get-Process` 的路径做 `-eq` 比较，永远不相等；
+  原版是 2007 年前的 Delphi（无 `MainFormOnTaskbar`），`Process.MainWindowHandle` 指向 0×0 的 `TApplication` 窗口，
+  前台判定恒为假、真正的游戏窗口会被当作“对话框”采集。
+- 修复：启动前写入 ja-JP / 东京时区 / 不提权的 `.le.config`；进程路径规范化后忽略大小写比较；找到进程后持有句柄以便读取退出码；
+  新增 `NativeCapture.GameWindow`，跳过 `TApplication` 与零面积窗口，取最大可见非对话框窗口（没有时退回对话框）。
+  `Run-Native.ps1` 同步修复。新增 `NativeLaunchTests` 静态回归。
+- 验证（不运行原版）：用 32 位 Win32 替身 `Verify.exe`（`tmp/coord/le-fix/stub.c`，仿 Delphi：可见 0×0 `TApplication` 窗口拥有 640×480 游戏窗口）
+  走真实 LEProc 与 `Run-Session.ps1 -Engine Native`：无 LEGUI；替身读到 ACP 932、LCID 0411、时区偏移 −540；退出码 0、无 watchdog；
+  `save.dat` 复制回结果目录；全部观测选中 640×480 游戏窗口。直接运行时旧逻辑的 `MainWindowHandle` 类名为 `TApplication`，
+  `GameWindow` 选中游戏窗口，客户区采集为 640×480。.NET Framework 替身在 LE 下会卡住（LE 已知限制），故改用原生替身。
+
 ## 待用户/协调者的边界
 
 - 原版启动、原生非空PushVar、真实IME、多DPI、设备声音/overlay等尚无用户数据；演练不关闭这些问题。
