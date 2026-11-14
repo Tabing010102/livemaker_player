@@ -493,4 +493,5 @@ pwsh -NoProfile -File verification/Run-VisiblePlayer.ps1 -Player $player -Kit $s
   sample-context会从native/Verify.exe只读解析脚本。原版重存与Player续行之间的时间/局部栈变化不自动判失败。
   用户截图按剧情页/菜单/片尾位置人工配对，不能按启动毫秒硬对齐；反馈分析提供命名Player基线、原版帧索引和场景输入。
 
-更新main后建议完整验收包含新增18场景，使用`build/run-scenarios.ps1 -WallSeconds 900`，避免四条样例路线准备阶段的180秒默认限制。
+完整验收包含18场景。main `ff0f1af`已将准备阶段和Player计时分开：准备默认1800秒、最多2路，Player每阶段180秒，支持内容哈希缓存与`-ForcePrepare`。
+本分支最终验收显式使用套件Release CLI、私有缓存、`-ForcePrepare -PrepareWallSeconds 900 -WallSeconds 900`；未自行修改场景runner。

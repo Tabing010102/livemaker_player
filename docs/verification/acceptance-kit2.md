@@ -2,7 +2,7 @@
 
 ## 范围
 
-- 已合入main `2502016`（含P6-MIDI及P6-PLAY），在`p6-kit2`构建；未运行原版、Verify.exe、Locale Emulator或桌面自动化。
+- 已合入最终main `ff0f1af`（含P6-MIDI、P6-PLAY及准备缓存修正），在`p6-kit2`构建；未运行原版、Verify.exe、Locale Emulator或桌面自动化。
 - 32项脚本实验：15项自动、17项交互/恢复，59张自动逻辑图。第一批18项及PERF/SF/FUNC/MEDIA/VIS/MIDI/PLAY登记项见README §13。
 - 一页用户说明、双击入口、结构化问答、原子进度/续做、重启冷启动、逐case进程上限、壁纸恢复、ZIP和离线分析均已实现。
 - 输出仅写工作区`tmp/p6-kit2/`及`tmp/verify-kit/`；资源和第三方二进制未入库。
@@ -28,6 +28,30 @@
 - PLAY集成候选自动生成8份检查点：官方3条前缀/完整路线、样例4条路线；独立检查141 VF条目、105 LSB、13合成GAL、33直接入口及8份检查点通过。
   样例重放分别30,972,953/36,528,216/44,421,821/31,661,176指令，不使用`tmp/p6-play`现成存档。
 - 合入PLAY后的无资源全量941项：841通过、100条件跳过、0失败，见`test-main-play-portable.log`。
+- 最终代码冻结于`a0c03d9`，套件为工作区`tmp/verify-kit/final-a0c03d9/`；`build-info.json`记录完整提交号、`dirty=false`。
+  包含8份实验检查点及普通/真额外2份合法续行基线，每份均记录源/目标/槽数据哈希。
+- 最终Debug/Release构建均0警告、0错误；资源齐全941/941，无资源841通过/100跳过，均0失败。
+  日志：`build-a0c03d9{,-release}.log`、`test-a0c03d9-{resources,portable}.log`。
+- main新增场景准备脚本的23项回归检查通过，证据`scenario-preparation-final/checks.json`；未自行修改runner。
+- 最终场景18/18、35个Player阶段全部通过，0 watchdog。使用冻结包Release程序、私有空缓存与`-ForcePrepare`，
+  六份准备均重新生成；总734.7秒（准备435.1秒、Player299.4秒），见`scenarios-a0c03d9/{suite,timing}.json`。
+- 冻结包独立格式检查通过：141 VF条目、105 LSB、13合成GAL、33直接入口、8份PLAY检查点及2份续行基线；
+  核对官方来源字节、全部清单哈希、选槽前后原生/Status/companion字节，见`check-a0c03d9.log`。
+- PLAY集成候选26步演练：25完成、真实LFT语料项跳过；82次Player运行、0 watchdog；ZIP缺件/哈希错误均0。
+  最终版在此基础上补齐所有指定输入的新槽往返及自动快进。
+- `dry-play-integration/steps/automatic/*/compare-1/player/repeat-modes-3000.png`确认LMT下排粒子不再重叠为一点。
+- 开发基线命令为工作树中的`verification/Run-Player.ps1 -Configuration Release`；它依赖工作树编译DLL。
+  首次误从包内调用该开发脚本因找不到DLL而退出，见`player-a0c03d9.log`；用户入口和最终演练使用包内冻结的`scripts/Start-Verification.ps1`。
+- 工作树Release开发基线完整通过，见`player-a0c03d9-release.log`；自动完整性自比较19,212个值、59张逻辑图均齐全且相等。
+  slot14带非空PushVar组，读回slot24仍为`before_pop=99`、`after_pop=41`、`db=73`；这些结果均为Player侧验证。
+- 冻结包执行`Start-Verification.ps1 -DryRun -IncludeOptional`完整通过：26步中25完成、LFT按预期跳过；
+  89次运行全部`actualEngine=Player`，0 watchdog、0失败；8组PLAY章节/结局往返的全部比较均完整，26张命名PLAY基线齐全。
+  普通/永久变量差异按原始值保留；续行或结束路线与输入检查点的差异不自动判为互通失败。
+- 续做验收：模拟官方23步骤处于running后中断，重新启动自动完成4个子运行；再启动完整结果目录，26步目录均保持不变，未重复运行。
+  两次ZIP分析均缺件0、哈希错误0，见`resume-checks-a0c03d9.json`及`analysis-a0c03d9-resumed/`。
+- 最终完整反馈：`final-a0c03d9/验证结果-演练-20261114-180419.zip`；SHA-256为
+  `353e13b876d7d9ad0a583a0a71f8fe16691155e998620aa285cad84ae5830db7`。
+  汇总`acceptance-a0c03d9.json`；结束后自己的Player/CLI/ffmpeg/ffprobe进程残留0，见`process-cleanup-a0c03d9.json`。
 
 ## 待用户/协调者的边界
 
