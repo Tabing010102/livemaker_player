@@ -1,42 +1,52 @@
 using System.Text;
 using System.Security.Cryptography;
-using System.Runtime.CompilerServices;
 using System.Diagnostics;
-using LiveMaker.Media.Diagnostics;
 using LiveMaker.Core.Archive;
 using LiveMaker.Core.Formats.Gal;
 using LiveMaker.Core.Formats.Image;
 using LiveMaker.Core.Formats.Lpm;
 using LiveMaker.Core.Imaging;
+using LiveMaker.Media.Diagnostics;
 
 namespace LiveMaker.Media;
 
-/// <summary>Resolved VFS images. GAL composites retain the decoder's layer visibility, color keys and opacity.</summary>
-public sealed class GameMediaCache(GameFileSystem files, Encoding encoding)
+/// <summary>Resolved VFS images. Budgets apply to complete animation sets and derived control strips.</summary>
+public sealed class GameMediaCache
 {
+    public const long DefaultBudgetBytes = 256L * 1024 * 1024;
+    private sealed class ImageSet(IReadOnlyList<RgbaImage> frames)
+    {
+        public IReadOnlyList<RgbaImage> Frames { get; } = frames;
+        public Dictionary<(RgbaImage Image, int Count, int Index), RgbaImage> Strips { get; } = [];
+        public IEnumerable<RgbaImage> All => Frames.Concat(Strips.Values);
+        public long Bytes => All.Sum(i => (long)i.Pixels.Length);
+    }
     private static readonly RgbaImage missingImage = new(8, 8, new byte[8 * 8 * 4]);
-    private readonly Dictionary<string, IReadOnlyList<RgbaImage>> images = new(StringComparer.OrdinalIgnoreCase);
+    private readonly GameFileSystem files;
+    private readonly Encoding encoding;
+    private readonly BudgetCache<string, ImageSet> images;
     private readonly Dictionary<string, LpmDocument> menus = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> missing = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> revisions = new(StringComparer.OrdinalIgnoreCase);
-    private long translationRevision = files.TranslationRevision;
+    private long translationRevision;
+    public GameMediaCache(GameFileSystem files, Encoding encoding, long budgetBytes = DefaultBudgetBytes)
+    {
+        this.files = files; this.encoding = encoding; translationRevision = files.TranslationRevision;
+        images = new(budgetBytes, StringComparer.OrdinalIgnoreCase);
+        images.Removed = (key, set) => { revisions.Remove(key); foreach (var image in set.All) ImageInvalidated?.Invoke(image); };
+    }
     private void CheckLanguage()
     {
         if (translationRevision == files.TranslationRevision) return;
-        var released = new HashSet<RgbaImage>(ReferenceEqualityComparer.Instance);
-        foreach (var image in images.Values.SelectMany(frames => frames).Concat(strips.SelectMany(pair => pair.Value.Values)))
-            if (released.Add(image)) ImageInvalidated?.Invoke(image);
-        images.Clear(); menus.Clear(); missing.Clear(); revisions.Clear(); strips.Clear(); translationRevision = files.TranslationRevision;
+        images.Clear(); menus.Clear(); missing.Clear(); revisions.Clear(); translationRevision = files.TranslationRevision;
     }
-    private readonly ConditionalWeakTable<RgbaImage, Dictionary<(int Count, int Index), RgbaImage>> strips = new();
     public Action<string>? Diagnostic { get; set; }
-    /// <summary>Allows a render-thread host to release uploaded textures before the language cache is replaced.</summary>
+    /// <summary>Called on the owner thread, after submitted GL batches have finished.</summary>
     public Action<RgbaImage>? ImageInvalidated { get; set; }
     public int DecodedImages { get; private set; }
-    private long hits, misses;
     public Action<MediaOperation>? Operation { get; set; }
-    public CacheStatistics Statistics => new(images.Count, images.Values.SelectMany(v => v).Sum(i => (long)i.Pixels.Length)
-        + strips.Sum(p => p.Value.Values.Sum(i => (long)i.Pixels.Length)), hits, misses, 0);
+    public CacheStatistics Statistics => images.Statistics;
+    public long BudgetBytes { get => images.BudgetBytes; set => images.BudgetBytes = value; }
     public RgbaImage? TransitionMask(string source)
     {
         var image = Image(source);
@@ -44,33 +54,36 @@ public sealed class GameMediaCache(GameFileSystem files, Encoding encoding)
     }
     public RgbaImage? Image(string source, int index = 0)
     {
+        var set = Load(source);
+        return set is null || set.Frames.Count == 0 ? null : set.Frames[Math.Clamp(index, 0, set.Frames.Count - 1)];
+    }
+    private ImageSet? Load(string source)
+    {
         CheckLanguage();
         if (source.Length == 0 || source.StartsWith('$')) return null;
         var key = GamePath.ParseReference(source).Path;
         byte[]? current = null;
+        string? hash = null;
         if (source.StartsWith("mem:", StringComparison.OrdinalIgnoreCase) || source.StartsWith("save:", StringComparison.OrdinalIgnoreCase))
         {
-            if (!files.Exists(source)) { images.Remove(key); if (missing.Add(source)) Diagnostic?.Invoke(source); return missingImage; }
-            missing.Remove(source);
-            current = files.ReadAllBytes(source);
-            var hash = Convert.ToHexString(SHA256.HashData(current));
-            if (revisions.GetValueOrDefault(key) != hash) { images.Remove(key); revisions[key] = hash; }
+            if (!files.Exists(source)) { images.Remove(key); if (missing.Add(source)) Diagnostic?.Invoke(source); return new([missingImage]); }
+            missing.Remove(source); current = files.ReadAllBytes(source); hash = Convert.ToHexString(SHA256.HashData(current));
+            if (revisions.GetValueOrDefault(key) != hash) images.Remove(key);
         }
-        if (!images.TryGetValue(key, out var frames))
+        if (!images.TryGet(key, out var set))
         {
-            misses++;
+            if (!files.Exists(source)) { if (missing.Add(source)) Diagnostic?.Invoke(source); return new([missingImage]); }
             long started = Stopwatch.GetTimestamp();
-            if (!files.Exists(source)) { if (missing.Add(source)) Diagnostic?.Invoke(source); return missingImage; }
             var data = current ?? files.ReadAllBytes(source);
             if (data.AsSpan().StartsWith("LiveCinema"u8) || data.AsSpan().StartsWith("LiveMotion"u8)) return null;
-            frames = data.AsSpan().StartsWith("Gale"u8)
+            set = new(data.AsSpan().StartsWith("Gale"u8)
                 ? GalDecoder.Decode(data, encoding).Frames.Select(f => f.Composite).ToArray()
-                : [StandardImageCodec.Decode(data)];
-            images[key] = frames; DecodedImages++;
+                : [StandardImageCodec.Decode(data)]);
+            images.Set(key, set, set.Bytes); DecodedImages++;
+            if (hash is not null) revisions[key] = hash;
             Operation?.Invoke(new("image-decode", source, Stopwatch.GetElapsedTime(started).TotalMilliseconds));
         }
-        else hits++;
-        return frames.Count == 0 ? null : frames[Math.Clamp(index, 0, frames.Count - 1)];
+        return set;
     }
     public LpmDocument? Menu(string source)
     {
@@ -83,17 +96,22 @@ public sealed class GameMediaCache(GameFileSystem files, Encoding encoding)
     /// <summary>Control states are equal horizontal cells in one image, independent of GAL animation frames.</summary>
     public RgbaImage? StripImage(string source, int count, int index)
     {
-        var image = Image(source);
+        var set = Load(source); var image = set?.Frames.FirstOrDefault();
         if (image is null || count < 1 || image.Width < count) return null;
         index = Math.Clamp(index, 0, count - 1);
-        var cells = strips.GetOrCreateValue(image);
-        if (!cells.TryGetValue((count, index), out var cell))
+        if (!set!.Strips.TryGetValue((image, count, index), out var cell))
         {
             int width = image.Width / count; var pixels = new byte[checked(width * image.Height * 4)];
             for (int row = 0; row < image.Height; row++) image.Pixels.AsSpan((row * image.Width + index * width) * 4, width * 4).CopyTo(pixels.AsSpan(row * width * 4));
-            cells[(count, index)] = cell = new(width, image.Height, pixels);
+            set.Strips[(image, count, index)] = cell = new(width, image.Height, pixels);
+            images.UpdateSize(GamePath.ParseReference(source).Path, set.Bytes);
         }
         return cell;
     }
+    /// <summary>Protect both explicit source references and retained layouts/transition images, including hidden objects.</summary>
+    public void Trim(IReadOnlySet<string> sources, IReadOnlySet<RgbaImage> retained)
+        => images.Trim((key, set) => sources.Contains(key) || set.All.Any(retained.Contains));
+    public IEnumerable<RgbaImage> ReferencedImages(IReadOnlySet<string> sources)
+        => images.Entries.Where(p => sources.Contains(p.Key)).SelectMany(p => p.Value.All);
     public void Invalidate(string source) { images.Remove(GamePath.ParseReference(source).Path); menus.Remove(GamePath.ParseReference(source).Path); }
 }
