@@ -1,4 +1,6 @@
 using System.Security.Cryptography;
+using System.Diagnostics;
+using LiveMaker.Media.Diagnostics;
 using LiveMaker.Core.Host;
 
 namespace LiveMaker.Media.Audio;
@@ -21,15 +23,22 @@ public sealed class MixerAudioHost(AudioMixer mixer, string? soundFont = null, b
     private long lastTime, remainder;
     public AudioMixer Mixer { get; } = mixer;
     public bool VirtualClock { get; } = virtualClock;
+    private long hits, misses, evictions;
+    public Action<MediaOperation>? Operation { get; set; }
+    public CacheStatistics Statistics => new(cache.Count, cache.Values.Concat(tracks.Values.Select(t => t.Clip)).Distinct().Sum(c => c.PcmBytes), hits, misses, evictions);
     public void Load(string name, string source, ReadOnlyMemory<byte> data, long now)
     {
         var key = Convert.ToHexString(SHA256.HashData(data.Span));
         if (!cache.TryGetValue(key, out var clip))
         {
+            misses++;
+            long started = Stopwatch.GetTimestamp();
             clip = AudioDecoder.Decode(data.ToArray(), soundFont);
-            if (cache.Count >= 8) cache.Remove(cache.Keys.First());
+            if (cache.Count >= 8) { cache.Remove(cache.Keys.First()); evictions++; }
             cache[key] = clip;
+            Operation?.Invoke(new(data.Span.StartsWith("MThd"u8) ? "midi-synthesis" : "audio-decode", source, Stopwatch.GetElapsedTime(started).TotalMilliseconds));
         }
+        else hits++;
         Stop(name); tracks[name] = new(clip, data.Span.StartsWith("MThd"u8));
     }
     private static string Key(string name) => name.ToUpperInvariant();

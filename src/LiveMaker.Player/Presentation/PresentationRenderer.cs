@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using LiveMaker.Core.Formats.Image;
 using LiveMaker.Core.Imaging;
 using LiveMaker.Media.Text;
+using LiveMaker.Media.Diagnostics;
 using Raylib_cs;
 
 namespace LiveMaker.Player.Presentation;
@@ -25,6 +26,8 @@ public sealed partial class PresentationRenderer : IDisposable
     public Viewport Viewport { get; private set; }
     public int OutputWidth => final.Texture.Width;
     public int OutputHeight => final.Texture.Height;
+    public CacheStatistics TextureStatistics => textures.Statistics;
+    public CacheStatistics FontAtlasStatistics => text.Statistics;
 
     public PresentationRenderer(int logicalWidth, int logicalHeight, int outputWidth, int outputHeight, FontProvider fonts)
     {

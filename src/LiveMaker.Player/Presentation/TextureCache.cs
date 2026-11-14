@@ -1,4 +1,5 @@
 using LiveMaker.Core.Imaging;
+using LiveMaker.Media.Diagnostics;
 using Raylib_cs;
 
 namespace LiveMaker.Player.Presentation;
@@ -7,13 +8,17 @@ namespace LiveMaker.Player.Presentation;
 public sealed class TextureCache : IDisposable
 {
     private readonly Dictionary<RgbaImage, Texture2D> textures = new(ReferenceEqualityComparer.Instance);
+    private long hits, misses;
+    public CacheStatistics Statistics => new(textures.Count, textures.Keys.Sum(i => (long)i.Pixels.Length), hits, misses, 0);
     public Texture2D Get(RgbaImage image)
     {
         if (!textures.TryGetValue(image, out var texture))
         {
+            misses++;
             texture = Upload(image);
             textures.Add(image, texture);
         }
+        else hits++;
         return texture;
     }
     public void Invalidate(RgbaImage image) { if (textures.Remove(image, out var texture)) Raylib.UnloadTexture(texture); }

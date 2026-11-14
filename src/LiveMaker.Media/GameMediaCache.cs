@@ -1,6 +1,8 @@
 using System.Text;
 using System.Security.Cryptography;
 using System.Runtime.CompilerServices;
+using System.Diagnostics;
+using LiveMaker.Media.Diagnostics;
 using LiveMaker.Core.Archive;
 using LiveMaker.Core.Formats.Gal;
 using LiveMaker.Core.Formats.Image;
@@ -31,6 +33,10 @@ public sealed class GameMediaCache(GameFileSystem files, Encoding encoding)
     /// <summary>Allows a render-thread host to release uploaded textures before the language cache is replaced.</summary>
     public Action<RgbaImage>? ImageInvalidated { get; set; }
     public int DecodedImages { get; private set; }
+    private long hits, misses;
+    public Action<MediaOperation>? Operation { get; set; }
+    public CacheStatistics Statistics => new(images.Count, images.Values.SelectMany(v => v).Sum(i => (long)i.Pixels.Length)
+        + strips.Sum(p => p.Value.Values.Sum(i => (long)i.Pixels.Length)), hits, misses, 0);
     public RgbaImage? TransitionMask(string source)
     {
         var image = Image(source);
@@ -52,6 +58,8 @@ public sealed class GameMediaCache(GameFileSystem files, Encoding encoding)
         }
         if (!images.TryGetValue(key, out var frames))
         {
+            misses++;
+            long started = Stopwatch.GetTimestamp();
             if (!files.Exists(source)) { if (missing.Add(source)) Diagnostic?.Invoke(source); return missingImage; }
             var data = current ?? files.ReadAllBytes(source);
             if (data.AsSpan().StartsWith("LiveCinema"u8) || data.AsSpan().StartsWith("LiveMotion"u8)) return null;
@@ -59,7 +67,9 @@ public sealed class GameMediaCache(GameFileSystem files, Encoding encoding)
                 ? GalDecoder.Decode(data, encoding).Frames.Select(f => f.Composite).ToArray()
                 : [StandardImageCodec.Decode(data)];
             images[key] = frames; DecodedImages++;
+            Operation?.Invoke(new("image-decode", source, Stopwatch.GetElapsedTime(started).TotalMilliseconds));
         }
+        else hits++;
         return frames.Count == 0 ? null : frames[Math.Clamp(index, 0, frames.Count - 1)];
     }
     public LpmDocument? Menu(string source)

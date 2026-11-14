@@ -10,6 +10,7 @@ public sealed class AudioClip
     public long LoopStartFrame { get; }
     public long LoopEndFrame { get; }
     public bool IsSilent => samples is null;
+    public long PcmBytes => (long)(samples?.Length ?? 0) * sizeof(float);
     public TimeSpan Duration => TimeSpan.FromTicks((long)((Int128)FrameCount * TimeSpan.TicksPerSecond / SampleRate));
 
     public AudioClip(int sampleRate, int channels, ReadOnlySpan<float> samples, long loopStartFrame = 0, long? loopEndFrame = null)

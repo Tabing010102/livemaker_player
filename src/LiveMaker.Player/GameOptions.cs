@@ -35,6 +35,8 @@ public sealed record GameOptions(string Game)
     public string? Scenario { get; init; }
     public string? Report { get; init; }
     public string? Log { get; init; }
+    public string? PerfLog { get; init; }
+    public int PerfIntervalMs { get; init; } = 5000;
     public Action<GameFrame>? FrameDriver { get; init; }
 }
 
@@ -73,6 +75,8 @@ public static class PlayerCommandLine
         new("--stop-after-pages|--exit-after-pages", "N", "Exit after N completed visible pages.", (o,v) => o with { ExitAfterPages = Int(v) }),
         new("--scenario", "FILE", "Run bounded JSON scenario; implies hidden virtual mode.", (o,v) => o with { Scenario = v, Hidden = true, VirtualTime = true, NoAudio = true }),
         new("--report", "FILE", "Write JSON result (scenario requires this).", (o,v) => o with { Report = v }),
+        new("--perf-log", "FILE", "Write optional performance JSON lines.", (o,v) => o with { PerfLog = v }),
+        new("--perf-interval-ms", "N", "Performance sampling interval (default 5000).", (o,v) => o with { PerfIntervalMs = Int(v) }),
         new("--log", "FILE", "UTF-8 application log; default in LocalAppData.", (o,v) => o with { Log = v })
     ];
     public static string Help => "LiveMaker.Player <Game.exe|directory> [options]\n" +
@@ -95,7 +99,7 @@ public static class PlayerCommandLine
     }
     public static void Validate(GameOptions o)
     {
-        if (o.FrameMs <= 0 || o.ClickMs <= 0 || o.Frames <= 0 || o.ExitMs < 0 || o.ExitAfterPages < 0 || o.WallTimeoutMs < 0 ||
+        if (o.PerfIntervalMs < 100 || o.FrameMs <= 0 || o.ClickMs <= 0 || o.Frames <= 0 || o.ExitMs < 0 || o.ExitAfterPages < 0 || o.WallTimeoutMs < 0 ||
             o.AutoClickAfterMs < 0 || o.Width < 0 || o.Height < 0 || o.ScreenshotMs < 0 || o.LoadSlot < 0 || o.CaptureTimesMs.Any(t => t < 0))
             throw new ArgumentOutOfRangeException(nameof(o), "Times, counts and sizes must be nonnegative; frame/click intervals and frame count must be positive.");
         if (!WindowSizing.Scales.Contains(o.Scale)) throw new ArgumentException("Unsupported --scale.");
