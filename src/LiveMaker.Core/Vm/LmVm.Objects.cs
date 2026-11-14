@@ -229,9 +229,11 @@ public sealed partial class LmVm
         }
     }
     /// <summary>Headless convenience input. Real hosts may use hit testing and QueueObjectEvent directly.</summary>
-    public void AutoInput(int choice = 0) => AutoInputCore(_ => choice, null);
-    public void AutoInput(TraceChoiceStrategy strategy) => AutoInputCore(strategy.Select, strategy.Accept);
-    private void AutoInputCore(Func<IReadOnlyList<MenuItem>, int> choose, Action? accepted)
+    public void AutoInput(int choice = 0) => AutoInputCore((_, _) => choice, null);
+    public void AutoInput(TraceChoiceStrategy strategy) => AutoInputCore((_, items) => strategy.Select(items), strategy.Accept);
+    /// <summary>Called immediately before a headless menu activation. The callback may capture a checkpoint.</summary>
+    public void AutoInput(Func<SceneObject, IReadOnlyList<MenuItem>, int> choose) => AutoInputCore(choose, null);
+    private void AutoInputCore(Func<SceneObject, IReadOnlyList<MenuItem>, int> choose, Action? accepted)
     {
         Input.LeftDown = !Input.LeftDown;
         if (!Input.LeftDown)
@@ -263,7 +265,8 @@ public sealed partial class LmVm
             // Automation sends one activation per menu presentation instead of double-clicking it.
             var text = menu.Get(PropertyType.PR_TEXT).AsString(); var source = menu.Get(PropertyType.PR_SOURCE).AsString();
             if (menu == autoSelectedMenu && text == autoSelectedText && source == autoSelectedSource) return;
-            if (SelectMenu(menu.Name, choose(menu.MenuItems.Where(i => i.Enabled && i.Visible).ToArray())))
+            if (menu.PreviewSelection is { Complete: false }) return;
+            if (SelectMenu(menu.Name, choose(menu, menu.MenuItems.Where(i => i.Enabled && i.Visible).ToArray())))
             { autoSelectedMenu = menu; autoSelectedText = text; autoSelectedSource = source; accepted?.Invoke(); }
             return;
         }

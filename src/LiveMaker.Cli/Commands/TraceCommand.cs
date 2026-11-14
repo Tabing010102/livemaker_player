@@ -170,7 +170,7 @@ public sealed class TraceCommand : ICliCommand
     }
     private static long Positive(string text) => long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var value) && value > 0
         ? value : throw new ArgumentException("Limits and intervals must be positive integers.");
-    private static IEnumerable<string> ScriptPaths(GameFileSystem files)
+    internal static IEnumerable<string> ScriptPaths(GameFileSystem files)
     {
         var names = files.Archive?.Entries.Select(e => e.Name) ?? [];
         names = names.Concat(Directory.EnumerateFiles(files.GameDirectory, "*", SearchOption.AllDirectories)

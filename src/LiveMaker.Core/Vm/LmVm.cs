@@ -89,10 +89,10 @@ public sealed partial class LmVm : IDisposable
         foreach (var setting in project.SystemSettings)
             Expressions.Variables.Declare(setting.Name.Text, setting.Value.Type, VariableScope.Status, () => LmValue.FromOperand(setting.Value));
     }
-    public void Start(string script)
+    public void Start(string script, IReadOnlyList<string>? parameters = null)
     {
         frames.Clear(); events.Clear(); activeEvents.Clear();
-        Push(script, 0, [], "", "", null); State = VmState.Running;
+        Push(script, 0, parameters ?? [], "", "", null); State = VmState.Running;
     }
     public static LmVm FromGame(GameFileSystem files, VmOptions? options = null, LmEncoding? encoding = null)
     {
