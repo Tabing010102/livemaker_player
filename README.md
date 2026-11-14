@@ -29,6 +29,14 @@ Windows GUI executable; application output/errors go to
 `lmplayer.exe help` lists the CLI's archive, image, script, trace and VNTT commands.
 Game resources and the optional MIDI SoundFont are supplied separately.
 
+WAV/OGG/MIDI playback uses bounded background PCM prefetch. Optional video,
+WMA and MP3 playback uses independently installed `ffmpeg` and `ffprobe`:
+set `LM_FFMPEG` to the executable (with `ffprobe` beside it), or put both on PATH.
+The default release does not bundle FFmpeg; optional distribution must use an
+LGPL build. See [video.md](docs/design/video.md) for configuration and timing limits.
+LivePixelFont `.lft` loading and rendering is available, with the remaining
+real-sample validation boundary documented in [lft.md](docs/formats/lft.md).
+
 F11 or Alt+Enter toggles borderless fullscreen. Ctrl+Plus/Minus changes the
 window scale (50%, 75%, 100%, 150%, 200%). Escape belongs to the game's own UI.
 F6 opens the localization panel; F7 cycles languages, F8 fonts, F9 reloads
@@ -64,7 +72,7 @@ Font atlases recycle between frames; the last rebuild frame's glyph set provides
 working-set allowance to prevent repeated rebuilding of a large page.
 The persistent font index defaults to `save-dir/cache/fonts-v1.json` and validates file
 size/timestamps on startup. See [performance.md](docs/design/performance.md) for accounting,
-measurements, remaining synchronous decode stalls and the bounded soak runner.
+measurements, progressive PCM/underrun accounting and the bounded soak runner.
 
 ```powershell
 LiveMaker.Player.exe 'D:/Games/MyGame/Game.exe' --hidden --auto-click `

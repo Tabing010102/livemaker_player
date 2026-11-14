@@ -11,6 +11,7 @@ Core 新增 `IVideoHost`，没有后端时用 `NullVideoHost`：视频长度为 
 用户可自行安装，也可另装经过许可证审核的 LGPL 共享版媒体组件；默认发布脚本不复制 ffmpeg 或其 DLL。
 
 本次本地验证下载的是 **BtbN `ffmpeg-master-latest-win64-lgpl-shared.zip`**，包内 LICENSE 为 **LGPL v3**。
+版本为 `N-128889-g88c46fce27-20261113`；压缩包 SHA-256 及构建配置见 [`phase6-media.md`](../research/phase6-media.md)。
 压缩包 81,670,087 字节，解压全部内容约 199.6 MB（含文档、ffplay 等，本实现仅需 ffmpeg/ffprobe 及依赖 DLL）。
 正式可选包必须锁定版本和源码/构建配置、保留许可并满足 LGPL 再分发要求；**不得把 GPL/nonfree 构建混入发布包**。
 下载物和测试媒体都在 `tmp/p6-media/`，没有第三方二进制入库。
@@ -31,6 +32,7 @@ ffmpeg 音频读出、视频帧读取、文件访问都不在音频回调中进�
 - 视频音轨进入与 BGM/SE 相同的混音器；无音轨时创建只有时间线的静音声音。输出设备实际消耗的帧数是主时钟。
 - RGBA 输出使用 `fps=30`，保留至多 3 张预取帧与一张已呈现帧。显示选择不晚于音频位置的最近帧，落后帧快速丢弃。
   这是 30fps CFR 呈现，源 VFR/更高帧率会被重采样；目标采样精度约 33.3ms。
+  `GetFramePositionMs` 表示该 CFR 索引时间，不是直接保留的输入 demux PTS。
 - 暂停冻结时钟和当前图像；seek/循环由主时钟驱动视频解码器重启或向前丢弃，末尾保留最后图像。
   很远的 seek 使用输入后的 `-ss` 精确输出定位，耗时留在 worker。
 - 容器/音轨 duration 不同的尾部用 `apad` 补零，以容器/最长流长度作为时间线。
