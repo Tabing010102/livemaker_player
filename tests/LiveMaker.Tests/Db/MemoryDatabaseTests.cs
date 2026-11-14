@@ -14,7 +14,7 @@ public sealed class MemoryDatabaseTests
         Assert.Equal("名前\r\n", db.Active.DirectGet([LmValue.From("画像")], [LmValue.From("モブ\\301.gal")], false, false, "文字列")!.Value.AsString());
         Assert.Equal(20, db.Active.DirectGet([LmValue.From("画像")], [LmValue.From("モブ\\301.GAL")], true, false, "Age")!.Value.AsInt());
         Assert.Null(db.Active.DirectGet([LmValue.From("画像")], [LmValue.From("missing")], false, false, "Age"));
-        Assert.False(db.Create("NAMES", true));
+        Assert.True(db.Create("NAMES", true)); Assert.Single(db.Tables); Assert.Single(db.Active!.Records);
         Assert.True(db.Delete()); Assert.Empty(db.Tables);
     }
 

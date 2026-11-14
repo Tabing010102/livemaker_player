@@ -74,9 +74,10 @@ internal sealed class NativeSaveMapper(Encoding encoding)
     private SaveRecord Table(MemoryTable table, SaveRecord? original)
     {
         var sameSchema = original is not null && original.Records("Columns").Count == table.Fields.Count && original.Records("Columns")
-            .Select((c, i) => c.Text("Name") == table.Fields[i].Name && c.Get<byte>("Type") == (byte)table.Fields[i].Type).All(b => b);
+            .Select((c, i) => c.Text("Name") == table.Fields[i].Name && c.Get<byte>("Type") == (byte)table.Fields[i].Type
+                && (table.Fields[i].Type != OperandType.String || c.Get<int>("Width") == table.Fields[i].ByteLength + 1)).All(b => b);
         var widths = sameSchema ? original!.Records("Columns").Select(c => c.Get<int>("Width")).ToArray()
-            : table.Fields.Select(f => f.Type switch { OperandType.Integer => 4, OperandType.Float => 10, OperandType.Boolean => 1, _ => f.ByteLength }).ToArray();
+            : table.Fields.Select(f => f.Type switch { OperandType.Integer => 4, OperandType.Float => 10, OperandType.Boolean => 1, _ => f.ByteLength + 1 }).ToArray();
         var previous = sameSchema ? ReadDatabase(Record("Database", L("Tables", [original!]))).Single() : null;
         var result = Record("Table", new("Type", SaveStorage.Byte, (byte)0), S("Name", table.Name), B("Persistent", table.IsStatus),
             L("Columns", table.Fields.Select((f, i) => Record("Column", I("Width", widths[i]), S("Name", f.Name), new("Type", SaveStorage.Byte, (byte)f.Type)))),
@@ -95,7 +96,7 @@ internal sealed class NativeSaveMapper(Encoding encoding)
                     case OperandType.Float: Extended80.FromDouble(value.AsFloat()).RawBytes.Span.CopyTo(bytes); break;
                     case OperandType.Boolean: bytes[0] = (byte)(value.AsBool() ? 1 : 0); break;
                     default:
-                        var text = new Text.LegacyByteView(legacy).Copy(value.AsString(), 1, bytes.Length);
+                        var text = new Text.LegacyByteView(legacy).Copy(value.AsString(), 1, Math.Max(0, bytes.Length - 1));
                         var encoded = legacy.GetBytes(Text.LegacyByteView.FixStr(text));
                         encoded.AsSpan(0, Math.Min(bytes.Length, encoded.Length)).CopyTo(bytes); break;
                 }
@@ -114,7 +115,8 @@ internal sealed class NativeSaveMapper(Encoding encoding)
         foreach (var r in database.Records("Tables"))
         {
             var table = new MemoryTable(r.Text("Name"), r.Get<byte>("Persistent") != 0) { RecordNumber = r.Get<int>("SelectedRow") };
-            foreach (var c in r.Records("Columns")) table.Fields.Add(new(c.Text("Name"), (OperandType)c.Get<byte>("Type"), c.Get<int>("Width")));
+            foreach (var c in r.Records("Columns")) table.Fields.Add(new(c.Text("Name"), (OperandType)c.Get<byte>("Type"),
+                c.Get<int>("Width") - (c.Get<byte>("Type") == (byte)OperandType.String ? 1 : 0)));
             foreach (var row in r.Records("Rows"))
             {
                 table.Records.Add(row.Fields.Select((f, i) =>

@@ -5,7 +5,7 @@ using LiveMaker.Core.Text;
 namespace LiveMaker.Core.Db;
 
 public sealed record DatabaseField(string Name, OperandType Type, int ByteLength = 80);
-public sealed class MemoryTable(string name, bool status)
+public sealed partial class MemoryTable(string name, bool status)
 {
     public string Name { get; } = name;
     public bool IsStatus { get; } = status;
@@ -15,24 +15,9 @@ public sealed class MemoryTable(string name, bool status)
     public int FieldIndex(string field) => Fields.FindIndex(f => string.Equals(f.Name, field, StringComparison.OrdinalIgnoreCase));
     public LmValue? DirectGet(IReadOnlyList<LmValue> keys, IReadOnlyList<LmValue> values, bool ignoreCase, bool partial, string field)
     {
-        var index = FieldIndex(field);
-        if (index < 0 || keys.Count != values.Count) return null;
-        var columns = keys.Select(k => FieldIndex(k.AsString())).ToArray();
-        if (columns.Any(c => c < 0)) return null;
-        foreach (var record in Records)
-        {
-            var matches = true;
-            for (var i = 0; i < columns.Length && matches; i++)
-            {
-                var actual = record[columns[i]]; var wanted = values[i].ConvertTo(Fields[columns[i]].Type);
-                var comparison = ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-                matches = actual.Type == OperandType.String
-                    ? partial ? actual.AsString().Contains(wanted.AsString(), comparison) : string.Equals(actual.AsString(), wanted.AsString(), comparison)
-                    : actual.Equals(wanted);
-            }
-            if (matches) return record[index];
-        }
-        return null;
+        var column = FieldIndex(field);
+        var row = Find(keys, values, ignoreCase, partial);
+        return column >= 0 && row >= 0 ? Records[row][column] : (LmValue?)null;
     }
     public void LoadTsv(string text, LegacyByteView bytes)
     {
@@ -89,7 +74,13 @@ public sealed class MemoryDatabase
     public MemoryTable? Find(string name) => tables.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
     public bool Create(string name, bool status)
     {
-        if (Find(name) is not null) return false;
+        if (name.Length == 0) return false;
+        if (Find(name) is { } existing)
+        {
+            Active = existing;
+            if (!status) { existing.ClearRecords(); existing.Fields.Clear(); }
+            return true;
+        }
         Active = new(name, status); tables.Add(Active); return true;
     }
     public bool Activate(string name) { var table = Find(name); if (table is null) return false; Active = table; return true; }
@@ -104,5 +95,10 @@ public sealed class MemoryDatabase
         var table = name is null ? Active : Find(name);
         if (table is null) return false;
         tables.Remove(table); if (Active == table) Active = tables.FirstOrDefault(); return true;
+    }
+    public void Clear(bool keepStatus = false)
+    {
+        tables.RemoveAll(t => !keepStatus || !t.IsStatus);
+        Active = null;
     }
 }

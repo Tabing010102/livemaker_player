@@ -133,7 +133,7 @@ public sealed partial class LmVm
                 if (index < 0 || index >= frames.Count - 1) return false;
                 if (frames[index].EventKey is { } removedKey) activeEvents.Remove(removedKey);
                 Expressions.Variables.RemoveFrameDepth(index); frames.RemoveAt(index); Expressions.Variables.Depth = StackDepth; return true;
-            default: return null;
+            default: return InvokeAdditionalHostFunction(function, arguments);
         }
     }
 }

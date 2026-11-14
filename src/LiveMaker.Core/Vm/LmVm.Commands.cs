@@ -22,7 +22,8 @@ public sealed partial class LmVm
         bool Condition() => Evaluate(command, "Calc", LmValue.From(true)).AsBool();
         switch (command.Type)
         {
-            case CommandType.Comment: case CommandType.Label: return;
+            case CommandType.Comment: case CommandType.Label:
+            case CommandType.IFDEF: case CommandType.IFNDEF: case CommandType.ENDIF: return;
             case CommandType.Calc: case CommandType.WhileInit: Evaluate(command, "Calc"); return;
             case CommandType.VarNew:
                 var type = (OperandType)command.Get<byte>("Type");
@@ -122,8 +123,7 @@ public sealed partial class LmVm
             case CommandType.PCReset:
                 ResetProgramCounter(command.Get<LabelReference>("Page"), command.Get<byte>("AllClear") != 0); return;
             case CommandType.Reset:
-                Scene.Clear(); Expressions.Variables.Clear(); frames.Clear(); events.Clear(); activeEvents.Clear();
-                var reset = command.Get<LabelReference>("Page"); Push(reset.Page.Text, reset.Label, [], "", "", null); return;
+                ResetRuntime(frame, command.Get<LabelReference>("Page")); return;
             case CommandType.Terminate: State = VmState.Terminated; SaveStatus(); return;
             case CommandType.DoEvent: frame.Wait = new(() => false, Now, false, CommandType.DoEvent); return;
             default:

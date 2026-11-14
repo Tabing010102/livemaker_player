@@ -19,6 +19,7 @@ public sealed class AppendixAcceptanceTests
     public static IEnumerable<object[]> CommandCases => Commands.Split(' ').Select(n => new object[] { Enum.Parse<CommandType>(n) });
     public static IEnumerable<object[]> FunctionCases => (Functions + " DBDirectGetStr").Split(' ').Select(n => new object[] { n });
     public static IEnumerable<object[]> EventCases => Events.Split(' ').Select(n => new object[] { n });
+    public static IEnumerable<object[]> AllCommandCases => Enum.GetValues<CommandType>().Select(c => new object[] { c });
 
     [Fact]
     public void AppendixInventoryHas53Commands81CompiledFunctionsAnd42TemplateEvents()
@@ -43,7 +44,7 @@ public sealed class AppendixAcceptanceTests
         Assert.All(events, name => { Assert.Contains(name, Events.Split(' ')); Assert.Contains(name, literals); });
     }
     [Theory]
-    [MemberData(nameof(CommandCases))]
+    [MemberData(nameof(AllCommandCases))]
     public void EveryAppendixCommandExecutesWithoutAnUnimplementedDispatch(CommandType type)
     {
         var command = Command(type, ("Name", Str("v")), ("VarName", Str("v")), ("Type", (byte)OperandType.Integer), ("Scope", (byte)0),

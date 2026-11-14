@@ -74,9 +74,10 @@ dotnet run --no-build --project src/LiveMaker.Cli -- verify-compare `
 official-cg、official-recollection、official-continue三个场景及官方原始slot0。
 
 **完整性表示实验流程和观测文件到齐，不表示 VM 所有语义已兼容。**
-合并 `86cb698` 后复测仍存在的缺项：`PushVar/PopVar`、`DBAddField/DBInsert/DBSetInt`、
-`ParticleNew/FireNew/MemoNew/WaveNew`（读档回调另有 `DBGetInt`）；粒子/火焰 Cinema 呈现与拖影也尚未支持。
-这些探针保留给原版执行，新播放器会记录 `unimpl`；例如 slot14 的原生 PushVar 栈为空是缺口，不能解释为原版行为。
+历史基线 `86cb698` 的缺项包括 `PushVar/PopVar`、`DBAddField/DBInsert/DBSetInt/DBGetInt`。
+P6-FUNC 已补齐这些函数和非空原生 PushVar 栈，验收见 [functions.md](../design/functions.md)。
+`ParticleNew/FireNew/MemoNew/WaveNew` 与粒子/火焰 Cinema 呈现、拖影由 P6-VISUAL 处理；
+探针继续保留给原版执行。旧基线 slot14 的空 PushVar 栈不能解释为原版行为。
 
 ## 3. 用户运行原版
 
@@ -193,7 +194,7 @@ pwsh -NoProfile -File verification/Run-Native.ps1 -Kit $kit `
 选择 **Load player slot 14**。套件保留输入副本 `imported-save.dat`。
 读档回调记录 `vk_interop_before_pop`（99）、`after_pop`（应41）、`db`（应73）、音频位置、等待前后的Timer计数，写slot24。
 `vk_interop_local_visible` 在读档回调的新调用帧里用VarExists检查局部可见性，不直接读取不可见变量。
-现有基线 PushVar/DB 函数缺失时，播放器生成文件不含完整探针状态；原版失败/差异须按这个前提解释。
+历史缺函数版本生成的文件不含完整探针状态；请使用 P6-FUNC 或之后版本重建播放器 slot14，再做原版互通。
 
 原版→播放器：复制原版 `save.dat` 到一个新的播放器存档目录，使用：
 
@@ -286,8 +287,8 @@ foreach ($variant in 'focus-continue','focus-pause') {
 
 `vk_focus_events` 每行是 `[相对tick, 音频INDEX, 可见文本字节数, 运动块X]`，slot27每秒自动检查点，Finish后写最终值。
 外部日志的Foreground与wall时间能识别失焦区间。开关1的静态预期为冻结且回来不补跑，0为继续；同时记录声音是否独自继续、恢复跳帧、捕获残留。
-当前main的 `FocusPolicy` **project模式只读LPR，不读LPB Flag3**，本任务未改Player语义；
-两份LPB在当前Player project模式下都继续是已知接入缺口，pause/continue覆盖策略仍能作对照。
+P6-FUNC 已将 `FocusPolicy` 的 project 模式接入 LPB Flag3；无 LPB 时沿用 LPR。
+两份 LPB 在可见、真实时钟的 project 模式下应采取不同策略；pause/continue 覆盖策略仍可作对照。
 
 ## 9. P4-ACC 新增实验的操作与判读
 

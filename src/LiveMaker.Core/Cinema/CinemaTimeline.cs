@@ -233,23 +233,23 @@ public sealed class CinemaTimeline
         {
             var effect = (CinemaEffect)track.Content;
             var size = RectSize(index, frame, a, b, cx, cy);
-            int Range(int start, int end) => Int(index, frame, Field(f, start), Field(f, end));
-            double RealField(int offset) => f.TryGetValue(offset, out var bytes) && bytes.Length == 8 ? BinaryPrimitives.ReadDoubleLittleEndian(bytes) : 0;
-            double RealRange(int start, int end) => Real(index, frame, RealField(start), RealField(end));
+            var previousFields = track.Previous >= 0 ? fields[track.Previous] : f;
+            int Range(int start, int end, byte curve = 0) => Int(index, frame, Field(previousFields, track.Previous >= 0 ? end : start), Field(f, end), curve);
+            static double RealField(IReadOnlyDictionary<int, byte[]> values, int offset) => values.TryGetValue(offset, out var bytes) && bytes.Length == 8 ? BinaryPrimitives.ReadDoubleLittleEndian(bytes) : 0;
+            double RealRange(int start, int end, byte curve = 0) => Real(index, frame, RealField(previousFields, track.Previous >= 0 ? end : start), RealField(f, end), curve);
             if (effect.Kind == CinemaTrackKind.Fire)
             {
-                sx = RealRange(128, 144); sy = RealRange(136, 152);
+                sx = RealRange(128, 144, Byte(f, 160)); sy = RealRange(136, 152, Byte(f, 161));
                 result = new CinemaProceduralState(effect, frame - starts[index], size) { Power = Field(f, 164) };
             }
             else
             {
-                opacity = CinemaBlend.FromInterpolatedOpacity(Range(128, 132) is var alpha && alpha != 0 ? alpha : 255);
                 int delayRange = Range(156, 160);
                 result = new CinemaProceduralState(effect, frame - starts[index], size)
                 {
                     Particle = new(size.X, size.Y, (Vm.ParticleMotion)Byte(f, 144), RealRange(200, 208), RealRange(216, 224), RealRange(232, 240)),
                     Delay = Range(148, 152) - delayRange / 2, DelayRange = delayRange,
-                    Appear = new(Range(164, 172), Range(168, 176)), AppearRange = new(Range(180, 188), Range(184, 192))
+                    Appear = new(Range(164, 172, Byte(f, 196)), Range(168, 176, Byte(f, 197))), AppearRange = new(Range(180, 188), Range(184, 192))
                 };
             }
         }
@@ -364,6 +364,8 @@ public sealed class CinemaTimeline
                 ClipOrigin = FieldPoint(f, 84), ClipSize = FieldPoint(f, 100) };
             b = b with { Position = FieldPoint(f, 48), Size = new(Field(f, 76), Field(f, 80)),
                 ClipOrigin = FieldPoint(f, 92), ClipSize = FieldPoint(f, 108) };
+            if (effect.Kind == CinemaTrackKind.Particle)
+            { a = a with { Opacity = Field(f, 128) }; b = b with { Opacity = Field(f, 132) }; }
             if (effect.Kind == CinemaTrackKind.Box)
             {
                 a = a with { Opacity = Field(f, 128), Color = Field(f, 136), BorderWidth = Field(f, 144),

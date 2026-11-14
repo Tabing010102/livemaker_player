@@ -20,6 +20,7 @@ public sealed class GameFileSystem : IDisposable
 {
     private readonly ConcurrentDictionary<string, byte[]> memory = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, byte[]> translations = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> selectedFiles = new(StringComparer.OrdinalIgnoreCase);
     private Func<string, byte[]?>? readSave;
     private Action<string, byte[]>? writeSave;
     private bool disposed;
@@ -72,6 +73,25 @@ public sealed class GameFileSystem : IDisposable
 
     public bool Exists(string reference) => Resolve(reference) != null;
 
+    /// <summary>Expose only a file explicitly selected by the host's open-file dialog, read-only.</summary>
+    public string MountSelectedFile(string physicalPath)
+    {
+        var full = System.IO.Path.GetFullPath(physicalPath);
+        if (!File.Exists(full)) throw new FileNotFoundException("Selected file does not exist.", full);
+        selectedFiles[full] = full; return full;
+    }
+
+    public IReadOnlyList<string> EnumerateResourcePaths()
+    {
+        var result = new HashSet<string>(translations.Keys, StringComparer.OrdinalIgnoreCase);
+        if (Archive is not null) foreach (var entry in Archive.Entries) result.Add(entry.Name);
+        foreach (var root in new[] { GameDirectory, TranslationFilesDirectory })
+            if (root is not null && Directory.Exists(root))
+                foreach (var path in Directory.EnumerateFiles(root, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }))
+                    result.Add(System.IO.Path.GetRelativePath(root, path).Replace('/', '\\'));
+        return result.Order(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
     public string LanguageDirectory(string language)
     {
         if (string.IsNullOrWhiteSpace(language) || language is "." or ".." || language.IndexOfAny(['/', '\\', ':', '\0']) >= 0)
@@ -99,6 +119,8 @@ public sealed class GameFileSystem : IDisposable
     public ResolvedGameFile? Resolve(string reference)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
+        if (selectedFiles.TryGetValue(reference, out var selected))
+            return File.Exists(selected) ? new(reference, null, GameFileLayer.Loose, selected) : null;
         var parsed = GamePath.ParseReference(reference);
         var (prefix, path) = SplitPrefix(parsed.Path);
         var candidates = Candidates(path).ToArray();

@@ -34,6 +34,8 @@ Track[TrackCount]
 ```
 
 在现有两个版本中，头长都是 **42 字节**。轨道共同头长 **28 字节**：`byte kind + i32 previous,duration,order,start,period,parameter + byte flag0,flag1,flag2`。
+P6-FUNC 将共享读取器扩展到 v113：共同头之后增加长度前缀名称字符串；详见 [lcm.md](lcm.md)。
+名称用于 Get/SetCinemaProp，当前 8 个真实 LMT 仍属于旧版本，命名轨使用合成测试。
 
 图像轨的变换结构以及 Source 的位置：
 

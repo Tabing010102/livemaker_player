@@ -6,7 +6,7 @@ namespace LiveMaker.Core.Vm;
 public enum VariableScope : byte { Global, AutoDestroy, Local, Status }
 public sealed record VariableEntry(string Name, LmVariable Variable, VariableScope Scope, int OwnerDepth);
 
-public sealed class VariableStore
+public sealed partial class VariableStore
 {
     private readonly List<VariableEntry> entries = [];
     private readonly Dictionary<string, VariableEntry> shared = new(StringComparer.OrdinalIgnoreCase);

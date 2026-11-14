@@ -39,7 +39,7 @@ public interface IAudioHost
 }
 
 /// <summary>Operations with effects outside the VM; a headless host never opens applications or writes game files.</summary>
-public interface ISystemHost
+public partial interface ISystemHost
 {
     IReadOnlyList<DisplayMode> DisplayModes { get; }
     string GetSaveCaption(int slot);

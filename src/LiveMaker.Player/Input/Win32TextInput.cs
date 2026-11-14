@@ -8,7 +8,7 @@ namespace LiveMaker.Player.Input;
 
 /// <summary>Window-thread owned Unicode commit queue and IMM preedit; no fixed per-frame cap.</summary>
 [SupportedOSPlatform("windows")]
-public sealed class Win32TextInput : IDisposable
+public sealed partial class Win32TextInput : IDisposable
 {
     private readonly nint window, previous;
     private readonly WndProc procedure;
@@ -43,15 +43,17 @@ public sealed class Win32TextInput : IDisposable
     {
         var next = (name, mode, readOnly);
         if (inputMode == next) return;
+        if (inputMode?.Name is { } previousName) requestedOpen[previousName] = GetOpened(previousName);
         inputMode = next; Composition = ""; CompositionCursor = 0; committed.Clear();
         bool enabled = name is not null && !readOnly && mode != 0;
         ImmAssociateContextEx(window, 0, enabled ? 0x10u : 0u); // IACE_DEFAULT restores this HWND's default context.
-        if (!enabled || mode == 3) return;
+        if (!enabled) return;
         nint context = ImmGetContext(window);
         if (context == 0) return;
         try
         {
-            ImmSetOpenStatus(context, mode != 1);
+            if (requestedOpen.TryGetValue(name!, out var opened)) ImmSetOpenStatus(context, opened);
+            else if (mode != 3) ImmSetOpenStatus(context, mode != 1);
             if (mode >= 4 && ImmGetConversionStatus(context, out uint conversion, out uint sentence))
             {
                 uint flags = mode switch { 5 => 8u, 6 => 9u, 7 => 3u, 8 => 11u, 9 => 1u, 10 => 1u, 11 => 9u, _ => 0u };
