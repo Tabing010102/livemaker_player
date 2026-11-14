@@ -24,7 +24,7 @@ public sealed record ScenarioDocument
             if (step.TimeoutMs <= 0 || step.Ms < 0 || step.Page < 0 || step.Slot < 0 || step.Index < 0 || step.IntervalMs <= 0 || step.Fraction is < 0 or > 1)
                 throw new InvalidDataException("Invalid scenario number.");
             if (step.Button is not ("left" or "right")) throw new InvalidDataException("button must be left/right.");
-            bool condition = step.Ms is not null || step.Page is not null || step.Text is not null || step.Target is not null || step.Component is not null || step.Menu;
+            bool condition = step.Ms is not null || step.Page is not null || step.Text is not null || step.Target is not null || step.Component is not null || step.Menu || step.Slot is not null;
             bool position = step.Target is not null || step.X is not null && step.Y is not null;
             bool valid = step.Action switch
             {

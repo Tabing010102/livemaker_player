@@ -30,6 +30,7 @@ public sealed class GameScenarioHost : IScenarioHost
         if (step.Ms is { } ms && elapsed < ms || step.Page is { } page && frame.Vm.PageCount < page || step.Text is { } text && !VisibleText.Contains(text, StringComparison.Ordinal)) return false;
         if (step.Target is not null && (!Stable || Find(step) is null)) return false;
         if (step.Menu && (!Stable || !frame.Presenter.Hits.Any(h => h.MenuIndex >= 0 && h.Owner.Kind == SceneObjectKind.Menu && frame.Vm.IsInputAvailable(h.Owner)))) return false;
+        if (step.Slot is { } slot && (frame.Vm.GetSaveCaption(slot).Length == 0 || step.Caption is { } caption && !frame.Vm.GetSaveCaption(slot).Contains(caption, StringComparison.Ordinal))) return false;
         if (step.Component is { } name)
         {
             var item = frame.Vm.Scene.Find(name);
