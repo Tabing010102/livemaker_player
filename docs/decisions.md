@@ -633,3 +633,12 @@ uv run --with pylivemaker tool/prepare_test_resources.py
 - Fire复用CPU缓冲及GPU纹理，粒子共享批次；Wave为子树一个复用离屏面；粒子/缓冲/历史设显式有界预算。
 - 原生存档只写核实的属性/Parser；可选companion存精确时钟/池/热量/历史，和P6-FUNC的片段属性覆盖一起恢复。
 - 动作公式和火焰表来自手册/IDA，调色板、随机细节及粗时钟采样属于可替换外观近似；交给统一kit的实验见particles.md §6。
+
+## D-P6-PLAY-01：合法输入路线、空白 Status 与生成式检查点（2026-11-14）
+
+- PlayRoute 的顺序步骤与上下文规则仅调用玩家输入 API；变量观察不求值表达式。未知选择严格失败并记录可用项。
+- `trace --fresh` 要求新的保存目录并禁用资源旁 `save.dat` 的自动导入；正式通关不能混入已有永久解锁。
+- 章节检查点由正常路线产生，场景通过 `prepareRoute/prepareUntil` 重建，不提交原游戏资源或存档。
+- 研究续跑支持 `--route-after`，报告保留本次指令/时间与新增显示页；验收路线须另做空白完整重放。
+- 隐藏 Player 每次有虚拟/真实 timeout，进程外 watchdog 兜底。页段条件、永久标志与返回标题共同判定结局。
+- 实机反向互通仍由用户套件验证；完整复现与证据见 [playthrough.md](research/playthrough.md)。
