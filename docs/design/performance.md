@@ -1,7 +1,9 @@
 # 长时间运行、缓存预算与启动性能（P5-PERF）
 
-日期：2026-11-14。基线 `main@fb3c369`；诊断基线 `71f7f52` 仅增加采样，不改变缓存策略。
-本线未修改 Core/VM、指令调度、音频位置算法或存档格式。证据统一位于工作区 `tmp/p5-perf/`，不含入库游戏资源。
+日期：2026-11-14。性能对照基线 `main@fb3c369`；诊断基线 `71f7f52` 仅增加采样，不改变缓存策略，优化对照为 `2670f06`。
+最终已合并 `main@86cb698`（合并提交 `af31ff5`），保留 P4-ACC2 的 `--coverage` / `-Coverage` 和存读档修复。
+本线没有自行修改 Core/VM、指令调度、音频位置算法或存档格式；相对于最新 main 的 Core 差异为空。
+证据统一位于工作区 `tmp/p5-perf/`，不含入库游戏资源。
 
 ## 1. 预算与引用规则
 
@@ -105,7 +107,46 @@ mes-control 原先 8 条音频 FIFO 发生 444 次淘汰，新字节预算没有
 初轮优化期间本任务同时执行了测试/发布/场景，两个样例在约 133.7s、738.1s 出现同刻 2.55s、3.96s 阻塞，
 落在 vm/scene 阶段且无媒体操作，不能归因为某张 GAL 或缓存维护。含这类干扰的 >50ms 帧为 **235 / 235 / 21**，
 基线为 **16 / 11 / 18**。这组长尾数据完整保留，**不拿它宣称优化改善了帧长尾**；
-重复对照使用独立的只读资源副本，并停止本任务其它编译/测试/窗口负载，结果补录在下表。
+重复对照使用独立的只读资源副本，并停止本任务其它编译/测试/窗口负载，结果如下。
+
+### 受控复测：三入口各 15 分钟
+
+`quiet-baseline/` 完整结束后才启动 `quiet-optimized/`；样例 VFS 指向 `isolated-game/` 的逐文件副本，
+减少其它任务访问同一原始文件的干扰。官方资源和 SoundFont 不变。两轮每轮三进程并行，均退出 0、无 watchdog。
+这是同一 `fb3c369` Core 的性能比较，后续合入 `86cb698` 的功能验收另见 §5。
+
+| 入口 | 完成页（两轮相同） | 工作集峰值 / 稳态：基线 → 优化 MiB | 私有字节峰值 / 稳态：基线 → 优化 MiB |
+| --- | ---: | --- | --- |
+| 样例从头 | 117 | 589.7 / 553.1 → 669.5 / 610.2 | 735.2 / 701.9 → **817.0 / 755.5** |
+| 样例 slot 2 | 110 | 525.5 / 485.8 → 516.6 / 473.2 | 659.9 / 616.9 → **643.9 / 598.7** |
+| mes-control | 484 | 552.2 / 515.1 → 505.1 / 397.4 | 669.3 / 632.1 → **618.3 / 508.5** |
+
+优化后的托管存活量峰值 / 稳态为 **465.8/211.6、311.2/161.6、204.5/122.0 MiB**。
+后半段私有字节斜率为 **-0.24、-6.47、-13.69 MiB/分钟**；从头路线末段平台约 755.5 MiB，
+另两条下降/趋稳，未观察到持续线性增长。**并非所有入口的进程内存都降低**：从头路线稳态比基线高约 53.6 MiB；
+驻留 SoundFont、GC 保留的堆和分配/采样相位都会影响此指标，现有证据不足以把差额全部归因于其中一项。
+本任务保证闲置缓存可回收并报告工作集，不能把更少的累计分配等同于每次启动都更小的工作集/私有字节。
+
+| 入口 | 平均帧 ms：前 → 后 | 区间 p95 中位数 ms：前 → 后 | 区间 p99 中位数 ms：前 → 后 | 最大帧 ms：前 → 后 | >50ms 帧：前 → 后 |
+| --- | --- | --- | --- | --- | --- |
+| 样例从头 | 16.755 → 16.739 | 16.673 → 16.690 | 16.780 → 16.895 | 2463.4 → 2133.6 | 20 → 14 |
+| 样例 slot 2 | 16.678 → 16.677 | 16.674 → 16.688 | 16.792 → 16.877 | 174.8 → 205.2 | 16 → 13 |
+| mes-control | 16.692 → 16.685 | 16.678 → 16.697 | 17.026 → 16.797 | 207.8 → 196.8 | 21 → 18 |
+
+常规帧仍在 60 FPS 等待附近；小分位数差异不足以判定普遍加速。优化样例最大帧仍由同步 MIDI 主导。
+完整长帧清单在每份 JSONL，前 20 项在 `.summary.json/worstStalls`；主要定位项如下：
+
+| 入口 / 时刻 | 帧长 | 实际记录的操作 / 阶段 |
+| --- | ---: | --- |
+| 从头，约 9.38s | 2133.6ms | `サウンド/BGM/魔王魂-3-テーマ13.mid` 合成 **2127.1ms** |
+| 从头，约 23.27s | 1126.5ms | `bgm_mysterious_fountain_in_Am.mid` 合成 **1124.6ms** |
+| 从头，约 1.92s | 358.0ms | VM 357.6ms，无媒体操作；未定位到更细的原因 |
+| slot 2，首个场景帧 | 205.2ms | scene 119.8ms、VM 54.9ms；地图/背景/控件首批解码，单项如 `背景ベース.gal` 8.1ms、`石畳両開き扉左.gal` 13.6ms |
+| mes-control，约 1.71s | 196.8ms | `novel_op2.ogg` 解码 **166.0ms** |
+| mes-control，约 20.68s | 108.0ms | `novel_bgm1_loop.ogg` 解码 **104.4ms** |
+
+其它 50–85ms 长帧多落在 render-and-present，未确认驱动/调度的具体原因。初轮同步 2.55s/3.96s 阻塞在此复测中没有复现。
+读档后地图要等 5–10 秒的脚本/恢复现象按协调者分工交 P5-SAVEFLOW，本线没有把它当解码卡顿修改。
 
 ### 零预算压力与工作集保护
 
@@ -163,6 +204,10 @@ AOT 十场景同样 **9 通过 / 1 个既有 REL-01 失败**，与优化 R2R 的
 默认仍为 R2R：本小样本标题额外收益约 0.15–0.18s，AOT 需要携带独立原生 DLL，且不替代更长的用户实机验收。
 需要 Visual Studio C++ 工作负载，依据 [.NET Native AOT 文档](https://learn.microsoft.com/dotnet/core/deploying/native-aot/)。
 
+合入 `86cb698` 后再次发布和完整执行场景：`publish-final/` Player 为 **38,716,312 字节**；
+`publish-aot-final/` Player 为 **15,355,904 字节**，另有 **1,905,152 字节** raylib.dll，合计 **17,261,056 字节**。
+两种包开启 `-Coverage` 的最终场景均为 **10/10 通过**，相互 **45/45 PNG SHA-256 一致**，没有 watchdog。
+
 ## 5. 确定性、回归与验收边界
 
 两份 CLI 相同 `trace --steps 1000000 --time-ms 600000 --fast --show-text --events --save-at 100000`，
@@ -182,6 +227,25 @@ Debug 全套资源轮（含 `LM_GPU_TESTS=1`、GeneralUser-GS-1.471）为 **452 
 失败均为 `sample-story` 读档后 `Array index out of range`（REL-01，另线负责），其它场景不回退。
 两轮 **45/45 PNG 文件 SHA-256 完全相同**，证据 `scenarios-{baseline,optimized}/`、`scenario-pixel-comparison.json`。
 Native AOT 的额外对照为 `scenarios-aot/`、`scenario-aot-pixel-comparison.json`。
+
+### 最终合并验收（main 86cb698）
+
+上述 452/375 与 9/10 是合并前同源性能对照的历史记录。最终验收在 `af31ff5` 完成，
+合并保留双方性能/覆盖率选项、源生成报告字段和场景 runner 开关；没有编辑 `build/scenarios/*.json` 或 `Automation/` 断言。
+受控长跑进程退出后才开始以下验证，避免再次污染性能测量。
+
+| 检查 | 结果 | `tmp/p5-perf/` 证据 |
+| --- | --- | --- |
+| `git merge main` | main=`86cb698`，最终 Already up to date | `merge-final.log`、`validated-main.txt` |
+| `dotnet build -m:1`、`dotnet build -c Release -m:1` | 均 0 警告、0 错误 | `build-merged.log`、`build-release-merged.log` |
+| 三资源变量＋GPU＋SoundFont，`dotnet test --no-build` | **668 通过、0 失败、0 跳过；339.957s** | `test-merged-all.log`、`tests-merged-all/` |
+| 清除五个变量，`dotnet test --no-build` | **590 通过、78 跳过、0 失败；3.233s** | `test-merged-no-resources.log` |
+| 同一最新 main CLI 与本分支 trace | **24,921 行一致**（仅排除 performance 行），指纹仍为前述 `1bc02347…08c95` | `trace-merged-comparison.json`、两份 `trace-*-final.log` |
+| 默认发布包十场景，`-Coverage` | **10/10 通过**，含修复后的 sample-story，0 watchdog | `scenarios-final/suite.json` |
+| AOT 发布包十场景，`-Coverage` | **10/10 通过**，0 watchdog，和默认包 45 张 PNG 一致 | `scenarios-aot-final/suite.json`、`scenario-final-aot-pixels.json` |
+
+用于最新 main trace 基线的 CLI 在本 worktree 临时恢复 main 的 Media 后构建，随后恢复分支并重建；
+未构建别人的 worktree。所有游戏/存档/发布包/日志均在工作区级别 tmp，未运行原版程序。
 
 ### 交给统一实机包的最小实验
 
