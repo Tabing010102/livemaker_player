@@ -126,6 +126,7 @@ public sealed class AudioMixer : IDisposable
                 v.Phase = (long)Int128.Min(phase, (Int128)v.Clip.FrameCount * OutputSampleRate);
                 v.Playing = v.Phase < v.Clip.FrameCount * OutputSampleRate;
                 v.Cursor?.Request(v.Phase / OutputSampleRate, v.Loop, v.LoopStart, v.LoopEnd);
+                v.Cursor?.Seek(v.Phase / OutputSampleRate);
             }
     }
 
