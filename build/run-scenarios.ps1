@@ -7,7 +7,10 @@ budget per route. Player phases run sequentially with a 180-second budget each.
 Successful checkpoints are cached by canonical route content, prepareUntil,
 CLI output-tree bytes (including Core/Media DLLs), game-tree bytes and trace options.
 Each Player receives a private copy. Failed/incomplete/corrupt entries are not reused.
-See docs/research/playthrough.md for measured cold/hot suite times and evidence.
+On the validation machine, budget roughly 10-15 minutes cold and 4-6 minutes hot
+for all 18 sample scenarios; other workloads affect wall time. These estimates
+are independent of the timeout limits. Measured defaults: 718 seconds cold,
+317 seconds hot, both 18/18 passed. See docs/research/playthrough.md for evidence.
 .PARAMETER Player
 Player executable. Defaults to the worktree's Debug build.
 .PARAMETER Cli
