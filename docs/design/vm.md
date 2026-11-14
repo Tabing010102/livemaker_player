@@ -19,6 +19,8 @@ vm.Update(16);
 - `VfsScriptSource` 缓存解析后的脚本，自动继承格式层的 LMU8 读取；`Transform` 是加载时变换入口。
   本线没有接入 `TranslationPackage`。测试使用 `MemoryScriptSource`。
 - `Scene.Objects`、`Scene.DrawOrder()` 暴露对象树、属性、菜单项、文本游标；同优先级按创建序号排序。
+- 可视组件同名创建/改名先将旧对象保留为首个可用的`_2`及递增后缀，保留父子和motion身份，再对新对象设置后续参数；
+  样例CHANGECG依赖`GetProp(name ++ "_2", …)`继承位置/Z。Timer/Sound/PropMotion继续替换，依据见COMP-FX-05。
   `TextPlayback.Text/GlyphIndex/PageIndex/VisibleText` 可供 Media 排版适配器使用。
 - `GetProperty/SetProperty` 的参数是格式层 `PropertyType`；表达式的数字属性常量通过
   `PropertyDefaults.FromRuntimeId/ToRuntimeId` 转换，不能直接强转。

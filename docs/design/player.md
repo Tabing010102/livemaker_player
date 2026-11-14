@@ -35,7 +35,8 @@ dotnet run --project src/LiveMaker.Player -- '<Game.exe 或目录>' `
   编号保持原生0–38，其中WHITE/BLACK/FLASH是12/13/14；未知编号报告缺口。
   转场中仍每帧刷新目标场景；P4-FX接通全部0–38编号、FADE位移、Reverse/Source/DifferenceOnly，详见 [`effects.md`](effects.md)。
 - PR_BRIGHTNESS按本目标运行时使用0…255、255中性，呈现层Brightness=原值/255，仅乘RGB；
-  文字、行内图和Cinema共用此换算。范围/中性值已有IDA证据，中间像素舍入仍待原版对照。
+  文字、行内图、Cinema及控件状态动画共用此换算；Motion拥有亮度时不再乘宿主值。
+  范围/中性值已有IDA证据，中间像素舍入仍待原版对照。
 
 ## 文字与输入
 
@@ -87,8 +88,9 @@ dotnet run --no-build --project src/LiveMaker.Player -- `
   第一对话内容、后页变化、非空文字像素、PNG 尺寸/alpha。另测父子裁剪、独立 alpha、
   裏画面回读、去黑边与 zoom 属性。Player 测试串行占用唯一窗口。
 
-已知后续界面缺失的角色表情图和数字字图不作为本轮完整兼容性结论；此轮目标是 Phase 2
-的标题→首句对话→翻页。Cinema/Motion 的后续 VM/Player 集成、真实事件截图及边界见 [`cinema.md`](cinema.md) §6。
+此处Phase 2验收目标是标题→首句对话→翻页。后续フィーナ表情消失已由P4-FX追至同名ImgNew删除旧对象，
+按原生保留`_2`对象后恢复，详见[`effects.md`](effects.md)；三个其它层的缺图诊断仍保留。
+Cinema/Motion 的后续 VM/Player 集成、真实事件截图及边界见 [`cinema.md`](cinema.md) §6。
 
 ### 本轮结果（2026-11-14）
 

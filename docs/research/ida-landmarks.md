@@ -491,3 +491,17 @@ MIDI+238完整引用：D75B4构造、D7791销毁、D78A3清空、D7A4D/D7A5E重�
 DLL离线证据：`tmp/p4-fx/native_audio_probe.py` / `native-dll-audio.json`，ImageBase=10000000。
 RepeatPos+2C直接写入只有1000339F清0、100029CC导出setter；10003E7A/10004012/1000418F三个循环分支用该值seek。
 该类0x100027E0..10004BE0扫描及ASCII常量缺席支持显式RepeatPos主链，未把“无常量”单独当作标签永不读取的证明。
+
+### P4-FX 追加：同名可视对象与无脸根因
+
+仍使用指定`p4_cinema`；以下3个函数完成命名，成功保存`tmp/ida_cinema/Game_runtime.exe.i64`。
+
+| VA | 名称/语义 |
+| --- | --- |
+| `16DA58` | `TLiveControl_SetName_PreserveDuplicate`：冲突时读旧名，从`_2`或已有≥2数字后缀查找可用名，直接更新旧对象+8，再写新名；分隔字符串`16DBC8="_"` |
+| `191750` | `TComImgNew_Execute`：创建图像`126A70`、解析器处理`17D9F4`后转公共参数设置 |
+| `18FF50` | `TComObjectNew_ApplyParameters`：从`1C5130→1BB1A4`的171字节顺序表读取属性；NAME=0最先，随后PARENT=1/TAG=2，逐个求值再调用虚拟setter |
+
+基类`16A404`的冲突处理调用旧对象VMT+4；可视覆盖则仅改旧名，未调用删除路径。
+样例`イベント.lsb pc79/line87`在同名ImgNew的几何参数中GetProp(`__nm ++ "_2"`)，与该原生顺序闭环。
+最终像素证据和修复前后属性轨迹在`tmp/p4-fx/tests/sample-face/`、`tests/face-layer/`。

@@ -423,6 +423,8 @@ uv run --with pylivemaker tool/prepare_test_resources.py
   DifferenceOnly暂按同位置像素差，空遮罩退相应基础效果，均明确标为推测。
 - 亮度联合修改属性默认/夹取、Motion拥有值、普通组件/文字/Cinema和shader，统一255中性；旧加性保存值有模型标记和近似迁移。
 - 缺图采用透明8×8并保留资源来源诊断，不增加游戏专属路径别名；三个已知路径在原始归档和散文件均实际缺失。
+- 追查フィーナ无脸后，按原生可视SetName改为冲突时保留旧对象为`_2`及递增后缀；CHANGECG随后能继承旧几何/Z。
+  正确表情SOURCE本来已加载；三条缺图诊断与眼睛表情层不同。Create/Rename保留子树和motion身份，非可视替换语义维持。
 - MIDI默认由FirstCc111改为FirstEvent，依据普通repeat/TLoops/CC7插入链；显式CC111作为扩展，离线PCM的控制器累积差异保留。
 - 合并main的P4-TEXT后继续使用稳定布局和逐字opacity；文字与行内图参加亮度及转场，不增加前缀重排。
 - 全部证据写工作区`tmp/p4-fx/`，未执行原版或桌面自动化；粒子/火焰/拖影历史留待后续。设计和对照实验见 [`effects.md`](design/effects.md)。
