@@ -1,0 +1,9 @@
+{
+  "name": "dry-run-sample-checkpoint-only",
+  "timeoutMs": 20000,
+  "steps": [
+    { "action": "wait", "ms": 1000 },
+    { "action": "save", "slot": 7 },
+    { "action": "capture", "name": "dry-sample-checkpoint" }
+  ]
+}

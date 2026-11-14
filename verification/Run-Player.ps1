@@ -14,7 +14,7 @@ $player = Join-Path $repo "src/LiveMaker.Player/bin/$Configuration/net10.0/LiveM
 $cli = Join-Path $repo "src/LiveMaker.Cli/bin/$Configuration/net10.0/lmplayer.dll"
 $captureTimes = ((1..150 | ForEach-Object { $_ * 250 }) -join ',')
 $arguments = @($player, (Join-Path $Kit 'loose'), '--hidden', '--virtual-time', '--auto-click', '--click-ms', '160',
-    '--frame-ms', '16', '--exit-ms', '180000', '--save-dir', (Join-Path $Output 'player'),
+    '--frame-ms', '16', '--timeout-ms', '180000', '--wall-timeout-ms', '180000', '--save-dir', (Join-Path $Output 'player'),
     '--capture-dir', (Join-Path $Output 'player/captures'), '--capture-times', $captureTimes,
     '--log', (Join-Path $Output 'player-runtime.log'), '--report', (Join-Path $Output 'player-report.json'),
     '--coverage')
@@ -40,7 +40,7 @@ foreach ($case in @(
     $scenarioArgs = @($player, $case.Game, '--scenario', (Join-Path $PSScriptRoot "scenarios/$scenarioName.json"),
         '--save-dir', (Join-Path $directory 'saves'), '--captures', (Join-Path $directory 'captures'),
         '--report', (Join-Path $directory 'report.json'), '--log', (Join-Path $directory 'player.log'), '--coverage',
-        '--frame-ms', '16', '--wall-timeout-ms', '120000')
+        '--frame-ms', '16', '--timeout-ms', '180000', '--wall-timeout-ms', '120000')
     if ($SoundFont) { $scenarioArgs += @('--soundfont', $SoundFont) }
     & dotnet @scenarioArgs > (Join-Path $directory 'console.log') 2>&1
     if ($LASTEXITCODE -ne 0) { throw "Scenario failed: $scenarioName (see $directory/report.json)" }
@@ -69,7 +69,7 @@ if (Test-Path (Join-Path $Kit 'official-mes-control')) {
         Copy-Item (Join-Path $Kit 'official-mes-control/native-input/save.dat') (Join-Path $directory 'saves/save.dat')
         $officialArgs = @($player, (Join-Path $Kit 'official-mes-control/loose'), '--scenario', (Join-Path $repo "build/scenarios/$name.json"),
             '--save-dir', (Join-Path $directory 'saves'), '--captures', (Join-Path $directory 'captures'),
-            '--report', (Join-Path $directory 'report.json'), '--log', (Join-Path $directory 'player.log'), '--coverage', '--wall-timeout-ms', '180000')
+            '--report', (Join-Path $directory 'report.json'), '--log', (Join-Path $directory 'player.log'), '--coverage', '--timeout-ms', '180000', '--wall-timeout-ms', '180000')
         if ($SoundFont) { $officialArgs += @('--soundfont', $SoundFont) }
         & dotnet @officialArgs > (Join-Path $directory 'console.log') 2>&1
         if ($LASTEXITCODE -ne 0) { throw "Official scenario failed: $name" }

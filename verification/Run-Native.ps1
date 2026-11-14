@@ -19,7 +19,9 @@ $native = Join-Path $runRoot ('native-' + [Guid]::NewGuid().ToString('N'))
 Copy-Item -Recurse (Join-Path $Kit 'native') $native
 New-Item -ItemType Directory (Join-Path $Output 'native') | Out-Null
 Copy-Item (Join-Path $Kit 'kit-manifest.json') $Output
-$results = Get-Content (Join-Path $PSScriptRoot '../docs/verification/results-template.json') -Raw | ConvertFrom-Json -AsHashtable
+$template = Join-Path $PSScriptRoot 'results-template.json'
+if (!(Test-Path $template)) { $template = Join-Path $PSScriptRoot '../docs/verification/results-template.json' }
+$results = Get-Content $template -Raw | ConvertFrom-Json -AsHashtable
 $results.kitId = (Get-Content (Join-Path $Kit 'kit-manifest.json') -Raw | ConvertFrom-Json).KitId
 $results | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 (Join-Path $Output 'results.json')
 $settings = @{ logicalWidth = 640; logicalHeight = 480 }
@@ -92,8 +94,9 @@ while (!$game.HasExited -and $clock.Elapsed.TotalSeconds -lt $Seconds) {
     Start-Sleep -Milliseconds $IntervalMs
 }
 if (!$game.HasExited) {
-    Write-Output 'Frame capture has ended. Finish the manual experiment and close the game normally to collect save.dat.'
-    $game.WaitForExit()
+    Write-Output 'Capture deadline reached; closing the test copy.'
+    $game.CloseMainWindow() | Out-Null
+    if (!$game.WaitForExit(5000)) { $game.Kill($true); $game.WaitForExit() }
 }
 if (Test-Path (Join-Path $native 'save.dat')) { Copy-Item (Join-Path $native 'save.dat') (Join-Path $Output 'native/save.dat') }
 $metadata.endedUtc = [DateTime]::UtcNow.ToString('O')

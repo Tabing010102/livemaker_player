@@ -1,0 +1,46 @@
+param(
+    [Parameter(Mandatory)][string]$Output,
+    [Parameter(Mandatory)][string]$Runtime,
+    [Parameter(Mandatory)][string]$ModernRuntime,
+    [Parameter(Mandatory)][string]$Ffmpeg,
+    [string]$SampleGame=$env:LM_SAMPLE_GAME,
+    [string]$OfficialDirectory=$env:LM_OFFICIAL_DIR,
+    [string]$PublishDirectory,
+    [string]$ExtraSteps
+)
+$ErrorActionPreference='Stop'
+$repo=Split-Path $PSScriptRoot
+$Output=[IO.Path]::GetFullPath($Output)
+if((Test-Path $Output) -and (Get-ChildItem $Output -Force)){throw 'Output must be empty.'}
+$workspace=$repo
+while(!(Test-Path "$workspace/AGENTS.md")){ $workspace=Split-Path $workspace; if(!$workspace){throw 'Workspace root not found.'} }
+$scratch="$workspace/tmp/p6-kit2"
+New-Item -ItemType Directory -Force $scratch | Out-Null
+$media="$scratch/generated-media"
+& "$PSScriptRoot/Generate-KitMedia.ps1" -Ffmpeg $Ffmpeg -Output $media
+& dotnet "$repo/src/LiveMaker.Cli/bin/Debug/net10.0/lmplayer.dll" build-verify-kit $Output --runtime $Runtime --sample-game $SampleGame --official-dir $OfficialDirectory --modern-runtime $ModernRuntime --media-dir $media
+if($LASTEXITCODE -ne 0){throw 'build-verify-kit failed.'}
+if(!$PublishDirectory){ $PublishDirectory="$scratch/publish"; & "$repo/build/publish.ps1" -OutputDirectory $PublishDirectory | Out-Host }
+New-Item -ItemType Directory -Force "$Output/bin","$Output/scripts/scenarios","$Output/media","$Output/测试文件/中文路径" | Out-Null
+foreach($program in 'LiveMaker.Player','LiveMaker.Cli'){ Copy-Item -Recurse "$PublishDirectory/$program" "$Output/bin/$program" }
+Copy-Item "$PSScriptRoot/*.ps1","$PSScriptRoot/*.cs","$PSScriptRoot/*.py","$PSScriptRoot/guide-steps.json" "$Output/scripts"
+Copy-Item "$PSScriptRoot/scenarios/*.json","$repo/build/scenarios/*.json" "$Output/scripts/scenarios"
+Copy-Item "$PSScriptRoot/Start-Verification.cmd" "$Output/开始验证.cmd"
+Copy-Item "$PSScriptRoot/先读我.txt" $Output
+Copy-Item "$repo/docs/verification/results-template.json" "$Output/scripts/results-template.json"
+$backend=Split-Path $Ffmpeg
+Copy-Item "$backend/ffmpeg.exe","$backend/ffprobe.exe","$backend/*.dll" "$Output/media"
+$license=Join-Path (Split-Path $backend) 'LICENSE.txt'
+if(!(Test-Path $license)){ $license=Join-Path (Split-Path $backend) 'LICENSE' }
+if(Test-Path $license){Copy-Item $license "$Output/media/LICENSE.txt"}
+Copy-Item "$media/generator-version.txt" "$Output/media/generator-version.txt"
+Set-Content "$Output/测试文件/中文路径/测试.txt" '中文路径读取测试：仅此测试文本。' -Encoding utf8BOM
+& "$PSScriptRoot/Prepare-SampleContext.ps1" -Output "$Output/sample-context" -SampleGame $SampleGame
+$extra=@(Get-Content "$PSScriptRoot/guide-midi.json" -Raw | ConvertFrom-Json -AsHashtable)
+if($ExtraSteps){$extra+=@(Get-Content $ExtraSteps -Raw | ConvertFrom-Json -AsHashtable)}
+$extra | ConvertTo-Json -Depth 30 | Set-Content "$Output/guide-extra.json" -Encoding utf8
+$sha=(& git -C $repo rev-parse HEAD).Trim()
+@{schema=2;commit=$sha;dirty=[bool](& git -C $repo status --porcelain);createdUtc=[DateTime]::UtcNow.ToString('O');
+  modernRuntimeSha256=(Get-FileHash $ModernRuntime).Hash;ffmpegSha256=(Get-FileHash $Ffmpeg).Hash;
+  localOnly=$true;note='本机生成，含许可语料副本和LGPL媒体后端；反馈zip不包含这些资源。'} | ConvertTo-Json -Depth 8 | Set-Content "$Output/build-info.json" -Encoding utf8
+Write-Output "Prepared user kit: $Output"

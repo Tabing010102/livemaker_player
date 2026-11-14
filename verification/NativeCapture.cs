@@ -25,6 +25,7 @@ public static class NativeCapture
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr window, StringBuilder text, int maximum);
     [DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr window, ref Point point);
     [DllImport("user32.dll")] private static extern bool GetCursorInfo(ref CursorInfo info);
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] private static extern bool GetIconInfo(IntPtr icon, out IconInfo info);
     [DllImport("user32.dll")] private static extern bool DrawIconEx(IntPtr dc, int x, int y, IntPtr icon, int width, int height, uint step, IntPtr brush, uint flags);
     [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr window);
@@ -46,6 +47,7 @@ public static class NativeCapture
         public long CursorHandle { get; set; } public bool CursorVisible { get; set; }
         public int ScreenX { get; set; } public int ScreenY { get; set; }
         public int ClientX { get; set; } public int ClientY { get; set; }
+        public bool LeftDown { get; set; } public bool EnterDown { get; set; }
         public uint HotspotX { get; set; } public uint HotspotY { get; set; }
         public double DerivedScale { get; set; } public double DerivedViewportX { get; set; } public double DerivedViewportY { get; set; }
         public double DerivedLogicalX { get; set; } public double DerivedLogicalY { get; set; }
@@ -74,6 +76,7 @@ public static class NativeCapture
             return new Observation { ClientWidth = client.Right, ClientHeight = client.Bottom, WindowWidth = rect.Right - rect.Left, WindowHeight = rect.Bottom - rect.Top,
                 Dpi = GetDpiForWindow(window), Foreground = GetForegroundWindow() == window, CursorHandle = cursor.Cursor.ToInt64(), CursorVisible = (cursor.Flags & 1) != 0,
                 ScreenX = cursor.Position.X, ScreenY = cursor.Position.Y, ClientX = point.X, ClientY = point.Y, HotspotX = x, HotspotY = y,
+                LeftDown = GetForegroundWindow() == window && GetAsyncKeyState(1) < 0, EnterDown = GetForegroundWindow() == window && GetAsyncKeyState(13) < 0,
                 DerivedScale = scale, DerivedViewportX = vx, DerivedViewportY = vy, DerivedLogicalX = (point.X - vx) / scale, DerivedLogicalY = (point.Y - vy) / scale };
         }
         finally { if (awareness != IntPtr.Zero) SetThreadDpiAwarenessContext(awareness); }

@@ -12,7 +12,9 @@ if ((Test-Path $Output) -and (Get-ChildItem -Force $Output)) { throw "Output mus
 New-Item -ItemType Directory -Force (Join-Path $Output 'captures') | Out-Null
 Add-Type -Path (Join-Path $PSScriptRoot 'NativeCapture.cs')
 Copy-Item (Join-Path $Kit 'kit-manifest.json') $Output
-$results = Get-Content (Join-Path $PSScriptRoot '../docs/verification/results-template.json') -Raw | ConvertFrom-Json -AsHashtable
+$template = Join-Path $PSScriptRoot 'results-template.json'
+if (!(Test-Path $template)) { $template = Join-Path $PSScriptRoot '../docs/verification/results-template.json' }
+$results = Get-Content $template -Raw | ConvertFrom-Json -AsHashtable
 $results.kitId = (Get-Content (Join-Path $Kit 'kit-manifest.json') -Raw | ConvertFrom-Json).KitId
 $results | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 (Join-Path $Output 'results.json')
 $settings = @{ logicalWidth = 640; logicalHeight = 480; gameSource = 'loose' }
@@ -47,5 +49,6 @@ while (!$game.HasExited -and $clock.Elapsed.TotalSeconds -lt $Seconds + 15) {
     }
     Start-Sleep -Milliseconds 100
 }
+if (!$game.HasExited) { $game.Kill($true); $game.WaitForExit() }
 @{ inactive = $Inactive; seconds = $Seconds; game = [IO.Path]::GetFullPath($Kit); processExited = $game.HasExited } | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $Output 'host.json')
 Write-Output "Fill results.json and return this directory: $Output"

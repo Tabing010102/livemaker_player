@@ -57,12 +57,38 @@ def check(kit):
                         image.load()
                         assert image.width > 0 and image.height > 0
                 counts["images"] += 1
+            elif name in ("named.lcm", "particle.lmt") and not official:
+                # Independent fixture-only wire check: no production Cinema reader is used here.
+                named = name == "named.lcm"
+                assert data[:13] == (b"LiveCinema113" if named else b"LiveMotion112")
+                tracks, = struct.unpack_from("<i", data, 38)
+                assert tracks == (2 if named else 1)
+                offset = 42
+                for index in range(tracks):
+                    kind, previous, duration, order, authored, period, priority = struct.unpack_from("<B6i", data, offset)
+                    assert (kind, previous, duration, order) == (0, index - 1, 60 if named else 30, index)
+                    assert authored == (999 if index else 0)
+                    offset += 28
+                    if named:
+                        size, = struct.unpack_from("<I", data, offset)
+                        offset += 4
+                        assert data[offset:offset + size] == (b"chara" if index == 0 else b"follow")
+                        offset += size
+                    # Transform: 3 points, 2 flags, angle pair, X scale pair+flag,
+                    # alpha pair+flag, 4 clip points+2flags, Y scale pair+flag, 2 blur points.
+                    offset += 24 + 2 + 16 + 17 + 9 + 34 + 17 + 16
+                    size, = struct.unpack_from("<I", data, offset)
+                    offset += 4
+                    assert data[offset:offset + size] == (b"color.gal" if named else b"dot.gal")
+                    offset += size
+                assert offset == len(data)
+                counts["authored_cinema"] = counts.get("authored_cinema", 0) + 1
         assert "INSTALL.DAT" in archive.namelist()
     data = (kit / "loose" / "live.lpb").read_bytes()
     project = LMProject.from_file(io.BytesIO(data))
     assert project.project_name == ("LiveMaker Verification Official" if official else "LiveMaker Verification Kit v1")
     if not official:
-        assert project.init_lsb in ("main.lsb", "focus.lsb")
+        assert project.init_lsb in ("main.lsb", "focus.lsb") or project.init_lsb.startswith("entry-")
     prefix = project.to_lpb()
     # pylivemaker has no folder-table schema. Validate the remaining field independently.
     assert data[:len(prefix)] == prefix
@@ -91,6 +117,13 @@ def check(kit):
         counts["focusVariants"] = {v["Directory"]: check(kit / v["Directory"]) for v in variants}
     if (kit / "official-mes-control").exists():
         counts["official"] = check(kit / "official-mes-control")
+    counts["entryPoints"] = {}
+    for entry in manifest.get("EntryPoints", []):
+        if entry["NativeAvailable"]:
+            counts["entryPoints"][entry["Id"]] = check(kit / entry["Directory"])
+        else:
+            assert entry["BlockedReason"]
+            assert not (kit / entry["Directory"] / "native" / "Verify.exe").exists()
     return counts
 
 
