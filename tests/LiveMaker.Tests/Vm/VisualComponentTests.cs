@@ -133,6 +133,16 @@ public sealed class VisualComponentTests
         Assert.True(map.Regions[2].Contains(5, 5)); Assert.False(map.Regions[2].Contains(0, 8));
     }
     [Fact]
+    public void CinemaNonRepeatingMotionParticlesExpireWhenTheirSourceEnds()
+    {
+        var timeline = new CinemaTimeline(CinemaFixture.Document(new CinemaFixture.Track(CinemaFixture.Particle("short.lmt"), 120)));
+        var simulation = new CinemaEffects(321);
+        simulation.Evaluate(timeline, 60, source => { Assert.Equal("short.lmt", source); return 50; });
+        var particles = simulation.Get(0)!.Particles!;
+        Assert.Equal(3, particles.Particles.Count);
+        Assert.All(particles.Particles, p => Assert.InRange(particles.Pose(p).AgeMs, 0, 49));
+    }
+    [Fact]
     public void CinemaFireAndTrailsAreEvaluatedAndResumeFromSavedSimulation()
     {
         var transform = CinemaFixture.Transform with { Position = new(new(0, 0), new(100, 0)), ExtraPosition = new(new(16, 100), new(16, 100)) };

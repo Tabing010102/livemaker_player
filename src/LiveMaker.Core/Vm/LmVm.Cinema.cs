@@ -148,7 +148,8 @@ public sealed partial class LmVm
     {
         var cinema = item.Cinema!;
         cinema.Snapshot = cinema.Timeline.EvaluateFrame(cinema.Frame) with { IsComplete = cinema.Clock.IsComplete };
-        cinema.Effects?.Evaluate(cinema.Timeline, cinema.Frame);
+        cinema.Effects?.Evaluate(cinema.Timeline, cinema.Frame,
+            source => (ParticleMotionTimeline(cinema.ResolveResource(source))?.DurationFrames ?? 0) * 1000 / 60);
         if (cinema.Motion is null) return;
         long elapsed = cinema.HasLooped ? cinema.Timeline.DurationFrames + cinema.Frame - cinema.Timeline.RepeatStartFrame : cinema.Frame;
         var kind = item.Kind switch { SceneObjectKind.Box => MotionHostKind.Box, SceneObjectKind.Tile => MotionHostKind.Tile,

@@ -72,7 +72,7 @@ public sealed partial class ScenePresenter
                     if (vm.ParticleMotionTimeline(sourcePath) is { } motionTimeline)
                     {
                         var motionItems = new List<PresentationItem>();
-                        DrawParticleMotion(motionItems, particles, sourcePath, motionTimeline, Vector2.Zero, null);
+                        DrawParticleMotion(motionItems, particles, sourcePath, motionTimeline, Vector2.Zero, null, procedural.RepeatedImage);
                         foreach (var child in motionItems) items.Add(child with { Transform = child.Transform * transform, Clip = Intersect(clip, child.Clip) });
                     }
                     else Add(ParticleBatch(particles, sourcePath));

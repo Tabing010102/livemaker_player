@@ -38,13 +38,16 @@ public sealed partial class ScenePresenter
         }
         items.Add(ParticleBatch(particles, source) with { Transform = Matrix3x2.CreateTranslation(origin), Clip = clip, Alpha = alpha, Brightness = brightness });
     }
-    private void DrawParticleMotion(List<PresentationItem> items, ParticleSimulation particles, string source, CinemaTimeline motion, Vector2 origin, RectF? clip)
+    private void DrawParticleMotion(List<PresentationItem> items, ParticleSimulation particles, string source, CinemaTimeline motion, Vector2 origin, RectF? clip, bool repeat = true)
     {
         var state = particleCinemas.GetValue(motion, _ => new(source, motion, vm.Now));
         foreach (var particle in particles.Particles)
         {
             var p = particles.Pose(particle);
-            var evaluated = state.Motion!.EvaluateFrame(p.AgeMs * 60 / 1000, new((int)p.X, (int)p.Y), repeat: true);
+            long frame = p.AgeMs * 60 / 1000;
+            if (repeat && frame >= motion.DurationFrames && motion.DurationFrames > 0)
+                frame = frame % (motion.DurationFrames - motion.RepeatStartFrame) + motion.RepeatStartFrame;
+            var evaluated = state.Motion!.EvaluateFrame(frame, new((int)p.X, (int)p.Y));
             if (evaluated.Element is { } element) AddElement(items, state, element, origin, clip);
         }
     }

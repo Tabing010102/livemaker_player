@@ -17,7 +17,7 @@ public sealed class CinemaEffects(uint seed)
     private readonly Dictionary<int, Instance> effects = [];
     private long frame = -1;
     public Instance? Get(int root) => effects.GetValueOrDefault(root);
-    public void Evaluate(CinemaTimeline timeline, long target)
+    public void Evaluate(CinemaTimeline timeline, long target, Func<string, long>? motionDurationMs = null)
     {
         if (target < frame) { effects.Clear(); frame = -1; }
         for (long at = frame + 1; at <= target; at++)
@@ -32,6 +32,8 @@ public sealed class CinemaEffects(uint seed)
                 long elapsed = (at - instance.StartFrame) * 1000 / 60 + state.LeadTimeMs;
                 if (state.Particle is { } parameters)
                 {
+                    if (!state.RepeatedImage && state.Source.EndsWith(".lmt", StringComparison.OrdinalIgnoreCase) && motionDurationMs is not null)
+                        parameters = parameters with { ImageDurationMs = motionDurationMs(state.Source) };
                     instance.Particles ??= new(instance.Random);
                     instance.Particles.Advance(Math.Max(elapsed, instance.Particles.ElapsedMs), parameters, () => new(state.Delay + EffectRandom.Integer(ref instance.Random, state.DelayRange),
                         state.Appear.X + EffectRandom.Integer(ref instance.Random, state.AppearRange.X), state.Appear.Y + EffectRandom.Integer(ref instance.Random, state.AppearRange.Y)));
