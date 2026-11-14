@@ -13,7 +13,7 @@ $clean = Join-Path $OutputDirectory 'clean'
 New-Item -ItemType Directory -Force $clean | Out-Null
 Copy-Item (Join-Path $PublishDirectory 'LiveMaker.Player/LiveMaker.Player.exe') $clean
 Copy-Item (Join-Path $PublishDirectory 'LiveMaker.Cli/lmplayer.exe') $clean
-function Invoke-CleanProcess([string] $File, [string[]] $Arguments, [string] $Name) {
+function Invoke-CleanProcess([string] $File, [string[]] $Arguments, [string] $Name, [int] $ExpectedExit = 0) {
     $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $clean $File))
     $start.WorkingDirectory = $clean
     $start.UseShellExecute = $false
@@ -34,7 +34,7 @@ function Invoke-CleanProcess([string] $File, [string[]] $Arguments, [string] $Na
     if (!$p.WaitForExit(120000)) { $p.Kill($true); throw "Timeout: $Name" }
     $stdout.GetAwaiter().GetResult() | Set-Content (Join-Path $OutputDirectory "$Name.stdout.log") -Encoding utf8
     $stderr.GetAwaiter().GetResult() | Set-Content (Join-Path $OutputDirectory "$Name.stderr.log") -Encoding utf8
-    if ($p.ExitCode -ne 0) { throw "$Name exited $($p.ExitCode)." }
+    if ($p.ExitCode -ne $ExpectedExit) { throw "$Name exited $($p.ExitCode), expected $ExpectedExit." }
     $p.Dispose()
     return $watch.Elapsed.TotalMilliseconds
 }
@@ -44,6 +44,10 @@ if (!$help.Contains('dump-lsb', [StringComparison]::Ordinal) -or !$help.Contains
 $binary = [IO.File]::ReadAllBytes((Join-Path $clean 'LiveMaker.Player.exe'))
 $pe = [BitConverter]::ToInt32($binary, 0x3c)
 if ([BitConverter]::ToUInt16($binary, $pe + 24 + 68) -ne 2) { throw 'Player is not a Windows GUI executable.' }
+if (![Text.Encoding]::UTF8.GetString($binary).Contains('PerMonitorV2', [StringComparison]::Ordinal)) { throw 'DPI manifest was not embedded.' }
+$errorLog = Join-Path $OutputDirectory 'expected-error.log'
+$null = Invoke-CleanProcess 'LiveMaker.Player.exe' @((Join-Path $OutputDirectory 'absent-game.exe'), '--log', $errorLog) 'expected-error' 1
+if ((Get-Item $errorLog).Length -lt 20) { throw 'GUI error diagnostics were not written.' }
 $results = for ($i = 1; $i -le $Runs; $i++) {
     $directory = Join-Path $OutputDirectory "run-$i"
     New-Item -ItemType Directory -Force $directory | Out-Null
@@ -58,3 +62,4 @@ $results = for ($i = 1; $i -le $Runs; $i++) {
 [ordered]@{ CliStartupMs = $cliTime; Runs = @($results); BundledNativeFiles = @(Get-ChildItem (Join-Path $OutputDirectory 'bundle-cache') -Recurse -File | Select-Object Name,Length) } |
     ConvertTo-Json -Depth 8 | Set-Content (Join-Path $OutputDirectory 'smoke.json') -Encoding utf8
 $results
+exit 0

@@ -20,6 +20,9 @@ $results = foreach ($scenario in Get-ChildItem (Join-Path $PSScriptRoot 'scenari
     $start.WorkingDirectory = $directory
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
+    $start.Environment['DOTNET_BUNDLE_EXTRACT_BASE_DIR'] = Join-Path $OutputDirectory 'bundle-cache'
+    $start.Environment['TEMP'] = $OutputDirectory
+    $start.Environment['TMP'] = $OutputDirectory
     foreach ($argument in @($game, '--scenario', $scenario.FullName, '--captures', $directory, '--report', (Join-Path $directory 'result.json'),
         '--log', (Join-Path $directory 'player.log'), '--save-dir', (Join-Path $directory ('saves-' + [guid]::NewGuid().ToString('N'))),
         '--wall-timeout-ms', ($WallSeconds * 1000).ToString([Globalization.CultureInfo]::InvariantCulture))) { $start.ArgumentList.Add($argument) }
@@ -31,6 +34,10 @@ $results = foreach ($scenario in Get-ChildItem (Join-Path $PSScriptRoot 'scenari
     $process.Dispose()
     $result
 }
-$results | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $OutputDirectory 'suite.json') -Encoding utf8
+$summary = Join-Path $OutputDirectory 'suite.json'
+$previous = if ($Filter -ne '*' -and (Test-Path $summary)) { @(Get-Content $summary -Raw -Encoding utf8 | ConvertFrom-Json) } else { @() }
+$names = @($results | ForEach-Object { $_.Scenario })
+@(@($previous | Where-Object { $_.Scenario -notin $names }) + @($results)) | ConvertTo-Json -Depth 5 | Set-Content $summary -Encoding utf8
 $results
 if (@($results | Where-Object { $_.ExitCode -ne 0 -or $_.Watchdog }).Count -gt 0) { exit 1 }
+exit 0
