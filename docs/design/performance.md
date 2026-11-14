@@ -334,3 +334,16 @@ Player 后台观测 **206.5 ms**；这是一次性分配和本机时间，不是
 均达到 ≤100 ms 的验收目标。seek 按事件而非已跳过秒数重建，旧音符和效果历史不合成；
 下一 Note On 之前的乐谱空隙不是欠载。普通未 seek PCM 仍与整段逐样本一致，随机 seek 后的差异与测试见 `audio.md`。
 该对照是 30 秒恢复实验，不替代 §6 的 15 分钟长跑，最终回归清单见 [`phase6-midi.md`](../research/phase6-midi.md)。
+
+### 负载下的渐进测试竞争
+
+P6-VISUAL 的 `test-main26-all.log` 在 `seek=0 block=16 pos=341.3333ms` 等缓冲超时，
+根因是 TimeSpan 往返舍入把当前帧 16384 指向已经淘汰的前一页最后帧 16383，不是需要放宽合成耗时。
+修复只作用于离线等待辅助函数，实际音频 callback 的整数相位未改。
+`PublicClockRoundTripNeverWaitsForAnEvictedPreviousPage` 用新窗口页完成作为屏障，最终以零超时断言：
+旧公式稳定失败（49ms 用例），新公式通过。证据 `tmp/p6-midi/boundary-old-formula.log`。
+
+合并 main `bc2cb7f` 后，在全资源全量测试与百万步 trace 并发时，再启动 **4 路 × 20 次**独立音频测试进程：
+**80/80 进程退出 0**，240 用例通过、80 个缺 OGG 资源门控跳过，最长单进程 **3.187 秒**。
+GeneralUser SF2 的两个独立 voice/循环/淡变逐样本比较每轮都实际执行。
+证据 `tmp/p6-midi/stress/summary.json` 及每轮 `test.log`；未靠增加该回归的 10 秒等待上限掩盖旧页问题。

@@ -7,6 +7,20 @@ namespace LiveMaker.Tests.Audio;
 public sealed class ProgressiveAudioTests
 {
     [Fact]
+    public async Task PublicClockRoundTripNeverWaitsForAnEvictedPreviousPage()
+    {
+        var source = new ProgressiveAudio(48000, 2, 60L * ProgressiveAudio.BlockFrames, () => new ConstantDecoder());
+        using var mixer = new AudioMixer(); mixer.Play("m", source.ToClip());
+        mixer.Render(new float[4 * ProgressiveAudio.BlockFrames * 2]);
+        var position = mixer.GetState("m")!.Position;
+        Assert.Equal(3_413_333, position.Ticks);
+        // Page 26 is outside the initial 0..23 window: observing it proves the worker processed
+        // the new 4..27 window and evicted page 3. No sleep or scheduling race establishes this.
+        Assert.True(await mixer.WaitForBufferAsync("m", TimeSpan.FromTicks(22_186_667), TimeSpan.FromSeconds(30)));
+        Assert.True(await mixer.WaitForBufferAsync("m", position, TimeSpan.Zero));
+    }
+
+    [Fact]
     public void UnavailablePcmKeepsClockPauseSeekAndFadeDeterministic()
     {
         using var release = new ManualResetEventSlim();
@@ -93,6 +107,11 @@ public sealed class ProgressiveAudioTests
     private sealed class BlockedDecoder(ManualResetEventSlim release) : IPcmDecoder
     {
         public int Read(float[] samples, int offset, int count) { release.Wait(TimeSpan.FromSeconds(10)); return count; }
+        public void Dispose() { }
+    }
+    private sealed class ConstantDecoder : IPcmDecoder
+    {
+        public int Read(float[] samples, int offset, int count) { samples.AsSpan(offset, count).Fill(.1f); return count; }
         public void Dispose() { }
     }
 }

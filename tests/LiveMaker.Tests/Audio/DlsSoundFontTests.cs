@@ -41,7 +41,7 @@ public sealed class DlsSoundFontTests
     [Fact]
     public void DiscoveryIsStableAndExplicitModesOverrideEnvironmentChoice()
     {
-        string root = Path.Combine(TestArtifacts.DirectoryFor("midi-discovery"), Guid.NewGuid().ToString("N"));
+        string root = Path.GetFullPath(Path.Combine(TestArtifacts.DirectoryFor("midi-discovery"), Guid.NewGuid().ToString("N")));
         string player = Path.Combine(root, "player"), game = Path.Combine(root, "game");
         Directory.CreateDirectory(Path.Combine(player, "soundfonts")); Directory.CreateDirectory(Path.Combine(game, "soundfonts"));
         string[] paths = [Path.Combine(root, "user.sf2"), Path.Combine(player, "soundfonts", "a.sf2"), Path.Combine(player, "soundfonts", "z.sf2"),
