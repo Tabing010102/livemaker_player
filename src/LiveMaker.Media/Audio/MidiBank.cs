@@ -1,0 +1,64 @@
+using System.Diagnostics;
+using MeltySynth;
+
+namespace LiveMaker.Media.Audio;
+
+public sealed record MidiBankOptions(string Mode = "auto", string? SoundFont = null, string? PlayerDirectory = null, string? GameDirectory = null);
+public sealed record MidiBankCandidate(string Path, string Source);
+public sealed record MidiBankResult(SoundFont? Font, string? Path, string Source, double LoadMilliseconds, DlsConversionInfo? Dls = null);
+
+/// <summary>Ordered bank discovery. System banks and converted bytes never leave memory.</summary>
+public static class MidiBank
+{
+    public static string? SystemDlsPath => OperatingSystem.IsWindows()
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "drivers", "gm.dls") : null;
+
+    public static IReadOnlyList<MidiBankCandidate> Candidates(MidiBankOptions options, string? systemPath = null)
+    {
+        var result = new List<MidiBankCandidate>();
+        var seen = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        void Add(string? path, string source)
+        {
+            if (!string.IsNullOrWhiteSpace(path) && seen.Add(Path.GetFullPath(path))) result.Add(new(Path.GetFullPath(path), source));
+        }
+        if (options.Mode == "none") return result;
+        if (options.Mode is not ("auto" or "system")) { Add(options.Mode, "selected"); return result; }
+        if (options.Mode == "auto")
+        {
+            Add(options.SoundFont, "explicit-sf2");
+            foreach (string? directory in new[] { options.PlayerDirectory is { } p ? Path.Combine(p, "soundfonts") : null,
+                options.GameDirectory is { } g ? Path.Combine(g, "soundfonts") : null, options.GameDirectory })
+            {
+                if (directory is null || !Directory.Exists(directory)) continue;
+                foreach (string path in Directory.EnumerateFiles(directory).Where(p => Path.GetExtension(p).Equals(".sf2", StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal))
+                    Add(path, "discovered-sf2");
+            }
+        }
+        Add(systemPath ?? SystemDlsPath, "system-dls");
+        return result;
+    }
+
+    public static MidiBankResult Load(MidiBankOptions options, Action<string>? log = null)
+    {
+        long started = Stopwatch.GetTimestamp();
+        foreach (var candidate in Candidates(options))
+        {
+            try
+            {
+                using var input = File.OpenRead(candidate.Path);
+                DlsConversionInfo? dls = null;
+                var font = Path.GetExtension(candidate.Path).Equals(".dls", StringComparison.OrdinalIgnoreCase)
+                    ? DlsSoundFont.Load(input, out dls) : new SoundFont(input);
+                var result = new MidiBankResult(font, candidate.Path, candidate.Source, Stopwatch.GetElapsedTime(started).TotalMilliseconds, dls);
+                log?.Invoke(FormattableString.Invariant($"MIDI bank: {candidate.Source} '{candidate.Path}' ({result.LoadMilliseconds:F1} ms; effects={(dls is null ? "SF2 default" : "dry")})."));
+                if (dls is not null) log?.Invoke($"MIDI DLS: {dls.Instruments.Count} instruments, {dls.Regions} regions, {dls.Waves} waves; private in-memory SF2 {dls.SoundFontBytes} bytes. {string.Join(' ', dls.Approximations)}");
+                return result;
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException or ArgumentException or OverflowException)
+            { log?.Invoke($"MIDI bank unavailable: '{candidate.Path}': {ex.Message}"); }
+        }
+        log?.Invoke(options.Mode == "none" ? "MIDI is silent: bank source disabled (--midi-bank none); playback clock remains active."
+            : "MIDI is silent: no usable bank. Set --soundfont FILE.sf2 / LM_SOUNDFONT, install soundfonts/*.sf2, or use Windows gm.dls. Playback clock remains active.");
+        return new(null, null, "none", Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+    }
+}

@@ -87,7 +87,10 @@ public sealed class AudioMixer : IDisposable
         lock (gate)
         {
             if (!voices.TryGetValue(name, out var v)) return false;
-            cursor = v.Cursor; frame = (long)(position.TotalSeconds * v.Clip.SampleRate);
+            // GetState truncates to 100 ns. Rounding that public time down again can select the
+            // already-evicted preceding page (e.g. frame 16384 -> 341.3333 ms -> frame 16383).
+            cursor = v.Cursor;
+            frame = (long)(((Int128)Math.Max(0, position.Ticks) * v.Clip.SampleRate + TimeSpan.TicksPerSecond - 1) / TimeSpan.TicksPerSecond);
         }
         if (cursor is null) return true;
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -126,6 +129,7 @@ public sealed class AudioMixer : IDisposable
                 v.Phase = (long)Int128.Min(phase, (Int128)v.Clip.FrameCount * OutputSampleRate);
                 v.Playing = v.Phase < v.Clip.FrameCount * OutputSampleRate;
                 v.Cursor?.Request(v.Phase / OutputSampleRate, v.Loop, v.LoopStart, v.LoopEnd);
+                v.Cursor?.Seek(v.Phase / OutputSampleRate);
             }
     }
 

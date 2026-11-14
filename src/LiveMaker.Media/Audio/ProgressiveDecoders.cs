@@ -11,7 +11,8 @@ public static class ProgressiveDecoders
         const int rate = 48000;
         long frames = checked((long)Math.Ceiling(metadata.Seconds * rate));
         long loop = Math.Clamp((long)Math.Round(metadata.FirstEventSeconds * rate), 0, Math.Max(0, frames - 1));
-        return new ProgressiveAudio(rate, 2, frames, () => new MidiPcm(bytes, soundFont()), warmStart).ToClip(loop);
+        var events = MidiDecoder.StateEvents(bytes);
+        return new ProgressiveAudio(rate, 2, frames, () => new MidiPcmDecoder(bytes, events, soundFont()), warmStart, nativeSeek: true).ToClip(loop);
     }
 
     public static AudioClip Ogg(byte[] bytes, bool useLoopTags = false)
@@ -34,23 +35,5 @@ public static class ProgressiveDecoders
         private readonly VorbisReader reader = new(new MemoryStream(bytes, false), true);
         public int Read(float[] samples, int offset, int count) => reader.ReadSamples(samples, offset, count);
         public void Dispose() => reader.Dispose();
-    }
-    private sealed class MidiPcm : IPcmDecoder
-    {
-        private readonly MidiFileSequencer? sequencer;
-        public MidiPcm(byte[] bytes, SoundFont? font)
-        {
-            if (font is null) return;
-            sequencer = new(new Synthesizer(font, 48000));
-            using var input = new MemoryStream(bytes, false);
-            sequencer.Play(new MidiFile(input), false);
-        }
-        public int Read(float[] samples, int offset, int count)
-        {
-            if (sequencer is null) samples.AsSpan(offset, count).Clear();
-            else sequencer.RenderInterleaved(samples.AsSpan(offset, count));
-            return count;
-        }
-        public void Dispose() { }
     }
 }

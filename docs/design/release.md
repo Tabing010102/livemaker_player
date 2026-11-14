@@ -6,7 +6,20 @@
 `tmp/p5-rel/publish/`；独立检出时使用 `-OutputDirectory <绝对路径>`。
 产物分别位于 `LiveMaker.Player/LiveMaker.Player.exe` 和 `LiveMaker.Cli/lmplayer.exe`，
 每个目录附 GPL 许可证，根目录 `manifest.json` 记录字节数、SHA-256、ReadyToRun 开关。
-没有游戏素材、字体或 SoundFont 随包。
+默认没有游戏素材、字体或 SoundFont 随包。音色库可用以下显式开关加入：
+
+```powershell
+./build/publish.ps1 -OutputDirectory 'D:/Releases/lmplayer-with-bank' `
+  -SoundFont 'D:/Fonts/GeneralUser-GS.sf2' -SoundFontLicense 'D:/Fonts/LICENSE.txt'
+```
+
+只接受 RIFF `sfbk` 的 `.sf2`，两个参数必须同时给出。SF2 和 `<名称>.LICENSE.txt` 放进
+`LiveMaker.Player/soundfonts/`，根清单另记这两个文件的字节数及 SHA-256。请使用新的输出目录，
+避免复用目录中旧的人工文件混入分发包。系统 `gm.dls` 及其内存转换结果不参与打包。
+
+三种运行方式：Windows 无参数自动发现/读取系统 `gm.dls`（或 `--midi-bank system` 强制系统）；
+`--soundfont FILE.sf2` / `LM_SOUNDFONT` / 包旁 `soundfonts/*.sf2` 使用自带库；
+`--midi-bank none` 仅静音 MIDI，保留音频时钟和 OGG/WAV。日志记录成功来源；无可用来源时只发一次静音说明。
 
 两个 `Properties/PublishProfiles/win-x64.pubxml` 固定 win-x64、自包含、单文件和原生库自解包。
 需要落盘的原生 raylib 文件由 .NET bundle loader 解包；默认缓存位置由 .NET 决定，
@@ -126,6 +139,13 @@ F6–F10 继续由本地化覆盖层独占；全屏 F11 / Alt+Enter 与窗口缩
 | `--captures` | `--capture-dir` | PNG 输出目录 |
 | `--capture-at-ms` | `--capture-times` | 逗号分隔的播放时间 |
 | `--stop-after-pages` | `--exit-after-pages` | 可见页完成数上限 |
+| `--soundfont FILE` | `LM_SOUNDFONT` 环境变量 | auto 模式的最高优先 SF2；命令行覆盖环境 |
+| `--midi-bank auto\|system\|none\|FILE` | 无 | 默认 auto；非 auto 模式覆盖 soundfont 参数和环境来源，FILE 可为 SF2/DLS |
+
+auto 的固定次序：显式 SF2 → Player 旁 `soundfonts/*.sf2` → 游戏 `soundfonts/*.sf2` → 游戏目录 `*.sf2`
+→ Windows `%WINDIR%/System32/drivers/gm.dls` → 静音。同一目录按序数排序、相同路径去重；坏库记原因后继续下一候选。
+system/FILE 只尝试指定来源，失败后静音。来源枚举集中在 `LiveMaker.Media/Audio/MidiBank.cs`，自动发现不搜索当前工作目录。
+`--no-audio` 仍是全格式离线时钟/不打开设备，和仅关闭 MIDI 库不同。
 
 `--screenshot-ms` 保留一次截图后退出的旧行为；`--auto-click-after-ms`、`--load-slot`、
 `--lang`、`--translations`、`--font`、`--l10n-actions`、`--encoding`、`--soundfont`、`--no-audio`、`--hidden`、`--virtual-time`、

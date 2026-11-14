@@ -12,6 +12,13 @@ public sealed record MidiMetadata(int Format, int Tracks, int PulsesPerQuarter, 
 
 public static class MidiDecoder
 {
+    internal readonly record struct StateEvent(long TimeTicks, int Status, int Data1, int Data2);
+    internal static StateEvent[] StateEvents(byte[] bytes)
+    {
+        var events = new List<StateEvent>();
+        Inspect(bytes, events);
+        return events.ToArray();
+    }
     /// <summary>Offline synthesis keeps file I/O and SoundFont loading off the audio thread.</summary>
     public static AudioClip Decode(byte[] bytes, string? soundFontPath, out MidiMetadata metadata,
         int sampleRate = 48000, MidiLoopPolicy loopPolicy = MidiLoopPolicy.FirstEvent)
@@ -31,7 +38,7 @@ public static class MidiDecoder
         };
         long loopFrame = Math.Clamp((long)Math.Round(loopTime * sampleRate), 0, Math.Max(0, frames - 1));
         if (soundFont is null) return AudioClip.Silence(sampleRate, frames, loopFrame);
-        var synth = new Synthesizer(soundFont, sampleRate);
+        var synth = MidiSynthesis.Create(soundFont, sampleRate);
         using var stream = new MemoryStream(bytes, writable: false);
         var sequencer = new MidiFileSequencer(synth);
         sequencer.Play(new MidiFile(stream), false);
@@ -41,7 +48,8 @@ public static class MidiDecoder
     }
 
     /// <summary>SMF type 0/1 tempo map. CC111 values are preserved, not interpreted as controller gain.</summary>
-    public static MidiMetadata Inspect(ReadOnlySpan<byte> bytes)
+    public static MidiMetadata Inspect(ReadOnlySpan<byte> bytes) => Inspect(bytes, null);
+    private static MidiMetadata Inspect(ReadOnlySpan<byte> bytes, List<StateEvent>? stateEvents)
     {
         if (bytes.Length < 14 || !bytes[..4].SequenceEqual("MThd"u8)) throw new InvalidDataException("Missing MIDI header.");
         int header = U32(bytes, 4), format = U16(bytes, 8), tracks = U16(bytes, 10), ppqn = U16(bytes, 12);
@@ -49,6 +57,7 @@ public static class MidiDecoder
             throw new NotSupportedException("Expected SMF type 0/1 with PPQN timing.");
         var tempos = new List<(long Tick, int Value)>();
         var markers = new List<(int Track, long Tick, int Channel, int Value)>();
+        var events = stateEvents is null ? null : new List<(long Tick, int Status, int A, int B)>();
         long lastTick = 0, firstTick = long.MaxValue;
         int firstStatus = 0;
         bool hasVolumeControl = false;
@@ -98,6 +107,7 @@ public static class MidiDecoder
                     if ((a | b) >= 128) throw new InvalidDataException("Invalid MIDI data byte.");
                     if ((status & 0xf0) == 0xb0 && a == 111) markers.Add((track, tick, status & 15, b));
                     if ((status & 0xf0) == 0xb0 && a == 7) hasVolumeControl = true;
+                    events?.Add((tick, status, a, b));
                 }
             }
             lastTick = Math.Max(lastTick, tick);
@@ -116,6 +126,8 @@ public static class MidiDecoder
             }
             return seconds + (target - current) * (double)tempo / ppqn / 1_000_000;
         }
+        if (events is not null)
+            stateEvents!.AddRange(events.OrderBy(e => e.Tick).Select(e => new StateEvent((long)(Seconds(e.Tick) * TimeSpan.TicksPerSecond), e.Status, e.A, e.B)));
         return new(format, tracks, ppqn, Seconds(lastTick), markers.OrderBy(m => m.Tick)
             .Select(m => new MidiLoopMarker(m.Track, m.Tick, m.Channel, m.Value, Seconds(m.Tick))).ToArray())
         // The native loader inserts zero-time CC7 events before the first note when no CC7 exists.
