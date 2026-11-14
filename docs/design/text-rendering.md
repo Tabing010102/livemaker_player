@@ -16,6 +16,11 @@ Windows 实测 MS Gothic/MS UI Gothic/MS PGothic、Microsoft YaHei/YaHei UI 共�
 按主字体、显式 fallback 链的顺序加入独立 sfnt，缺字由 FontStashSharp 顺序查找。
 默认回退：Microsoft YaHei、MS Gothic、Noto Sans CJK SC、Segoe UI、Arial、DejaVu Sans。
 字体文件及解出的 face 按需缓存，不写回系统目录、不随包分发。
+P5-PERF 的系统索引只读 sfnt 目录、name/OS2 表，结果写入播放器可写存档区的缓存；
+每次启动按字体路径/长度/UTC 修改时间校验，新增、移除、替换自动更新，损坏索引重建。
+字体系统保留当前帧使用者，闲置系统最多保留 16 个；图集默认 32 MiB，在帧边界 Reset 并由
+Raylib 适配器显式释放 GPU 纹理。最近重建帧的必要字形集可超过预算并保留到下一次增长触发重建，避免同一画面反复重建。
+详见 [`performance.md`](performance.md)。
 
 字形尺寸为 **逻辑字号 × 最终输出 scale**。排版的度量再除以 scale 返回逻辑坐标，
 绘制时直接落在最终像素分辨率的场景目标上。窗口缩放后必须重排；

@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json;
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Vm;
 
@@ -26,15 +27,23 @@ public sealed class GameScenarioHost : IScenarioHost
     private PlayerInput Mouse(Vector2 point) => new(point, true, false, false, false, 0, [], [], [], "", "", 0);
     private bool Stable => (frame.Vm.Flip?.Progress(Now) ?? 1) >= 1;
     private static bool Named(string name, ScenarioStep step) => step.Prefix ? name.StartsWith(step.Target!, StringComparison.Ordinal) : name == step.Target;
-    private SceneHit? Find(ScenarioStep step) => frame.Presenter.Hits.LastOrDefault(h => frame.Vm.IsInputAvailable(h.Owner) &&
+    private SceneHit? Find(ScenarioStep step, bool requireInput = true) => frame.Presenter.Hits.LastOrDefault(h => (!requireInput || frame.Vm.IsInputAvailable(h.Owner)) &&
         (step.Index is null || h.MenuIndex == step.Index) && (Named(h.Owner.Name, step) || h.MenuIndex >= 0 && Named(h.Owner.MenuItems[h.MenuIndex].Name, step)) &&
-        (h.MenuIndex < 0 || h.Owner.MenuItems[h.MenuIndex].Enabled));
+        (!requireInput || h.MenuIndex < 0 || step.Action == "move" || h.Owner.MenuItems[h.MenuIndex].Enabled));
     private string VisibleText => string.Join('\n', frame.Vm.Scene.DrawOrder().Where(AncestorsVisible)
         .Select(o => o.TextPlayback?.VisibleText ?? o.Get(PropertyType.PR_TEXT).AsString()).Where(t => t.Length > 0));
     public bool Matches(ScenarioStep step, long elapsed)
     {
         if (step.Ms is { } ms && elapsed < ms || step.Page is { } page && frame.Vm.PageCount < page || step.Text is { } text && !VisibleText.Contains(text, StringComparison.Ordinal)) return false;
-        if (step.Target is not null && (!Stable || Find(step) is null)) return false;
+        if (step.MinHistory is { } histories && frame.Vm.History.Count < histories || step.MinRead is { } reads && frame.Vm.ReadMarks.Count < reads) return false;
+        if (step.Target is not null)
+        {
+            if (!Stable || Find(step, step.InputAvailable != false) is not { } targetHit) return false;
+            if (step.InputAvailable is { } expectedInput && (frame.Vm.IsInputAvailable(targetHit.Owner) &&
+                (targetHit.MenuIndex < 0 || targetHit.Owner.MenuItems[targetHit.MenuIndex].Enabled) && TryPoint(targetHit, out _)) != expectedInput) return false;
+        }
+        foreach (var target in step.Targets)
+            if (!Stable || Find(step with { Target = target }) is not { } hit || !TryPoint(hit, out _)) return false;
         if (step.Menu && (!Stable || !frame.Presenter.Hits.Any(h => h.MenuIndex >= 0 && h.Owner.Kind == SceneObjectKind.Menu && frame.Vm.IsInputAvailable(h.Owner)))) return false;
         if (step.Slot is { } slot && (frame.Vm.GetSaveCaption(slot).Length == 0 || step.Caption is { } caption && !frame.Vm.GetSaveCaption(slot).Contains(caption, StringComparison.Ordinal))) return false;
         if (step.Component is { } name)
@@ -42,12 +51,27 @@ public sealed class GameScenarioHost : IScenarioHost
             var item = frame.Vm.Scene.Find(name);
             bool visible = item is not null && frame.Vm.Scene.DrawOrder().Contains(item) && AncestorsVisible(item);
             if (visible != step.Visible) return false;
+            if (step.InputAvailable is { } available && (visible && item is not null && frame.Vm.IsInputAvailable(item) &&
+                frame.Presenter.Hits.Any(h => h.Owner == item && (h.MenuIndex < 0 || item.MenuItems[h.MenuIndex].Enabled) && TryPoint(h, out _))) != available) return false;
+            if (step.TextState is { } state)
+            {
+                if (item?.TextPlayback is not { Finished: false, VisibleText.Length: > 0 } playback) return false;
+                if (string.IsNullOrWhiteSpace(playback.VisibleText)) return false;
+                bool complete = playback.AtPageBoundary || !playback.Playing || item.Get(PropertyType.PR_TEXTPAUSED).AsBool();
+                if (complete != (state == "complete")) return false;
+                if (step.TextFraction is { } fraction)
+                {
+                    var glyphs = playback.PageGlyphs.Where(p => p.Glyph is CharacterGlyph or ImageGlyph or VariableGlyph { IsHistory: false }).ToArray();
+                    if (glyphs.Length == 0 || glyphs.Count(p => p.LayoutIndex < playback.GlyphIndex) / (double)glyphs.Length < fraction) return false;
+                }
+            }
             if (step.Property is { } property)
             {
                 if (!Enum.TryParse<PropertyType>(property, out var id)) throw new InvalidDataException($"Unknown property {property}.");
-                if (item is null || item.Get(id).AsString() != step.Value) return false;
+                if (item is null || frame.Vm.GetProperty(name, id).AsString() != step.Value) return false;
             }
         }
+        if (step.SavedState is { } savedSlot && !MatchesSavedState(savedSlot)) return false;
         if (step.Action == "advance" && frame.Vm.Input.LeftDown)
         {
             pointer = new(frame.Vm.Input.MouseX, frame.Vm.Input.MouseY);
@@ -77,7 +101,7 @@ public sealed class GameScenarioHost : IScenarioHost
                     if (!Stable) return false;
                     if (step.Target is not null)
                     {
-                        if (Find(step) is not { } hit || !TryPoint(hit, out pointer, step.Button == "right" ? 2 : 1)) return false;
+                        if (Find(step) is not { } hit || !TryPoint(hit, out pointer, step.Action == "move" ? 0 : step.Button == "right" ? 2 : 1)) return false;
                     }
                     else pointer = new(step.X!.Value, step.Y!.Value);
                     var input = Mouse(pointer);
@@ -102,6 +126,7 @@ public sealed class GameScenarioHost : IScenarioHost
             case "capture": Capture(step.Name!); return true;
             case "save":
                 if (!frame.Vm.SaveGame(step.Slot!.Value, step.Caption!)) throw new InvalidOperationException("Save was rejected.");
+                File.WriteAllText(StatePath(step.Slot.Value), JsonSerializer.Serialize(CaptureSavedState(), ScenarioJson.Default.ScenarioSavedState));
                 return true;
             case "load":
                 if (!frame.Vm.LoadGame(step.Slot!.Value)) throw new InvalidOperationException("Save slot is unavailable.");
@@ -152,6 +177,25 @@ public sealed class GameScenarioHost : IScenarioHost
         }
     }
     public void Capture(string name) => frame.CaptureName = name;
+    private string StatePath(int slot) => Path.Combine(frame.Vm.Files?.SaveDirectory ?? throw new InvalidOperationException("Scenario checkpoints require --save-dir."),
+        "scenario-state-" + slot.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".json");
+    private ScenarioMessage[] Messages() => frame.Vm.Scene.DrawOrder().Where(AncestorsVisible).Where(o => o.TextPlayback is { Finished: false }).Select(o =>
+    {
+        var text = o.TextPlayback!;
+        return new ScenarioMessage(o.Name, text.Origin.Script, text.Origin.Instruction, text.PageIndex, text.VisibleText,
+            text.DisplayOnly, text.AtPageBoundary, text.Playing, o.Get(PropertyType.PR_TEXTPAUSED).AsBool());
+    }).ToArray();
+    private ScenarioSavedState CaptureSavedState() => new(Messages(), frame.Vm.History.Select(h => new ScenarioHistory(h.Group, h.Text, h.Script, h.Command, h.Page)).ToArray(), frame.Vm.ReadMarks.ToArray());
+    private bool MatchesSavedState(int slot)
+    {
+        var saved = JsonSerializer.Deserialize(File.ReadAllText(StatePath(slot)), ScenarioJson.Default.ScenarioSavedState) ?? throw new InvalidDataException("Empty scenario checkpoint.");
+        var current = CaptureSavedState();
+        // A restored half-page may reveal more characters by the first rendered frame, but may
+        // neither switch page nor lose its prefix. Read marks are persistent and may only grow.
+        return saved.Messages.All(m => current.Messages.Any(n => n.Name == m.Name && n.Script == m.Script && n.Command == m.Command && n.Page == m.Page &&
+                n.DisplayOnly == m.DisplayOnly && (!m.Boundary || n.Boundary) && n.Text.StartsWith(m.Text, StringComparison.Ordinal))) &&
+            current.History.SequenceEqual(saved.History) && saved.ReadMarks.All(frame.Vm.ReadMarks.Contains);
+    }
     public static IReadOnlyList<ScenarioControl> CaptureControls(LmVm vm) => vm.Scene.DrawOrder().Where(o => o.MenuItems.Count > 0).Select(o =>
         new ScenarioControl(o.Name, o.Control.Phase.ToString(), vm.IsInputAvailable(o), o.Control.ActiveIndex, o.Get(PropertyType.PR_SOURCE).AsString(),
             o.MenuItems.Select((item, index) =>
@@ -165,5 +209,5 @@ public sealed class GameScenarioHost : IScenarioHost
     public ScenarioSnapshot Snapshot() => new(Now, frame.Vm.PageCount, frame.Vm.Location?.ToString() ?? "", VisibleText,
         frame.Presenter.Hits.Select(h => new ScenarioTarget(h.Owner.Name, h.Owner.Kind.ToString(), h.MenuIndex >= 0 ? h.Owner.MenuItems[h.MenuIndex].Name : "", h.MenuIndex,
             frame.Vm.IsInputAvailable(h.Owner) && (h.MenuIndex < 0 || h.Owner.MenuItems[h.MenuIndex].Enabled), h.Bounds.X, h.Bounds.Y, h.Bounds.Width, h.Bounds.Height)).ToArray())
-        { Controls = CaptureControls(frame.Vm) };
+        { Controls = CaptureControls(frame.Vm), Messages = Messages(), HistoryCount = frame.Vm.History.Count, ReadCount = frame.Vm.ReadMarks.Count };
 }

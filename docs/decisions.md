@@ -538,6 +538,19 @@ uv run --with pylivemaker tool/prepare_test_resources.py
   其它游戏持续依赖瞬态图的情况保留为明确的恢复边界。
 - 证据、原生源依据、旧“幸”图标差异与统一实机验证项目见 [`design/captions.md`](design/captions.md)。
 
+## D-P5-PERF-01：按字节回收与确定性边界（2026-11-14）
+
+- 默认 CPU 图像/GPU 纹理/PCM/字体图集预算为 256/256/128/32 MiB，命令行可调。
+  图像、动画帧和派生裁片共同计费；前后台、隐藏组件、Cabinet、预览状态、Cinema、行内图及当前合成列表保留引用。
+  只在帧边界淘汰闲置项；活动工作集大于预算时显式报告 pinnedBytes，绝不销毁仍使用的资源来凑预算。
+- 音频保留整段 PCM 和原混音时间线，使用字节 LRU、共享只读 SoundFont、转移解码数组所有权。
+  不把文件读取/合成搬进音频回调，也不通过异步资源就绪改变 VM 帧序；OGG 流式与 MIDI 实时合成暂未启用。
+- FontStashSharp 的平台无关 Reset 不替宿主销毁纹理，回收必须由适配器显式完成；布局只含样式/度量，可安全重建字形。
+  atlas 预算允许一帧必要字形集超额，避免固定大页每帧触发 Reset。系统字体目录索引缓存以元数据校验，冷扫只读名称和样式表。
+- 普通游玩不再隐式生成每页 GPU 截图/文字差分；显式截图和场景验收继续保留证据。选择历史保留最近 1024 项及总数。
+  可选 JSONL 记录进程/GC/缓存/分段启动/帧分布及耗时操作，帧时间包含 60 FPS 等待。
+- 验证命令、长跑曲线、启动数据及未决问题见 [`design/performance.md`](design/performance.md)。
+
 ## D-P4-ACC2-01：独立冒烟与检查点语料库（2026-11-14）
 
 - 新增 `trace-smoke` 与 `trace-explore`。正常启动到第一显示页且事件帧退出后建立基线；冒烟每个目标都恢复该基线，
@@ -564,3 +577,15 @@ uv run --with pylivemaker tool/prepare_test_resources.py
   不修改数组边界或保存UI脚本来掩盖错误快照；旧错误中间态保存需要在修复版重新建立。
 - Player/场景报告可选 `--coverage`，复用Core的全语料枚举和执行观察器；批量入口提供 `-Coverage`。
   整套原场景保持步骤不变，覆盖并入同分母的trace/冒烟报告。
+
+## D-P5-SAVEFLOW-01：恢复验收使用有界就绪和真实重启
+
+- 按原版虚方法修正 WhileInit/WhileLoop 调度，不以快进、改游戏脚本、删除 Cabinet 或固定跳过若干秒解决空地图。
+- 原生控件的已核字段在 `LmVm.NativeControls.cs` 单独映射；源流 schema 不变，播放器补充仅新增可选 `IsAfterLoad`。
+  此字段用于回调中的临时资源诊断，不制造新的全局输入屏障。PushVar 栈不在本任务内。
+- 场景新增同时命中多目标、明确禁用、文本进度和保存预期断言。仅保存不含资源像素的测试 sidecar，
+  用于比较文本/历史/已读，不允许它补回 VM 丢失的状态。
+- `restarts` 由套件启动新 OS 进程，共用本轮隔离目录，经过游戏标题的 LOAD；与同一 VM 的 LoadGame 区分。
+  每阶段有独立报告、截图、stdout/stderr 和进程 watchdog。失败保留证据并阻止后续阶段。
+- 半页、完整页、选择、菜单、系统、历史使用宿主精确检查点；历史游戏 UI 不提供保存入口时标记“诊断”，
+  实际脚本 GameSave 的提交/回调由 sample-story UI 流程单独覆盖。原版毫秒级和首帧输入由 SF-01–03 验证。

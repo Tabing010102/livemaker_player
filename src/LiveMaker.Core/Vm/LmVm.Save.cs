@@ -241,6 +241,7 @@ public sealed partial class LmVm
             var frame = new Frame(path, script, pc, f.Records("Parameters").Select(p => p.Text("Value")).ToArray(), f.Text("Sender"), detail?.ResultVariable ?? "", detail?.EventKey, detail?.IsEvent ?? false);
             if (detail is not null)
             {
+                frame.IsAfterLoad = detail.IsAfterLoad;
                 frame.Result = detail.Result.Value();
                 if (detail.ResultItems is { } values)
                 {
@@ -291,7 +292,11 @@ public sealed partial class LmVm
         }
         gameTemplate = Clone(r);
         State = Current?.Wait is not null ? VmState.Waiting : frames.Count == 0 ? VmState.Completed : VmState.Running;
-        if (r.Text("AfterLoadScript").Length > 0) { Push(r.Text("AfterLoadScript"), checked((uint)r.Get<int>("AfterLoadLabel")), [], "", "", null); State = VmState.Running; }
+        if (r.Text("AfterLoadScript").Length > 0)
+        {
+            Push(r.Text("AfterLoadScript"), checked((uint)r.Get<int>("AfterLoadLabel")), [], "", "", null);
+            Current!.IsAfterLoad = true; State = VmState.Running;
+        }
     }
     private void RestoreWait(Frame frame, SavedWait wait)
     {
@@ -331,7 +336,7 @@ public sealed partial class LmVm
         extra.Frames = frames.Select(f => new SavedFrame(f.ResultVariable, SavedValue.From(f.Result), f.IsEvent, f.EventKey, new(f.Branches),
             f.Wait is { } w ? new(w.Kind, w.Target, w.Deadline - Now, w.StopEvents) : null,
             f.ResultValues.IsArray ? f.ResultValues.Values.Select(SavedValue.From).ToArray() : null,
-            f.ResultValues.IsArray ? f.ResultValues.Dimensions.ToArray() : null)).ToList();
+            f.ResultValues.IsArray ? f.ResultValues.Dimensions.ToArray() : null, f.IsAfterLoad)).ToList();
         extra.Objects = Scene.Objects.OrderBy(o => o.Order).Select(o => new SavedObject(o.Name, o.Parent, o.Order, o.Origin,
             o.Properties.ToDictionary(p => p.Key, p => SavedValue.From(p.Value)), o.TextPlayback?.Save(o.SuspendedAt ?? Now),
             o.MenuItems.Select(i => new SavedMenuItem(i.Name, i.Group, i.Enabled, i.Visible, i.Selected, i.Checked, i.OriginalIndex, i.Settled, i.Leaving, SaveControlAnimation(i.Animation, o.SuspendedAt ?? Now))).ToArray(),

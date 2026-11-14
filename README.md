@@ -18,6 +18,8 @@ dotnet run --project src/LiveMaker.Player -- 'D:/Games/MyGame/Game.exe' `
 
 # Self-contained Windows x64 executables, including native libraries.
 ./build/publish.ps1 -OutputDirectory 'D:/Releases/lmplayer'
+# Optional Native AOT Player (requires Windows C++ toolchain; ships raylib.dll beside the EXE).
+./build/publish.ps1 -NativeAot -OutputDirectory 'D:/Releases/lmplayer-aot'
 ```
 
 Run `LiveMaker.Player/LiveMaker.Player.exe <game.exe|directory>` from the
@@ -47,12 +49,34 @@ The options below use milliseconds and zero-based save slots/menu indices.
 | Bounded execution | `--timeout-ms N` (default 60000, 0 disables), `--wall-timeout-ms N`, `--max-frames N` |
 | Automation | `--hidden`, `--virtual-time`, `--frame-ms N`, `--auto-click`, `--click-interval-ms N`, `--auto-click-after-ms N` |
 | Captures | `--captures DIR`, `--capture-at-ms N,N,...`, `--stop-after-pages N`, `--screenshot-ms N` |
-| Scenario/report | `--scenario FILE`, `--l10n-actions FILE.json`, `--report FILE`, `--log FILE` |
+| Scenario/report | `--scenario FILE`, `--l10n-actions FILE.json`, `--report FILE`, `--coverage`, `--log FILE` |
+| Performance | `--perf-log FILE.jsonl`, `--perf-interval-ms N` (default 5000), `--font-cache DIR` |
+| Cache budgets (MiB) | `--image-cache-mb 256`, `--texture-cache-mb 256`, `--audio-cache-mb 128`, `--font-atlas-mb 32` |
 
 Legacy spellings remain supported: `--exit-ms`, `--frames`, `--click-ms`,
 `--capture-dir`, `--capture-times`, `--exit-after-pages`. `--screenshot-ms`
 captures once then exits unless a page limit was also requested. Normal automated
 captures include `title.png` and `page-NNN.png`; scenarios capture explicit steps.
+Without `--captures` or a page limit, ordinary play skips automatic page GPU readbacks.
+Cache budgets target an 8 GB machine; scene images and loaded audio voices remain pinned,
+so the active working set may exceed a budget. Zero retains only active image/audio entries.
+Font atlases recycle between frames; the last rebuild frame's glyph set provides a minimum
+working-set allowance to prevent repeated rebuilding of a large page.
+The persistent font index defaults to `save-dir/cache/fonts-v1.json` and validates file
+size/timestamps on startup. See [performance.md](docs/design/performance.md) for accounting,
+measurements, remaining synchronous decode stalls and the bounded soak runner.
+
+```powershell
+LiveMaker.Player.exe 'D:/Games/MyGame/Game.exe' --hidden --auto-click `
+  --timeout-ms 900000 --wall-timeout-ms 930000 --save-dir 'D:/Evidence/saves' `
+  --soundfont 'D:/Fonts/GeneralUser-GS.sf2' --perf-log 'D:/Evidence/perf.jsonl' `
+  --log 'D:/Evidence/player.log'
+uv run build/perf-summary.py 'D:/Evidence/perf.jsonl'
+```
+
+The summary emits `.summary.json` and `.svg` next to each log. Frame percentiles are
+per sampling interval (including frame pacing); the run summary labels interval medians explicitly.
+The final report retains the most recent 1024 selections and a total `selectionCount`.
 
 ### Scripted acceptance
 

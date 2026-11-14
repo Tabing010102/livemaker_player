@@ -27,7 +27,7 @@ public static class OggDecoder
             start = Tag("LOOPSTART") ?? 0;
             end = Tag("LOOPEND") ?? (Tag("LOOPLENGTH") is { } length ? checked(start + length) : end);
         }
-        return new(reader.SampleRate, reader.Channels, samples, start, end);
+        return AudioClip.TakeOwnership(reader.SampleRate, reader.Channels, samples, start, end);
 
         long? Tag(string name) => tags.TryGetValue(name, out var values) && values.Length > 0 &&
             long.TryParse(values[0], NumberStyles.None, CultureInfo.InvariantCulture, out long value) ? value : null;

@@ -36,6 +36,13 @@ public sealed record GameOptions(string Game)
     public string? Report { get; init; }
     public bool CollectCoverage { get; init; }
     public string? Log { get; init; }
+    public string? PerfLog { get; init; }
+    public int PerfIntervalMs { get; init; } = 5000;
+    public long ImageBudgetBytes { get; init; } = Media.GameMediaCache.DefaultBudgetBytes;
+    public long TextureBudgetBytes { get; init; } = Presentation.TextureCache.DefaultBudgetBytes;
+    public long AudioBudgetBytes { get; init; } = 128L * 1024 * 1024;
+    public long FontAtlasBudgetBytes { get; init; } = 32L * 1024 * 1024;
+    public string? FontCacheDirectory { get; init; }
     public Action<GameFrame>? FrameDriver { get; init; }
 }
 
@@ -74,6 +81,13 @@ public static class PlayerCommandLine
         new("--stop-after-pages|--exit-after-pages", "N", "Exit after N completed visible pages.", (o,v) => o with { ExitAfterPages = Int(v) }),
         new("--scenario", "FILE", "Run bounded JSON scenario; implies hidden virtual mode.", (o,v) => o with { Scenario = v, Hidden = true, VirtualTime = true, NoAudio = true }),
         new("--report", "FILE", "Write JSON result (scenario requires this).", (o,v) => o with { Report = v }),
+        new("--perf-log", "FILE", "Write optional performance JSON lines.", (o,v) => o with { PerfLog = v }),
+        new("--perf-interval-ms", "N", "Performance sampling interval (default 5000).", (o,v) => o with { PerfIntervalMs = Int(v) }),
+        new("--image-cache-mb", "N", "Decoded image budget in MiB (default 256). Live scene references are pinned.", (o,v) => o with { ImageBudgetBytes = checked(Long(v) * 1024 * 1024) }),
+        new("--texture-cache-mb", "N", "GPU texture budget in MiB (default 256).", (o,v) => o with { TextureBudgetBytes = checked(Long(v) * 1024 * 1024) }),
+        new("--audio-cache-mb", "N", "PCM cache budget in MiB (default 128). Loaded voices are pinned.", (o,v) => o with { AudioBudgetBytes = checked(Long(v) * 1024 * 1024) }),
+        new("--font-atlas-mb", "N", "Font atlas budget in MiB (default 32). Recycled between frames.", (o,v) => o with { FontAtlasBudgetBytes = checked(Long(v) * 1024 * 1024) }),
+        new("--font-cache", "DIR", "Persistent font index directory (default save-dir/cache).", (o,v) => o with { FontCacheDirectory = v }),
         new("--coverage", null, "Include execution coverage with full corpus denominators in the JSON result.", (o,_) => o with { CollectCoverage = true }),
         new("--log", "FILE", "UTF-8 application log; default in LocalAppData.", (o,v) => o with { Log = v })
     ];
@@ -97,7 +111,8 @@ public static class PlayerCommandLine
     }
     public static void Validate(GameOptions o)
     {
-        if (o.FrameMs <= 0 || o.ClickMs <= 0 || o.Frames <= 0 || o.ExitMs < 0 || o.ExitAfterPages < 0 || o.WallTimeoutMs < 0 ||
+        if (o.PerfIntervalMs < 100 || o.FrameMs <= 0 || o.ClickMs <= 0 || o.Frames <= 0 || o.ExitMs < 0 || o.ExitAfterPages < 0 || o.WallTimeoutMs < 0 ||
+            o.ImageBudgetBytes < 0 || o.TextureBudgetBytes < 0 || o.AudioBudgetBytes < 0 || o.FontAtlasBudgetBytes < 0 ||
             o.AutoClickAfterMs < 0 || o.Width < 0 || o.Height < 0 || o.ScreenshotMs < 0 || o.LoadSlot < 0 || o.CaptureTimesMs.Any(t => t < 0))
             throw new ArgumentOutOfRangeException(nameof(o), "Times, counts and sizes must be nonnegative; frame/click intervals and frame count must be positive.");
         if (!WindowSizing.Scales.Contains(o.Scale)) throw new ArgumentException("Unsupported --scale.");

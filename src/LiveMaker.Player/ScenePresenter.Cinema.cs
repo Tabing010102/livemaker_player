@@ -101,6 +101,7 @@ public sealed partial class ScenePresenter
                         Color = VmTextMeasurer.Color(style.Color), Bold = (style.FontStyle & 1) != 0, Italic = (style.FontStyle & 2) != 0,
                         Underline = (style.FontStyle & 4) != 0, Strikeout = (style.FontStyle & 8) != 0 };
                     layout = new TextLayout(fonts).Layout([new TextRun(style.Text, font)], new(Math.Max(1, cinema.Timeline.Document.Width), OutputScale: text.OutputScale) { Wrap = false });
+                    if (cinemaText.Count >= 256) cinemaText.Clear();
                     cinemaText[(style, text.OutputScale)] = layout;
                 }
                 Add(new TextItem(layout, Vector2.Zero));

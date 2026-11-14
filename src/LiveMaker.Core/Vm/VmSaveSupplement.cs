@@ -12,7 +12,7 @@ internal sealed record SavedValue(OperandType Type, double Number, string Text)
 }
 internal sealed record SavedWait(CommandType Kind, string Target, long? Remaining, bool StopEvents);
 internal sealed record SavedFrame(string ResultVariable, SavedValue Result, bool IsEvent, string? EventKey, Dictionary<uint, bool> Branches, SavedWait? Wait,
-    SavedValue[]? ResultItems = null, int[]? ResultShape = null);
+    SavedValue[]? ResultItems = null, int[]? ResultShape = null, bool IsAfterLoad = false);
 internal sealed record SavedMenuItem(string Name, int Group, bool Enabled, bool Visible, bool Selected, bool Checked,
     int OriginalIndex = -1, bool Settled = false, bool Leaving = false, SavedControlAnimation? Animation = null);
 internal sealed record SavedPlayedGlyph(int Index, string? Value) { public int LayoutIndex { get; init; } public double? RevealedAgo { get; init; } }
