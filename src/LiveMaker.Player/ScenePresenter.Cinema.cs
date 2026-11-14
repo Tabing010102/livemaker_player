@@ -1,6 +1,7 @@
 using System.Numerics;
 using LiveMaker.Core.Cinema;
 using LiveMaker.Core.Formats.Lcm;
+using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Vm;
 using LiveMaker.Media.Text;
 using LiveMaker.Player.Presentation;
@@ -11,6 +12,15 @@ public sealed partial class ScenePresenter
 {
     private readonly Dictionary<(CinemaText, float), TextLayoutResult> cinemaText = [];
     private readonly HashSet<string> cinemaGaps = new(StringComparer.Ordinal);
+
+    private void AddObjectCinema(List<PresentationItem> items, SceneObject owner, SceneCinema cinema, Vector2 origin, RectF? clip)
+    {
+        int first = items.Count;
+        AddCinema(items, cinema, origin, clip);
+        float brightness = cinema.MotionState?.OwnedProperties.HasFlag(MotionOwnedProperties.Brightness) == true
+            ? 1 : Math.Clamp(owner.Get(PropertyType.PR_BRIGHTNESS).AsInt(), 0, 255) / 255f;
+        for (int i = first; i < items.Count; i++) items[i] = items[i] with { Brightness = items[i].Brightness * brightness };
+    }
 
     private void AddCinema(List<PresentationItem> items, SceneCinema cinema, Vector2 origin, RectF? inheritedClip)
     {
@@ -31,9 +41,11 @@ public sealed partial class ScenePresenter
         }
         if (cinema.Snapshot.Wipes.LastOrDefault() is { } wipe)
         {
-            if (wipe.Parameters.Type is not (0 or 1 or 12 or 13 or 14)) Gap("wipe:" + wipe.Parameters.Type);
+            if (wipe.Parameters.Type is < 0 or > 38) Gap("wipe:" + wipe.Parameters.Type);
             items.Add(new CinemaTransitionItem(new(Surface(wipe.FromSurface)), new(Surface(wipe.ToSurface)), bounds,
-                wipe.Parameters.Type, (float)wipe.Progress, wipe.Parameters.Source, wipe.Parameters.Parameter0, wipe.Parameters.Parameter1, wipe.Parameters.Flag0 != 0) { Clip = clip });
+                wipe.Parameters.Type, (float)wipe.Progress, wipe.Parameters.Source, wipe.Parameters.Parameter0, wipe.Parameters.Parameter1, wipe.Parameters.Flag0 != 0)
+            { Clip = clip, DurationMs = wipe.DurationFrames * 1000f / 60,
+                Mask = wipe.Parameters.Type is >= 19 and <= 21 && wipe.Parameters.Source.Length > 0 ? media.TransitionMask(cinema.ResolveResource(wipe.Parameters.Source)) : null });
         }
         else items.AddRange(Surface(cinema.Snapshot.PrimarySurface));
     }
@@ -48,7 +60,7 @@ public sealed partial class ScenePresenter
             * Matrix3x2.CreateRotation((float)(pose.RotationDegrees * Math.PI / 180))
             * Matrix3x2.CreateTranslation(origin + new Vector2(pose.Position.X, pose.Position.Y));
         var clip = pose.Clip is { } c ? Intersect(inheritedClip, new(origin.X + c.X, origin.Y + c.Y, c.Width, c.Height)) : inheritedClip;
-        void Add(PresentationItem item) => items.Add(item with { Alpha = pose.Blend.NativeAlpha, Transform = transform, Clip = Intersect(clip, item.Clip) });
+        void Add(PresentationItem item) => items.Add(item with { Alpha = pose.Blend.NativeAlpha, Brightness = pose.NativeBrightness / 255f, Transform = transform, Clip = Intersect(clip, item.Clip) });
         switch (element.Content)
         {
             case CinemaImageState image:

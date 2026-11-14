@@ -30,6 +30,10 @@
 修改组件行为时，应同步扩展相应保存适配；不要把新的引擎状态只放在局部闭包/宿主缓存里。
 新组件可以先保留原生记录中的未命名字段，再逐项补充经过证据核对的属性映射。
 
+P4-FX增加可选PropertyMotion字段：初值、累计毫秒、目标身份、匿名标志随补充保存；已确认的原生type26字段同步写入。
+Flip的两个参数、Source和DifferenceOnly随现有FlipState保存。BrightnessModel=1标记0…255/255中性；
+旧无标记补充的加性值近似迁移为clamp(255+old,0,255)。详见 [`effects.md`](effects.md)。
+
 ## 时序与状态分区
 
 1. `AttachSaves` 在 `LoadProject` / `Start` 前加载 Status；已有 scope 3 项再次声明不执行初值。
@@ -153,5 +157,5 @@ Cabinet 冻结/恢复、普通/持久变量与 DB、Unicode、未知字段/DB pa
 1. P4-TEXT 已实现原生页状态及官方完成页恢复；下一步核对不同字体、变量跨行及半页 opacity 的完整同构恢复。
 2. 逐类对齐控制/媒体/菜单字段、native Frame 标志与事件种类；原生待发事件和 Pause 批次不能只靠扩展。
 3. native GlyphState 已写入；由协调者批准后用原版副本验证新生成槽位可读、AfterLoadScript 及音频/Timer 动态时序。
-4. Cinema / Motion / 预览确认图及 FormatHist/CallHist 已接入可恢复状态；后续其它组件和 PropMotion 仍需要自己的状态扩展；目前未实现的行为
+4. Cinema / Motion / 预览确认图、FormatHist/CallHist及PropMotion已接入可恢复状态；后续其它组件仍需要自己的状态扩展；目前未实现的行为
     不能因属性和未知记录被保存就视为已支持。

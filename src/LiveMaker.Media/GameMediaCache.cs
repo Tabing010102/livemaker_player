@@ -12,6 +12,7 @@ namespace LiveMaker.Media;
 /// <summary>Resolved VFS images. GAL composites retain the decoder's layer visibility, color keys and opacity.</summary>
 public sealed class GameMediaCache(GameFileSystem files, Encoding encoding)
 {
+    private static readonly RgbaImage missingImage = new(8, 8, new byte[8 * 8 * 4]);
     private readonly Dictionary<string, IReadOnlyList<RgbaImage>> images = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, LpmDocument> menus = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> missing = new(StringComparer.OrdinalIgnoreCase);
@@ -30,6 +31,11 @@ public sealed class GameMediaCache(GameFileSystem files, Encoding encoding)
     /// <summary>Allows a render-thread host to release uploaded textures before the language cache is replaced.</summary>
     public Action<RgbaImage>? ImageInvalidated { get; set; }
     public int DecodedImages { get; private set; }
+    public RgbaImage? TransitionMask(string source)
+    {
+        var image = Image(source);
+        return ReferenceEquals(image, missingImage) ? null : image;
+    }
     public RgbaImage? Image(string source, int index = 0)
     {
         CheckLanguage();
@@ -38,14 +44,14 @@ public sealed class GameMediaCache(GameFileSystem files, Encoding encoding)
         byte[]? current = null;
         if (source.StartsWith("mem:", StringComparison.OrdinalIgnoreCase) || source.StartsWith("save:", StringComparison.OrdinalIgnoreCase))
         {
-            if (!files.Exists(source)) { images.Remove(key); return null; }
+            if (!files.Exists(source)) { images.Remove(key); if (missing.Add(source)) Diagnostic?.Invoke(source); return missingImage; }
             current = files.ReadAllBytes(source);
             var hash = Convert.ToHexString(SHA256.HashData(current));
             if (revisions.GetValueOrDefault(key) != hash) { images.Remove(key); revisions[key] = hash; }
         }
         if (!images.TryGetValue(key, out var frames))
         {
-            if (!files.Exists(source)) { if (missing.Add(source)) Diagnostic?.Invoke(source); return null; }
+            if (!files.Exists(source)) { if (missing.Add(source)) Diagnostic?.Invoke(source); return missingImage; }
             var data = current ?? files.ReadAllBytes(source);
             if (data.AsSpan().StartsWith("LiveCinema"u8) || data.AsSpan().StartsWith("LiveMotion"u8)) return null;
             frames = data.AsSpan().StartsWith("Gale"u8)

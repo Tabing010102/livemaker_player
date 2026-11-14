@@ -8,7 +8,7 @@ public enum SceneObjectKind
 {
     Box = 2, Button = 3, Cinema = 4, Edit = 5, Image = 8, Caption = 9, Menu = 12, Message = 13,
     Timer = 15, Movie = 16, Sound = 17, Tile = 20, Slider = 21, Scrollbar = 22, Gauge = 23,
-    CgCaption = 24, PreviewMenu = 25, Cabinet = 27
+    CgCaption = 24, PreviewMenu = 25, PropMotion = 26, Cabinet = 27
 }
 public sealed class MenuItem(string name, int group = 0, int originalIndex = -1)
 {
@@ -33,7 +33,7 @@ public sealed class SceneObject
         properties[PropertyType.PR_ZOOMX] = 256; properties[PropertyType.PR_ZOOMY] = 256;
         properties[PropertyType.PR_FLOATZOOMX] = 1.0; properties[PropertyType.PR_FLOATZOOMY] = 1.0;
         properties[PropertyType.PR_FONTHEIGHT] = 24; properties[PropertyType.PR_TEXTDELAY] = 256;
-        properties[PropertyType.PR_VOLUME] = 1000; properties[PropertyType.PR_BRIGHTNESS] = 0;
+        properties[PropertyType.PR_VOLUME] = 1000; properties[PropertyType.PR_BRIGHTNESS] = 255;
         properties[PropertyType.PR_CAPMASKLEVEL] = 128;
         if (kind is SceneObjectKind.Slider or SceneObjectKind.Scrollbar or SceneObjectKind.Gauge)
         {
@@ -56,6 +56,7 @@ public sealed class SceneObject
     public ControlState Control { get; } = new();
     public TextPlayback? TextPlayback { get; internal set; }
     public SceneCinema? Cinema { get; internal set; }
+    public PropertyMotion? PropertyMotion { get; internal set; }
     public LpmDocument? PreviewMenu { get; internal set; }
     public PreviewSelection? PreviewSelection { get; internal set; }
     public long NextTimerTick { get; internal set; }
@@ -68,11 +69,12 @@ public sealed class SceneObject
     };
     public void Set(PropertyType property, LmValue value)
     {
+        if (property == PropertyType.PR_BRIGHTNESS) value = Math.Clamp(value.AsInt(), 0, 255);
         if (!properties.TryGetValue(property, out var previous) || !previous.Equals(value)) { properties[property] = value; Revision++; }
     }
     internal void RestoreProperties(IReadOnlyDictionary<PropertyType, LmValue> restored)
     {
-        properties.Clear(); foreach (var (key, value) in restored) properties[key] = value; Revision++;
+        properties.Clear(); foreach (var (key, value) in restored) Set(key, value); Revision++;
     }
 }
 
@@ -98,7 +100,7 @@ public sealed class SceneGraph
     public SceneObject? Find(string name) => objects.GetValueOrDefault(name);
     public SceneObject Create(string name, SceneObjectKind kind, string parent = "")
     {
-        Delete(name);
+        MakeNameAvailable(name, kind);
         var item = new SceneObject(name, kind, nextOrder++); objects.Add(name, item); Reparent(item, parent); return item;
     }
     internal void RestoreOrder(SceneObject item, long order) { item.Order = order; nextOrder = Math.Max(nextOrder, order + 1); }
@@ -126,7 +128,30 @@ public sealed class SceneGraph
     public void Rename(SceneObject item, string name)
     {
         if (string.Equals(item.Name, name, StringComparison.Ordinal)) return;
-        if (objects.TryGetValue(name, out var existing) && existing != item) Delete(name);
+        if (Find(name) != item) MakeNameAvailable(name, item.Kind);
+        RenameCore(item, name);
+    }
+    private void MakeNameAvailable(string name, SceneObjectKind kind)
+    {
+        if (Find(name) is not { } existing) return;
+        if (kind is SceneObjectKind.Timer or SceneObjectKind.Sound or SceneObjectKind.PropMotion or SceneObjectKind.Cabinet)
+        { Delete(name); return; }
+
+        // Native visual SetName preserves the old object before evaluating later creation parameters.
+        string stem = existing.Name; long suffix = 2;
+        for (int i = stem.Length - 1; i > 0; i--)
+        {
+            if (stem[i] != '_' || !int.TryParse(stem.AsSpan(i + 1), System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out int number) || number < 2) continue;
+            stem = stem[..i]; suffix = number; break;
+        }
+        string backup;
+        do { backup = stem + "_" + suffix.ToString(System.Globalization.CultureInfo.InvariantCulture); suffix++; }
+        while (objects.ContainsKey(backup));
+        RenameCore(existing, backup);
+    }
+    private void RenameCore(SceneObject item, string name)
+    {
         var children = Children(item.Name).ToArray(); objects.Remove(item.Name); item.Name = name; objects[name] = item;
         foreach (var child in children) child.Parent = name;
     }
@@ -152,8 +177,8 @@ public sealed class SceneGraph
     }
     public (int X, int Y) Position(SceneObject item)
     {
-        var x = item.Get(PropertyType.PR_LEFT).AsInt(); var y = item.Get(PropertyType.PR_TOP).AsInt();
-        while (Find(item.Parent) is { } parent) { x += parent.Get(PropertyType.PR_LEFT).AsInt(); y += parent.Get(PropertyType.PR_TOP).AsInt(); item = parent; }
+        var x = item.Get(PropertyType.PR_LEFT).AsInt() + item.Get(PropertyType.PR_PLUSX).AsInt(); var y = item.Get(PropertyType.PR_TOP).AsInt() + item.Get(PropertyType.PR_PLUSY).AsInt();
+        while (Find(item.Parent) is { } parent) { x += parent.Get(PropertyType.PR_LEFT).AsInt() + parent.Get(PropertyType.PR_PLUSX).AsInt(); y += parent.Get(PropertyType.PR_TOP).AsInt() + parent.Get(PropertyType.PR_PLUSY).AsInt(); item = parent; }
         return (x, y);
     }
     public static string NormalizeRoot(string parent) => parent == "FRONTSURFACE" ? FrontSurface : parent is "\x02" or "BACKSURFACE" ? BackSurface : parent;

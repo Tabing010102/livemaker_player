@@ -143,11 +143,12 @@ public static class GameApplication
         var presenter = new ScenePresenter(vm, media, text, fonts); capture.Presenter = presenter;
         var input = new SceneInput(vm, presenter) { ReadClipboard = Raylib.GetClipboardText_, WriteClipboard = Raylib.SetClipboardText };
         var localization = new LocalizationOverlay(translations, files, vm, fonts, text, fontCatalog, options.Font, options.LocalizationActions);
-        media.Diagnostic = source => vm.ReportUnimplemented("resource", source);
+        media.Diagnostic = vm.ReportMissingResource;
         var pages = new Queue<(VmTraceEntry Entry, PresentationList Scene)>();
         var selections = new List<string>();
         vm.Diagnostics.Trace += entry =>
         {
+            if (entry.Kind == "unimpl:resource") Console.Error.WriteLine($"Missing resource '{entry.Detail}' requested at {entry.Location}.");
             if (entry.Kind == "choice") selections.Add(entry.Detail);
             if (entry.Kind != "page" || vm.Scene.Find(entry.Sender ?? "") is not { } owner) return;
             var pageScene = presenter.Build(updateHits: false);
@@ -177,8 +178,9 @@ public static class GameApplication
             window.SetTextInput(localization.BlocksGameInput ? null : vm.FocusedControl);
             if (vm.Flip is { } flip && !ReferenceEquals(flip, lastFlip))
             {
-                var effect = flip.Wipe switch { 1 => FlipEffect.Fade, 12 => FlipEffect.White, 13 => FlipEffect.Black, 14 => FlipEffect.Flash, _ => FlipEffect.None };
-                renderer.TransitionTo(scene, effect, TimeSpan.FromMilliseconds(flip.DurationMs), TimeSpan.FromMilliseconds(flip.StartMs)); lastFlip = flip;
+                var transition = new TransitionSettings((FlipEffect)flip.Wipe, flip.Reverse, flip.Parameter0, flip.Parameter1, flip.DifferenceOnly,
+                    flip.Wipe is >= 19 and <= 21 && flip.Source.Length > 0 ? media.TransitionMask(flip.Source) : null);
+                renderer.TransitionTo(scene, transition, TimeSpan.FromMilliseconds(flip.DurationMs), TimeSpan.FromMilliseconds(flip.StartMs)); lastFlip = flip;
             }
             else renderer.SetScene(scene);
             renderer.Render(TimeSpan.FromMilliseconds(now));

@@ -373,7 +373,7 @@ uv run --with pylivemaker tool/prepare_test_resources.py
 - 窗口默认限时 60 秒，自动化可按页、时间、帧退出；隐藏截图的文本断言采用“有文字/去文字”
   两幅画面的像素差。页完成先保存呈现列表快照，避免同轮通知清屏影响证据。
 - 正式游戏入口继续保留 `--demo`。`--lang` 接库层锚点替换、资源覆盖与字体名字；不新增包。
-- 几何默认值修正为 zoom256/float1、brightness0；父 alpha 不乘子文字，鼠标忽略值按枚举解释。
+- 此阶段几何默认值为zoom256/float1、brightness0（brightness已由D-P4-FX-01改为目标运行时的255）；父alpha不乘子文字，鼠标忽略值按枚举解释。
   这些来自实际集成发现，证据与限制见 COMP-INT-02/03。
 - 当前验收及命令见 [`design/player.md`](design/player.md)，资源、截图、探针、DLL 副本和 IDB
   均保存在工作副本 tmp，不进入仓库。
@@ -415,6 +415,19 @@ uv run --with pylivemaker tool/prepare_test_resources.py
 - 已合并 P6-LSC，符号 GameSave 回调解析后写数值 PC；统一原生 BACKSURFACE 的 `\x01`，修复 Cabinet 的后台边界。
 - Q6 在 TSV 导入边界落地，语言包名字表在 DB 加载前内存注入，显式资源覆盖优先。
 - 设计、已覆盖状态及下一步见 [`design/save.md`](design/save.md)。本阶段实现与原计划的偏离需协调者审阅。
+
+## D-P4-FX-01：独立属性运动与共用效果光栅（2026-11-14）
+
+- PropMotion是SceneGraph中的独立非可视对象，使用虚拟毫秒、延迟初值捕获和目标身份；经统一setter更新，保存扩展补齐精确续行。
+- Flip/Cinema共用独立GLSL光栅入口，编号保持原生0–38；参数链与几何策略分离，后续对照只需替换效果公式。
+  DifferenceOnly暂按同位置像素差，空遮罩退相应基础效果，均明确标为推测。
+- 亮度联合修改属性默认/夹取、Motion拥有值、普通组件/文字/Cinema和shader，统一255中性；旧加性保存值有模型标记和近似迁移。
+- 缺图采用透明8×8并保留资源来源诊断，不增加游戏专属路径别名；三个已知路径在原始归档和散文件均实际缺失。
+- 追查フィーナ无脸后，按原生可视SetName改为冲突时保留旧对象为`_2`及递增后缀；CHANGECG随后能继承旧几何/Z。
+  正确表情SOURCE本来已加载；三条缺图诊断与眼睛表情层不同。Create/Rename保留子树和motion身份，非可视替换语义维持。
+- MIDI默认由FirstCc111改为FirstEvent，依据普通repeat/TLoops/CC7插入链；显式CC111作为扩展，离线PCM的控制器累积差异保留。
+- 合并main的P4-TEXT后继续使用稳定布局和逐字opacity；文字与行内图参加亮度及转场，不增加前缀重排。
+- 全部证据写工作区`tmp/p4-fx/`，未执行原版或桌面自动化；粒子/火焰/拖影历史留待后续。设计和对照实验见 [`effects.md`](design/effects.md)。
 
 ## D-P4-UI-01：状态、身份和用户通知（2026-11-14）
 

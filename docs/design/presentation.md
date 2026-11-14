@@ -9,7 +9,7 @@
 - `SolidItem`：色块；`SpriteItem`：`RgbaImage`、源矩形、目标矩形；`TextItem`：排版结果、位置、逐字进度。
 - 每项有逻辑 `Clip`、`Alpha`（0–511）、`Brightness`（乘法亮度）。
   Clip 为显式空矩形时裁掉全部；适配原版“clip 宽或高为 0 表示不裁剪”时应传 null。
-- `SetScene` 更新当前目标场景；`TransitionTo(list, effect, duration, now)` 冻结当前合成结果为前景。
+- `SetScene` 更新当前目标场景；`TransitionTo(list, effect/settings, duration, now)` 冻结当前合成结果为前景。
 - `Render(now)` 用宿主传入时间，确定性计算转场并显示；`drawToWindow=false` 仅绘制离屏目标。
 - `Capture()` 返回自上而下直通 RGBA；`SavePng(path)` 输出 PNG。用于后续 IScreenCapture 适配。
 
@@ -34,8 +34,12 @@ alpha 为 ONE / ONE_MINUS_SRC_ALPHA。加算 RGB 为 SRC_ALPHA / ONE，alpha 为
 
 同页定义：WHITE 为表→白→裏，BLACK 为表→黑→裏，FLASH 为白→裏，FADE 为裏淡入。
 当前 NONE 直接切换，FADE 线性交叉淡入，WHITE/BLACK 两半时长，FLASH 白色覆盖渐退。
-几何转场和 FADE 起始 XY 位移参数后续加入；目前列表 clip 与黑边在转场期间保持正确。
+P4-FX 已加入编号0–38的几何/遮罩效果、FADE起始XY、Reverse和DifferenceOnly；详细公式策略与边界见 [`effects.md`](effects.md)。
+Flip和Cinema共用光栅入口，列表clip与黑边在转场期间保持正确。
 中断转场时新的前景是上一帧最终合成结果，避免跳回先前场景。
+
+P4-FX统一原生亮度0…255到乘数0…1，255中性。文字的稳定布局、逐字opacity和行内图片先参与组件亮度，再进入转场面。
+透明Cinema层保留预乘RGB，合成时亮度只乘RGB、组件opacity同时乘RGB/alpha，不产生二次暗化。
 
 ## 输入与音频
 

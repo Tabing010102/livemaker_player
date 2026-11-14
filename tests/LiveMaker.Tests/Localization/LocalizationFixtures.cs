@@ -1,6 +1,7 @@
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Localization;
 using LiveMaker.Core.Text;
+using LiveMaker.Tests.TestSupport;
 
 namespace LiveMaker.Tests.Localization;
 
@@ -59,7 +60,7 @@ internal static class LocalizationFixtures
 
 internal sealed class LocalizationTemporaryDirectory : IDisposable
 {
-    public string Path { get; } = LiveMaker.Tests.TestSupport.TestArtifacts.DirectoryFor("l10n-tests/" + Guid.NewGuid().ToString("N"));
+    public string Path { get; } = TestArtifacts.DirectoryFor("l10n-tests/" + Guid.NewGuid().ToString("N"));
     public LocalizationTemporaryDirectory() => Directory.CreateDirectory(Path);
     public void Dispose() => Directory.Delete(Path, recursive: true);
 }

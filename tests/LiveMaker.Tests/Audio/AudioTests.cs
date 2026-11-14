@@ -1,4 +1,5 @@
 using LiveMaker.Media.Audio;
+using LiveMaker.Core.Host;
 using LiveMaker.Tests.TestSupport;
 
 namespace LiveMaker.Tests.Audio;
@@ -116,12 +117,36 @@ public sealed class AudioTests(ITestOutputHelper output)
         var clip = MidiDecoder.Decode(midi, null, out var meta);
         Assert.Equal(1.5, meta.Seconds);
         Assert.Equal(.5, Assert.Single(meta.LoopMarkers).Seconds);
-        Assert.Equal(24000, clip.LoopStartFrame);
+        Assert.Equal(0, clip.LoopStartFrame);
+        Assert.Equal(24000, MidiDecoder.Decode(midi, null, out _, loopPolicy: MidiLoopPolicy.FirstCc111).LoopStartFrame);
+        Assert.Equal(0, AudioDuration.Read(midi).RepeatPositionMs);
         Assert.True(clip.IsSilent);
         var mixer = new AudioMixer(); mixer.Play("midi", clip);
         mixer.Render(new float[144000]);
         Assert.Equal(clip.Duration, mixer.GetState("midi")!.Position);
         Assert.False(mixer.GetState("midi")!.Playing);
+    }
+
+    [Fact]
+    public void NativeMidiRepeatSkipsLeadingSilenceAndIgnoresCc111UnlessRequested()
+    {
+        byte[] midi = [.. "MThd"u8, 0, 0, 0, 6, 0, 0, 0, 1, 1, 224,
+            .. "MTrk"u8, 0, 0, 0, 0, 0x83, 0x60, 0xb0, 7, 100, 0, 0x90, 60, 100,
+            0x83, 0x60, 0xb0, 111, 0, 0x83, 0x60, 0xb0, 111, 0, 0x83, 0x60, 0x80, 60, 0, 0, 0xff, 0x2f, 0];
+        midi[21] = (byte)(midi.Length - 22);
+        var clip = MidiDecoder.Decode(midi, null, out var info);
+        Assert.Equal(.5, info.FirstEventSeconds); Assert.Equal(24000, clip.LoopStartFrame);
+        Assert.Equal(0, MidiDecoder.Decode(midi, null, out _, loopPolicy: MidiLoopPolicy.WholeFile).LoopStartFrame);
+        Assert.Equal(48000, MidiDecoder.Decode(midi, null, out _, loopPolicy: MidiLoopPolicy.FirstCc111).LoopStartFrame);
+        Assert.Equal(72000, MidiDecoder.Decode(midi, null, out _, loopPolicy: MidiLoopPolicy.LastCc111).LoopStartFrame);
+        var mixer = new AudioMixer(); mixer.Play("midi", clip, new(Loop: true)); mixer.Render(new float[192000]);
+        Assert.Equal(TimeSpan.FromSeconds(.5), mixer.GetState("midi")!.Position);
+        var headless = new HeadlessAudioHost(); headless.Load("midi", "test.mid", midi, 0); headless.Play("midi", true, 0);
+        headless.SetRepeat("midi", true, 1000); headless.Update(2000);
+        Assert.Equal(500, headless.GetPlayback("midi").PositionMs);
+        midi[24] = 0x90;
+        Assert.Equal(0, MidiDecoder.Decode(midi, null, out var inserted).LoopStartFrame); Assert.Equal(0, inserted.FirstEventSeconds);
+        Assert.Equal(0, AudioDuration.Read(midi).RepeatPositionMs);
     }
 
     [Fact]
@@ -149,6 +174,7 @@ public sealed class AudioTests(ITestOutputHelper output)
         {
             var clip = MidiDecoder.Decode(File.ReadAllBytes(path), null, out var info);
             Assert.True(clip.FrameCount > 0);
+            Assert.InRange(Math.Abs(AudioDuration.Read(File.ReadAllBytes(path)).RepeatPositionMs - clip.LoopStartFrame * 1000.0 / clip.SampleRate), 0, .03);
             if (info.LoopMarkers.Count > 0) marked++;
             markers += info.LoopMarkers.Count;
             if (info.LoopMarkers.Count > 1) output.WriteLine($"{Path.GetFileName(path)}: {string.Join(", ", info.LoopMarkers)}");

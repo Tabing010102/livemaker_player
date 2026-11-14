@@ -319,6 +319,7 @@ public sealed partial class LmVm
     {
         var extra = new VmSaveSupplement
         {
+            BrightnessModel = 1,
             NativeHash = Convert.ToHexStringLower(SHA256.HashData(SaveDataCodec.Write(record))),
             Strings = StringFields(record).Select(f => ((LsbString)f.Value).Text).ToArray(),
             DatabaseStrings = Expressions.Database.Tables.Where(t => t.IsStatus == status).Select(t => new SavedDbStrings(t.Name,
@@ -336,6 +337,7 @@ public sealed partial class LmVm
             o.Kind == SceneObjectKind.Sound ? Audio.GetPlayback(o.Name) : null, SaveControl(o))
         {
             Cinema = CaptureCinema(o.Cinema),
+            PropertyMotion = CapturePropertyMotion(o.PropertyMotion),
             PreviewSelection = o.PreviewSelection is { } selection ? new(selection.Index, selection.ElapsedMs, selection.Complete, CaptureCinema(selection.Cinema)) : null
         }).ToList();
         extra.Events = events.Select(e => new SavedEvent(e.Key, e.Origin)).ToList();

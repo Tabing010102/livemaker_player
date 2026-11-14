@@ -13,10 +13,11 @@ public sealed partial class PresentationRenderer : IDisposable
     private readonly TextureCache textures = new();
     private readonly RaylibTextRenderer text;
     private readonly Shader shader;
-    private readonly int brightnessLocation, opacityLocation, brightnessOffsetLocation, gainLocation, transformLocation;
+    private readonly int brightnessLocation, opacityLocation, gainLocation, transformLocation, premultipliedLocation;
     private RenderTexture2D from, to, final;
     private PresentationList scene = new([]);
     private FlipEffect effect;
+    private TransitionSettings transitionSettings = new(FlipEffect.None);
     private TimeSpan start, duration;
     private bool disposed;
     public int LogicalWidth { get; }
@@ -49,21 +50,22 @@ public sealed partial class PresentationRenderer : IDisposable
             in vec4 fragColor;
             uniform sampler2D texture0;
             uniform float brightness;
-            uniform float brightnessOffset;
             uniform float opacity;
             uniform float gain;
+            uniform int premultiplied;
             out vec4 finalColor;
             void main() {
                 vec4 c = texture(texture0, fragTexCoord) * fragColor;
-                finalColor = vec4(clamp(c.rgb * brightness + brightnessOffset, 0.0, 1.0) * gain, c.a * opacity);
+                finalColor = vec4(clamp(c.rgb * brightness, 0.0, 1.0) * gain * (premultiplied != 0 ? opacity : 1.0), c.a * opacity);
             }
             """);
         if (!Raylib.IsShaderValid(shader)) throw new InvalidOperationException("Brightness shader failed.");
         brightnessLocation = Raylib.GetShaderLocation(shader, "brightness");
         opacityLocation = Raylib.GetShaderLocation(shader, "opacity");
-        brightnessOffsetLocation = Raylib.GetShaderLocation(shader, "brightnessOffset");
         gainLocation = Raylib.GetShaderLocation(shader, "gain");
+        premultipliedLocation = Raylib.GetShaderLocation(shader, "premultiplied");
         transformLocation = Raylib.GetShaderLocation(shader, "itemTransform");
+        InitializeTransitions();
         Resize(outputWidth, outputHeight);
     }
 
@@ -81,10 +83,13 @@ public sealed partial class PresentationRenderer : IDisposable
     public void SetScene(PresentationList value) => scene = value;
 
     public void TransitionTo(PresentationList value, FlipEffect transition, TimeSpan transitionDuration, TimeSpan now)
+        => TransitionTo(value, new TransitionSettings(transition), transitionDuration, now);
+
+    public void TransitionTo(PresentationList value, TransitionSettings transition, TimeSpan transitionDuration, TimeSpan now)
     {
         if (transitionDuration < TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(transitionDuration));
         Raylib.BeginTextureMode(from); Raylib.ClearBackground(Color.Black); DrawTarget(final, 1); Raylib.EndTextureMode();
-        scene = value; effect = transitionDuration == TimeSpan.Zero ? FlipEffect.None : transition;
+        scene = value; effect = transitionDuration == TimeSpan.Zero ? FlipEffect.None : transition.Effect; transitionSettings = transition;
         start = now; duration = transitionDuration;
     }
 
@@ -100,16 +105,7 @@ public sealed partial class PresentationRenderer : IDisposable
         Raylib.EndTextureMode();
         float progress = effect == FlipEffect.None ? 1 : Math.Clamp((float)((now - start).TotalSeconds / duration.TotalSeconds), 0, 1);
         Raylib.BeginTextureMode(final); Raylib.ClearBackground(Color.Black);
-        switch (effect)
-        {
-            case FlipEffect.Fade: DrawTarget(from, 1); DrawTarget(to, progress); break;
-            case FlipEffect.White:
-            case FlipEffect.Black:
-                DrawTarget(progress < .5f ? from : to, 1);
-                Overlay(effect == FlipEffect.White ? Color.White : Color.Black, 1 - Math.Abs(progress * 2 - 1)); break;
-            case FlipEffect.Flash: DrawTarget(to, 1); Overlay(Color.White, 1 - progress); break;
-            default: DrawTarget(to, 1); break;
-        }
+        ComposeTransition(from, to, new(0, 0, LogicalWidth, LogicalHeight), transitionSettings with { Effect = effect }, progress, (float)duration.TotalMilliseconds);
         Raylib.EndTextureMode();
         if (progress >= 1) effect = FlipEffect.None;
         if (drawToWindow)
@@ -129,10 +125,10 @@ public sealed partial class PresentationRenderer : IDisposable
         if (clip.Width <= 0 || clip.Height <= 0) return;
         var c = OutputRect(clip);
         Raylib.BeginScissorMode((int)MathF.Ceiling(c.X), (int)MathF.Ceiling(c.Y), Math.Max(0, (int)MathF.Floor(c.X + c.Width) - (int)MathF.Ceiling(c.X)), Math.Max(0, (int)MathF.Floor(c.Y + c.Height) - (int)MathF.Ceiling(c.Y)));
-        Raylib.SetShaderValue(shader, brightnessLocation, Math.Max(0, item.Brightness), ShaderUniformDataType.Float);
-        Raylib.SetShaderValue(shader, brightnessOffsetLocation, item.BrightnessOffset, ShaderUniformDataType.Float);
+        Raylib.SetShaderValue(shader, brightnessLocation, Math.Clamp(item.Brightness, 0, 1), ShaderUniformDataType.Float);
         Raylib.SetShaderValue(shader, opacityLocation, alpha > 255 ? 1f : opacity, ShaderUniformDataType.Float);
         Raylib.SetShaderValue(shader, gainLocation, alpha > 255 ? opacity : 1f, ShaderUniformDataType.Float);
+        Raylib.SetShaderValue(shader, premultipliedLocation, item is CinemaTransitionItem ? 1 : 0, ShaderUniformDataType.Int);
         var t = Matrix3x2.CreateTranslation(-Viewport.X, -Viewport.Y) * Matrix3x2.CreateScale(1 / Viewport.Scale)
             * item.Transform * Matrix3x2.CreateScale(Viewport.Scale) * Matrix3x2.CreateTranslation(Viewport.X, Viewport.Y);
         Raylib.SetShaderValueMatrix(shader, transformLocation, Matrix4x4.Transpose(new Matrix4x4(t.M11, t.M12, 0, 0, t.M21, t.M22, 0, 0, 0, 0, 1, 0, t.M31, t.M32, 0, 1)));
@@ -149,14 +145,6 @@ public sealed partial class PresentationRenderer : IDisposable
             case CinemaTransitionItem cinema: DrawCinemaTransition(cinema); break;
         }
         Raylib.EndBlendMode(); Raylib.EndShaderMode(); Raylib.EndScissorMode();
-    }
-
-    private void Overlay(Color color, float opacity)
-    {
-        Blend(false);
-        color.A = (byte)MathF.Round(opacity * 255);
-        Raylib.DrawRectangleRec(new(Viewport.X, Viewport.Y, Viewport.Width, Viewport.Height), color);
-        Raylib.EndBlendMode();
     }
 
     private void DrawTarget(RenderTexture2D target, float opacity)
@@ -218,6 +206,6 @@ public sealed partial class PresentationRenderer : IDisposable
     public void Dispose()
     {
         if (disposed) return;
-        disposed = true; text.Dispose(); textures.Dispose(); ReleaseTargets(); ReleaseCinemaTransitions(); Raylib.UnloadShader(shader);
+        disposed = true; text.Dispose(); textures.Dispose(); ReleaseTargets(); ReleaseCinemaTransitions(); Raylib.UnloadShader(shader); Raylib.UnloadShader(transitionShader);
     }
 }

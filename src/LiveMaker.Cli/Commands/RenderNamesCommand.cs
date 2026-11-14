@@ -60,7 +60,7 @@ public sealed class RenderNamesCommand : ICliCommand
             foreach (var (image, name) in table.Items)
             {
                 if (string.IsNullOrWhiteSpace(name)) continue;
-                var original = media.Image(parent + image);
+                var original = files.Exists(parent + image) ? media.Image(parent + image) : null;
                 if (original is null) { context.Error.WriteLine("Name image missing: " + image); continue; }
                 var output = GamePath.GetContainedPath(directory, "files/" + parent + Path.ChangeExtension(image, ".png"));
                 if (File.Exists(output) && !overwrite) throw new IOException("Output exists; use --overwrite: " + output);
