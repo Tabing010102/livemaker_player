@@ -23,7 +23,7 @@ public sealed class TraceChoiceStrategy(TraceChoiceMode mode = TraceChoiceMode.F
         };
     }
     public void Accept() { Accepted++; state = Next(state); }
-    internal int Select(IReadOnlyList<MenuItem> available)
+    public int Select(IReadOnlyList<MenuItem> available)
     {
         var preferred = preference is null ? [] : Enumerable.Range(0, available.Count).Where(i => preference.IsMatch(available[i].Name)).ToArray();
         return preferred.Length == 0 ? Peek(available.Count) : preferred[Peek(preferred.Length)];

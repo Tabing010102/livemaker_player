@@ -253,7 +253,7 @@ public sealed partial class LmVm
         // Validate companion text before replacing the live scene.
         var texts = extra?.Objects.Where(o => o.Text is not null).ToDictionary(o => o.Name, o => TextPlayback.Restore(o.Text!, Now), StringComparer.OrdinalIgnoreCase);
         if (extra is null) texts = RestoreNativeTexts(r);
-        Scene.Clear(); frames.Clear(); events.Clear(); activeEvents.Clear(); mediaStops.Clear(); Flip = null;
+        Scene.Clear(); frames.Clear(); events.Clear(); activeEvents.Clear(); mediaStops.Clear(); Flip = null; saveRequest = null;
         RestoreVariables(r, false);
         Expressions.Database.Restore(Mapper.ReadDatabase(r.Record("Database")), false, r.Record("Database").Text("SelectedTable"));
         RestoreDbStrings(extra);

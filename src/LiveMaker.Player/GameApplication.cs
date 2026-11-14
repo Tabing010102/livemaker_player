@@ -45,6 +45,7 @@ public sealed record GameRunResult(VmState State, long TimeMs, long Instructions
     public bool Fullscreen { get; init; }
     public float DpiScale { get; init; }
     public IReadOnlyList<string> LocalizationChanges { get; init; } = [];
+    public VmCoverageReport? Coverage { get; init; }
     public IReadOnlyList<ResourceNotice> ResourceNotices { get; init; } = [];
 }
 
@@ -99,7 +100,7 @@ public static class GameApplication
         var audio = new MixerAudioHost(new AudioMixer(), options.SoundFont, options.VirtualTime || options.NoAudio);
         using var output = audio.VirtualClock ? null : new RaylibAudioOutput(audio.Mixer);
         var capture = new RendererScreenCapture { Renderer = renderer };
-        using var vm = new LmVm(scripts, encoding: encoding, textMeasurer: text, audio: audio, screenCapture: capture) { Files = files };
+        using var vm = new LmVm(scripts, new() { CollectCoverage = options.CollectCoverage }, encoding: encoding, textMeasurer: text, audio: audio, screenCapture: capture) { Files = files };
         vm.AttachSaves(new(encoding, saveDirectory, files.GameDirectory));
         if (project is not null) vm.LoadProject(project);
         vm.Start(project?.InitialScript.Text ?? "ゲームメイン.lsb");
@@ -230,7 +231,10 @@ public static class GameApplication
         {
             Scenario = scenario?.Report(vm.Now), StartupMs = startupMs, WallMs = totalClock.Elapsed.TotalMilliseconds,
             Title = window.Title, Cursor = window.CursorSource, LoadedCursors = window.LoadedCursors, Fullscreen = window.Fullscreen, DpiScale = window.Dpi.X,
-            LocalizationChanges = localization.Changes, ResourceNotices = vm.Diagnostics.ResourceNotices.ToArray()
+            LocalizationChanges = localization.Changes,
+            ResourceNotices = vm.Diagnostics.ResourceNotices.ToArray(),
+            Coverage = vm.Coverage?.Report(VfsScriptSource.EnumeratePaths(files).Select(p => (p, scripts.Load(p))),
+                vm.Expressions.Evaluator.TextCacheHits, vm.Expressions.Evaluator.TextParseCount)
         };
         if (options.Report is not null) PlayerReports.Write(options.Report, result);
         return result;

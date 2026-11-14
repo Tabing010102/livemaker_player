@@ -37,6 +37,16 @@ public sealed class VmCoverage
     private static readonly Dictionary<CommandType, string> CommandNames = Enum.GetValues<CommandType>().ToDictionary(v => v, v => v.ToString());
     private static readonly Dictionary<CalcFunction, string> FunctionNames = Enum.GetValues<CalcFunction>().ToDictionary(v => v, v => v.ToString());
     public long Updates { get; internal set; }
+    public CoverageCounts Counts => new(commands.Count, compiled.Count, source.Count, textEvents.Count, scripts.Count, pages.Count);
+    public void MergeFrom(VmCoverage other)
+    {
+        foreach (var (target, input) in new[] { (commands, other.commands), (compiled, other.compiled), (source, other.source),
+            (textEvents, other.textEvents), (objectEvents, other.objectEvents), (scripts, other.scripts), (pages, other.pages) })
+            foreach (var (key, count) in input) target[key] = target.GetValueOrDefault(key) + count;
+        foreach (var (key, count) in other.instructions) instructions[key] = instructions.GetValueOrDefault(key) + count;
+        foreach (var (key, count) in other.waits) waits[key] = waits.GetValueOrDefault(key) + count;
+        Updates += other.Updates;
+    }
     internal void Command(ScriptLocation location, CommandType type)
     {
         Add(commands, CommandNames[type]); Add(scripts, location.Script);
@@ -90,4 +100,9 @@ public sealed class VmCoverage
     private static void Add(Dictionary<string, long> values, string key) => values[key] = values.GetValueOrDefault(key) + 1;
     private static string Canonical(string path) => GamePath.ParseReference(path).Path;
     private static string PageKey(string path, int pc, int page) => $"{Canonical(path)}@{pc}:{page}";
+}
+
+public sealed record CoverageCounts(int Commands, int CompiledFunctions, int SourceFunctions, int TextEvents, int Scripts, int PageSegments)
+{
+    public long Score => 100L * Scripts + 10L * PageSegments + 50L * (Commands + CompiledFunctions + SourceFunctions + TextEvents);
 }

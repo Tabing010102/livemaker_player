@@ -34,6 +34,7 @@ public sealed record GameOptions(string Game)
     public int ExitAfterPages { get; init; }
     public string? Scenario { get; init; }
     public string? Report { get; init; }
+    public bool CollectCoverage { get; init; }
     public string? Log { get; init; }
     public Action<GameFrame>? FrameDriver { get; init; }
 }
@@ -73,6 +74,7 @@ public static class PlayerCommandLine
         new("--stop-after-pages|--exit-after-pages", "N", "Exit after N completed visible pages.", (o,v) => o with { ExitAfterPages = Int(v) }),
         new("--scenario", "FILE", "Run bounded JSON scenario; implies hidden virtual mode.", (o,v) => o with { Scenario = v, Hidden = true, VirtualTime = true, NoAudio = true }),
         new("--report", "FILE", "Write JSON result (scenario requires this).", (o,v) => o with { Report = v }),
+        new("--coverage", null, "Include execution coverage with full corpus denominators in the JSON result.", (o,_) => o with { CollectCoverage = true }),
         new("--log", "FILE", "UTF-8 application log; default in LocalAppData.", (o,v) => o with { Log = v })
     ];
     public static string Help => "LiveMaker.Player <Game.exe|directory> [options]\n" +

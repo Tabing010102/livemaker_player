@@ -264,13 +264,25 @@ REL-02～06 已由 P5-FIX 修复/核实；下表标注的新证据相对于 `tmp
 
 | 编号 / 优先级 | 场景、步骤与现象 | 证据 | 疑似区域 / 建议 |
 | --- | --- | --- | --- |
-| REL-01 / 阻塞 | `sample-story` 第 36 步：第 8 槽真实保存成功并回标题读取；场景恢复后，在 `ノベルシステム/システムメニュー/セーブ.lsb:46 [pc=39]` 报 **Array index out of range**，VM Faulted，最后继续截图被阻塞 | `sample-story/saved-slot.png` 显示 `08. 00/01/01 00:00 P5-REL slot8`；`title-return.png`、`failure.png`；对应 `saves-*/save.dat` 保留 | 存档恢复/AfterLoad 回调、调用帧数组及小说系统续行；先以这份槽位和脚本位置复现，不能用直接宿主 LoadGame 的状态相等测试代替此 UI 往返 |
+| REL-01 / 已修复（P4-ACC2） | 原84fce65在 `sample-story` 第36步的 `セーブ.lsb:46 [pc=39]` 数组越界；修复版真实往返38步全部通过 | 旧证据保持；新证据 `tmp/p4-acc2/scenarios-final/sample-story/` | 根因是GameSave在活动事件内部过早提交，读档回调删菜单后又执行保存事件尾部；现移到自然调度出口。详见COMP-ACC2-02 |
 | REL-02 / 已修复 | 原 CG/回想缩略图宽仅 0.453/1.418px；现为 **116×89 / 363×101** | 新 `official-cg/cg-mode.png`、`official-recollection/recollection.png`、`geometry.json` | 空名称表达式被转成共同名称 `"0"`，两轴匿名 PropMotion 互相替换；改为空串缺省值。原有 256↔1.0 换算正确 |
 | REL-03 / 已修复 | 原 Caption 零宽并逐字换行；官方 LOAD 说明现为 **135×18**，保存备注/密码标题均可见 | 新 `official-continue/load-confirm.png`、`sample-story/save-confirm.png`、`sample-password/password-before.png` | Caption 自然尺寸用于 VM 查询和呈现，取消伪造 1px 换行/零宽裁剪，保留显式/祖先 clip |
 | REL-04 / 已修复 | 页码现为 **1/2**；状态栏 HP/MP 高 **26**、MP top=**27**，字图恢复 | 新 `official-cg/cg-mode.png`、`sample-story/first-choice.png` | CGCaption 原来误走 TTF 且把 atlas 高度 104 当组件高度；现按字格裁片。页码另因源码 Plus 被折叠到字符串目标而算出 `"10"`，已按原生 IR 保留计算→赋值边界 |
 | REL-05 / 已核实 | 原生槽位只保存 `mem:__workscr.gal` 引用，没有像素；加载回调清理菜单后正常续行 | 新 `official-continue/result.json`、`loaded-continued.png`；`tmp/p5-fix/tests-all/native-resources/restoration.json` | 记入 `resourceNotices/restored-transient-missing`；本槽位无需重建，未用当前标题截图冒充保存时背景。其它游戏持续依赖瞬态图仍需对照 |
 | REL-06 / 已分类 | 三条已证实缺失可选层仍保留 Missing；空槽缩略图改为独立说明 | 新 `sample-recollection/result.json`、`sample-story/result.json` | 仅模板路径且对应 GAMESAVEDATA 不存在时记 `empty-save-thumbnail`；已占用槽位缺图/其它路径/坏文件仍为实际失败，无路径改写 |
 | REL-07 / 已核实状态 | 样例页完成快照中工具栏全空白，随后恢复文字 | `sample-toolbar/page-003.png` → `next-page-boundary.png`、`hover-load.png`、`unhover.png`，详见下表 | 根因是脚本暂时禁用全部项，绘制 `小ボタン無効.gal`；稳定截图与页完成回调截图应分别解释 |
+
+### P4-ACC2 续验收：REL-01及场景覆盖率
+
+在合并 `main 176ed60` 后完成REL-01修复，并合并 `main fb3c369` 的P5-FIX后，使用 `build/run-scenarios.ps1 -Coverage` 重放原有全部10个场景：
+**10通过、0失败、0 watchdog**。样例主流程38步含保存第8槽、返回标题、读取确认及后续推进，错误数组访问不再出现。
+产物在 `tmp/p4-acc2/scenarios-final/`，逐项退出码和耗时见 `suite.json`；场景步骤及截图条件未改写。
+REL-02–06沿用P5-FIX的修复及诊断分类；输入步骤通过不等同于原版视觉一致。
+
+Player新增 `--coverage` 开关，将与CLI trace相同的 `VmCoverageReport` 放进结果JSON的 `coverage` 字段；
+分母枚举完整VFS脚本而非仅已加载脚本。批量脚本的 `-Coverage` 负责传入该开关。
+CLI字段为PascalCase、Player字段为camelCase，合并工具在属性名层归一，不改变脚本/页段键。
+最终动态/冒烟/静态结果及测试数字见 [`../research/phase4-acceptance.md`](../research/phase4-acceptance.md#8-p4-acc2逐脚本冒烟与最终验收)。
 
 ### REL-07：工具栏多时刻核对
 

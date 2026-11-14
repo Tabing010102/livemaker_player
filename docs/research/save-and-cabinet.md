@@ -72,6 +72,11 @@
 它不在 Execute 函数里立即写 VF。主循环 `0x1B52A0` 调用 `0x18DABC` 处理这些延迟请求。
 因此应在 VM 的相同调度边界提交快照，不要让文件 I/O 截断正在进行的原子指令更新。
 
+P4-ACC2 / REL-01补充：这里的边界是 `TProject_RunScheduler` **返回后**，而非GameSave Execute后立即提交。
+`1B5323`调用18DAAC/18C5CC，`1B5364`才调用18DABC；活动事件内NotUpdate=0仍继续无等待尾部。
+旧VM逐指令提交导致样例保存菜单事件在读档后继续访问已被AfterLoad回调删除的菜单；现已修复，真实38步UI往返通过。
+详见COMP-ACC2-02及 `phase4-acceptance.md` §8。
+
 `0x18E000` 的恢复主序：
 
 1. 打开 VF 的指定 GAMESAVEDATA 条目，读取版本、caption、读档后 Call 目标。
