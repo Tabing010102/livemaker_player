@@ -30,6 +30,45 @@ public sealed class SaveFlowTests
     }
 
     [Fact]
+    public void NativeOnlyPreviewRestoresCallbacksInputFlagsAndPerItemState()
+    {
+        var game = SaveIntegrationTests.Scratch();
+        File.WriteAllText(Path.Combine(game, "menu.lpm"), """
+            <?xml version="1.0" encoding="utf-8"?>
+            <PrevMenu><Button><Item><Name>start</Name></Item><Item><Name>disabled</Name><Group>-1</Group></Item><Item><Name>hidden</Name></Item></Button></PrevMenu>
+            """);
+        var source = new MemoryScriptSource(); source.Add("main.lsb", Script(Wait("TRUE", 1000)));
+        source.Add("select.lsb", Script(Calc("selected=selected+1")));
+        source.Add("end.lsb", Script(Calc("completed=completed+1")));
+        using var files = GameFileSystem.Open(game);
+        using var original = new LmVm(source) { Files = files };
+        original.Expressions.Variables.Declare("selected", OperandType.Integer, VariableScope.Global, () => 0);
+        original.Expressions.Variables.Declare("completed", OperandType.Integer, VariableScope.Global, () => 0);
+        original.Scene.Create("menu", SceneObjectKind.PreviewMenu);
+        original.SetProperty("menu", PropertyType.PR_SOURCE, "menu.lpm");
+        original.SetProperty("menu", PropertyType.PR_ONSELECT, "select.lsb");
+        original.SetProperty("menu", PropertyType.PR_ONPLAYEND, "end.lsb");
+        original.SetProperty("menu", PropertyType.PR_ONKEYDOWN, "key.lsb");
+        original.SetProperty("menu", PropertyType.PR_ONWHEELUP, "wheel.lsb");
+        original.SetProperty("menu", PropertyType.PR_HANDLEKEY, true);
+        original.SetProperty("menu", PropertyType.PR_IGNOREMOUSE, 2);
+        var menu = original.Scene.Find("menu")!;
+        menu.MenuItems[1].Enabled = false; menu.MenuItems[1].Selected = true; menu.MenuItems[2].Visible = false;
+        original.Start("main.lsb"); original.Update(0);
+        var store = new VmSaveStore(new()); store.File.Entries.Add(new() { Name = "GAMESAVEDATA0", Record = original.CaptureGame("native-only") });
+        using var restored = new LmVm(source) { Files = files }; restored.AttachSaves(store); restored.LoadGame(0);
+        var loaded = restored.Scene.Find("menu")!;
+        Assert.False(loaded.MenuItems[1].Enabled); Assert.True(loaded.MenuItems[1].Selected); Assert.False(loaded.MenuItems[2].Visible);
+        Assert.Equal("key.lsb", loaded.Get(PropertyType.PR_ONKEYDOWN).AsString());
+        Assert.Equal("wheel.lsb", loaded.Get(PropertyType.PR_ONWHEELUP).AsString());
+        Assert.True(loaded.Get(PropertyType.PR_HANDLEKEY).AsBool()); Assert.Equal(2, loaded.Get(PropertyType.PR_IGNOREMOUSE).AsInt());
+        Assert.True(restored.ActivateMenuItem("menu", 0)); restored.Update(1); restored.Update(2);
+        Assert.Equal(1, restored.Expressions.Evaluator.Evaluate("selected").AsInt());
+        Assert.Equal(1, restored.Expressions.Evaluator.Evaluate("completed").AsInt());
+        Assert.Empty(restored.Diagnostics.Errors);
+    }
+
+    [Fact]
     public void CallbackTransientMissingIsScopedAndDoesNotHideOrdinaryMissingResources()
     {
         var source = new MemoryScriptSource(); source.Add("main.lsb", Script(Wait("TRUE", 1000)));
