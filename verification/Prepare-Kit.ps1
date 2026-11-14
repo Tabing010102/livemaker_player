@@ -14,7 +14,7 @@ $Output=[IO.Path]::GetFullPath($Output)
 if((Test-Path $Output) -and (Get-ChildItem $Output -Force)){throw 'Output must be empty.'}
 $workspace=$repo
 while(!(Test-Path "$workspace/AGENTS.md")){ $workspace=Split-Path $workspace; if(!$workspace){throw 'Workspace root not found.'} }
-$scratch="$workspace/tmp/p6-kit2"
+$scratch="$workspace/tmp/p6-kit3"
 New-Item -ItemType Directory -Force $scratch | Out-Null
 $media="$scratch/generated-media"
 & "$PSScriptRoot/Generate-KitMedia.ps1" -Ffmpeg $Ffmpeg -Output $media

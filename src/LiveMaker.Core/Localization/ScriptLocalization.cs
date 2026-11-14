@@ -161,7 +161,7 @@ public static class ScriptLocalization
                     report?.Warn("pr-text-expression", path, null, $"Command {commandIndex}, line {command.LineNumber}, {property.Slot}: {property.Expression}");
                     continue;
                 }
-                var single = new LsbScript { Version = script.Version, Flags = script.Flags, ParameterStreamSize = script.ParameterStreamSize };
+                var single = new LsbScript { Version = script.Version, ParamType = script.ParamType, ParameterStreamSize = script.ParameterStreamSize };
                 single.CommandParameterMasks.AddRange(script.CommandParameterMasks);
                 single.Commands.Add(command);
                 yield return new(new TranslationAnchor

@@ -23,7 +23,7 @@ P6-LSC，2026-11-14。入口：`LscReader.Read(data, encoding, project)`，返�
 根为 `Page`，声明 `encoding="Shift_JIS"`，主要子节点：
 
 - `Version=200`：**源码版本**，不等于 LSB 版本；输出统一为 LSB 117。
-- `ParamType=1`、`CallName`、`NovelParam`：编辑器参数/小说系统元信息；后两者可省略。
+- `ParamType`：原生页面返回值类型，必须保留到LSB头；缺省1（TParamInt）。`CallName`、`NovelParam`是可省略的编辑器说明信息。
 - `Param/<指令名>/<PR_属性名>=1`：该组件指令启用的属性集合。
 - `Command/Item`：`Command`、`Indent`、`Mute`、`NotUpdate`、`Color` 属性；参数是子元素。
 - 未保存的参数默认为空表达式或空串；`Color` 是编辑器显示信息，不是运行指令字段。
@@ -42,7 +42,7 @@ Timer/Sound 用 `OnNotify`、`Delay`、`Paused`、`AutoRepeat`、`Pan` 等专用
 文件采用游戏编码，默认 CP932。行结束为 CRLF。头部依次是：
 
 1. `LiveMakerB` 加三位源码版本。
-2. 参数类型（语料为 `1`）。
+2. 页面返回值参数类型（语料有`1/3/4`；此行空值采用原生缺省1）。
 3. B104 的 CallName 行（可以为空；旧版没有）。
 4. 标志行（语料为 `0`）。
 5. 最大指令编号 `N`，随后 **N+1 行**属性表；属性编号从 0 开始，对应模型 `PropertyType + 1`。
@@ -59,6 +59,9 @@ Command<TAB>Indent<TAB>Mute<TAB>NotUpdate<TAB>Color<TAB>参数…
 图形组件参数是完整属性槽序列，包括该组件不启用的旧值；必须再按头部掩码过滤。
 例如 ImgNew 的遗留 Width/Height、TileNew 的 CaptureMask、MesNew 的遗留 Count 不应送给 VM。
 Timer、Sound、Cabinet 使用专门的短参数序列；Jump/PCReset 的 Label 是独立文本字段，Call 的标签可嵌入 Page。
+
+P6-KIT3重新清点：XML的ParamType为1×40、3×1、4×1；B101/102/103全部为1；B104为1×79、3×2、4×1。
+不能把“文本源码ParamType均为1”作为默认替换规则。第2行ParamType与后面的源码flags行不同，flags行没有对应的LSB头字段。
 
 ## 4. 编译与引用
 

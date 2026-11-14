@@ -1,6 +1,6 @@
 # LiveMaker 3 样例运行时 IDA 地图
 
-核实日期：2026-11-14。整理自工作区 `tmp/notes/ida-landmarks.md`（P0-S3）。
+核实日期：2026-11-15。整理自工作区 `tmp/notes/ida-landmarks.md`（P0-S3）。
 Q1/Q13 的证据链见 [事件与表达式研究](ida-q1-q13.md)；兼容性结论见
 [`compatibility.md`](../compatibility.md)。本页保留定位信息，不把尚未分析的入口当作语义结论。
 
@@ -16,6 +16,34 @@ Q1/Q13 的证据链见 [事件与表达式研究](ida-q1-q13.md)；兼容性结�
   的反编译有缺失或栈警告，关键结论以汇编为准。
 
 ## 2. Delphi VMT / RTTI
+
+### P6-KIT3：LSB页面头、参数工厂和原生独有路径
+
+本轮使用协调者指定会话`c6c57ab5`，仍为同一目标、同一imagebase；旧`livemaker_runtime/p4_text/p6_media_runtime`会话已失效。
+下表描述性名称用于定位；原有`sub_...`名也列出，关键寄存器及VMT以汇编交叉核实。
+
+| VA | 名称 / 核实点 |
+|---|---|
+| `18AFCC` | `TPage_Create`：`18B009`将`page+4`默认写为1 |
+| `18B4E8` | `TPage_LoadLsb`：版本4字节→`+594h`；ParamType 1字节→`+4`；类型数、掩码宽度、掩码行、指令数/工厂循环 |
+| `18AA84` | `TCom_CreateByOpcode`：按`opcode & 7Fh`分派64种命令，创建后由VMT+1Ch读取载荷 |
+| `18A90C` | `TCom_LoadCommon`：依次读Indent:u32、Mute:u8、NotUpdate:u8、LineNumber:u32；Color不在二进制中 |
+| `1742D8` | `TParam_CreateByType`：按`type & 7Fh`选择Var/Int/Float/Flag/Str；详见下文 |
+| `18F42C` (`18F5C3–18F5CE`) | `TComCall_Execute`：从被调页`+4`读类型，工厂返回对象存入**调用帧**`+24h`，不是Project入参数组 |
+| `18C7C0` | `TProject_GetReturnValue`：从调用栈末帧取`+24h`，供`@Result`使用 |
+| `178240` (`178337–178357`) | `TParamSystem_SetInteger`，系统ID0即`@Result`，转调用帧返回对象的VMT+24h |
+| `177A98` | `TParamVar_SetInteger`：`+0Ch`绑定为空时直接返回；0类型默认返回对象没有绑定，赋值无效 |
+| `177A18/177A2C/177A5C/177A70` | `TParamVar`标量getter：未绑定时分别为0/0.0/false/空串 |
+| `177954` | `TParamVar_Bind`：按名字查变量，查不到则构造异常；不能把未绑定对象当标量值 |
+| `18B764` | `TPage_ExecuteCurrentCommand`：异常分支`18B8E9–18B8F8`设置停止/异常标志；执行入口没有按ParamType=0跳过页面的分支 |
+| `17D8F0` | `TLiveParser_Evaluate`：最后一个操作为Assign且名字为`____arg`才导出表达式结果；Calc及循环赋值可只产生副作用 |
+| `18FF50` | 原生组件按171项顺序表设置属性；本轮生成物没有启用超出该范围的属性 |
+
+参数工厂实际类引用是VMT前`4Ch`槽：0→`173230`（VMT`17327C`，`TParamVar`），1→`172E28`（`TParamInt`），
+2→`172F2C`（`TParamFloat`），3→`173034`（`TParamFlag`），4→`173140`（`TParamStr`）。
+1/2/3/4构造器分别为`174998/1753DC/175FB8/176AA4`，为标量分配1个元素并初始化0/0.0/false/空串；
+3和4并非额外的页模式，而是布尔及字符串返回类型。0调用通用构造器`12FD4`，**实际对象仍是TParamVar，不是裸TObject**。
+此处确认了错误ParamType破坏返回值；未发现“0阻止所有页面开始执行”的证据。实机黑屏的唯一因果关系仍需修正版原版侧复测。
 
 本目标中，`VMT-0x4C` 为指向 VMT 的 self-pointer，`VMT-0x2C` 指向长度前缀 ClassName，
 `VMT-0x28` 为实例大小，`VMT-0x24` 为父类 class-reference。

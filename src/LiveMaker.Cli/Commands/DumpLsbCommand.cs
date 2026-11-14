@@ -15,7 +15,7 @@ public sealed class DumpLsbCommand : ICliCommand
         {
             var options = LsbCliOptions.Parse(arguments, dump: true);
             var script = LsbScript.Read(File.ReadAllBytes(options.Path), options.Encoding);
-            context.Output.WriteLine($"LSB v{script.Version}, flags={script.Flags}, commands={script.Commands.Count}, masks={script.CommandParameterMasks.Count}x{script.ParameterStreamSize}");
+            context.Output.WriteLine($"LSB v{script.Version}, paramType={script.ParamType}, commands={script.Commands.Count}, masks={script.CommandParameterMasks.Count}x{script.ParameterStreamSize}");
             foreach (var command in script.Commands)
             {
                 context.Output.WriteLine($"[{command.Index:D5}] @{command.Offset:X8} line={command.LineNumber} indent={command.Indent} mute={command.Mute} notUpdate={command.NotUpdate} {command.Type}");

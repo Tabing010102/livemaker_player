@@ -17,7 +17,8 @@ public static class LscReader
     {
         encoding ??= new();
         List<XElement> source;
-        if (data.Span.StartsWith("LiveMaker"u8)) source = ReadText(encoding.DecodeText(data.Span), encoding);
+        byte paramType;
+        if (data.Span.StartsWith("LiveMaker"u8)) source = ReadText(encoding.DecodeText(data.Span), encoding, out paramType);
         else
         {
             using var stream = new MemoryStream(data.ToArray(), writable: false);
@@ -25,6 +26,7 @@ public static class LscReader
             using var reader = XmlReader.Create(stream, new XmlReaderSettings { CheckCharacters = false, DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
             var root = XDocument.Load(reader, LoadOptions.PreserveWhitespace | LoadOptions.SetLineInfo).Root;
             if (root?.Name != "Page" || (string?)root.Element("Version") != "200") throw new InvalidDataException("Expected LSC XML Page version 200.");
+            paramType = ReadParamType((string?)root.Element("ParamType"));
             source = root.Element("Command")?.Elements("Item").ToList() ?? throw new InvalidDataException("Missing LSC Command list.");
             if (root.Element("Param") is { } parameterTable)
                 foreach (var command in source)
@@ -34,10 +36,17 @@ public static class LscReader
                         FilterComponents(command, mask.Elements().Where(e => e.Value == "1").Select(e => Property(e.Name.LocalName)).ToHashSet());
                 }
         }
-        return Compile(source, new(project?.Constants), project?.Tags);
+        return Compile(source, new(project?.Constants), project?.Tags, paramType);
     }
 
-    private static List<XElement> ReadText(string text, LmEncoding encoding)
+    private static byte ReadParamType(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return 1;
+        if (byte.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out byte value)) return value;
+        throw new InvalidDataException("Invalid LSC ParamType byte.");
+    }
+
+    private static List<XElement> ReadText(string text, LmEncoding encoding, out byte paramType)
     {
         var lines = Regex.Replace(text, @"\r+\n|\r", "\n", RegexOptions.CultureInvariant).Split('\n');
         if (!lines[0].StartsWith("LiveMakerB", StringComparison.Ordinal) || !int.TryParse(lines[0].AsSpan(10), CultureInfo.InvariantCulture, out var version) || version is < 101 or > 104)
@@ -45,6 +54,7 @@ public static class LscReader
         var maskStart = version >= 104 ? 5 : 4;
         if (lines.Length < maskStart || !int.TryParse(lines[maskStart - 1], CultureInfo.InvariantCulture, out var lastCommand) || lastCommand is < 0 or > 63)
             throw new InvalidDataException("Invalid text LSC parameter table.");
+        paramType = ReadParamType(lines[1]);
         if (lines.Length < maskStart + lastCommand + 1) throw new InvalidDataException("Truncated text LSC parameter table.");
         var result = new List<XElement>();
         for (var i = maskStart + lastCommand + 1; i < lines.Length; i++)
@@ -106,9 +116,9 @@ public static class LscReader
     private static IEnumerable<string> SplitArray(string text) => text.Length == 0 ? [] : text.Contains('\x02', StringComparison.Ordinal)
         ? text.Split('\x02') : EventGlyph.SplitParameters(text);
 
-    private static LsbScript Compile(List<XElement> source, LscExpressionCompiler expressions, IReadOnlyDictionary<string, string>? tags)
+    private static LsbScript Compile(List<XElement> source, LscExpressionCompiler expressions, IReadOnlyDictionary<string, string>? tags, byte paramType)
     {
-        var script = new LsbScript { Version = 117, Format = LsbFileFormat.Utf8 };
+        var script = new LsbScript { Version = 117, Format = LsbFileFormat.Utf8, ParamType = paramType };
         var loops = new Stack<(uint Indent, int Start, XElement Source, uint Line, List<LsbCommand> Breaks, List<LsbCommand> Continues)>();
         var conditionals = new Stack<bool>();
         uint? mutedIndent = null;

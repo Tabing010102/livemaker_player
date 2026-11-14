@@ -14,6 +14,7 @@ public sealed class LscCorpusTests(ITestOutputHelper output)
     public void AllOfficialSourcesCompileAndRoundTripThroughLsb()
     {
         var root = TestResources.OfficialDirectory; var count = 0; var commands = 0; var texts = 0;
+        var parameterTypes = new Dictionary<byte, int>();
         var errors = new List<string>();
         foreach (var directory in new[] { Path.Combine(root, "adv-type1", "ADV-TYPE1"), Path.Combine(root, "mes-control", "runimage") })
         {
@@ -23,7 +24,15 @@ public sealed class LscCorpusTests(ITestOutputHelper output)
             {
                 try
                 {
-                    var script = LscReader.Read(File.ReadAllBytes(path), project: project);
+                    var source = File.ReadAllBytes(path);
+                    string text = new LmEncoding().DecodeText(source);
+                    string declared = text.StartsWith("LiveMakerB", StringComparison.Ordinal) ? text.Split('\n')[1].Trim()
+                        : System.Text.RegularExpressions.Regex.Match(text, @"<ParamType>(\d+)</ParamType>").Groups[1].Value;
+                    byte expected = byte.Parse(declared, System.Globalization.CultureInfo.InvariantCulture);
+                    var script = LscReader.Read(source, project: project);
+                    Assert.Equal(expected, script.ParamType);
+                    Assert.Equal(expected, script.Write(LsbFileFormat.Legacy, LmEncoding.Cp932)[4]);
+                    parameterTypes[expected] = parameterTypes.GetValueOrDefault(expected) + 1;
                     var bytes = script.Write(); var restored = LsbScript.Read(bytes, LmEncoding.Cp932);
                     Assert.Equal(bytes, restored.Write()); count++; commands += script.Commands.Count; texts += script.Commands.Count(c => c.Text is not null);
                 }
@@ -32,6 +41,7 @@ public sealed class LscCorpusTests(ITestOutputHelper output)
         }
         output.WriteLine($"Read {count} scripts, {commands} commands, {texts} TextIns.");
         Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors)); Assert.Equal(172, count);
+        Assert.Equal(167, parameterTypes[1]); Assert.Equal(3, parameterTypes[3]); Assert.Equal(2, parameterTypes[4]);
     }
 
     [Theory]

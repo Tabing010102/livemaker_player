@@ -15,6 +15,49 @@ public sealed class LscReaderTests
 {
     internal static byte[] Xml(string commands) => Encoding.UTF8.GetBytes("<?xml version=\"1.0\" encoding=\"utf-8\"?><Page><Version>200</Version><Command>" + commands + "</Command></Page>");
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void XmlPreservesDeclaredPageParameterType(int paramType)
+    {
+        var source = Encoding.UTF8.GetBytes($"<Page><Version>200</Version><ParamType>{paramType}</ParamType><CallName/><NovelParam/><Command><Item Command=\"Terminate\"/></Command></Page>");
+        var script = LscReader.Read(source);
+        Assert.Equal((byte)paramType, script.ParamType);
+        Assert.Equal((byte)paramType, script.Write(LsbFileFormat.Legacy)[4]);
+        Assert.Equal((byte)paramType, LsbScript.Read(script.Write(), LmEncoding.Cp932).ParamType);
+    }
+
+    [Fact]
+    public void NewAndMissingSourceParameterTypesDefaultToNativeInteger()
+    {
+        Assert.Equal(1, new LsbScript().ParamType);
+        Assert.Equal(1, LscReader.Read(Xml("<Item Command=\"Terminate\"/>")).ParamType);
+        Assert.Equal(1, LscReader.Read(Encoding.ASCII.GetBytes("LiveMakerB101\r\n\r\n0\r\n0\r\n\r\n")).ParamType);
+        Assert.Throws<InvalidDataException>(() => LscReader.Read(Encoding.ASCII.GetBytes("<Page><Version>200</Version><ParamType>256</ParamType><Command/></Page>")));
+    }
+
+    [Theory]
+    [InlineData(101)]
+    [InlineData(102)]
+    [InlineData(103)]
+    [InlineData(104)]
+    public void TextHeaderParameterTypeIsSeparateFromCallNameAndFlags(int version)
+    {
+        foreach (byte type in new byte[] { 1, 2, 3, 4 })
+        {
+            var lines = new List<string> { $"LiveMakerB{version}", type.ToString(System.Globalization.CultureInfo.InvariantCulture) };
+            if (version == 104) lines.Add("call-name");
+            lines.AddRange(["0", "0", ""]);
+            lines.Add(Convert.ToHexString(Encoding.ASCII.GetBytes("Calc\t0\t0\t1\t0\t1").Select(b => (byte)(b ^ 0x77)).ToArray()));
+            var script = LscReader.Read(Encoding.ASCII.GetBytes(string.Join("\r\n", lines)));
+            Assert.Equal(type, script.ParamType);
+            Assert.Equal(CommandType.Calc, Assert.Single(script.Commands).Type);
+            Assert.Equal(type, script.Write(LsbFileFormat.Legacy)[4]);
+        }
+    }
+
     [Fact]
     public void XmlDeclarationConstantsAliasesAndSeparatedArraysAreCompiled()
     {

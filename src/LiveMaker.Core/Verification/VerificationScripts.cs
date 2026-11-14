@@ -32,7 +32,7 @@ internal sealed partial class VerificationScripts
 
     private void Put(string name, Script source)
     {
-        var xml = new XDocument(new XElement("Page", new XElement("Version", "200"), new XElement("Command", source.Commands))).ToString();
+        var xml = new XDocument(new XElement("Page", new XElement("Version", "200"), new XElement("ParamType", "1"), new XElement("Command", source.Commands))).ToString();
         if (xml.Any(c => c > 127)) throw new InvalidDataException("Verification LSC must be ASCII for exact native CP932 output.");
         var script = LscReader.Read(Encoding.UTF8.GetBytes(xml));
         // Symbolic labels are a source convenience; native Jump/Call use a compiled command index.

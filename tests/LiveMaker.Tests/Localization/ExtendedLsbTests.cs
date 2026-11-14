@@ -14,11 +14,13 @@ public sealed class ExtendedLsbTests
         for (var version = 103; version <= 117; version++)
         {
             var bytes = File.ReadAllBytes(TestResources.FixturePath("lsb", $"all-commands-v{version}.lsb"));
+            bytes[4] = (byte)(version % 4 + 1);
             var script = LsbScript.Read(bytes, Encoding);
             var unicode = script.Write(LsbFileFormat.Utf8);
             Assert.Equal("LMU8"u8.ToArray(), unicode[..4]);
             var restored = LsbScript.Read(unicode, new LmEncoding("gbk").GameEncoding);
             Assert.Equal(LsbFileFormat.Utf8, restored.Format);
+            Assert.Equal(bytes[4], restored.ParamType);
             Assert.Equal(unicode, restored.Write());
             Assert.Equal(bytes, script.Write());
         }

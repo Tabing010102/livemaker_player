@@ -1,5 +1,19 @@
 # 兼容性语义与证据记录
 
+### COMP-KIT3-01：LSB ParamType与原生调用返回值（2026-11-15）
+
+- **确认**：LSB版本后的u8为页面返回值`ParamType`，原生构造缺省1。源码XML及B101–104第2行必须保留；
+  `Flags`是旧模型误命名，不是可忽略填充。正式样例261份LSB无0，官方172份LSC类型分布为1×167、3×3、4×2。
+- 来源：`tmp/Game_runtime.exe`，imagebase=`10000h`，IDA会话`c6c57ab5`：`TPage`构造`18AFCC`、加载`18B4E8`、
+  参数工厂`1742D8`、Call`18F42C`（读类型`18F5C3`）、取返回值`18C7C0`；汇编及RTTI交叉核实。
+- **确认**：工厂0是`TParamVar`，1/2/3/4是`TParamInt/TParamFloat/TParamFlag/TParamStr`。
+  `@Result`写入转到调用帧返回对象；类型0未绑定变量项，setter直接no-op，getter返回零/空值，因而不能替代原声明的标量返回类型。
+  `@ParamStr`仍为独立入参数组。页面及参数布局见[LSB格式](formats/lsb.md)与[IDA地标](research/ida-landmarks.md)。
+- **边界**：原版黑屏实机证据证明旧包失败，但不能把“通用构造函数”误认成“裸TObject”，也不能仅凭类型0断言全部页面无法执行。
+  `TPage_ExecuteCurrentCommand`没有该分支；它能吞入命令异常并设置停止标志。此次修复已确认的头字段错误，黑屏唯一根因仍待用户复测。
+- 二进制读写保留原始ParamType字节；新建脚本默认1、源码保留显式值，避免破坏原档/翻译的逐字节往返。
+  VM暂沿用已有动态返回值模型，本轮未改指令/Player行为；单纯Player演练不能证明原生类型强制转换及显示兼容。
+
 ### COMP-PLAY-01：通关、永久状态与自动输入的证据边界（2026-11-14）
 
 - 官方 `00000048.lsb` PC35 写 scope-3 `ステータス１回目クリア`；第二周目将它复制到剧情标志，

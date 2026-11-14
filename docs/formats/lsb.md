@@ -15,7 +15,7 @@
 | 字段 | 编码 |
 | --- | --- |
 | Version | u32 |
-| Flags | u8，原样保留 |
+| ParamType | u8，页面返回值类型；新建默认1，读取后原样保留 |
 | CommandTypeCount | u32 |
 | ParameterStreamSize | u32 |
 | 参数掩码 | `CommandTypeCount × ParameterStreamSize` 字节 |
@@ -23,6 +23,28 @@
 | 指令 | 按指令数依次读取 |
 
 参数掩码的每个字节按最低位到最高位解释；**bit 0 对应属性 ID 1，即 PR_NAME**，不是 PR_NONE。组件指令按置位属性的 ID 递增顺序保存 LiveParser，没有单独的参数数量。
+
+### ParamType（P6-KIT3，2026-11-15）
+
+以前的`Flags`命名错误。`TPage`构造`0x18AFCC`在`+4`写1；加载器`0x18B4E8`先读u32版本到`+0x594`，
+再读这个字节到`+4`。`TComCall_Execute`的`0x18F5C3–0x18F5CE`按被调页类型创建返回值对象，存入调用帧`+0x24`。
+它不是`@ParamStr`入参数组的类型：后者是独立的字符串列表。
+
+| 值（工厂按`type & 0x7f`） | Delphi类 / VMT | 标量存储 |
+|---:|---|---|
+| 0 | `TParamVar` / `0x17327C` | 变量引用；需要已绑定的变量项，不适合作为默认返回值 |
+| 1 | `TParamInt` / `0x172E74` | i32，构造初值0 |
+| 2 | `TParamFloat` / `0x172F78` | 10字节Extended，构造初值0 |
+| 3 | `TParamFlag` / `0x173080` | 字节布尔，构造初值false |
+| 4 | `TParamStr` / `0x17318C` | Delphi托管ANSI字符串，构造初值空串 |
+
+工厂`0x1742D8`的0分支调用通用构造器，但传入的是`TParamVar`类引用，并非裸TObject。
+未绑定的`TParamVar+0x0C=0`使写入成为no-op，读取返回0/空串；因此会破坏`@Result`/Call结果。
+静态证据不能推出“0使所有页面一律不执行”，更不能单凭此证明实机黑屏的唯一原因。
+
+来源：IDA会话`c6c57ab5`，`tmp/Game_runtime.exe`，imagebase=`0x10000`；类名RTTI、工厂汇编、Call及返回访问路径交叉核实，以上字段/类映射为高置信。
+样例261页：1×258、3×2、4×1；官方源码172页：1×167、3×3、4×2。LSC编译器保留声明，缺省1；
+二进制读取器仍保留0及高位原字节以保证无损往返，不把既有输入悄悄改写。
 
 每条指令的公共头为 `type:u8, indent:u32, mute:u8, notUpdate:u8, lineNumber:u32`，共 11 字节。`Mute` / `NotUpdate` 保留原始字节，不规范化为 0/1。不存在 pylivemaker 的伪 LSC/XML 输出中的 `Color` 二进制字段。
 

@@ -25,13 +25,28 @@ public sealed class LsbFormatTests
         var files = Directory.GetFiles(TestResources.SampleExtractDirectory, "*.lsb", SearchOption.AllDirectories);
         Assert.Equal(261, files.Length);
         var commands = 0;
+        var parameterTypes = new Dictionary<byte, int>();
         foreach (var file in files)
         {
             var script = AssertRoundTrip(file);
             Assert.Equal(117U, script.Version);
+            parameterTypes[script.ParamType] = parameterTypes.GetValueOrDefault(script.ParamType) + 1;
             commands += script.Commands.Count;
         }
         Assert.Equal(93944, commands);
+        Assert.Equal(258, parameterTypes[1]); Assert.Equal(2, parameterTypes[3]); Assert.Equal(1, parameterTypes[4]);
+    }
+
+    [Fact]
+    public void LoadedParameterTypeBytesArePreservedEvenWhenNotACompiledPageType()
+    {
+        var bytes = File.ReadAllBytes(TestResources.FixturePath("lsb", "all-commands-v117.lsb"));
+        foreach (byte type in new byte[] { 0, 1, 2, 3, 4, 0x81 })
+        {
+            bytes[4] = type;
+            var script = LsbScript.Read(bytes, Encoding);
+            Assert.Equal(type, script.ParamType); Assert.Equal(bytes, script.Write());
+        }
     }
 
     private static LsbScript AssertRoundTrip(string file)

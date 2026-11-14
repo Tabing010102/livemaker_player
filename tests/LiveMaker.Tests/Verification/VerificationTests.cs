@@ -19,6 +19,38 @@ public sealed class VerificationTests
     private static LsbString Text(string text) => LsbString.FromText(text, LmEncoding.Cp932);
 
     [Fact]
+    public void EveryGeneratedNativeArchiveContainsTypedPagesIncludingCasesFocusAndOfficial()
+    {
+        string sample = TestResources.SampleGameDirectory, official = TestResources.OfficialDirectory;
+        string root = TestArtifacts.DirectoryFor("verification/native-headers-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string prefix = Path.Combine(root, "runtime-prefix.bin"), kit = Path.Combine(root, "kit");
+            using (var input = File.OpenRead(Path.Combine(sample, "Game.exe")))
+            { var bytes = new byte[1_977_856]; input.ReadExactly(bytes); File.WriteAllBytes(prefix, bytes); }
+            // Archive structure only: provide the prefix for every case without launching any executable.
+            var manifest = VerificationKitBuilder.Build(new(kit, prefix, sample, official, ModernRuntimePath: prefix));
+            var executables = Directory.GetFiles(kit, "Verify.exe", SearchOption.AllDirectories);
+            Assert.Equal(manifest.EntryPoints.Count + manifest.FocusVariants.Count + 2, executables.Length);
+            foreach (string executable in executables)
+            {
+                using var archive = VfArchive.Open(executable);
+                var scripts = archive.Entries.Where(e => e.Name.EndsWith(".lsb", StringComparison.OrdinalIgnoreCase)).ToArray();
+                Assert.NotEmpty(scripts);
+                foreach (var entry in scripts)
+                {
+                    var bytes = archive.Read(entry, verifyChecksum: true);
+                    Assert.Equal(117U, System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(bytes));
+                    Assert.True(bytes[4] is >= 1 and <= 4, $"{executable}:{entry.Name} has ParamType {bytes[4]}.");
+                }
+            }
+            foreach (string source in Directory.GetFiles(Path.Combine(kit, "loose"), "*.lsc"))
+                Assert.Equal("1", System.Xml.Linq.XDocument.Load(source).Root!.Element("ParamType")!.Value);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public void SelectedCheckpointRetainsNativeAndStatusBytesAndRemapsOnlyArchiveKeys()
     {
         string root = TestArtifacts.DirectoryFor("verification/selection-" + Guid.NewGuid().ToString("N"));

@@ -41,6 +41,7 @@ def check(kit, decoded=None):
                 if key not in decoded:
                     script = LMScript.from_file(io.BytesIO(data), call_name=name)
                     assert script.version == 117, name
+                    assert data[4] in (1, 2, 3, 4), f"Invalid compiled page ParamType: {name}: {data[4]}"
                     assert script.to_lsb() == data, name
                     decoded.add(key)
                 else:
@@ -176,6 +177,20 @@ def main():
         remainder = data.replace(b"\r\n", b"")
         assert data.endswith(b"\r\n") and b"\r" not in remainder and b"\n" not in remainder, f"Batch launcher must use CRLF: {path}"
     counts["batch_launchers"] = len(batches)
+    native_types = {}
+    for path in sorted(args.kit.rglob("Verify.exe")):
+        if path.parent.name.lower() != "native":
+            continue
+        types = {}
+        with LMArchive(path) as archive:
+            for name in archive.namelist():
+                if name.lower().endswith(".lsb"):
+                    data = archive.read(name, skip_checksum=False)
+                    assert data[4] in (1, 2, 3, 4), f"Invalid page ParamType: {path}:{name}: {data[4]}"
+                    types[data[4]] = types.get(data[4], 0) + 1
+        assert types, f"No native LSBs in {path}"
+        native_types[path.relative_to(args.kit).as_posix()] = types
+    counts["native_page_types"] = native_types
     print(json.dumps(counts, indent=2))
 
 

@@ -46,7 +46,8 @@ public sealed class LsbScript
 {
     public LsbFileFormat Format { get; set; }
     public uint Version { get; set; } = 117;
-    public byte Flags { get; set; }
+    /// <summary>Native page return-value type. New pages default to TParamInt; loaded bytes are preserved.</summary>
+    public byte ParamType { get; set; } = 1;
     public uint ParameterStreamSize { get; set; }
     /// <summary>Raw little-bit-order property masks; bit zero is PR_NAME (property ID one).</summary>
     public List<byte[]> CommandParameterMasks { get; } = [];
@@ -65,7 +66,7 @@ public sealed class LsbScript
         var unicode = data.Span.StartsWith(LsbExtendedFormat.Magic);
         var reader = new LsbBinaryReader(data, unicode ? LsbExtendedFormat.Utf8 : encoding, unicode);
         if (unicode) reader.Take(4);
-        var script = new LsbScript { Format = unicode ? LsbFileFormat.Utf8 : LsbFileFormat.Legacy, Version = reader.UInt32(), Flags = reader.Byte() };
+        var script = new LsbScript { Format = unicode ? LsbFileFormat.Utf8 : LsbFileFormat.Legacy, Version = reader.UInt32(), ParamType = reader.Byte() };
         ValidateVersion(script.Version);
         var commandTypes = reader.Count();
         script.ParameterStreamSize = reader.UInt32();
@@ -115,7 +116,7 @@ public sealed class LsbScript
         if (format == LsbFileFormat.Utf8 && legacyEncoding is not null) throw new ArgumentException("Legacy encoding applies only to native LSB output.", nameof(legacyEncoding));
         using var writer = new LsbBinaryWriter(stream, format == LsbFileFormat.Utf8, legacyEncoding);
         if (writer.Unicode) writer.Write(LsbExtendedFormat.Magic);
-        writer.Write(Version); writer.Write(Flags); writer.Write((uint)CommandParameterMasks.Count); writer.Write(ParameterStreamSize);
+        writer.Write(Version); writer.Write(ParamType); writer.Write((uint)CommandParameterMasks.Count); writer.Write(ParameterStreamSize);
         foreach (var mask in CommandParameterMasks)
         {
             if (mask.Length != ParameterStreamSize) throw new InvalidDataException("Inconsistent parameter mask width.");
