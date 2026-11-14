@@ -69,7 +69,8 @@ public sealed class PlayerWindow : IDisposable
     }
     public void SetCursorSource(string source, Func<string, byte[]> read, Action<string> diagnostic)
     {
-        if (!OperatingSystem.IsWindows() || cursor is null || failedCursors.Contains(source)) return;
+        if (!OperatingSystem.IsWindows() || cursor is null) return;
+        if (failedCursors.Contains(source)) { cursor.Select("", read); return; }
         try { cursor.Select(source, read); }
         catch (Exception ex) when (ex is IOException or ArgumentException or System.ComponentModel.Win32Exception or OverflowException)
         { failedCursors.Add(source); cursor.Select("", read); diagnostic($"cursor:{source}: {ex.Message}"); }

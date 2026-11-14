@@ -1,4 +1,6 @@
 using System.Text.Json;
+using LiveMaker.Core.Archive;
+using LiveMaker.Core.Text;
 using LiveMaker.Player.Automation;
 
 namespace LiveMaker.Player.Tests;
@@ -68,6 +70,17 @@ public sealed class ScenarioTests
         Assert.Equal(100, clock.Update(20000, true)); Assert.Equal(100, clock.Update(20100, false));
         Assert.Equal(116, clock.Update(20116, false));
         Assert.Equal((1800, 1350), WindowSizing.Size(800, 600, 1.5, 1.5));
+    }
+    [Fact]
+    public void ProjectFocusPolicyHonorsLprAndExplicitOverrideButAllowsHiddenProgress()
+    {
+        string directory = TestArtifacts.DirectoryFor("focus-policy");
+        File.WriteAllText(Path.Combine(directory, "live.lpr"), "[Setting]\nStopOnDeactive=1\n");
+        using var files = GameFileSystem.Open(directory);
+        var options = new GameOptions(directory);
+        Assert.True(FocusPolicy.PauseOnInactive(options, files, new LmEncoding()));
+        Assert.False(FocusPolicy.PauseOnInactive(options with { Inactive = "continue" }, files, new LmEncoding()));
+        Assert.False(FocusPolicy.PauseOnInactive(options with { Hidden = true, Inactive = "pause" }, files, new LmEncoding()));
     }
     private sealed class Host : IScenarioHost
     {

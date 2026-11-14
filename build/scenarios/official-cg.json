@@ -3,7 +3,7 @@
   "steps": [
     { "action": "click", "target": "ＣＧモード" },
     { "action": "wait", "target": "CGモードメニュー" },
-    { "action": "wait", "ms": 1200 },
+    { "action": "wait", "ms": 6000 },
     { "action": "capture", "name": "cg-mode" },
     { "action": "click", "x": 20, "y": 20, "button": "right" },
     { "action": "wait", "target": "はじめから" },

@@ -25,6 +25,9 @@ public sealed class WindowShellTests
         var errors = new List<string>();
         window.SetCursorSource("ノベルシステム/画像/hand.cur", p => files.ReadAllBytes(p), errors.Add);
         Assert.Empty(errors); Assert.Equal(1, window.LoadedCursors); Assert.EndsWith("hand.cur", window.CursorSource, StringComparison.Ordinal);
+        window.SetCursorSource("missing.cur", p => files.ReadAllBytes(p), errors.Add); Assert.Equal("", window.CursorSource);
+        window.SetCursorSource("ノベルシステム/画像/hand.cur", p => files.ReadAllBytes(p), errors.Add);
+        window.SetCursorSource("missing.cur", p => files.ReadAllBytes(p), errors.Add); Assert.Equal("", window.CursorSource); Assert.Single(errors);
         window.SetCursorSource("", p => files.ReadAllBytes(p), errors.Add); Assert.Equal("", window.CursorSource);
         Assert.Throws<InvalidDataException>(() => { if (OperatingSystem.IsWindows()) Win32Cursor.CursorResource([0, 0, 1, 0]); });
     }
