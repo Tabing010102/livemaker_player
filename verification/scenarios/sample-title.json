@@ -3,7 +3,7 @@
   "timeoutMs": 20000,
   "steps": [
     { "action": "wait", "ms": 1000 },
-    { "action": "save", "slot": 7 },
+    { "action": "save", "slot": 7, "caption": "dry-run checkpoint only" },
     { "action": "capture", "name": "dry-sample-checkpoint" }
   ]
 }

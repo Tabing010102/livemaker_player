@@ -34,6 +34,7 @@ def analyze(path):
         if state.get("schema") != 2:
             raise ValueError("Unsupported progress schema")
         summary = {"schema": 1, "zip": Path(path).name, "dryRun": state["dryRun"], "steps": [], "experiments": [], "missing": [], "integrityErrors": []}
+        summary["lastGuideError"] = read("fatal-error.json")
         expected_hash = state.get("kitSha256", "").lower()
         if hashlib.sha256(archive.read("kit-manifest.json")).hexdigest() != expected_hash:
             summary["integrityErrors"].append("kit-manifest.json does not match progress")
@@ -123,6 +124,8 @@ def markdown(result):
             metrics = audio["metrics"]
             lines.append(f"- {row['id']}/{audio['run']}: WASAPI frames={metrics.get('Frames', 0)}, peak={metrics.get('Peak')}, RMS={metrics.get('Rms')}, error={cell(metrics.get('Error', metrics.get('error', '')))}")
     lines += ["", "## 缺失/完整性", ""]
+    if result.get("lastGuideError"):
+        lines.append("- 引导异常记录（可能已经重做）：" + cell(result["lastGuideError"].get("message")))
     lines += ["- " + name for name in result["missing"] + result["integrityErrors"]] or ["- 未发现清单内文件缺失或哈希变化。"]
     return "\n".join(lines) + "\n"
 

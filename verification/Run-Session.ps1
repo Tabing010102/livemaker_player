@@ -92,16 +92,22 @@ try {
         $process.Refresh()
         if (!$DryRun -and $process.MainWindowHandle -ne 0) {
             try {
-                $png=[NativeCapture]::CaptureWindow($process.MainWindowHandle)
-                $hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($png))
-                if ($hash -ne $lastHash) { $lastFile=('{0:D8}.png' -f $clock.ElapsedMilliseconds); [IO.File]::WriteAllBytes("$Output/captures/$lastFile",$png); $lastHash=$hash }
+                $observation=[NativeCapture]::Observe($process.MainWindowHandle,$settings.logicalWidth,$settings.logicalHeight)
                 $dialog=[NativeCapture]::OwnedForeground($process.MainWindowHandle); $dialogFile=$null
-                if ($dialog -ne [IntPtr]::Zero) {
+                $suppressHostDialog=$Case -eq 'host-functions' -and ($dialog -ne [IntPtr]::Zero -or [NativeCapture]::IsDialog($process.MainWindowHandle))
+                $frameFile=$null; $hash=$null
+                if ($observation.Foreground -and !$suppressHostDialog) {
+                    $png=[NativeCapture]::CaptureWindow($process.MainWindowHandle)
+                    $hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($png))
+                    if ($hash -ne $lastHash) { $lastFile=('{0:D8}.png' -f $clock.ElapsedMilliseconds); [IO.File]::WriteAllBytes("$Output/captures/$lastFile",$png); $lastHash=$hash }
+                    $frameFile=$lastFile
+                }
+                if ($dialog -ne [IntPtr]::Zero -and !$suppressHostDialog) {
                     $png=[NativeCapture]::CaptureWindow($dialog); $dh=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($png))
                     if ($dh -ne $lastDialogHash) { $lastDialogFile=('dialog-{0:D8}.png' -f $clock.ElapsedMilliseconds); [IO.File]::WriteAllBytes("$Output/captures/$lastDialogFile",$png); $lastDialogHash=$dh }
                     $dialogFile=$lastDialogFile
                 }
-                @{elapsedMs=$clock.ElapsedMilliseconds;file=$lastFile;sha256=$hash;dialogFile=$dialogFile;observation=[NativeCapture]::Observe($process.MainWindowHandle,$settings.logicalWidth,$settings.logicalHeight)} |
+                @{elapsedMs=$clock.ElapsedMilliseconds;file=$frameFile;sha256=$hash;dialogFile=$dialogFile;observation=$observation;captureSuppressed=(!$observation.Foreground -or $suppressHostDialog)} |
                     ConvertTo-Json -Depth 6 -Compress | Add-Content "$Output/frames.jsonl" -Encoding utf8
             } catch { @{elapsedMs=$clock.ElapsedMilliseconds;error=$_.Exception.Message} | ConvertTo-Json -Compress | Add-Content "$Output/frames.jsonl" }
         }

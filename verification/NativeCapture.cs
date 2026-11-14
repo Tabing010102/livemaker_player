@@ -23,6 +23,7 @@ public static class NativeCapture
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr window, StringBuilder text, int maximum);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder text, int maximum);
     [DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr window, ref Point point);
     [DllImport("user32.dll")] private static extern bool GetCursorInfo(ref CursorInfo info);
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
@@ -60,6 +61,8 @@ public static class NativeCapture
     }
     public static string Title(IntPtr window)
     { var text = new StringBuilder(1024); GetWindowText(window, text, text.Capacity); return text.ToString(); }
+    public static bool IsDialog(IntPtr window)
+    { var name = new StringBuilder(128); GetClassName(window, name, name.Capacity); return name.ToString() == "#32770"; }
     public static Observation Observe(IntPtr window, int logicalWidth, int logicalHeight)
     {
         IntPtr awareness = SetThreadDpiAwarenessContext(new IntPtr(-4));

@@ -167,10 +167,18 @@ internal sealed partial class VerificationScripts
         {
             string id = function.ToLowerInvariant(); s.Var("vk_" + id + "_path", 4, Q(""));
             s.Var("vk_" + id + "_ok", 1, "Int(" + function + "(vk_" + id + "_path))");
-            if (function == "SelectOpenFile") s.Var("vk_open_text", 4, "LoadTextFile(vk_" + id + "_path)");
+            if (function == "SelectOpenFile")
+            {
+                s.Var("vk_open_lines", 4, Q("")); s.Calc("SetArray(vk_open_lines,0)");
+                s.Var("vk_open_read_ok", 1, "Int(LoadTextFile(vk_open_lines,vk_" + id + "_path))");
+                s.Var("vk_open_text", 4, "ArrayToString(vk_open_lines)");
+            }
             s.Var("vk_" + id + "_before_cancel", 4, "vk_" + id + "_path");
             s.Var("vk_" + id + "_cancel", 1, "Int(" + function + "(vk_" + id + "_path))");
+            s.Var("vk_" + id + "_cancel_preserved", 1, "Int(vk_" + id + "_path == vk_" + id + "_before_cancel)");
         }
+        s.Object("MemoNew", "host_values", ("PR_PARENT", Q("stage")), ("PR_LEFT", "40"), ("PR_TOP", "230"), ("PR_WIDTH", "550"), ("PR_HEIGHT", "200"),
+            ("PR_READONLY", "TRUE"), ("PR_COLOR", "$FFFFFF"), ("PR_FONTCOLOR", "0"), ("PR_TEXT", "vk_selectopenfile_path ++ \"\\n\" ++ vk_open_text"));
         s.Object("EditNew", "ime_probe", ("PR_PARENT", Q("stage")), ("PR_LEFT", "40"), ("PR_TOP", "140"), ("PR_WIDTH", "550"), ("PR_HEIGHT", "60"));
         s.Var("vk_ime_set_unfocused", 1, "Int(SetImeOpened(\"ime_probe\",TRUE))");
         s.Calc("Alert(\"Click the edit box and type Chinese. The test will continue in 30 seconds.\")"); s.Wait(15000);

@@ -6,6 +6,7 @@ using LiveMaker.Core.Formats.Lpb;
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Formats.Lsc;
 using LiveMaker.Core.Formats.SaveDat;
+using LiveMaker.Core.Host;
 using LiveMaker.Core.Text;
 using LiveMaker.Core.Verification;
 using LiveMaker.Core.Vm;
@@ -170,7 +171,31 @@ public sealed class VerificationTests
             var callback = SaveDatFile.Read(Path.Combine(saves, "save.dat"), readOptions).Entries.Single(e => e.Name == "GAMESAVEDATA24").Record!;
             int Observe(string name) => callback.Records("Variables").Single(v => v.Text("Name") == name).Record("Value").Records("Elements")[0].Get<int>("Value");
             Assert.Equal(99, Observe("vk_interop_before_pop")); Assert.Equal(41, Observe("vk_interop_after_pop")); Assert.Equal(73, Observe("vk_interop_db"));
+
+            var hostSaves = Path.Combine(root, "host-saves");
+            using var hostFiles = GameFileSystem.Open(Path.Combine(kit, "loose"), saveDirectory: hostSaves);
+            hostFiles.SetTranslationOverride("unicode.txt", [0xef, 0xbb, 0xbf, .. System.Text.Encoding.UTF8.GetBytes("中文测试\r\nsecond")]);
+            using var hostVm = new LmVm(new VfsScriptSource(hostFiles, new()), system: new DialogProbeHost()) { Files = hostFiles };
+            hostVm.AttachSaves(new(new(), hostSaves, hostFiles.GameDirectory)); hostVm.LoadProject(VmProjectLoader.Load(hostFiles, new())!); hostVm.Start("entry-host-functions.lsb");
+            for (long now = 0; now <= 60000 && hostVm.State is not (VmState.Terminated or VmState.Faulted); now += 16) hostVm.Update(now);
+            Assert.Empty(hostVm.Diagnostics.Errors); Assert.Equal(VmState.Terminated, hostVm.State);
+            Assert.Equal(1, hostVm.Expressions.Evaluator.Evaluate("vk_open_read_ok").AsInt());
+            Assert.Equal("中文测试\r\nsecond", hostVm.Expressions.Evaluator.Evaluate("vk_open_text").AsString());
+            foreach (string name in new[] { "selectopenfile", "selectsavefile", "selectdirectory" })
+                Assert.Equal(1, hostVm.Expressions.Evaluator.Evaluate("vk_" + name + "_cancel_preserved").AsInt());
         }
         finally { if (Directory.Exists(kit)) Directory.Delete(kit, true); Directory.Delete(root, true); }
+    }
+
+    private sealed class DialogProbeHost : ISystemHost
+    {
+        private int calls;
+        public IReadOnlyList<DisplayMode> DisplayModes => [new(640, 480)];
+        public string GetSaveCaption(int slot) => "";
+        public string? SelectPath(PathDialogKind kind, string initialPath, string filter) => calls++ % 2 == 0 ? "unicode.txt" : null;
+        public bool OpenUrl(string url) => false;
+        public bool SetWallPaper(string source, int placement) => false;
+        public bool ExtractFile(IReadOnlyList<string> sources, bool confirmOverwrite, string destination) => false;
+        public bool CopyFile(GameFileSystem files, string source, string destination) => false;
     }
 }

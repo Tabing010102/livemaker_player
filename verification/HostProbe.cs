@@ -28,7 +28,7 @@ public static class VerificationHostProbe
     {
         var result = new List<Device>();
         for (int i = -1; i < midiOutGetNumDevs(); i++)
-            if (midiOutGetDevCapsW(i == -1 ? UIntPtr.MaxValue : new UIntPtr((uint)i), out var caps, (uint)Marshal.SizeOf<MidiCaps>()) == 0)
+            if (midiOutGetDevCapsW(new UIntPtr(i == -1 ? uint.MaxValue : (uint)i), out var caps, (uint)Marshal.SizeOf<MidiCaps>()) == 0)
                 result.Add(new Device { Index = i, Name = caps.Name, Technology = caps.Technology });
         return result.ToArray();
     }
@@ -36,7 +36,7 @@ public static class VerificationHostProbe
     {
         var result = new List<Device>();
         for (int i = -1; i < waveOutGetNumDevs(); i++)
-            if (waveOutGetDevCapsW(i == -1 ? UIntPtr.MaxValue : new UIntPtr((uint)i), out var caps, (uint)Marshal.SizeOf<WaveCaps>()) == 0)
+            if (waveOutGetDevCapsW(new UIntPtr(i == -1 ? uint.MaxValue : (uint)i), out var caps, (uint)Marshal.SizeOf<WaveCaps>()) == 0)
                 result.Add(new Device { Index = i, Name = caps.Name });
         return result.ToArray();
     }

@@ -77,8 +77,9 @@ try {
     if (Test-Path "$Kit/build-info.json") { Copy-Item "$Kit/build-info.json" $Output -Force }
     foreach ($id in $Redo) { $state.steps.Remove($id) }
     $drive=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($Kit))
+    $osInfo=Get-CimInstance Win32_OperatingSystem -Property LastBootUpTime,TotalVisibleMemorySize
     $devices=@{timestampUtc=[DateTime]::UtcNow.ToString('O');os=[Environment]::OSVersion.VersionString;pwsh=$PSVersionTable.PSVersion.ToString();
-        freeBytes=$drive.AvailableFreeSpace;displays=@([VerificationHostProbe]::Displays());audio=@([VerificationHostProbe]::Audio());midi=@([VerificationHostProbe]::Midi());
+        freeBytes=$drive.AvailableFreeSpace;physicalMemoryBytes=([long]$osInfo.TotalVisibleMemorySize*1024);displays=@([VerificationHostProbe]::Displays());audio=@([VerificationHostProbe]::Audio());midi=@([VerificationHostProbe]::Midi());
         localeEmulatorPresent=(Test-Path 'C:\Program Files (x86)\Locale.Emulator\LEProc.exe');midiMapperNote='Index -1 is MIDI_MAPPER; device names are an inventory, not proof of which physical device produced sound.'}
     Write-Json "$Output/devices-$([DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')).json" $devices
     foreach ($exe in 'LiveMaker.Player/LiveMaker.Player.exe','LiveMaker.Cli/lmplayer.exe') { if (!(Test-Path "$Kit/bin/$exe")) { throw "套件缺少程序：$exe" } }
@@ -92,7 +93,7 @@ try {
         $state.recordAudio=Ask '声音步骤可录下默认输出设备的全部系统声音。请先关闭其它发声程序；1 同意录音 / 2 只填写听感' '2'
         $state.devicesAnswered=$true; Save-State
     }
-    $boot=(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToString('O')
+    $boot=$osInfo.LastBootUpTime.ToUniversalTime().ToString('O')
     # A pending cold-start is always first after resume, before any Player process warms resources.
     if ($state.reboot) {
         if (!$DryRun -and $state.reboot.boot -eq $boot) { Write-Host '冷启动已准备；请自行重启电脑后再双击开始。'; return }
@@ -110,13 +111,16 @@ try {
         if ($choice -eq 'q') { break }
         if ($choice -eq 's') { $state.steps[$id]=@{status='skipped';reason=(Ask '跳过原因（可空）' 'dry-run');endedUtc=[DateTime]::UtcNow.ToString('O')}; Save-State; continue }
         if ($step.kind -eq 'reboot' -and !$state.reboot -and !$DryRun) {
+            Write-Host '先用20秒准备相同的字体/发布包缓存；随后退出，等待你自行重启。'
+            $warmup="preboot-$([DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))"
+            & "$PSScriptRoot/Run-Session.ps1" -Kit $Kit -Game "$Kit/sample-context" -Output "$Output/$warmup" -Engine Player -Seconds 20 -FontCache "$Kit/work/cold-font-cache"
             $state.reboot=@{boot=$boot;preparedUtc=[DateTime]::UtcNow.ToString('O')}; Save-State
             Write-Host '准备已保存。请自行重启，再双击开始验证；不要先启动游戏。'; break
         }
         do {
             $again=$false; $relative="steps/$id/$([DateTime]::UtcNow.ToString('yyyyMMdd-HHmmssfff'))"; $current=Join-Path $Output $relative
             New-Item -ItemType Directory -Force $current | Out-Null
-            $record=@{status='running';startedUtc=[DateTime]::UtcNow.ToString('O');directory=$relative;references=$step.references;answers=@();runs=@();comparisons=@()}
+            $record=@{status='running';startedUtc=[DateTime]::UtcNow.ToString('O');directory=$relative;references=$step.references;answers=@();runs=@();comparisons=@();observationsComplete=$true}
             $state.steps[$id]=$record; Save-State
             try {
                 if ($step.wallpaper -and !$DryRun) {
@@ -179,13 +183,15 @@ try {
                         $code=$LASTEXITCODE
                         $record.comparisons+=@{path="compare-$compareIndex/report.json";exitCode=$code;slot=$compare.slot}
                         if ($code -gt 1) { throw '比较器执行失败，请保留日志。' }
+                        if (!(Test-Path "$destination/report.json") -or !(Get-Content "$destination/report.json" -Raw | ConvertFrom-Json).Complete) { $record.observationsComplete=$false }
                     }
                     foreach ($question in $step.questions) {
                         $answer=Ask "$question 1 一致/正常 / 2 略有差异 / 3 明显不同/失败 / 4 没观察到" '4'
                         while ($answer -notin '1','2','3','4') { $answer=Ask '请输入1、2、3或4' '4' }
                         $record.answers+=@{question=$question;answer=$answer;note=(Ask '备注（可空）' '演练：未进行真人观察');timestampUtc=[DateTime]::UtcNow.ToString('O')}
                     }
-                    $record.status='completed'
+                    $record.status=if($record.observationsComplete){'completed'}else{'failed'}
+                    if (!$record.observationsComplete) { $record.error='缺少必需观测/存档；请查看比较报告，可重做或跳过本步。' }
                     if ($step.kind -eq 'reboot') { $state.reboot=$null }
                 }
             } catch {
@@ -202,6 +208,9 @@ try {
         } while ($again)
         if ($choice -eq 'q') { break }
     }
+} catch {
+    Write-Json "$Output/fatal-error.json" @{timestampUtc=[DateTime]::UtcNow.ToString('O');message=$_.Exception.Message;stack=$_.ScriptStackTrace}
+    throw
 } finally {
     try { if (!$DryRun -and ("VerificationHostProbe" -as [type])) { Restore-Wallpaper }; if ($script:state) { Save-State; Export-Feedback | Out-Null } }
     finally { if ($lock) { $lock.Dispose() } }

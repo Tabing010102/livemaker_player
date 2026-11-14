@@ -14,7 +14,9 @@ from PIL import Image
 import livemaker.GalImagePlugin  # Register the independent GAL decoder.
 
 
-def check(kit):
+def check(kit, decoded=None):
+    if decoded is None:
+        decoded = set()
     manifest = json.loads((kit / "kit-manifest.json").read_text(encoding="utf-8"))
     official = manifest["KitId"] == "lm3-official-mes-control"
     expected = {a["Path"]: a for a in manifest["Assets"]}
@@ -30,13 +32,19 @@ def check(kit):
         for name in archive.namelist():
             data = archive.read(name, skip_checksum=False)
             assert data == (kit / "loose" / name).read_bytes(), name
-            assert hashlib.sha256(data).hexdigest() == expected[name]["Sha256"], name
+            digest = hashlib.sha256(data).hexdigest()
+            assert digest == expected[name]["Sha256"], name
             counts["entries"] += 1
             if name.endswith(".lsb"):
-                script = LMScript.from_file(io.BytesIO(data), call_name=name)
-                assert script.version == 117, name
-                assert script.to_lsb() == data, name
                 counts["scripts"] += 1
+                key = (name, digest)
+                if key not in decoded:
+                    script = LMScript.from_file(io.BytesIO(data), call_name=name)
+                    assert script.version == 117, name
+                    assert script.to_lsb() == data, name
+                    decoded.add(key)
+                else:
+                    counts["reused_script_decodes"] = counts.get("reused_script_decodes", 0) + 1
             elif name.endswith(".gal"):
                 if official:
                     # Stock multi-layer Gale files hit known pylivemaker alpha-decoder limitations.
@@ -47,6 +55,11 @@ def check(kit):
                     counts["preserved_gals"] = counts.get("preserved_gals", 0) + 1
                     counts["official_source_compared"] = bool(source)
                     continue
+                counts["images"] += 1
+                key = (name, digest)
+                if key in decoded:
+                    counts["reused_image_decodes"] = counts.get("reused_image_decodes", 0) + 1
+                    continue
                 stream = io.BytesIO(data)
                 with Image.open(stream) as image:
                     for frame in range(getattr(image, "n_frames", 1)):
@@ -56,7 +69,7 @@ def check(kit):
                         image.fp = stream
                         image.load()
                         assert image.width > 0 and image.height > 0
-                counts["images"] += 1
+                decoded.add(key)
             elif name in ("named.lcm", "particle.lmt") and not official:
                 # Independent fixture-only wire check: no production Cinema reader is used here.
                 named = name == "named.lcm"
@@ -114,13 +127,13 @@ def check(kit):
         offsets = [i for i, pair in enumerate(zip(left, right)) if pair[0] != pair[1]]
         assert offsets == [variants[0]["LpbByteOffset"]] == [variants[1]["LpbByteOffset"]]
         assert left[offsets[0]] == 0 and right[offsets[0]] == 1
-        counts["focusVariants"] = {v["Directory"]: check(kit / v["Directory"]) for v in variants}
+        counts["focusVariants"] = {v["Directory"]: check(kit / v["Directory"], decoded) for v in variants}
     if (kit / "official-mes-control").exists():
-        counts["official"] = check(kit / "official-mes-control")
+        counts["official"] = check(kit / "official-mes-control", decoded)
     counts["entryPoints"] = {}
     for entry in manifest.get("EntryPoints", []):
         if entry["NativeAvailable"]:
-            counts["entryPoints"][entry["Id"]] = check(kit / entry["Directory"])
+            counts["entryPoints"][entry["Id"]] = check(kit / entry["Directory"], decoded)
         else:
             assert entry["BlockedReason"]
             assert not (kit / entry["Directory"] / "native" / "Verify.exe").exists()

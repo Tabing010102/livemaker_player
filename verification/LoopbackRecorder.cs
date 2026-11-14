@@ -95,19 +95,27 @@ public sealed class VerificationLoopback : IDisposable
             clock.Restart(); Summary.StartedUtc = DateTime.UtcNow.ToString("O");
             Check(client.Start()); started = true; ready.Set();
             var silence = new byte[Math.Max(align, align * 4096)];
-            while (!stop)
+            ulong nextDevicePosition = 0; bool haveDevicePosition = false;
+            while (true)
             {
                 Check(capture.GetNextPacketSize(out uint packet));
-                if (packet == 0) { Thread.Sleep(10); continue; }
+                if (packet == 0) { if (stop) break; Thread.Sleep(10); continue; }
                 Check(capture.GetBuffer(out IntPtr data, out uint frames, out uint flags, out ulong position, out ulong qpc));
                 try
                 {
                     if (Summary.Packets == 0) Summary.FirstPacketWallMs = clock.Elapsed.TotalMilliseconds;
                     if ((flags & 1) != 0) Summary.Discontinuities++;
                     if ((flags & 4) != 0) Summary.TimestampErrors++;
-                    // Preserve initial silence and endpoint gaps, aligning WAV time to the recorder's QPC epoch.
-                    long target = (flags & 4) == 0 ? Math.Max(0, (long)Math.Round((qpc - startQpc) * Summary.SampleRate / 10000000.0)) : Summary.Frames;
-                    long gap = Math.Clamp(target - Summary.Frames, 0, (long)Summary.SampleRate * 60);
+                    // QPC aligns the first packet; integer device positions preserve subsequent PCM exactly.
+                    // Re-rounding QPC for every packet could insert artificial single-sample gaps.
+                    long gap = 0;
+                    if ((flags & 4) == 0)
+                    {
+                        gap = haveDevicePosition && position >= nextDevicePosition ? checked((long)(position - nextDevicePosition))
+                            : Math.Max(0, (long)Math.Round((qpc - startQpc) * Summary.SampleRate / 10000000.0) - Summary.Frames);
+                    }
+                    nextDevicePosition = position + frames; haveDevicePosition = (flags & 4) == 0;
+                    gap = Math.Clamp(gap, 0, (long)Summary.SampleRate * 60);
                     Summary.InsertedSilentFrames += gap;
                     while (gap > 0) { int n = (int)Math.Min(gap, silence.Length / align); writer.Write(silence, 0, n * align); Summary.Frames += n; sampleCount += n * Summary.Channels; gap -= n; }
                     var bytes = new byte[checked((int)frames * align)];
