@@ -12,6 +12,7 @@ public sealed record GameOptions(string Game)
     public int? LoadSlot { get; init; }
     public string Encoding { get; init; } = "cp932";
     public string? SoundFont { get; init; } = Environment.GetEnvironmentVariable("LM_SOUNDFONT");
+    public string MidiBank { get; init; } = "auto";
     public string? Font { get; init; }
     public bool Hidden { get; init; }
     public bool NoAudio { get; init; }
@@ -58,6 +59,7 @@ public static class PlayerCommandLine
         .. LocalizationPlayerOptions.Definitions,
         new("--encoding", "NAME", "Game encoding (default cp932).", (o,v) => o with { Encoding = v! }),
         new("--soundfont", "FILE", "MIDI SoundFont (or LM_SOUNDFONT).", (o,v) => o with { SoundFont = v }),
+        new("--midi-bank", "auto|system|none|FILE", "MIDI bank source (default auto); explicit source overrides --soundfont / LM_SOUNDFONT.", (o,v) => o with { MidiBank = v! }),
         new("--no-audio", null, "Offline audio clock, no device.", (o,_) => o with { NoAudio = true }),
         new("--save-dir", "DIR", "Writable saves, separate from game assets.", (o,v) => o with { SaveDirectory = v }),
         new("--load-slot", "N", "Load a zero-based save slot at startup.", (o,v) => o with { LoadSlot = Int(v) }),

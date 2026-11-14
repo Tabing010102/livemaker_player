@@ -55,6 +55,9 @@ public sealed class DlsSoundFontTests
         var messages = new List<string>();
         Assert.Null(MidiBank.Load(options with { Mode = "none" }, messages.Add).Font);
         Assert.Single(messages); Assert.Contains("silent", messages[0], StringComparison.Ordinal);
+        messages.Clear();
+        Assert.Null(MidiBank.Load(options with { Mode = paths[0] }, messages.Add).Font);
+        Assert.Single(messages, m => m.StartsWith("MIDI is silent:", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -88,6 +91,31 @@ public sealed class DlsSoundFontTests
     }
 
     internal static SoundFont SyntheticFont() => DlsSoundFont.Load(new MemoryStream(Fixture()), out _);
+
+    [Fact]
+    public void SystemBankRendersSampleBgmAtFiniteMixableLevels()
+    {
+        string root = TestResources.SampleExtractDirectory;
+        if (MidiBank.SystemDlsPath is not { } system || !File.Exists(system)) Assert.Skip("Windows gm.dls is not installed.");
+        var bank = MidiBank.Load(new("system"));
+        Assert.NotNull(bank.Font); Assert.Equal("system-dls", bank.Source);
+        var levels = new List<string>();
+        foreach (string name in new[] { "DS-ba04.mid", "bgm_mysterious_fountain_in_Am.mid" })
+        {
+            string path = Directory.GetFiles(root, name, SearchOption.AllDirectories).Single();
+            using var input = File.OpenRead(path);
+            var seq = new MidiFileSequencer(MidiSynthesis.Create(bank.Font)); seq.Play(new MidiFile(input), false);
+            var pcm = new float[48000 * 2 * 10]; seq.RenderInterleaved(pcm);
+            double rms = Math.Sqrt(pcm.Average(s => (double)s * s)); float peak = pcm.Max(Math.Abs);
+            Assert.InRange(rms, .0001, .5); Assert.InRange(peak, .001f, 1f);
+            levels.Add(FormattableString.Invariant($"{name}: peak={peak:F6}, rms={rms:F6}, clipped={pcm.Count(s => Math.Abs(s) >= 1)}"));
+        }
+        string ogg = Directory.GetFiles(root, "DS-ba12o.ogg", SearchOption.AllDirectories).Single();
+        var clip = AudioDecoder.Decode(File.ReadAllBytes(ogg)); using var mixer = new AudioMixer(); mixer.Play("ogg", clip);
+        var samples = new float[48000 * 2 * 10]; mixer.Render(samples);
+        levels.Add(FormattableString.Invariant($"DS-ba12o.ogg: peak={samples.Max(Math.Abs):F6}, rms={Math.Sqrt(samples.Average(s => (double)s * s)):F6}"));
+        File.WriteAllLines(Path.Combine(TestArtifacts.DirectoryFor("midi-system"), "sample-levels.txt"), levels);
+    }
     internal static byte[] Fixture()
     {
         static byte[] Data(Action<BinaryWriter> write) { using var s = new MemoryStream(); using var w = new BinaryWriter(s); write(w); return s.ToArray(); }

@@ -7,7 +7,7 @@ using LiveMaker.Core.Host;
 namespace LiveMaker.Media.Audio;
 
 /// <summary>Millisecond VM properties over a PCM mixer; virtual runs consume PCM without opening a device.</summary>
-public sealed class MixerAudioHost(AudioMixer mixer, string? soundFont = null, bool virtualClock = false, long budgetBytes = MixerAudioHost.DefaultBudgetBytes, Video.FfmpegBackend? external = null) : IAudioHost, IDisposable
+public sealed class MixerAudioHost(AudioMixer mixer, string? soundFont = null, bool virtualClock = false, long budgetBytes = MixerAudioHost.DefaultBudgetBytes, Video.FfmpegBackend? external = null, Task<SoundFont?>? bank = null) : IAudioHost, IDisposable
 {
     public const long DefaultBudgetBytes = 128L * 1024 * 1024;
     private sealed class Track(AudioClip clip, bool midi, string key)
@@ -22,7 +22,7 @@ public sealed class MixerAudioHost(AudioMixer mixer, string? soundFont = null, b
     }
     private readonly Dictionary<string, Track> tracks = new(StringComparer.OrdinalIgnoreCase);
     private readonly BudgetCache<string, AudioClip> cache = new(budgetBytes, StringComparer.Ordinal);
-    private readonly Task<SoundFont?> loadedSoundFont = Task.Run(() => !string.IsNullOrEmpty(soundFont) && File.Exists(soundFont) ? new SoundFont(soundFont) : null);
+    private readonly Task<SoundFont?> loadedSoundFont = bank ?? Task.Run(() => !string.IsNullOrEmpty(soundFont) && File.Exists(soundFont) ? new SoundFont(soundFont) : null);
     private readonly float[] scratch = new float[4096];
     private long lastTime, remainder;
     public AudioMixer Mixer { get; } = mixer;
