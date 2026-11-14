@@ -30,6 +30,9 @@ public sealed class VerificationTests
         Assert.All(document.Tracks, t => Assert.Equal("color.gal", Assert.IsType<CinemaImage>(t.Content).Source));
         var motion = LmtReader.Read(VerificationCinemaWriter.Images(true, false), LmEncoding.Cp932);
         Assert.Equal(112, motion.Version); Assert.Equal(30, motion.DurationFrames);
+        Assert.Equal(1, motion.AnchorEnabled);
+        var positioned = new LiveMaker.Core.Cinema.MotionSource(new(motion)).EvaluateFrame(10, new(40, 50));
+        Assert.Equal(new CinemaPoint(40, 50), positioned.Element!.Pose.Position);
         Assert.Equal("dot.gal", Assert.IsType<CinemaImage>(Assert.Single(motion.Tracks).Content).Source);
         foreach (bool repeat in new[] { false, true })
         {

@@ -28,7 +28,7 @@ public static class VerificationCinemaWriter
     {
         using var output = new MemoryStream(); using var w = new BinaryWriter(output, Encoding.ASCII, true);
         w.Write(Encoding.ASCII.GetBytes((motion ? "LiveMotion" : "LiveCinema") + (named ? "113" : "112")));
-        w.Write(motion ? 12 : 280); w.Write(motion ? 12 : 200); w.Write(0); w.Write((byte)0); w.Write(0); w.Write(0); w.Write(0); w.Write(named ? 2 : 1);
+        w.Write(motion ? 12 : 280); w.Write(motion ? 12 : 200); w.Write(0); w.Write((byte)(motion ? 1 : 0)); w.Write(0); w.Write(0); w.Write(0); w.Write(named ? 2 : 1);
         void Text(string value) { w.Write(value.Length); w.Write(Encoding.ASCII.GetBytes(value)); }
         void Point(int x, int y) { w.Write(x); w.Write(y); }
         for (int i = 0; i < (named ? 2 : 1); i++)
