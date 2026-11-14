@@ -11,12 +11,14 @@ public sealed record VerificationManifest(int Schema, string KitId, IReadOnlyLis
     IReadOnlyList<VerificationAsset> Assets, IReadOnlyList<string> ExpectedScreenshots)
 {
     public IReadOnlyList<VerificationFocusVariant> FocusVariants { get; init; } = [];
+    public IReadOnlyList<VerificationEntryPoint> EntryPoints { get; init; } = [];
 }
 public sealed record VerificationFocusVariant(string Directory, byte StopOnDeactive, int LpbByteOffset);
+public sealed record VerificationEntryPoint(string Id, string Directory, bool NativeAvailable, string? BlockedReason);
 
 public static class VerificationCatalog
 {
-    public const string KitId = "lm3-p6-kit-v1";
+    public const string KitId = "lm3-p6-kit-v2";
     public static IReadOnlyList<VerificationExperiment> Experiments { get; } =
     [
         new("transitions", 10, "Transitions", true, "DifferenceOnly、空 MASKWHITE、几何转场的中间帧有何差异？",
@@ -54,7 +56,18 @@ public static class VerificationCatalog
         new("transient-load", 30, "Load transient slot 29", false, "关闭重开与同进程新菜单背景是否造成不同读档画面？",
             "FIX-SAVE-01；COMP-FIX-04", "菜单选cold或先创建NEW MENU mem再load，记录FileExists及三张截图到slot30。", "冷启动须使用刚生成slot29的save.dat；原版结果由用户执行。"),
         new("movie-missing", 31, "Missing Movie source", false, "Movie源文件不存在时，原版弹窗、终止、保留停止对象还是继续等待？",
-            "COMP-ACC2-01；research/phase4-acceptance.md §8", "Movie前写slot31检查点；创建不存在的missing-probe.avi，记录立即存在性/PLAYING与ONPLAYEND，再限时5秒等待PLAYING结束，满5秒记录最终属性/截图并覆盖slot31。", "人工项目；可能弹窗阻塞。条件等待最多5秒，需结合wait_ms及最终PLAYING区分立即继续与超时；同进程前景弹窗由采集器另截图。")
+            "COMP-ACC2-01；research/phase4-acceptance.md §8", "Movie前写slot31检查点；创建不存在的missing-probe.avi，记录立即存在性/PLAYING与ONPLAYEND，再限时5秒等待PLAYING结束，满5秒记录最终属性/截图并覆盖slot31。", "人工项目；可能弹窗阻塞。条件等待最多5秒，需结合wait_ms及最终PLAYING区分立即继续与超时；同进程前景弹窗由采集器另截图。"),
+        new("db-delete", 32, "DBDelete return", true, "删除成功的返回值是否符合手册？", "FUNC-2；design/functions.md §8.2", "删除[11,22]的第0行，记录返回值、行数、游标和值。", "返回FALSE但行数1/值22是原版疑似缺陷，不等同删除失败。"),
+        new("named-cinema", 33, "Named Cinema v113", false, "命名片段修改是否隔离实例、大小写及前驱链端点？", "FUNC-4；design/functions.md §8.4", "自写v113 LCM两轨前驱链；两个实例共享源；修改左侧SOURCE/STARTX/NAME，三个阶段截图。", "必须使用官方安装包新版运行时；旧样例缺函数169/170。"),
+        new("particle-modes", 34, "Star Fluff Twister", true, "补充模式的轨迹、DURATION及GAL/LMT寿命？", "VIS-M2/M4；design/particles.md §6", "两排三种模式；250/500/1000/3000ms截图及Exists/Playing；slot34保留250ms检查点。", "原版随机初态不同；逐粒子相等不是验收标准。"),
+        new("visual-restore", 35, "Restore visual checkpoint", false, "原版是否重建粒子/火焰而不是续存？", "VIS-M4", "重启导入slot34，读后16/250/1000ms截图。", "精确状态、Memo caret/scroll依赖播放器companion；自动检查点不含真人选区。"),
+        new("visual-input", 36, "Map Memo Wave input", false, "地图边界与重叠优先、多行IME、Wave命中？", "VIS-M3", "矩形/椭圆/凹多边形地图；记录MAPIN/OUT/SELECT与Wave点击及Memo文本。", "真人输入；原生VCL外观不同不能直接判功能失败。"),
+        new("cabinet-wait", 37, "Cabinet suspended event", true, "等待中的事件、100ms Timer与柜内文字如何保存？", "SF-03；research/phase5-saveflow.md §6", "通知内200ms Wait，150ms另一Timer触发保存；slot37后独立重启。", "以通知时间线判断保存时实际调度位置，不假定Timer必在精确150ms打断。"),
+        new("cabinet-restore", 38, "Restore cabinet and timer", false, "读档后Timer重新计时还是保留余量？", "SF-03", "slot37读后等待2秒再LoadCabinet，保存通知序列、文本及截图。", "新播放器companion与原生格式的Timer余量可能不同。"),
+        new("audio-stress", 39, "Audio seek and streaming", true, "换曲/中尾seek/暂停淡出与大图加载是否缺音？", "PERF-M2；MEDIA-M1", "OGG/MIDI各以20ms目标间隔记录INDEX/COUNT/PLAYING；大图2048平方。", "虚拟时钟不验证设备欠载；另由用户以真实时钟听两版。"),
+        new("video", 40, "Video and compressed audio", false, "视频同步、overlay、暂停/末帧/点击/淡出是否一致？", "MEDIA-M2", "时间码与1Hz短音；MPEG/AVI/WMV普通与overlay；WMA/MP3声音。", "原版依赖本机解码器；MP3为扩展。缺素材时引导标记阻塞。"),
+        new("host-functions", 41, "Dialogs IME URL wallpaper", false, "Unicode对话框、取消值、IME及宿主交互？", "FUNC-3", "三个对话框确认/取消，IME与Alert；打开example.com，临时合成壁纸。", "引导先备份壁纸，finally恢复；路径只选择套件内测试文件。"),
+        new("memo-restore", 42, "Restore Memo selection", false, "真人Memo的caret/滚动与事件是否恢复？", "VIS-M4", "导入visual-input/36的存档，保存500ms截图和slot42。", "原版是否持久化caret/滚动由截图确认；播放器companion保留这些字段。")
     ];
 
     public static void WriteManifest(string path, VerificationManifest manifest) =>

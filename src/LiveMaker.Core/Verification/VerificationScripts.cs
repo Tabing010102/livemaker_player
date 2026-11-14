@@ -8,7 +8,7 @@ using LiveMaker.Core.Text;
 namespace LiveMaker.Core.Verification;
 
 /// <summary>Small, auditable LSC source programs. All source strings are ASCII, hence also exact CP932.</summary>
-internal sealed class VerificationScripts
+internal sealed partial class VerificationScripts
 {
     public Dictionary<string, byte[]> Files { get; } = new(StringComparer.Ordinal);
     public List<string> Screenshots { get; } = [];
@@ -17,11 +17,16 @@ internal sealed class VerificationScripts
     {
         Main(); Transitions(); Compositing(); Midi(); Ogg(); SaveState(); Effects(); Lpm(); Defaults(); Input(); Host();
         PauseFade(); RepeatSelection(); Focus(); Captions(); Transient(); MissingMovie();
+        DbDelete(); NamedCinema(); ParticleModes(); VisualInput(); CabinetWait(); AudioStress(); Video(); HostFunctions();
         var all = new Script(); all.Var("vk_done", 1, "0");
         foreach (var experiment in VerificationCatalog.Experiments.Where(e => e.Automatic)) all.Call(experiment.Id + ".lsb");
         all.Calc("vk_done = 1"); all.Title("DONE - zip the results directory (save.dat and captures).");
         all.Save(0, "COMPLETE " + VerificationCatalog.KitId); all.Wait(5000); all.Add("Terminate"); Put("automatic", all);
         var load = new Script(); load.Add("GameLoad", ("No", "14")); load.Add("Exit", ("Calc", "TRUE")); Put("interop-load", load);
+        foreach (var id in VerificationCatalog.Experiments.Select(e => e.Id).Append("automatic"))
+        {
+            var entry = new Script(); entry.Call(id + ".lsb"); entry.Wait(500); entry.Add("Terminate"); Put("entry-" + id, entry);
+        }
     }
 
     private void Put(string name, Script source)

@@ -1,5 +1,7 @@
 using LiveMaker.Core.Archive;
 using LiveMaker.Core.Formats.Gal;
+using LiveMaker.Core.Formats.Lcm;
+using LiveMaker.Core.Formats.Lmt;
 using LiveMaker.Core.Formats.Lpb;
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Formats.Lsc;
@@ -14,6 +16,21 @@ namespace LiveMaker.Tests.Verification;
 public sealed class VerificationTests
 {
     private static LsbString Text(string text) => LsbString.FromText(text, LmEncoding.Cp932);
+
+    [Fact]
+    public void AuthoredNamedCinemaUsesPredecessorTimingAndNativeNamesWithoutEditorAssets()
+    {
+        var document = LcmReader.Read(VerificationCinemaWriter.Images(false, true), LmEncoding.Cp932);
+        Assert.Equal(113, document.Version);
+        Assert.Equal(new[] { "chara", "follow" }, document.Tracks.Select(t => t.Name));
+        Assert.Equal(999, document.Tracks[1].AuthoredStart);
+        Assert.Equal(60, document.GetStartFrame(1));
+        Assert.Equal(120, document.DurationFrames);
+        Assert.All(document.Tracks, t => Assert.Equal("color.gal", Assert.IsType<CinemaImage>(t.Content).Source));
+        var motion = LmtReader.Read(VerificationCinemaWriter.Images(true, false), LmEncoding.Cp932);
+        Assert.Equal(112, motion.Version); Assert.Equal(30, motion.DurationFrames);
+        Assert.Equal("dot.gal", Assert.IsType<CinemaImage>(Assert.Single(motion.Tracks).Content).Source);
+    }
 
     [Fact]
     public void SourceCompiledJapaneseTranscodesExplicitlyWithoutMutatingUnicodeIr()
@@ -102,7 +119,7 @@ public sealed class VerificationTests
     {
         var sample = TestResources.SampleGameDirectory;
         var root = TestArtifacts.DirectoryFor("verification/build-" + Guid.NewGuid().ToString("N"));
-        var kit = Path.GetFullPath(Path.Combine(sample, "..", "..", "tmp", "verify-kit", "test-" + Guid.NewGuid().ToString("N")));
+        var kit = Path.Combine(root, "kit");
         try
         {
             using var archive = VfArchive.Open(Path.Combine(sample, "Game.exe"));
@@ -112,7 +129,7 @@ public sealed class VerificationTests
             using (var input = File.OpenRead(Path.Combine(sample, "Game.exe")))
             { var data = new byte[1_977_856]; input.ReadExactly(data); File.WriteAllBytes(prefix, data); }
             var manifest = VerificationKitBuilder.Build(new(kit, prefix, sample));
-            Assert.Equal(11, manifest.Experiments.Count(e => e.Automatic)); Assert.Equal(51, manifest.ExpectedScreenshots.Count);
+            Assert.Equal(15, manifest.Experiments.Count(e => e.Automatic)); Assert.Equal(55, manifest.ExpectedScreenshots.Count);
             Assert.Equal(2, manifest.FocusVariants.Count);
             var focus0 = File.ReadAllBytes(Path.Combine(kit, "focus-continue", "loose", "live.lpb"));
             var focus1 = File.ReadAllBytes(Path.Combine(kit, "focus-pause", "loose", "live.lpb"));
@@ -132,6 +149,9 @@ public sealed class VerificationTests
             for (long now = vm.Now; now <= 360000 && vm.State is not (VmState.Terminated or VmState.Faulted); now += 16) vm.Update(now);
             Assert.Empty(vm.Diagnostics.Errors); Assert.Equal(VmState.Terminated, vm.State);
             Assert.Equal("interop-load observed", SaveDatFile.Read(Path.Combine(saves, "save.dat")).GetCaption(24));
+            var callback = SaveDatFile.Read(Path.Combine(saves, "save.dat")).Entries.Single(e => e.Name == "GAMESAVEDATA24").Record!;
+            int Observe(string name) => callback.Records("Variables").Single(v => v.Text("Name") == name).Record("Value").Records("Elements")[0].Get<int>("Value");
+            Assert.Equal(99, Observe("vk_interop_before_pop")); Assert.Equal(41, Observe("vk_interop_after_pop")); Assert.Equal(73, Observe("vk_interop_db"));
         }
         finally { if (Directory.Exists(kit)) Directory.Delete(kit, true); Directory.Delete(root, true); }
     }

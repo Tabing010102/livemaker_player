@@ -12,9 +12,10 @@ using LiveMaker.Core.Text;
 
 namespace LiveMaker.Core.Verification;
 
-public sealed record VerificationKitOptions(string OutputDirectory, string RuntimePath, string SampleGame, string? OfficialDirectory = null);
+public sealed record VerificationKitOptions(string OutputDirectory, string RuntimePath, string SampleGame, string? OfficialDirectory = null,
+    string? ModernRuntimePath = null, string? MediaDirectory = null);
 
-public static class VerificationKitBuilder
+public static partial class VerificationKitBuilder
 {
     public static VerificationManifest Build(VerificationKitOptions options)
     {
@@ -40,6 +41,10 @@ public static class VerificationKitBuilder
         // Flag4 enables a media/disk-presence prompt; this kit is a self-contained single-volume archive.
         payload.Add("live.lpb", Project("main.lsb", template.Flag3).Write([new(Text(""), 0)]));
         AddSyntheticAssets(payload);
+        AddExtendedAssets(payload);
+        if (options.MediaDirectory is not null)
+            foreach (string name in new[] { "timecode.mpg", "timecode.avi", "timecode.wmv", "tone.wma", "tone.mp3" })
+                payload.Add(name, File.ReadAllBytes(Path.Combine(options.MediaDirectory, name)));
         using var archive = VfArchive.Open(Path.Combine(options.SampleGame, "Game.exe"));
         var ogg = archive.Entries.Single(e => Path.GetFileName(e.Name).Equals("DS-ba12o.ogg", StringComparison.OrdinalIgnoreCase));
         var cursor = archive.Entries.First(e => e.Name.EndsWith(".cur", StringComparison.OrdinalIgnoreCase));
@@ -95,7 +100,22 @@ public static class VerificationKitBuilder
             VerificationCatalog.WriteManifest(Path.Combine(variantRoot, "kit-manifest.json"), manifest with { KitId = manifest.KitId + "-" + variant.Directory, Assets = variantAssets });
             File.WriteAllText(Path.Combine(variantRoot, "focus-variant.json"), System.Text.Json.JsonSerializer.Serialize(variant, VerificationJson.Readable.VerificationFocusVariant));
         }
-        manifest = manifest with { FocusVariants = variants };
+        var entries = new List<VerificationEntryPoint>();
+        foreach (var id in VerificationCatalog.Experiments.Select(e => e.Id).Append("automatic"))
+        {
+            string directory = "cases/" + id;
+            string? prefix = id == "named-cinema" ? options.ModernRuntimePath : options.RuntimePath;
+            var caseFiles = new Dictionary<string, byte[]>(payload, StringComparer.Ordinal)
+            { ["live.lpb"] = Project("entry-" + id + ".lsb", template.Flag3).Write([new(Text(""), 0)]) };
+            // Loose-only cases remain usable for a Player baseline when the optional modern stub is absent.
+            WriteVariant(Path.Combine(output, directory), caseFiles, prefix ?? options.RuntimePath, dll);
+            if (prefix is null) File.Delete(Path.Combine(output, directory, "native", "Verify.exe"));
+            var caseAssets = assets.Select(a => a.Path == "live.lpb" ? Asset("live.lpb", caseFiles["live.lpb"], "direct experiment entry")
+                : a.Path == "runtime-prefix" && prefix is not null ? Asset("runtime-prefix", File.ReadAllBytes(prefix), "explicit runtime stub") : a).ToArray();
+            VerificationCatalog.WriteManifest(Path.Combine(output, directory, "kit-manifest.json"), manifest with { Assets = caseAssets });
+            entries.Add(new(id, directory, prefix is not null, prefix is null ? "Missing --modern-runtime; sample runtime lacks functions 169/170." : null));
+        }
+        manifest = manifest with { FocusVariants = variants, EntryPoints = entries };
         VerificationCatalog.WriteManifest(Path.Combine(output, "kit-manifest.json"), manifest);
         if (options.OfficialDirectory is not null)
             OfficialVerificationBuilder.Build(Path.Combine(output, "official-mes-control"), options.OfficialDirectory, options.RuntimePath, dll, install);

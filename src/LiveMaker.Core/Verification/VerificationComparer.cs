@@ -58,7 +58,12 @@ public static class VerificationComparer
         }
         IEnumerable<string> expectedImages = selectedSlot is null ? manifest.ExpectedScreenshots : selectedSlot == 18 ? ["save:input-final.gal"]
             : selectedSlot == 30 ? ["save:transient-load.gal", "save:transient-cleanup.gal", "save:transient-story.gal"]
-            : selectedSlot == 31 ? ["save:movie-missing.gal"] : [];
+            : selectedSlot == 31 ? ["save:movie-missing.gal"]
+            : selectedSlot == 33 ? ["save:named-before.gal", "save:named-after.gal", "save:named-chain.gal"]
+            : selectedSlot == 35 ? ["save:restore-0016.gal", "save:restore-0250.gal", "save:restore-1000.gal"]
+            : selectedSlot == 36 ? ["save:visual-input.gal"] : selectedSlot == 38 ? ["save:cabinet-restored.gal"]
+            : selectedSlot == 40 ? new[] { "mpg", "avi", "wmv" }.SelectMany(format => new[] { "normal", "overlay" }.Select(mode => $"save:video-{format}-{mode}.gal"))
+            : selectedSlot == 41 ? ["save:host-functions.gal"] : selectedSlot == 42 ? ["save:memo-restored.gal"] : [];
         foreach (var key in expectedImages)
         {
             if (!reference.Images.TryGetValue(key, out var a)) errors.Add("reference missing " + key);
