@@ -102,19 +102,22 @@ public static class GameApplication
         var fontCatalog = SystemFontCatalog.ScanSystem(Path.Combine(options.FontCacheDirectory ?? Path.Combine(saveDirectory, "cache"), "fonts-v1.json"));
         Startup("font-catalog");
         using var fonts = new FontProvider(fontCatalog, translations.Package?.Manifest.Fonts);
+        fonts.LoadPixelFonts(files, encoding.GameEncoding, warnings.Add);
         using var renderer = new PresentationRenderer(width, height, window.FramebufferWidth, window.FramebufferHeight, fonts)
             { TextureBudgetBytes = options.TextureBudgetBytes, FontAtlasBudgetBytes = options.FontAtlasBudgetBytes };
         var media = new GameMediaCache(files, encoding.GameEncoding, options.ImageBudgetBytes);
         media.ImageInvalidated = renderer.Invalidate;
         var text = new VmTextMeasurer(fonts, media, options.Font ?? translations.Package?.Manifest.Fonts.FirstOrDefault()) { OutputScale = renderer.Viewport.Scale };
-        var audio = new MixerAudioHost(new AudioMixer(), options.SoundFont, options.VirtualTime || options.NoAudio, options.AudioBudgetBytes);
+        using var backend = new LiveMaker.Media.Video.FfmpegBackend(Path.Combine(saveDirectory, "cache"));
+        using var audio = new MixerAudioHost(new AudioMixer(), options.SoundFont, options.VirtualTime || options.NoAudio, options.AudioBudgetBytes, backend);
+        using var video = new LiveMaker.Media.Video.FfmpegVideoHost(backend, audio);
         using var output = audio.VirtualClock ? null : new RaylibAudioOutput(audio.Mixer);
         if (perf is not null) { media.Operation = perf.Operation; audio.Operation = perf.Operation; fonts.Operation = perf.Operation; renderer.Operation = perf.Operation; }
         Startup("renderer-audio");
         var capture = new RendererScreenCapture { Renderer = renderer };
         var system = new PlayerSystemHost(files, saveDirectory, encoding, window, capture,
             interactive: !options.Hidden && !options.VirtualTime && options.Scenario is null);
-        using var vm = new LmVm(scripts, new() { CollectCoverage = options.CollectCoverage }, encoding: encoding, textMeasurer: text, audio: audio, screenCapture: capture, system: system) { Files = files };
+        using var vm = new LmVm(scripts, new() { CollectCoverage = options.CollectCoverage }, encoding: encoding, textMeasurer: text, audio: audio, screenCapture: capture, system: system, video: video) { Files = files };
         vm.AttachSaves(new(encoding, saveDirectory, files.GameDirectory));
         if (project is not null) vm.LoadProject(project);
         vm.Start(project?.InitialScript.Text ?? "ゲームメイン.lsb");

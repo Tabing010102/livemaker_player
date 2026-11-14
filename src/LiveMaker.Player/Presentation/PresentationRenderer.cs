@@ -47,6 +47,7 @@ public sealed partial class PresentationRenderer : IDisposable
     public void TrimTextures(HashSet<RgbaImage> retained)
     {
         SceneResources.Images(scene, retained);
+        retained.UnionWith(text.PixelImages);
         if (effect != FlipEffect.None && transitionSettings.Mask is { } mask) retained.Add(mask);
         textures.Trim(retained);
     }

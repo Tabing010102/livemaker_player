@@ -71,9 +71,11 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
     public PresentationList Build(bool backSurface = false, bool updateHits = true)
     {
         var items = new List<PresentationItem>();
+        var overlays = new List<PresentationItem>();
         if (updateHits) hits.Clear();
         if (updateHits) EditCaret = null;
         Visit(backSurface ? SceneGraph.BackSurface : "", Vector2.Zero, null);
+        items.AddRange(overlays);
         return new(items);
 
         void Visit(string parent, Vector2 origin, RectF? inheritedClip)
@@ -166,7 +168,7 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                                 Add(new SpriteItem(tile, new(tx, ty, tw, th)) { Clip = tileClip });
                         break;
                     case SceneObjectKind.Image: case SceneObjectKind.Button:
-                    case SceneObjectKind.Cinema: case SceneObjectKind.Movie:
+                    case SceneObjectKind.Cinema:
                         if (source.StartsWith('$')) Add(new SolidItem(bounds, SourceColor(source)));
                         else
                         {
@@ -178,6 +180,16 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                             var label = SingleLine(obj.Get(PropertyType.PR_TEXT).AsString(), text.Style(obj));
                             Add(new TextItem(label, new(bounds.X + (bounds.Width - label.Size.X) / 2, bounds.Y + (bounds.Height - label.Size.Y) / 2)));
                         }
+                        break;
+                    case SceneObjectKind.Movie:
+                        if (vm.Video.GetFrame(obj.Name) is { } movie)
+                        {
+                            bounds = new(position.X, position.Y, (width > 0 ? width : movie.Width) * zoom.X, (height > 0 ? height : movie.Height) * zoom.Y);
+                            if (obj.Get(PropertyType.PR_OVERLAY).AsBool()) overlays.Add(new SpriteItem(movie, bounds));
+                            else Add(new SpriteItem(movie, bounds, new(0, 0, N(PropertyType.PR_FLIPH) != 0 ? -movie.Width : movie.Width, N(PropertyType.PR_FLIPV) != 0 ? -movie.Height : movie.Height))
+                                { Rotation = (float)obj.Get(PropertyType.PR_FLOATANGLE).AsFloat(), RotationOrigin = new Vector2(N(PropertyType.PR_OFFSETX), N(PropertyType.PR_OFFSETY)) * zoom });
+                        }
+                        if (HasMouseEvents(obj)) Hit(bounds);
                         break;
                     case SceneObjectKind.Edit:
                         DrawEdit(obj, bounds, clip, Add, updateHits);

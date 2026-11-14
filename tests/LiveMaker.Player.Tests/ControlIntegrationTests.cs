@@ -16,7 +16,7 @@ namespace LiveMaker.Player.Tests;
 
 public sealed class ControlIntegrationTests
 {
-    private static string Evidence => Environment.GetEnvironmentVariable("LM_EVIDENCE_DIR") ?? Path.Combine(Path.GetTempPath(), "lmplayer-controls");
+    private static string Evidence => Environment.GetEnvironmentVariable("LM_EVIDENCE_DIR") ?? TestArtifacts.DirectoryFor("controls");
     [Fact]
     public void HitMaskTransformAncestorClipCaptureAndSliderDraggingShareDrawGeometry()
     {

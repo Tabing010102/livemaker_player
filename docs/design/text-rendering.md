@@ -31,6 +31,13 @@ Raylib 适配器显式释放 GPU 纹理。最近重建帧的必要字形集可�
 字体与 FontSystem 为渲染线程所有；`Dispose` 释放字体源，Player 的 atlas handle 可重复释放。
 不支持 HarfBuzz shaping、双向文本或彩色 emoji；当前以中日文和拉丁横排为目标。
 
+### P6-MEDIA：LivePixelFont
+
+启动/切换语言时注册 VFS 中的 `.lft`，按内部名、逻辑字号、粗体/斜体精确匹配。
+匹配的字形由 `LftFont` 提供 advance 和覆盖率，普通 TextLayout、Ruby、揭示、描边/阴影继续复用；
+缺字或字号/样式不匹配时走原有 Unicode 字体链。位图在最终输出按 DPI 缩放，不冒充可任意重新光栅化的矢量字体。
+格式、IDA 证据、合成测试与真实样本缺口见 [`lft.md`](../formats/lft.md)。
+
 ## VM 无关的输入模型
 
 `TextFragment` 的公共元数据：SourceIndex、ConditionId、Link、CharacterDelay、Visible。

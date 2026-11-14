@@ -108,15 +108,15 @@ public sealed partial class LmVm
                     {
                         foreach (var sound in stoppingCinema.Sounds.Values) Audio.FadeOut(sound, stopTime);
                     }
-                    else if (!Audio.FadeOut(stopTarget, stopTime)) ReportUnimplemented("audio", "fade-out");
+                    else if (!MediaHost(stopTarget).FadeOut(stopTarget, stopTime)) ReportUnimplemented("audio", "fade-out");
                     if (Evaluate(command, "Wait").AsBool()) frame.Wait = new(() => Scene.Find(stopTarget) is not null, Now + stopTime, Evaluate(command, "StopEvent").AsBool(), CommandType.MovieStop, stopTarget);
                 }
                 return;
             case CommandType.MediaPlay:
                 var playTarget = Evaluate(command, "Target").AsString();
                 if (Scene.Find(playTarget) is { Cinema: not null } cinemaTarget) { RestartCinema(cinemaTarget); return; }
-                Audio.Seek(playTarget, 0, Now); Audio.Play(playTarget, Scene.Find(playTarget)?.Get(PropertyType.PR_REPEAT).AsBool() ?? false, Now);
-                if (Scene.Find(playTarget) is { } playingSound) playingSound.MediaWasPlaying = Audio.GetPlayback(playTarget).Playing;
+                MediaHost(playTarget).Seek(playTarget, 0, Now); MediaHost(playTarget).Play(playTarget, Scene.Find(playTarget)?.Get(PropertyType.PR_REPEAT).AsBool() ?? false, Now);
+                if (Scene.Find(playTarget) is { } playingSound) playingSound.MediaWasPlaying = MediaHost(playTarget).GetPlayback(playTarget).Playing;
                 return;
             case CommandType.Flip:
                 BeginFlip(frame, command); return;
@@ -212,13 +212,13 @@ public sealed partial class LmVm
                 if (save)
                 {
                     nested.SuspendedAt = Now;
-                    if (nested.Kind == SceneObjectKind.Sound) Audio.SetPaused(nested.Name, true, Now);
+                    if (nested.Kind is SceneObjectKind.Sound or SceneObjectKind.Movie) MediaHost(nested).SetPaused(nested.Name, true, Now);
                 }
                 else if (nested.SuspendedAt is { } started)
                 {
                     nested.NextTimerTick += Now - started; nested.TextPlayback?.ShiftClock(Now - started); ShiftControlClock(nested, Now - started); nested.SuspendedAt = null;
                     if (mediaStops.ContainsKey(nested.Name)) mediaStops[nested.Name] += Now - started;
-                    if (nested.Kind == SceneObjectKind.Sound) Audio.SetPaused(nested.Name, nested.Get(PropertyType.PR_PAUSED).AsBool(), Now);
+                    if (nested.Kind is SceneObjectKind.Sound or SceneObjectKind.Movie) MediaHost(nested).SetPaused(nested.Name, nested.Get(PropertyType.PR_PAUSED).AsBool() || nested.Kind == SceneObjectKind.Movie && nested.Get(PropertyType.PR_ANIPAUSED).AsBool(), Now);
                 }
             }
         }
