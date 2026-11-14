@@ -1,0 +1,108 @@
+using LiveMaker.Core.Archive;
+using LiveMaker.Core.Formats.Gal;
+using LiveMaker.Core.Formats.Lpb;
+using LiveMaker.Core.Formats.Lsb;
+using LiveMaker.Core.Formats.SaveDat;
+using LiveMaker.Core.Text;
+using LiveMaker.Core.Verification;
+using LiveMaker.Core.Vm;
+using LiveMaker.Tests.TestSupport;
+
+namespace LiveMaker.Tests.Verification;
+
+public sealed class VerificationTests
+{
+    private static LsbString Text(string text) => LsbString.FromText(text, LmEncoding.Cp932);
+
+    [Fact]
+    public void LpbVersionGatesPreserveTypedSettingsOriginalBytesAndFolderTail()
+    {
+        for (uint version = 103; version <= 117; version++)
+        {
+            var project = new LpbProject
+            {
+                Version = version, ProjectName = LsbString.FromBytes([0x87, 0x90], LmEncoding.Cp932), Width = 640, Height = 480,
+                SecondaryWidth = 800, SecondaryHeight = 600, InitialScript = Text("main.lsb"), ExitScript = Text("exit.lsb"),
+                ProjectDirectory = Text("."), Unknown3 = 0xabcdef, Flag1 = 1, Flag2 = 2, AudioFormats = Text(".ogg.mid"),
+                Flag3 = 3, Flag4 = 4, Flag5 = 5, InsertDiskPrompt = Text("disk"), ExitPrompt = Text("exit")
+            };
+            project.SystemSettings.AddRange([new(Text("integer"), new Operand.Integer(-7)), new(Text("float"), new Operand.Float(Extended80.FromDouble(1.25))),
+                new(Text("boolean"), new Operand.Boolean(0xff)), new(Text("string"), new Operand.String(Text("ソ")))]);
+            var bytes = project.Write([new(Text("images\\"), 2)]);
+            var restored = LpbProject.Read(bytes, LmEncoding.Cp932);
+            Assert.Equal(bytes, restored.Write()); Assert.Equal(new byte[] { 0x87, 0x90 }, restored.ProjectName.GetBytes());
+            Assert.Equal("images\\", Assert.Single(restored.ReadFolders()).Path.Text); Assert.Equal(4, restored.SystemSettings.Count);
+        }
+    }
+
+    [Fact]
+    public void ComparisonDetectsMissingBothSidesNumericAndPixelChanges()
+    {
+        var root = TestArtifacts.DirectoryFor("verification/compare-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var kit = Path.Combine(root, "kit"); Directory.CreateDirectory(kit);
+            var a = Path.Combine(root, "a"); var b = Path.Combine(root, "b"); Directory.CreateDirectory(a); Directory.CreateDirectory(b);
+            VerificationCatalog.WriteManifest(Path.Combine(kit, "kit-manifest.json"), new(1, "synthetic", [], [], ["save:probe.gal"]));
+            var missing = VerificationComparer.Compare(a, b, kit, Path.Combine(root, "missing"));
+            Assert.False(missing.Equal); Assert.False(missing.Complete); Assert.Contains(missing.Errors, e => e.Contains("missing save:probe.gal", StringComparison.Ordinal));
+            Write(a, 12, 80); Write(b, 15, 81);
+            var changed = VerificationComparer.Compare(a, b, kit, Path.Combine(root, "changed"));
+            Assert.True(changed.Complete); Assert.False(changed.Equal);
+            Assert.Contains(changed.Differences, d => d.Delta == 3); Assert.Equal(1, Assert.Single(changed.Images).DifferentPixels);
+            Assert.True(File.Exists(Path.Combine(root, "changed", "diff", "probe.png")));
+            File.Delete(Path.Combine(b, "save.dat")); Write(b, 12, 80);
+            Assert.True(VerificationComparer.Compare(a, b, kit, Path.Combine(root, "equal")).Equal);
+        }
+        finally { Directory.Delete(root, true); }
+
+        static void Write(string directory, int value, byte red)
+        {
+            var slot = SaveDataCodec.CreateGame(); slot["Caption"].Value = Text("complete");
+            slot.Records("Variables").Add(Variable("vk_done", 1)); slot.Records("Variables").Add(Variable("vk_value", value));
+            var save = new SaveDatFile(); save.Entries.Add(new() { Name = "GAMESAVEDATA0", Record = slot });
+            save.Entries.Add(new() { Name = "save:probe.gal", Data = GalEncoder.Encode(new(1, 1, [red, 20, 30, 255])) });
+            save.Write(Path.Combine(directory, "save.dat"));
+        }
+        static SaveRecord Variable(string name, int number)
+        {
+            var element = new SaveRecord("Int32"); element.Fields.Add(new("Value", SaveStorage.Int32, number));
+            var parameter = new SaveRecord("Parameter"); parameter.Fields.Add(new("Dimensions", SaveStorage.Records, new List<SaveRecord>()));
+            parameter.Fields.Add(new("Elements", SaveStorage.Records, new List<SaveRecord> { element }));
+            var variable = new SaveRecord("Variable");
+            variable.Fields.AddRange([new("Type", SaveStorage.Byte, (byte)1), new("Name", SaveStorage.String, Text(name)), new("Value", SaveStorage.Record, parameter),
+                new("Persistent", SaveStorage.Byte, (byte)0), new("Flag24", SaveStorage.Byte, (byte)0), new("CallDepth", SaveStorage.Int32, 0), new("Local", SaveStorage.Byte, (byte)0)]);
+            return variable;
+        }
+    }
+
+    [Fact]
+    public void SampleLpbRoundTripsAndKitRunsAllAutomaticScriptsWithoutNativeExecution()
+    {
+        var sample = TestResources.SampleGameDirectory;
+        var root = TestArtifacts.DirectoryFor("verification/build-" + Guid.NewGuid().ToString("N"));
+        var kit = Path.GetFullPath(Path.Combine(sample, "..", "..", "tmp", "verify-kit", "test-" + Guid.NewGuid().ToString("N")));
+        try
+        {
+            using var archive = VfArchive.Open(Path.Combine(sample, "Game.exe"));
+            var lpb = archive.Read(archive.Entries.Single(e => e.Name == "live.lpb"));
+            Assert.Equal(lpb, LpbProject.Read(lpb, LmEncoding.Cp932).Write());
+            var prefix = Path.Combine(root, "runtime-prefix.bin");
+            using (var input = File.OpenRead(Path.Combine(sample, "Game.exe")))
+            { var data = new byte[1_977_856]; input.ReadExactly(data); File.WriteAllBytes(prefix, data); }
+            var manifest = VerificationKitBuilder.Build(new(kit, prefix, sample));
+            Assert.Equal(8, manifest.Experiments.Count(e => e.Automatic)); Assert.Equal(47, manifest.ExpectedScreenshots.Count);
+            Assert.Throws<IOException>(() => VerificationKitBuilder.Build(new(kit, prefix, sample)));
+            var saves = Path.Combine(root, "saves");
+            using var files = GameFileSystem.Open(Path.Combine(kit, "loose"), saveDirectory: saves);
+            using var vm = new LmVm(new VfsScriptSource(files, new())) { Files = files };
+            vm.AttachSaves(new(new(), saves, files.GameDirectory)); vm.LoadProject(VmProjectLoader.Load(files, new())!); vm.Start("automatic.lsb");
+            for (long now = 0; now <= 180000 && vm.State is not (VmState.Terminated or VmState.Faulted); now += 16) vm.Update(now);
+            Assert.Empty(vm.Diagnostics.Errors); Assert.Equal(VmState.Terminated, vm.State);
+            var results = SaveDatFile.Read(Path.Combine(saves, "save.dat"));
+            Assert.Equal("COMPLETE " + VerificationCatalog.KitId, results.GetCaption(0));
+            Assert.All(manifest.Experiments.Where(e => e.Automatic), e => Assert.NotEmpty(results.GetCaption(e.Slot)));
+        }
+        finally { if (Directory.Exists(kit)) Directory.Delete(kit, true); Directory.Delete(root, true); }
+    }
+}
