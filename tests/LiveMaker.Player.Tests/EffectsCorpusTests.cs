@@ -18,6 +18,43 @@ public sealed class EffectsCorpusTests
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     [Fact]
+    public void SampleNaturalDialogueDrawsBothExpressionLayersAboveTheBody()
+    {
+        string game = Require("LM_SAMPLE_GAME"), root = TestArtifacts.DirectoryFor("sample-face");
+        string[] expressions = ["真面目", "考える"];
+        var captured = new HashSet<string>();
+        var result = GameApplication.Execute(new(game)
+        {
+            Hidden = true, VirtualTime = true, NoAudio = true, ExitMs = 90000, ExitAfterPages = 11,
+            ScreenshotDirectory = root, SaveDirectory = Path.Combine(root, "saves-" + Guid.NewGuid().ToString("N")),
+            FrameDriver = frame =>
+            {
+                var vm = frame.Vm; var face = vm.Scene.Find("表情"); var body = vm.Scene.Find("素体");
+                string source = face?.Get(PropertyType.PR_SOURCE).AsString() ?? "";
+                string? expression = expressions.FirstOrDefault(e => source.EndsWith("【表情普】" + e + ".gal", StringComparison.Ordinal));
+                if (expression is not null && !captured.Contains(expression) && face is not null && body is not null && vm.Scene.InPrimary(face)
+                    && (vm.Flip?.Progress(frame.Now) ?? 1) >= 1 && vm.Scene.Objects.Any(o => o.TextPlayback is { AtPageBoundary: true, DisplayOnly: false }))
+                {
+                    Assert.Equal(body.Get(PropertyType.PR_LEFT), face.Get(PropertyType.PR_LEFT));
+                    Assert.Equal(300, face.Get(PropertyType.PR_LEFT).AsInt()); Assert.Equal(250, face.Get(PropertyType.PR_PRIORITY).AsInt());
+                    Assert.True(face.Get(PropertyType.PR_PRIORITY).AsInt() > body.Get(PropertyType.PR_PRIORITY).AsInt());
+                    Assert.True(vm.Files!.Exists(source));
+                    frame.CaptureName = expression == expressions[0] ? "face-serious" : "face-thinking"; captured.Add(expression);
+                    File.WriteAllText(Path.Combine(root, frame.CaptureName + ".json"), JsonSerializer.Serialize(new
+                    {
+                        frame.Now, vm.Location, vm.PageCount, Expression = expression,
+                        Objects = new[] { face, body }.Select(o => new { o.Name, o.Parent, o.Order, Properties = o.Properties.ToDictionary(p => p.Key.ToString(), p => p.Value.AsString()) })
+                    }, Json));
+                }
+                else if (frame.Now % 160 == 0) frame.Input.AutoClick();
+            }
+        });
+        File.WriteAllText(Path.Combine(root, "result.json"), JsonSerializer.Serialize(result, Json));
+        Assert.Empty(result.Errors); Assert.Equal(expressions.Order(), captured.Order());
+        Assert.Equal(2, result.Captures.Count(c => c.Kind == "script"));
+    }
+
+    [Fact]
     public void SampleAllSixteenDynamicWipesReplayThroughTheNovelEventHandler()
     {
         string game = Require("LM_SAMPLE_GAME");

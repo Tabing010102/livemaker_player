@@ -43,13 +43,15 @@ public sealed class EffectsTests
     }
 
     [Fact]
-    public void MotionRetainsTargetIdentityAcrossRenameButCancelsAfterReplacementAndObjDel()
+    public void MotionRetainsTargetIdentityAcrossRenameAndVisualNameCollisionUntilObjDel()
     {
         using var vm = Create(Motion("m", PropertyType.PR_LEFT, 100, 100), Wait("TRUE", 10000));
         vm.Update(0); vm.Update(10); vm.SetProperty("target", PropertyType.PR_NAME, "renamed"); vm.Update(20);
         Assert.Equal(10, vm.GetProperty("renamed", PropertyType.PR_LEFT).AsInt());
         vm.Scene.Create("renamed", SceneObjectKind.Box); vm.Update(30);
-        Assert.Null(vm.Scene.Find("m")); Assert.Equal(0, vm.GetProperty("renamed", PropertyType.PR_LEFT).AsInt());
+        Assert.NotNull(vm.Scene.Find("m")); Assert.Equal(0, vm.GetProperty("renamed", PropertyType.PR_LEFT).AsInt());
+        Assert.Equal(20, vm.GetProperty("renamed_2", PropertyType.PR_LEFT).AsInt());
+        vm.Scene.Delete("renamed_2"); vm.Update(40); Assert.Null(vm.Scene.Find("m"));
         using var cancel = Create(Motion("m", PropertyType.PR_LEFT, 100, 100), Wait("TRUE", 10000));
         cancel.Update(0); cancel.Update(10); cancel.Scene.Delete("m"); cancel.Update(1000);
         Assert.Equal(0, cancel.GetProperty("target", PropertyType.PR_LEFT).AsInt());

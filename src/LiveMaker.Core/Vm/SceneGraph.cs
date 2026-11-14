@@ -100,7 +100,7 @@ public sealed class SceneGraph
     public SceneObject? Find(string name) => objects.GetValueOrDefault(name);
     public SceneObject Create(string name, SceneObjectKind kind, string parent = "")
     {
-        Delete(name);
+        MakeNameAvailable(name, kind);
         var item = new SceneObject(name, kind, nextOrder++); objects.Add(name, item); Reparent(item, parent); return item;
     }
     internal void RestoreOrder(SceneObject item, long order) { item.Order = order; nextOrder = Math.Max(nextOrder, order + 1); }
@@ -128,7 +128,30 @@ public sealed class SceneGraph
     public void Rename(SceneObject item, string name)
     {
         if (string.Equals(item.Name, name, StringComparison.Ordinal)) return;
-        if (objects.TryGetValue(name, out var existing) && existing != item) Delete(name);
+        if (Find(name) != item) MakeNameAvailable(name, item.Kind);
+        RenameCore(item, name);
+    }
+    private void MakeNameAvailable(string name, SceneObjectKind kind)
+    {
+        if (Find(name) is not { } existing) return;
+        if (kind is SceneObjectKind.Timer or SceneObjectKind.Sound or SceneObjectKind.PropMotion or SceneObjectKind.Cabinet)
+        { Delete(name); return; }
+
+        // Native visual SetName preserves the old object before evaluating later creation parameters.
+        string stem = existing.Name; long suffix = 2;
+        for (int i = stem.Length - 1; i > 0; i--)
+        {
+            if (stem[i] != '_' || !int.TryParse(stem.AsSpan(i + 1), System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out int number) || number < 2) continue;
+            stem = stem[..i]; suffix = number; break;
+        }
+        string backup;
+        do { backup = stem + "_" + suffix.ToString(System.Globalization.CultureInfo.InvariantCulture); suffix++; }
+        while (objects.ContainsKey(backup));
+        RenameCore(existing, backup);
+    }
+    private void RenameCore(SceneObject item, string name)
+    {
         var children = Children(item.Name).ToArray(); objects.Remove(item.Name); item.Name = name; objects[name] = item;
         foreach (var child in children) child.Parent = name;
     }
