@@ -11,6 +11,11 @@ public sealed class VmTextMeasurer(FontProvider fonts, GameMediaCache media, str
 {
     private sealed record Cached(long ObjectRevision, TextPlayback? Playback, long TextRevision, float Scale, TextLayoutResult Layout);
     private readonly ConditionalWeakTable<SceneObject, Cached> cache = new();
+    public string? FontOverride
+    {
+        get => fontOverride;
+        set { if (fontOverride == value) return; fontOverride = value; cache.Clear(); }
+    }
     public float OutputScale { get; set; } = 1;
     public TextMetrics Measure(TextMeasureRequest request)
     {

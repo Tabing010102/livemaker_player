@@ -5,7 +5,7 @@ using LiveMaker.Core.Vm;
 namespace LiveMaker.Player.Input;
 
 /// <summary>Routes one snapshot through painter-order hits, pointer capture and the VM's focused controls.</summary>
-public sealed class SceneInput(LmVm vm, ScenePresenter presenter)
+public sealed partial class SceneInput(LmVm vm, ScenePresenter presenter)
 {
     private SceneHit? previous, leftCapture, rightCapture;
     private Vector2 previousMouse;

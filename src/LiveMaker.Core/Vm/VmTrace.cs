@@ -72,5 +72,6 @@ public sealed class VmInput
         }
     }
     internal void ClearEdges() { LeftClick = false; RightClick = false; KeysClicked.Clear(); KeysRepeated.Clear(); KeysReleased.Clear(); }
-    internal void Reset() { ClearEdges(); KeysDown.Clear(); nextRepeat.Clear(); LeftDown = false; RightDown = false; }
+    /// <summary>Clears device state and repeat timers when a host overlay takes input ownership.</summary>
+    public void Reset() { ClearEdges(); KeysDown.Clear(); nextRepeat.Clear(); LeftDown = false; RightDown = false; }
 }

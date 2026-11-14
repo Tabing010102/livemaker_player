@@ -5,9 +5,18 @@ namespace LiveMaker.Media.Text;
 /// <summary>Render-thread owned font systems. Glyphs are rasterized at output pixel size.</summary>
 public sealed class FontProvider(SystemFontCatalog catalog, IEnumerable<string>? fallbackNames = null) : IDisposable, ITextMetrics
 {
-    private readonly string[] fallbacks = (fallbackNames ?? ["Microsoft YaHei", "MS Gothic", "Noto Sans CJK SC", "Segoe UI", "Arial", "DejaVu Sans"]).ToArray();
+    private static readonly string[] Defaults = ["Microsoft YaHei", "MS Gothic", "Noto Sans CJK SC", "Segoe UI", "Arial", "DejaVu Sans"];
+    private string[] fallbacks = (fallbackNames ?? []).Concat(Defaults).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     private readonly Dictionary<(string, bool, bool), FontSystem> systems = [];
     private readonly Dictionary<SystemFontFace, byte[]> data = [];
+
+    public void SetFallbacks(IEnumerable<string> names)
+    {
+        var next = names.Concat(Defaults).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (fallbacks.SequenceEqual(next, StringComparer.OrdinalIgnoreCase)) return;
+        foreach (var system in systems.Values) system.Dispose();
+        systems.Clear(); fallbacks = next;
+    }
 
     public SpriteFontBase GetFont(TextStyle style, float outputScale)
     {

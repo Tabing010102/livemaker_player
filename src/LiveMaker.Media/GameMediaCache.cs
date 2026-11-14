@@ -17,8 +17,19 @@ public sealed class GameMediaCache(GameFileSystem files, Encoding encoding)
     private readonly Dictionary<string, LpmDocument> menus = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> missing = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> revisions = new(StringComparer.OrdinalIgnoreCase);
+    private long translationRevision = files.TranslationRevision;
+    private void CheckLanguage()
+    {
+        if (translationRevision == files.TranslationRevision) return;
+        var released = new HashSet<RgbaImage>(ReferenceEqualityComparer.Instance);
+        foreach (var image in images.Values.SelectMany(frames => frames).Concat(strips.SelectMany(pair => pair.Value.Values)))
+            if (released.Add(image)) ImageInvalidated?.Invoke(image);
+        images.Clear(); menus.Clear(); missing.Clear(); revisions.Clear(); strips.Clear(); translationRevision = files.TranslationRevision;
+    }
     private readonly ConditionalWeakTable<RgbaImage, Dictionary<(int Count, int Index), RgbaImage>> strips = new();
     public Action<string>? Diagnostic { get; set; }
+    /// <summary>Allows a render-thread host to release uploaded textures before the language cache is replaced.</summary>
+    public Action<RgbaImage>? ImageInvalidated { get; set; }
     public int DecodedImages { get; private set; }
     public RgbaImage? TransitionMask(string source)
     {
@@ -27,6 +38,7 @@ public sealed class GameMediaCache(GameFileSystem files, Encoding encoding)
     }
     public RgbaImage? Image(string source, int index = 0)
     {
+        CheckLanguage();
         if (source.Length == 0 || source.StartsWith('$')) return null;
         var key = GamePath.ParseReference(source).Path;
         byte[]? current = null;
@@ -51,6 +63,7 @@ public sealed class GameMediaCache(GameFileSystem files, Encoding encoding)
     }
     public LpmDocument? Menu(string source)
     {
+        CheckLanguage();
         if (source.Length == 0 || !files.Exists(source)) return null;
         var key = GamePath.ParseReference(source).Path;
         if (!menus.TryGetValue(key, out var menu)) menus[key] = menu = LpmReader.Read(files.ReadAllBytes(source), encoding);
