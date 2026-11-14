@@ -5,9 +5,70 @@ C# / .NET 10. The project aims to read original CP932 resources, render Unicode
 text without a Japanese system locale, and support VNTT JSON translation
 catalogs and resource overrides.
 
-**Status:** Phase 0 engineering baseline. The solution builds, the CLI provides
-`help` and `version`, and the test infrastructure is ready. Game execution and
-format commands will be implemented in later phases.
+**Status:** working Windows x64 player, format/translation CLI, script VM,
+original save import, Cinema/Motion, text/history and controls. Phase 5 release
+and two-game scenario acceptance are in progress. Compatibility findings and
+reproducible scenario results are in [release.md](docs/design/release.md).
+
+## Run and publish
+
+```powershell
+dotnet run --project src/LiveMaker.Player -- 'D:/Games/MyGame/Game.exe' `
+  --timeout-ms 0 --soundfont 'D:/Fonts/GeneralUser-GS.sf2'
+
+# Self-contained Windows x64 executables, including native libraries.
+./build/publish.ps1 -OutputDirectory 'D:/Releases/lmplayer'
+```
+
+Run `LiveMaker.Player/LiveMaker.Player.exe <game.exe|directory>` from the
+published package. No .NET runtime installation is required. The Player is a
+Windows GUI executable; application output/errors go to
+`%LOCALAPPDATA%/LiveMakerPlayer/logs/player.log`, or `--log FILE`.
+`lmplayer.exe help` lists the CLI's archive, image, script, trace and VNTT commands.
+Game resources and the optional MIDI SoundFont are supplied separately.
+
+F11 or Alt+Enter toggles borderless fullscreen. Ctrl+Plus/Minus changes the
+window scale (50%, 75%, 100%, 150%, 200%). Escape belongs to the game's own UI.
+The initial title comes from the project; logical coordinates and letterboxing
+are preserved when resizing. Windows uses a PerMonitorV2 DPI manifest.
+
+### Player options
+
+Run `LiveMaker.Player.exe --help --log help.txt` for the complete registry.
+The options below use milliseconds and zero-based save slots/menu indices.
+
+| Purpose | Options |
+| --- | --- |
+| Game resources | `--encoding cp932`, `--lang LANG`, `--font NAME`, `--soundfont FILE`, `--no-audio` |
+| Saves | `--save-dir DIR`, `--load-slot N` (keep saves outside the game directory) |
+| Window | `--fullscreen`, `--scale 0.5\|0.75\|1\|1.5\|2`, `--width N`, `--height N`, `--inactive project\|pause\|continue` |
+| Bounded execution | `--timeout-ms N` (default 60000, 0 disables), `--wall-timeout-ms N`, `--max-frames N` |
+| Automation | `--hidden`, `--virtual-time`, `--frame-ms N`, `--auto-click`, `--click-interval-ms N`, `--auto-click-after-ms N` |
+| Captures | `--captures DIR`, `--capture-at-ms N,N,...`, `--stop-after-pages N`, `--screenshot-ms N` |
+| Scenario/report | `--scenario FILE`, `--report FILE`, `--log FILE` |
+
+Legacy spellings remain supported: `--exit-ms`, `--frames`, `--click-ms`,
+`--capture-dir`, `--capture-times`, `--exit-after-pages`. `--screenshot-ms`
+captures once then exits unless a page limit was also requested. Normal automated
+captures include `title.png` and `page-NNN.png`; scenarios capture explicit steps.
+
+### Scripted acceptance
+
+```powershell
+./build/run-scenarios.ps1 -SampleGame 'D:/Games/MyGame' `
+  -OfficialDirectory 'D:/TestResources/official' -OutputDirectory 'D:/Evidence/scenarios'
+
+./build/smoke-publish.ps1 -PublishDirectory 'D:/Releases/lmplayer' `
+  -Game 'D:/Games/MyGame' -OutputDirectory 'D:/Evidence/publish-smoke'
+```
+
+`--scenario` implies a hidden window, virtual time and offline audio. It requires
+`--captures` and `--report`; each scenario has a step/whole-run timeout and an
+additional real-time watchdog. JSON steps support named/coordinate clicks,
+keyboard chords, Unicode text commits, waits, dialogue advancement, assertions,
+screenshots, slider drags and host save/load. See
+[build/scenarios](build/scenarios) and the [format reference](docs/design/release.md).
+Failed steps produce `failure.png`; remaining steps are reported as blocked.
 
 ## Build and test
 
@@ -28,8 +89,9 @@ centralized in `Directory.Packages.props`.
 All projects target `net10.0`, enable nullable reference types and implicit
 usings, and treat warnings as errors. Culture-sensitive API analyzer rules
 CA1304, CA1305, CA1307, CA1309, CA1310, and CA1311 are errors during builds.
-Both application entry points use invariant globalization and UTF-8 console
-output. CP932 support uses the framework's `CodePagesEncodingProvider`.
+Both application entry points use invariant globalization. The CLI uses UTF-8
+console output; the GUI writes UTF-8 logs. CP932 support uses the framework's
+`CodePagesEncodingProvider`.
 
 ## Solution layout
 

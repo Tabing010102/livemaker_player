@@ -435,3 +435,19 @@ uv run --with pylivemaker tool/prepare_test_resources.py
   保留脚本拥有的正文推进与原版 GlyphState 恢复。测试产物统一尊重 `LM_TEST_OUTPUT`。
 - 样例ロード路径揭示 @Result 必须能作为可写数组返回；最小修复及含挂起/存读档的合成回归同批提交。
 - API、语义边界、自动化入口见 [`design/controls.md`](design/controls.md)。
+
+## D-P5-REL-01：单文件、外壳与可重放验收（2026-11-14）
+
+- 发布按应用分 profile：win-x64、自包含、单文件、原生自解包、ReadyToRun、内嵌符号。
+  Player 启用裁剪；详细裁剪探针无警告，干净目录首句和翻页像素验收通过。
+  CLI 保持不裁剪：IL2026/IL2067 指向反射命令发现，裁剪后实测 `help` 命令消失。
+- Player 使用 WinExe 和 UTF-8 文件日志，不依赖控制台或模态错误框。显式 report 用于自动化结果。
+  单文件独立运行仍依赖 Windows GPU 驱动和系统字体，SoundFont 继续由用户提供。
+- 全屏采用无边框窗口，与 `@FullScr` 同步；PerMonitorV2 清单和 raylib HighDPI 负责设备缩放，
+  游戏逻辑尺寸不变。CUR 通过 VFS 内存读取和 Win32 客户区光标钩子加载，避免解包游戏文件。
+- 失焦策略读取已知 LPR StopOnDeactive，LPB 未命名字节不作猜测；可命令行覆盖。
+  暂停冻结宿主时间并暂停 PCM 输出，隐藏/虚拟/脚本验收继续运行。
+- 所有 Player 参数集中在 `PlayerCommandLine` 注册表，保留旧拼写；语言线可按相同入口扩展。
+- JSON 场景分调度器和 GameFrame 适配器：真实输入命中、分帧按下/释放、等待/断言、截图、检查点存读档，
+  单步/整场景/真实时间/进程 watchdog 限制。失败和被阻塞步骤分别报告，场景成功不代表所有资源诊断为空。
+- 细节、脚本、产物数据与问题清单见 [`design/release.md`](design/release.md)。
