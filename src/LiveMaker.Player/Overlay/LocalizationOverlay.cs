@@ -127,6 +127,7 @@ public sealed class LocalizationOverlay
     private void ApplyFont()
     {
         fonts.SetFallbacks(session.Package?.Manifest.Fonts ?? []);
+        fonts.LoadPixelFonts(files, vm.Expressions.Encoding.GameEncoding, Warnings.Add);
         text.FontOverride = selectedFonts.GetValueOrDefault(session.Language ?? "") ?? session.Package?.Manifest.Fonts.FirstOrDefault();
         vm.ReflowLocalizedText();
     }

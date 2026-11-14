@@ -29,12 +29,57 @@
   未配置或找不到 SoundFont 时返回只有时间线的静音 clip，仍正常结束/循环。
   SoundFont 以显式参数或演示入口的 `LM_SOUNDFONT` 配置，不复制到仓库。
 
-离线 PCM 的代价是内存（48 kHz stereo float 每分钟约 23 MB）；clip 可共享。
-P5-PERF 已将原先的 8 条 FIFO 改为默认 128 MiB 的字节 LRU，仍被已加载声音对象引用的 clip 保留，
-释放对象后才允许回收；SoundFont 每个宿主只读一次，解码器把自身拥有的 PCM 数组直接交给不可变 clip，
-消除第二份整曲复制。仍未启用流式 BGM：回调保持不解码、不读文件，seek/循环/暂停/淡出算法不变。
-MIDI PCM 仅覆盖时间线，不额外把 release/reverb 尾音计入时长。预算、逐样本一致性与边界见
-[`performance.md`](performance.md)。
+离线 `Decode` API 仍供导出和波形对照使用。P6-MEDIA 的 Player 默认使用渐进 WAV/OGG/MIDI，
+可选 ffmpeg 后端提供 WMA、MP3 和视频音轨。SoundFont 在宿主建立时后台读取一次，按曲建立独立合成器。
+MIDI PCM 仅覆盖事件时间线，不额外把 release/reverb 尾音计入时长；默认 128 MiB 的 PCM LRU 继续有效。
+具体窗口、欠载与 seek 约定见下一节，性能证据见 [`performance.md`](performance.md)。
+
+## P6-MEDIA：渐进 PCM 与播放时钟
+
+### 长度和启动
+
+- WAV 来自 RIFF fmt/data 长度；OGG 来自最后 granule；MIDI 来自事件 tempo-map；外部格式来自 ffprobe 的容器/流 duration。
+  `COUNT` 不随已解码长度增长。首个同步 PCM 块最多 **4096 源帧**（48 kHz 约 85.3ms 的音频内容，实际解码耗时远小于内容时长）。
+- 不超过一个块的短声音保留为普通不可变 clip；长声音保留压缩源和首块，每个播放实例建立自己的窗口。
+- SoundFont 尚未就绪时不在主线程等待。ffmpeg 的进程启动/PCM 读取也在 worker 上，首个同步块为空。
+  这两种情况下如果设备已经索取 PCM，就按下面的欠载策略处理；不把后台等待移入回调。
+
+### 线程、窗口与预算
+
+`ProgressiveAudio` 用独立 worker 正向读取 PCM。每个 voice 最多保留 **24×4096 帧**，
+约 2.05 秒的 48 kHz 预取，另有共享首块和一个 4096 帧 seek 丢弃缓冲。
+立体声 float32 的每 voice 窗口约 768 KiB，seek 缓冲 32 KiB；共享首块至多 32 KiB。
+播放实例各有游标，因此同源声音可同时播放在不同位置，不会互相驱逐必需的窗口。
+
+worker 发布不可变块；回调只查已发布块、更新整数相位和原子请求位置。回调不读文件、不调用解码器、不分配、不等待 worker。
+加载、替换、删除均在回调外建立/取消 worker；宿主退出时在关闭设备后限时等待 worker 清理。
+PCM 计费包括首块、已发布窗口和 seek 缓冲；解码器内部状态、压缩源、SoundFont 和解码中的临时块另计。
+`Trim` 刷新动态大小后沿用 LRU 和活动对象保护。即使预算设 0，活动声音的有限窗口仍是必要工作集。
+
+### 边界策略
+
+| 操作 | PCM 行为 | 可见时钟与事件 |
+| --- | --- | --- |
+| 欠载 | 未就绪的插值帧输出 0；不播放过期样本；累加 `audio.underrunFrames` | `INDEX`、fade 按输出帧继续推进，结尾和 `ONPLAYEND` 不被慢解码无限拖延 |
+| seek | 立即请求新窗口；worker 从源头正向重建至目标，途中定期检查取消/新请求 | `INDEX` 立即改变，暂停状态与当前 fade 不被重置 |
+| 普通循环 | 到尾部前预取循环首段；MIDI 首事件、OGG/WAV 显式 REPEATPOS；环接插值也检查就绪 | 整数余数回卷，无累计漂移；循环不触发 `ONPLAYEND` |
+| OGG 标签扩展 | `ProgressiveDecoders.Ogg(..., useLoopTags:true)` 验证 LOOPSTART/END/LENGTH 的帧范围 | 默认仍关闭，保持 COMP-FX-04；无效标签拒绝 |
+| 暂停 | 留住现有窗口，最多填满预取范围 | 位置与 fade 停止；恢复接原相位 |
+| 淡入/淡出 | 混音器输出帧线性增益；静音欠载帧也消耗 fade | 淡出终止位置与原整段混音一致；暂停不消耗淡出 |
+
+从头重建是有意的正确性取舍：MIDI 的混响/控制器历史，以及 NVorbis 的 EOS/granule 对齐都与整段解码相同。
+长距离随机 seek 可能暂时欠载，但主循环不等待。普通播放和循环尾前预取不需整曲 PCM 常驻。
+这仍是重复首次正向合成波形，**不模拟原 MIDI 驱动无限循环累积的 sustain/reverb 状态**。
+
+欠载“静音并继续时钟”是本播放器的明确调度策略，不宣称已经证明原版设备欠载时也如此。
+live.dll 暴露流式 OGG/WMP 缓冲区与播放位置接口，足以确认无需整曲 PCM；真实设备失速语义交 MEDIA-M1 验证。
+
+### 逐样本验证
+
+`AudioCacheParityTests` 保留独立整段基线；`ProgressiveAudioTests` 对 MIDI 的两个独立 voice、任意 seek、回卷和 fade
+逐样本零误差比较。OGG 对 `DS-ba12o.ogg` 的首段、中途跳转、向后 seek 和包含补零的尾段比较，误差容限 0。
+等待预取仅用于离线测试，不在 Player 回调或帧循环调用。人工阻塞解码器验证欠载、暂停和 fade 的时钟。
+WAV 的六种 PCM/float 编码同时验证整段和渐进 API。
 
 ### NVorbis 尾部差异
 

@@ -7,11 +7,12 @@ public sealed record PlaybackState(TimeSpan Position, TimeSpan Duration, bool Pl
 /// Single output stream, float32 stereo. All control and render operations are serialized.
 /// Decode outside this object; Render performs no I/O, decoding, allocation or user callbacks.
 /// </summary>
-public sealed class AudioMixer
+public sealed class AudioMixer : IDisposable
 {
     private sealed class Voice(AudioClip clip, PlaybackOptions options)
     {
         public readonly AudioClip Clip = clip;
+        public readonly ProgressiveAudio.Cursor? Cursor = clip.Stream?.CreateCursor();
         // Source frames with an exact OutputSampleRate denominator; no floating-point drift.
         public long Phase;
         public bool Playing = clip.FrameCount > 0, Paused, Loop = options.Loop, StopAfterFade;
@@ -22,7 +23,10 @@ public sealed class AudioMixer
 
     private readonly object gate = new();
     private readonly Dictionary<string, Voice> voices = new(StringComparer.Ordinal);
+    private readonly List<Task> retiring = [];
     public int OutputSampleRate { get; }
+    private long underrunFrames;
+    public long UnderrunFrames => Interlocked.Read(ref underrunFrames);
 
     public AudioMixer(int outputSampleRate = 48000)
     {
@@ -39,7 +43,9 @@ public sealed class AudioMixer
         long fade = FadeFrames(options.FadeIn);
         var voice = new Voice(clip, options);
         if (fade > 0) { voice.Gain = 0; StartFade(voice, options.Volume, fade, false); }
-        lock (gate) voices[name] = voice;
+        Voice? previous;
+        lock (gate) { voices.Remove(name, out previous); voices[name] = voice; }
+        Retire(previous);
     }
 
     public PlaybackState? GetState(string name)
@@ -58,7 +64,41 @@ public sealed class AudioMixer
         if (!float.IsFinite(pan) || Math.Abs(pan) > 1) throw new ArgumentOutOfRangeException(nameof(pan));
         lock (gate) if (voices.TryGetValue(name, out var v)) v.Pan = pan;
     }
-    public void Remove(string name) { lock (gate) voices.Remove(name); }
+    public void Remove(string name)
+    {
+        Voice? previous;
+        lock (gate) voices.Remove(name, out previous);
+        Retire(previous);
+    }
+    private void Retire(Voice? voice)
+    {
+        if (voice?.Cursor is not { } cursor) return;
+        cursor.Dispose(); retiring.RemoveAll(t => t.IsCompleted); retiring.Add(cursor.Completion);
+    }
+    public void Dispose()
+    {
+        foreach (string name in voices.Keys.ToArray()) Remove(name);
+        Task.WaitAll(retiring.ToArray(), TimeSpan.FromSeconds(7)); retiring.Clear();
+    }
+    /// <summary>Offline/test pre-roll only. Never called from Render or the real-time Player loop.</summary>
+    public async Task<bool> WaitForBufferAsync(string name, TimeSpan position, TimeSpan timeout)
+    {
+        ProgressiveAudio.Cursor? cursor; long frame;
+        lock (gate)
+        {
+            if (!voices.TryGetValue(name, out var v)) return false;
+            cursor = v.Cursor; frame = (long)(position.TotalSeconds * v.Clip.SampleRate);
+        }
+        if (cursor is null) return true;
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        while (!cursor.IsReady(frame))
+        {
+            if (cursor.Failure is { } error) throw new InvalidDataException("Background audio decoding failed.", error);
+            if (System.Diagnostics.Stopwatch.GetElapsedTime(started) >= timeout) return false;
+            await Task.Delay(2).ConfigureAwait(false);
+        }
+        return true;
+    }
     public void Stop(string name, TimeSpan fadeOut = default)
     {
         long frames = FadeFrames(fadeOut);
@@ -85,6 +125,7 @@ public sealed class AudioMixer
                 var phase = (Int128)Math.Max(0, position.Ticks) * v.Clip.SampleRate * OutputSampleRate / TimeSpan.TicksPerSecond;
                 v.Phase = (long)Int128.Min(phase, (Int128)v.Clip.FrameCount * OutputSampleRate);
                 v.Playing = v.Phase < v.Clip.FrameCount * OutputSampleRate;
+                v.Cursor?.Request(v.Phase / OutputSampleRate, v.Loop, v.LoopStart, v.LoopEnd);
             }
     }
 
@@ -100,6 +141,7 @@ public sealed class AudioMixer
                     v.LoopStart = frame;
                 }
                 v.Loop = loop;
+                v.Cursor?.Request(v.Phase / OutputSampleRate, v.Loop, v.LoopStart, v.LoopEnd);
             }
     }
 
@@ -125,12 +167,21 @@ public sealed class AudioMixer
                     float fraction = (float)(v.Phase % OutputSampleRate) / OutputSampleRate;
                     long next = frame + 1;
                     if (next >= (v.Loop ? v.LoopEnd : v.Clip.FrameCount)) next = v.Loop ? v.LoopStart : frame;
+                    bool ready = true;
                     for (int channel = 0; channel < 2; channel++)
                     {
-                        float a = v.Clip.Sample(frame, channel), b = v.Clip.Sample(next, channel);
+                        float a, b;
+                        if (v.Cursor is { } cursor)
+                        {
+                            bool firstReady = cursor.TrySample(frame, channel, out a);
+                            bool nextReady = cursor.TrySample(next, channel, out b);
+                            if (!firstReady || fraction != 0 && !nextReady) { a = b = 0; ready = false; }
+                        }
+                        else { a = v.Clip.Sample(frame, channel); b = v.Clip.Sample(next, channel); }
                         float pan = channel == 0 ? 1 - Math.Max(0, v.Pan) : 1 + Math.Min(0, v.Pan);
                         interleavedStereo[i + channel] += (a + (b - a) * fraction) * v.Gain * pan;
                     }
+                    if (!ready) Interlocked.Increment(ref underrunFrames);
                     v.Phase += v.Clip.SampleRate;
                     if (v.FadeElapsed < v.FadeLength)
                     {
@@ -144,6 +195,7 @@ public sealed class AudioMixer
                     if (v.Loop) v.Phase = start + (v.Phase - end) % (end - start);
                     else { v.Phase = end; v.Playing = false; }
                 }
+                v.Cursor?.Request(v.Phase / OutputSampleRate, v.Loop, v.LoopStart, v.LoopEnd);
             }
             for (int i = 0; i < interleavedStereo.Length; i++) interleavedStereo[i] = Math.Clamp(interleavedStereo[i], -1, 1);
         }

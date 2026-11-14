@@ -88,10 +88,12 @@ public sealed class AudioTests(ITestOutputHelper output)
             if (bits == 8) { negative += 128; positive += 128; }
             foreach (long value in new[] { negative, positive }) for (int i = 0; i < size; i++) writer.Write((byte)(value >> (i * 8)));
         }
-        var clip = WaveDecoder.Decode(stream.ToArray());
-        var mixer = new AudioMixer(); mixer.Play("wave", clip);
-        var pcm = new float[4]; mixer.Render(pcm);
-        Assert.Equal(new float[] { -.75f, -.75f, .25f, .25f }, pcm);
+        foreach (var clip in new[] { WaveDecoder.Decode(stream.ToArray()), WaveDecoder.Open(stream.ToArray()) })
+        {
+            using var mixer = new AudioMixer(); mixer.Play("wave", clip);
+            var pcm = new float[4]; mixer.Render(pcm);
+            Assert.Equal(new float[] { -.75f, -.75f, .25f, .25f }, pcm);
+        }
         Assert.Throws<InvalidDataException>(() => WaveDecoder.Decode(stream.ToArray().AsSpan(0, (int)stream.Length - 1)));
     }
 

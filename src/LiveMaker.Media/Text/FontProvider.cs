@@ -12,8 +12,32 @@ public sealed class FontProvider(SystemFontCatalog catalog, IEnumerable<string>?
     private sealed record SystemEntry(FontSystem System, SystemFontFace[] Faces) { public long LastUse { get; set; } }
     private readonly Dictionary<(string, bool, bool), SystemEntry> systems = [];
     private readonly Dictionary<SystemFontFace, byte[]> data = [];
+    private readonly Dictionary<(string, int, bool, bool), LftFont> pixelFonts = [];
+    public void AddPixelFont(LftFont font) => pixelFonts[(font.Name.ToUpperInvariant(), font.Height, font.Bold, font.Italic)] = font;
+    public void LoadPixelFonts(LiveMaker.Core.Archive.GameFileSystem files, System.Text.Encoding encoding, Action<string>? diagnostic = null)
+    {
+        pixelFonts.Clear();
+        IEnumerable<string> names = files.Archive?.Entries.Select(e => e.Name) ?? [];
+        foreach (string root in new[] { files.GameDirectory, files.TranslationFilesDirectory }.OfType<string>())
+            if (Directory.Exists(root)) names = names.Concat(Directory.EnumerateFiles(root, "*.lft", SearchOption.AllDirectories).Select(p => Path.GetRelativePath(root, p))
+                .Where(p => !p.StartsWith("translations" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)));
+        foreach (string name in names.Where(n => n.EndsWith(".lft", StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal))
+        {
+            try { AddPixelFont(new(files.ReadAllBytes(name), encoding)); }
+            catch (Exception ex) when (ex is IOException or ArgumentException or OverflowException or NotSupportedException) { diagnostic?.Invoke($"LFT {name}: {ex.Message}"); }
+        }
+    }
+    public LftFont? PixelFont(TextStyle style) => pixelFonts.GetValueOrDefault((style.FontFamily.ToUpperInvariant(), (int)MathF.Round(style.Size), style.Bold, style.Italic));
+    public bool TryPixelGlyphs(string text, TextStyle style, out LftFont font, out IReadOnlyList<LftGlyph> glyphs)
+    {
+        font = PixelFont(style)!; glyphs = [];
+        if (font is null) return false;
+        var list = new List<LftGlyph>();
+        foreach (var rune in text.EnumerateRunes()) { if (!font.TryGlyph(rune, out var glyph)) return false; list.Add(glyph); }
+        glyphs = list; return true;
+    }
     private long generation, hits, misses, evictions;
-    public CacheStatistics Statistics => new(systems.Count, data.Values.Sum(v => v.LongLength), hits, misses, evictions);
+    public CacheStatistics Statistics => new(systems.Count + pixelFonts.Count, data.Values.Sum(v => v.LongLength) + pixelFonts.Values.Sum(f => f.ResidentBytes), hits, misses, evictions);
     public IEnumerable<object> AtlasTextures => systems.Values.SelectMany(e => e.System.Atlases).Select(a => a.Texture).OfType<object>();
     public Action<MediaOperation>? Operation { get; set; }
     public void BeginFrame() => generation++;
@@ -69,6 +93,7 @@ public sealed class FontProvider(SystemFontCatalog catalog, IEnumerable<string>?
 
     public TextMeasure Measure(string text, TextStyle style, float outputScale)
     {
+        if (TryPixelGlyphs(text, style, out var pixel, out var glyphs)) return new(glyphs.Sum(g => g.Advance) + style.LetterSpacing, pixel.Height);
         var font = GetFont(style, outputScale);
         // Per-element advances deliberately disable kerning: reveal/caret positions stay stable.
         float advance = font.MeasureString(text).X / outputScale;
@@ -78,6 +103,6 @@ public sealed class FontProvider(SystemFontCatalog catalog, IEnumerable<string>?
     public void Dispose()
     {
         foreach (var entry in systems.Values) entry.System.Dispose();
-        systems.Clear(); data.Clear();
+        systems.Clear(); data.Clear(); pixelFonts.Clear();
     }
 }
