@@ -531,3 +531,15 @@ uv run --with pylivemaker tool/prepare_test_resources.py
   不修改数组边界或保存UI脚本来掩盖错误快照；旧错误中间态保存需要在修复版重新建立。
 - Player/场景报告可选 `--coverage`，复用Core的全语料枚举和执行观察器；批量入口提供 `-Coverage`。
   整套原场景保持步骤不变，覆盖并入同分母的trace/冒烟报告。
+
+## D-P5-SAVEFLOW-01：恢复验收使用有界就绪和真实重启
+
+- 按原版虚方法修正 WhileInit/WhileLoop 调度，不以快进、改游戏脚本、删除 Cabinet 或固定跳过若干秒解决空地图。
+- 原生控件的已核字段在 `LmVm.NativeControls.cs` 单独映射；源流 schema 不变，播放器补充仅新增可选 `IsAfterLoad`。
+  此字段用于回调中的临时资源诊断，不制造新的全局输入屏障。PushVar 栈不在本任务内。
+- 场景新增同时命中多目标、明确禁用、文本进度和保存预期断言。仅保存不含资源像素的测试 sidecar，
+  用于比较文本/历史/已读，不允许它补回 VM 丢失的状态。
+- `restarts` 由套件启动新 OS 进程，共用本轮隔离目录，经过游戏标题的 LOAD；与同一 VM 的 LoadGame 区分。
+  每阶段有独立报告、截图、stdout/stderr 和进程 watchdog。失败保留证据并阻止后续阶段。
+- 半页、完整页、选择、菜单、系统、历史使用宿主精确检查点；历史游戏 UI 不提供保存入口时标记“诊断”，
+  实际脚本 GameSave 的提交/回调由 sample-story UI 流程单独覆盖。原版毫秒级和首帧输入由 SF-01–03 验证。

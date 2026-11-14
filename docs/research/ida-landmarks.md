@@ -525,3 +525,24 @@ pc37从不存在的sender读空PR_TEXT，pc38拆为空数组，pc39写SS[7]失�
 修复将请求提交移到Update自然调度出口；诊断预算截断继续保留请求，显式Wait仍可保存活动事件。
 手册 `file.html` 的“从下一行恢复”适用于普通让出边界，不意味着在活动事件内部立即冻结。
 合成边界测试及真实38步UI往返通过，见 `phase4-acceptance.md` §8。
+
+### P5-SAVEFLOW：循环调度、恢复队列和控件字段
+
+使用指定 `livemaker_runtime`；已追加注释并执行 idb_save，没有打开其它会话。
+
+| VA | 结论 |
+| --- | --- |
+| `188090/188124 +4 → 18EFE4` | WhileInit/WhileLoop 的 GetNotUpdate 固定 true；文件标志为 0 也不逐迭代让出 |
+| `18E217…18E2AA` | AfterLoadScript 把恢复的上下文压栈，再切换脚本/标签；保存的调度状态仍保留 |
+| `17060C → 1716FC → 171404` | 原生恢复待发事件及参数，而非无条件丢弃 |
+| `1B5317 → 16FA18` | 输入/focus/key-repeat 在调度之前；未见回调全程输入锁 |
+| `17EAEC` | 属性编号 → VMT getter，用于独立核对存档实例偏移 |
+| `16D0B4/16D0DC/16D104…16D1F4` | Control mouse move/in/out、左右 down/up、wheel down/up 对应 `050/054/058/05C/060/064/068/06C/070` |
+| `16D21C/16DA04` | IgnoreMouse=`074`（多值 byte），Cursor=`078` |
+| `16DF28/16DF70/16DFA0/16DFD0/16E000/16E030` | HandleKey=`0A1`；key down/up/repeat=`0A4/0A8/0AC`；focus in/out=`0B0/0B4` |
+| `138040/1380A4/1380B4` | PreviewMenu AutoScrap/RClickScrap/Paused=`0C5/0C6/0C4` |
+| `1380C8/138158/1380F8/138128/138188` | PreviewMenu select/idle/map-in/map-out/play-end=`0C8/0CC/0D0/0D4/0D8` |
+| `13952C/139C70` | 点击与完成分别派发事件 72/43；交叉验证 C8/D8 |
+| `13A350` | PreviewMenu native 读取器，末尾三个 blob 经 VMT+1180/+1188/+1196 恢复 enabled/visible/selected |
+
+详细复现及统一实机实验见 `phase5-saveflow.md`。未把原版未测量的帧耗时当作实测结果。
