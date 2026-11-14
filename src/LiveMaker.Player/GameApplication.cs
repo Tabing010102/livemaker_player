@@ -100,7 +100,9 @@ public static class GameApplication
         var audio = new MixerAudioHost(new AudioMixer(), options.SoundFont, options.VirtualTime || options.NoAudio);
         using var output = audio.VirtualClock ? null : new RaylibAudioOutput(audio.Mixer);
         var capture = new RendererScreenCapture { Renderer = renderer };
-        using var vm = new LmVm(scripts, new() { CollectCoverage = options.CollectCoverage }, encoding: encoding, textMeasurer: text, audio: audio, screenCapture: capture) { Files = files };
+        var system = new PlayerSystemHost(files, saveDirectory, encoding, window, capture,
+            interactive: !options.Hidden && !options.VirtualTime && options.Scenario is null);
+        using var vm = new LmVm(scripts, new() { CollectCoverage = options.CollectCoverage }, encoding: encoding, textMeasurer: text, audio: audio, screenCapture: capture, system: system) { Files = files };
         vm.AttachSaves(new(encoding, saveDirectory, files.GameDirectory));
         if (project is not null) vm.LoadProject(project);
         vm.Start(project?.InitialScript.Text ?? "ゲームメイン.lsb");

@@ -47,6 +47,8 @@ public sealed class PlayerWindow : IDisposable
     }
 
     public void SetFullscreen(bool enabled) { if (Fullscreen != enabled) Raylib.ToggleBorderlessWindowed(); }
+    public bool GetImeOpened(string name) => OperatingSystem.IsWindows() && textInput?.GetOpened(name) == true;
+    public bool SetImeOpened(string name, bool opened) => OperatingSystem.IsWindows() && textInput?.SetOpened(name, opened) == true;
     public void SetScale(double value)
     {
         if (!WindowSizing.Scales.Contains(value)) throw new ArgumentOutOfRangeException(nameof(value));

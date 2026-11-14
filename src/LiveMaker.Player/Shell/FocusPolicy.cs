@@ -1,5 +1,6 @@
 using LiveMaker.Core.Archive;
 using LiveMaker.Core.Formats.Lpr;
+using LiveMaker.Core.Formats.Lpb;
 using LiveMaker.Core.Text;
 
 namespace LiveMaker.Player;
@@ -10,7 +11,7 @@ public static class FocusPolicy
     {
         if (options.Hidden || options.VirtualTime || options.FrameDriver is not null || options.Scenario is not null) return false;
         if (options.Inactive != "project") return options.Inactive == "pause";
-        // The LPB flag mapping is unconfirmed; do not guess from unnamed flags.
+        if (files.Exists("live.lpb")) return LpbProject.Read(files.ReadAllBytes("live.lpb"), encoding.GameEncoding).StopOnDeactive;
         return files.Exists("live.lpr") && LprProject.Read(files.ReadAllBytes("live.lpr"), encoding).Get("Setting", "StopOnDeactive", "0") == "1";
     }
 }
