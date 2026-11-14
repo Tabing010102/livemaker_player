@@ -33,7 +33,7 @@ public sealed class NameplateTests
         for (int y = 0; y < 30; y++) for (int x = 0; x < 130; x++)
         { int p = (y * 130 + x) * 4; pixels[p + 3] = 255; if (x < 8 || x >= 122 || y < 5 || y >= 25) pixels[p] = 200; }
         var template = new RgbaImage(130, 30, pixels); var renderer = new NameplateRenderer(fonts);
-        var image = renderer.Render("赫蕾涅司祭长", template, new() { Color = new(160, 180, 255) });
+        var image = renderer.Render("合成中文名字测试", template, new() { Color = new(160, 180, 255) });
         Assert.Equal((130, 30), (image.Width, image.Height)); int changed = 0;
         for (int y = 0; y < 30; y++) for (int x = 0; x < 130; x++)
         {
