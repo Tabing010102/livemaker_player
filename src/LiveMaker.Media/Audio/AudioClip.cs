@@ -22,6 +22,17 @@ public sealed class AudioClip
         this.samples = samples.ToArray();
     }
 
+    // Decoder-only ownership transfer; callers of the public constructor still receive an immutable copy.
+    internal static AudioClip TakeOwnership(int sampleRate, int channels, float[] samples, long loopStartFrame = 0, long? loopEndFrame = null)
+        => new(sampleRate, channels, samples, loopStartFrame, loopEndFrame, owned: true);
+    private AudioClip(int sampleRate, int channels, float[] samples, long loopStartFrame, long? loopEndFrame, bool owned)
+        : this(sampleRate, channels, samples.Length / Math.Max(1, channels), loopStartFrame, loopEndFrame)
+    {
+        if (!owned || samples.Length % channels != 0) throw new ArgumentException("Incomplete PCM frame.", nameof(samples));
+        foreach (float sample in samples) if (!float.IsFinite(sample)) throw new ArgumentException("PCM must be finite.", nameof(samples));
+        this.samples = samples;
+    }
+
     private AudioClip(int sampleRate, int channels, long frameCount, long loopStartFrame, long? loopEndFrame)
     {
         if (sampleRate is < 1 or > 384000) throw new ArgumentOutOfRangeException(nameof(sampleRate));
