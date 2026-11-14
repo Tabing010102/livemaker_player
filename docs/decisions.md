@@ -493,3 +493,14 @@ uv run --with pylivemaker tool/prepare_test_resources.py
   输出 PNG 覆盖。没有新增绘图库、字体包或系统区域依赖。
 - 真实验收译文 330 页、80 名字键及 91 张衍生名字牌只保存在 `tmp/p5-l10n/`。
   证据、限制及命令见 [`design/localization.md`](design/localization.md)、[`player.md`](design/player.md)。
+
+## D-P5-FIX-01：内容尺寸、图片字体与可解释的资源说明（2026-11-14）
+
+- Caption 的脚本尺寸查询和 Player 几何共用 `ITextMeasurer` 的自然尺寸；消息框保持限宽分页。
+  CGCaption 使用 Core 固定字格布局与 Player atlas 裁片，普通字体覆盖不再改变图片字体。
+- 匿名 PropMotion 的缺省名称用空串；源码解析保留数值运算结果到赋值的边界，依据原生 LSB 修复页码。
+- 缺失图片仍采用透明占位；`resourceNotices` 区分没有槽位的模板缩略图与恢复时缺失的 mem 引用，
+  保留路径、时间和来源。真正缺失、已占用槽位缺缩略图及坏文件继续报告，不做游戏专属路径别名。
+- 官方 `__workscr` 不含持久化像素且加载脚本会清理菜单；不捕获当前标题/LOAD 画面充当保存时截图。
+  其它游戏持续依赖瞬态图的情况保留为明确的恢复边界。
+- 证据、原生源依据、旧“幸”图标差异与统一实机验证项目见 [`design/captions.md`](design/captions.md)。
