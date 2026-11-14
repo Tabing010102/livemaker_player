@@ -29,11 +29,11 @@ public sealed class CinemaEffects(uint seed)
                 if (element.Content is not CinemaProceduralState state) continue;
                 int root = element.RootTrackIndex; active.Add(root);
                 if (!effects.TryGetValue(root, out var instance)) effects[root] = instance = new(timeline.GetStartFrame(root), seed ^ unchecked((uint)root * 2654435761U));
-                long elapsed = (at - instance.StartFrame) * 1000 / 60;
+                long elapsed = (at - instance.StartFrame) * 1000 / 60 + state.LeadTimeMs;
                 if (state.Particle is { } parameters)
                 {
                     instance.Particles ??= new(instance.Random);
-                    instance.Particles.Advance(elapsed, parameters, () => new(state.Delay + EffectRandom.Integer(ref instance.Random, state.DelayRange),
+                    instance.Particles.Advance(Math.Max(elapsed, instance.Particles.ElapsedMs), parameters, () => new(state.Delay + EffectRandom.Integer(ref instance.Random, state.DelayRange),
                         state.Appear.X + EffectRandom.Integer(ref instance.Random, state.AppearRange.X), state.Appear.Y + EffectRandom.Integer(ref instance.Random, state.AppearRange.Y)));
                 }
                 else

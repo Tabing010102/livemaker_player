@@ -20,7 +20,8 @@ public sealed partial class LmVm
         if (item.Kind == SceneObjectKind.MapImage && property == PropertyType.PR_MAPSOURCE) LoadImageMap(item);
         if (item.Visual is not { } visual) return;
         if (IsEmissionExpression(property)) visual.Expressions.Remove(property);
-        if (property == PropertyType.PR_SOURCE) { visual.ParticleMotionSource = null; if (visual.Particles is not null) visual.Particles = new(visual.Seed); }
+        if (property == PropertyType.PR_SOURCE)
+        { visual.ParticleMotionSource = null; if (visual.Particles is not null) { visual.Particles = new(visual.Seed); visual.ElapsedMs = 0; } }
         if (property == PropertyType.PR_INDEX && item.Kind == SceneObjectKind.Particle)
         { visual.ElapsedMs = Math.Max(0, value.AsInt()); visual.Particles = new(visual.Seed); }
         if (property is PropertyType.PR_PAUSED or PropertyType.PR_ANIPAUSED) visual.LastUpdate = Now;
@@ -38,7 +39,8 @@ public sealed partial class LmVm
         {
             var parameters = new ParticleParameters(N(PropertyType.PR_WIDTH), N(PropertyType.PR_HEIGHT), (ParticleMotion)N(PropertyType.PR_PARTMOTION),
                 item.Get(PropertyType.PR_PARAM).AsFloat(), item.Get(PropertyType.PR_PARAM2).AsFloat(), item.Get(PropertyType.PR_PARAM3).AsFloat(),
-                N(PropertyType.PR_DURATION), Math.Max(1, N(PropertyType.PR_ORIGWIDTH)), Math.Max(1, N(PropertyType.PR_ORIGHEIGHT)));
+                N(PropertyType.PR_DURATION), Math.Max(1, N(PropertyType.PR_ORIGWIDTH)), Math.Max(1, N(PropertyType.PR_ORIGHEIGHT)),
+                N(PropertyType.PR_COUNT) > 1 && v.ParticleMotionSource is null ? VisualFrameDurations(item.Get(PropertyType.PR_SOURCE).AsString()).Sum(d => (long)d) : 0);
             LmValue Value(PropertyType p) => v.Expressions.TryGetValue(p, out var expression) ? Expressions.Evaluator.Evaluate(expression) : item.Get(p);
             particles.Advance(v.ElapsedMs, parameters, () =>
             {
@@ -92,5 +94,14 @@ public sealed partial class LmVm
         long time = Math.Max(0, elapsedMs) % Math.Max(1, durations.Sum(d => (long)d));
         for (int i = 0; i < durations.Length; i++) { time -= durations[i]; if (time < 0) return i; }
         return 0;
+    }
+    public Cinema.CinemaTimeline? ParticleMotionTimeline(string source)
+    {
+        if (!source.EndsWith(".lmt", StringComparison.OrdinalIgnoreCase)) return null;
+        if (cinemaTimelines.TryGetValue(source, out var timeline)) return timeline;
+        if (Files?.Exists(source) != true) { ReportMissingResource(source); return null; }
+        timeline = new(LiveMaker.Core.Formats.Lmt.LmtReader.Read(Files.ReadAllBytes(source), Expressions.Encoding.GameEncoding),
+            path => CinemaImageMetadata(SceneCinema.ResolveResource(source, path)));
+        cinemaTimelines[source] = timeline; return timeline;
     }
 }

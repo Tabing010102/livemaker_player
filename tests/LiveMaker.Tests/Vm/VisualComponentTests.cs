@@ -61,7 +61,7 @@ public sealed class VisualComponentTests
         var source = new MemoryScriptSource(); source.Add("main.lsb", Script(
             Variable("emits", OperandType.Integer, VariableScope.Global, "0"),
             Object(CommandType.ParticleNew, "p", (PropertyType.PR_WIDTH, "200"), (PropertyType.PR_HEIGHT, "250"),
-                (PropertyType.PR_PARTMOTION, "1"), (PropertyType.PR_PARAM, "1.5"), (PropertyType.PR_DELAY, "20"),
+                (PropertyType.PR_PARTMOTION, "PM_SNOW"), (PropertyType.PR_PARAM, "1.5"), (PropertyType.PR_DELAY, "20"),
                 (PropertyType.PR_APPEARX, "emits = emits + 1")),
             Object(CommandType.FireNew, "f"), Object(CommandType.MemoNew, "m"), Object(CommandType.MapImgNew, "map"), Object(CommandType.WaveNew, "w"), Wait("TRUE", 10000)));
         using var vm = new LmVm(source); vm.Start("main.lsb"); vm.Update(0); vm.Update(100);

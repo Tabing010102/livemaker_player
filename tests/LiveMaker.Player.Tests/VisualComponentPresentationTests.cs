@@ -70,10 +70,11 @@ public sealed class VisualComponentPresentationTests
         { byte[] bytes = new byte[1977856]; input.ReadExactly(bytes); File.WriteAllBytes(prefix, bytes); }
         string kit = Path.Combine(root, "kit"); VerificationKitBuilder.Build(new(kit, prefix, sample));
         bool selected = false, saved = false;
+        long started = -1; int captureIndex = 0; int[] captureTimes = [250, 500, 1000];
         var result = GameApplication.Execute(new(Path.Combine(kit, "loose"))
         {
             Hidden = true, VirtualTime = true, NoAudio = true, ExitMs = 8000, WallTimeoutMs = 30000,
-            CaptureTimesMs = [500, 750, 1250, 1500], ScreenshotDirectory = Path.Combine(root, "captures"), SaveDirectory = Path.Combine(root, "saves"),
+            ScreenshotDirectory = Path.Combine(root, "captures"), SaveDirectory = Path.Combine(root, "saves"),
             FrameDriver = frame =>
             {
                 if (!selected && frame.Vm.Scene.Find("menu") is { } menu)
@@ -81,11 +82,14 @@ public sealed class VisualComponentPresentationTests
                     int index = menu.MenuItems.FindIndex(i => i.Name.Contains("Particle", StringComparison.OrdinalIgnoreCase));
                     Assert.True(index >= 0); Assert.True(frame.Vm.SelectMenu("menu", index)); selected = true;
                 }
+                if (started < 0 && frame.Vm.Scene.Find("particles") is not null) started = frame.Now;
+                if (started >= 0 && captureIndex < captureTimes.Length && frame.Now - started >= captureTimes[captureIndex])
+                    frame.CaptureName = "effects-" + captureTimes[captureIndex++].ToString("D4", System.Globalization.CultureInfo.InvariantCulture);
                 if (frame.Vm.GetSaveCaption(15) == "effects") { saved = true; frame.Stop = true; }
             }
         });
         Assert.Empty(result.Errors); Assert.Empty(result.Missing); Assert.True(saved);
-        Assert.True(result.Captures.Count >= 2);
+        Assert.Equal(3, captureIndex); Assert.True(result.Captures.Count >= 3);
     }
     private static int NonBlack(RgbaImage image, int x, int y, int w, int h)
     {

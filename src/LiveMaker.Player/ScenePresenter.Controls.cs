@@ -223,7 +223,7 @@ public sealed partial class ScenePresenter
         var boundaries = StringInfo.ParseCombiningCharacters(value).Append(value.Length).ToArray();
         if (hit.Text is null) return value.Length;
         int closest = Enumerable.Range(0, hit.Text.Carets.Count).MinBy(i => Math.Abs(hit.Text.Carets[i].X - (point.X - hit.TextOrigin.X))
-            + (hit.Owner.Kind == SceneObjectKind.Memo ? Math.Abs(hit.Text.Carets[i].Y - (point.Y - hit.TextOrigin.Y)) * 1000 : 0));
+            + (hit.Owner.Kind == SceneObjectKind.Memo ? Math.Abs(hit.Text.Carets[i].Y - (point.Y - hit.TextOrigin.Y - hit.Owner.Get(PropertyType.PR_FONTHEIGHT).AsInt() / 2f)) * 1000 : 0));
         return boundaries[Math.Min(closest, boundaries.Length - 1)];
     }
 }

@@ -2,7 +2,7 @@ namespace LiveMaker.Core.Vm;
 
 public enum ParticleMotion { None, Snow, Star, Fluff, Twister }
 public sealed record ParticleParameters(int Width, int Height, ParticleMotion Motion, double Param1, double Param2, double Param3,
-    int DurationMs = 0, int ImageWidth = 8, int ImageHeight = 8);
+    int DurationMs = 0, int ImageWidth = 8, int ImageHeight = 8, long ImageDurationMs = 0);
 public sealed record ParticleEmission(int DelayMs, double X, double Y);
 public sealed record ParticleState(long BornMs, double OriginX, double OriginY, double Phase, double Speed, double Radius,
     ParticleMotion Motion, double Param1, double Param2, double Param3);
@@ -65,6 +65,7 @@ public sealed class ParticleSimulation(uint seed)
     private bool Alive(ParticleState s, ParticleParameters p, long at)
     {
         var v = Pose(s, at);
+        if (p.ImageDurationMs > 0 && v.AgeMs >= p.ImageDurationMs) return false;
         if (!double.IsFinite(v.X) || !double.IsFinite(v.Y)) return false;
         return s.Motion switch
         {

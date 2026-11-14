@@ -69,7 +69,13 @@ public sealed partial class ScenePresenter
                 else if (simulation?.Particles is { } particles)
                 {
                     string sourcePath = cinema.ResolveResource(procedural.Source);
-                    Add(ParticleBatch(particles, sourcePath));
+                    if (vm.ParticleMotionTimeline(sourcePath) is { } motionTimeline)
+                    {
+                        var motionItems = new List<PresentationItem>();
+                        DrawParticleMotion(motionItems, particles, sourcePath, motionTimeline, Vector2.Zero, null);
+                        foreach (var child in motionItems) items.Add(child with { Transform = child.Transform * transform, Clip = Intersect(clip, child.Clip) });
+                    }
+                    else Add(ParticleBatch(particles, sourcePath));
                 }
                 break;
             case CinemaImageState image:

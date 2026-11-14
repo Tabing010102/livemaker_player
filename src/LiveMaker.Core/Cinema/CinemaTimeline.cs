@@ -41,6 +41,12 @@ public sealed class CinemaTimeline
                 images[i] = info;
                 if (durations[i] == 0 && info is not null) durations[i] = ImagePeriod(info);
             }
+            if (track.Content is CinemaEffect { Kind: CinemaTrackKind.Particle, Source: { Length: > 0 } particleSource }
+                && !particleSource.EndsWith(".lmt", StringComparison.OrdinalIgnoreCase) && imageMetadata is not null)
+            {
+                if (!cache.TryGetValue(particleSource, out var info)) cache[particleSource] = info = imageMetadata(particleSource);
+                images[i] = info;
+            }
             if (track.Previous != -1)
             {
                 if ((uint)track.Previous >= count) throw new InvalidDataException("Invalid cinema predecessor.");
@@ -245,9 +251,14 @@ public sealed class CinemaTimeline
             else
             {
                 int delayRange = Range(156, 160);
+                var particleImage = images[index];
+                bool repeatedImage = Document.Version >= 112 ? Byte(f, 248) != 0 : effect.Source?.EndsWith(".lmt", StringComparison.OrdinalIgnoreCase) == true;
                 result = new CinemaProceduralState(effect, frame - starts[index], size)
                 {
-                    Particle = new(size.X, size.Y, (Vm.ParticleMotion)Byte(f, 144), RealRange(200, 208), RealRange(216, 224), RealRange(232, 240)),
+                    Particle = new(size.X, size.Y, (Vm.ParticleMotion)Byte(f, 144), RealRange(200, 208), RealRange(216, 224), RealRange(232, 240),
+                        ImageWidth: particleImage?.Frames.FirstOrDefault()?.Width ?? 8, ImageHeight: particleImage?.Frames.FirstOrDefault()?.Height ?? 8,
+                        ImageDurationMs: !repeatedImage && particleImage is { Frames.Count: > 1 } ? particleImage.Frames.Sum(i => (long)Math.Max(1, i.DelayMilliseconds)) : 0),
+                    LeadTimeMs = Math.Max(0, Field(f, 140)), RepeatedImage = repeatedImage,
                     Delay = Range(148, 152) - delayRange / 2, DelayRange = delayRange,
                     Appear = new(Range(164, 172, Byte(f, 196)), Range(168, 176, Byte(f, 197))), AppearRange = new(Range(180, 188), Range(184, 192))
                 };

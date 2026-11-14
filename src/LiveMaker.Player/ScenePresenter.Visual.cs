@@ -33,17 +33,20 @@ public sealed partial class ScenePresenter
         clip = Intersect(clip, new(origin.X, origin.Y, Math.Max(0, obj.Get(PropertyType.PR_WIDTH).AsInt()), Math.Max(0, obj.Get(PropertyType.PR_HEIGHT).AsInt())));
         if (obj.Visual.ParticleMotionSource is { } motion)
         {
-            var state = particleCinemas.GetValue(motion, _ => new(source, motion, vm.Now));
-            foreach (var particle in particles.Particles)
-            {
-                var p = particles.Pose(particle);
-                var evaluated = state.Motion!.EvaluateFrame(p.AgeMs * 60 / 1000,
-                    new((int)p.X, (int)p.Y), repeat: true);
-                if (evaluated.Element is { } element) AddElement(items, state, element, origin, clip);
-            }
+            DrawParticleMotion(items, particles, source, motion, origin, clip);
             return;
         }
         items.Add(ParticleBatch(particles, source) with { Transform = Matrix3x2.CreateTranslation(origin), Clip = clip, Alpha = alpha, Brightness = brightness });
+    }
+    private void DrawParticleMotion(List<PresentationItem> items, ParticleSimulation particles, string source, CinemaTimeline motion, Vector2 origin, RectF? clip)
+    {
+        var state = particleCinemas.GetValue(motion, _ => new(source, motion, vm.Now));
+        foreach (var particle in particles.Particles)
+        {
+            var p = particles.Pose(particle);
+            var evaluated = state.Motion!.EvaluateFrame(p.AgeMs * 60 / 1000, new((int)p.X, (int)p.Y), repeat: true);
+            if (evaluated.Element is { } element) AddElement(items, state, element, origin, clip);
+        }
     }
     private void DrawTrail(List<PresentationItem> items, SceneObject obj, Vector2 origin, RectF? clip, float brightness)
     {
@@ -94,7 +97,7 @@ public sealed partial class ScenePresenter
         DrawBox(obj, bounds, add);
         var state = obj.Control.Edit; string value = obj.Get(PropertyType.PR_TEXT).AsString(); state.Select(value, state.Anchor, state.Caret);
         var style = text.Style(obj); bool focused = vm.FocusedControl == obj;
-        TextLayoutResult Layout(string s) => new TextLayout(fonts).Layout([new TextRun(s, style)], new(Math.Max(1, bounds.Width - 4), OutputScale: text.OutputScale));
+        TextLayoutResult Layout(string s) => MemoLayout(s, style, Math.Max(1, bounds.Width - 4), obj.Get(PropertyType.PR_HALIGN).AsInt());
         var committed = Layout(value); var layout = Layout(value.Insert(state.Caret, focused ? state.Composition : ""));
         int[] boundaries = StringInfo.ParseCombiningCharacters(value).Append(value.Length).ToArray();
         int index = Array.FindIndex(boundaries, b => b == state.Caret);
@@ -118,5 +121,23 @@ public sealed partial class ScenePresenter
             if (updateHits) EditCaret = (point, style.Size);
         }
         if (updateHits && vm.IsInputAvailable(obj)) hits.Add(new(obj, bounds, content, Text: committed, TextOrigin: origin));
+    }
+    private TextLayoutResult MemoLayout(string value, TextStyle style, float width, int alignment)
+    {
+        var layout = new TextLayout(fonts).Layout([new ControlFragment(TextControl.Paragraph) { Alignment = (TextAlignment)Math.Clamp(alignment, 0, 2) },
+            new TextRun(value, style) { SourceIndices = Enumerable.Range(0, value.Length).ToArray() }], new(width, OutputScale: text.OutputScale));
+        var carets = new List<Vector2>(); int element = 0;
+        foreach (int offset in StringInfo.ParseCombiningCharacters(value).Append(value.Length))
+        {
+            while (element < layout.Elements.Count && layout.Elements[element].Fragment.SourceIndex < offset) element++;
+            if (element < layout.Elements.Count && layout.Elements[element].Fragment.SourceIndex == offset) { carets.Add(layout.Elements[element].Position); continue; }
+            var previous = element > 0 ? layout.Elements[element - 1] : null;
+            var point = previous is null ? Vector2.Zero : previous.Position + new Vector2(previous.Size.X, 0);
+            int from = previous is null ? 0 : previous.Fragment.EndSourceIndex + 1;
+            for (int i = from; i < offset; i++)
+                if (value[i] == '\n' || value[i] == '\r' && (i + 1 >= offset || value[i + 1] != '\n')) point = new(0, point.Y + style.Size);
+            carets.Add(point);
+        }
+        return new(layout.Elements, layout.Lines, carets, layout.OutputScale, layout.Size);
     }
 }

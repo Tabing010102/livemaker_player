@@ -46,6 +46,8 @@ public sealed record CinemaProceduralState(CinemaEffect Parameters, long LocalFr
     public CinemaPoint Appear { get; init; }
     public CinemaPoint AppearRange { get; init; }
     public int Power { get; init; }
+    public int LeadTimeMs { get; init; }
+    public bool RepeatedImage { get; init; }
 }
 
 /// <summary>Elements are ordered back-to-front; TrackIndex retains the original file order.</summary>
