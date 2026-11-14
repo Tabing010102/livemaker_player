@@ -166,7 +166,8 @@ internal static class TraceCampaign
                     pruned += queue.Count - retained.Count; queue = retained;
                 }
                 var run = new CampaignRun(target, vm.State.ToString(), stop, vm.InstructionCount, vm.Now - started, choices, budgetHits,
-                    vm.Coverage!.Counts, gain, vm.Location, vm.GetExecutionStack(), vm.Diagnostics.Errors.ToArray(), vm.Diagnostics.Unimplemented.ToArray());
+                    vm.Coverage!.Counts, gain, vm.Location, vm.GetExecutionStack(), vm.Diagnostics.Errors.ToArray(), vm.Diagnostics.Unimplemented.ToArray())
+                { ResourceNotices = vm.Diagnostics.ResourceNotices.ToArray() };
                 runs.Add(run); iteration++;
                 curve.Add(new(watch.Elapsed.TotalSeconds, iteration, union.Counts, queue.Count));
                 context.Output.WriteLine($"run={iteration} state={run.State} stop={stop} steps={run.Instructions} gain={gain} scripts={union.Counts.Scripts} pages={union.Counts.PageSegments} target={target}");
@@ -197,7 +198,10 @@ internal static class TraceCampaign
 
 internal sealed record CampaignRun(string Target, string State, string StopReason, long Instructions, long VirtualTimeMs,
     long Choices, long BudgetHits, CoverageCounts Coverage, long NoveltyScore, ScriptLocation? StopLocation, VmFrameStatus[] Stack,
-    VmTraceEntry[] Errors, UnimplementedItem[] Unimplemented);
+    VmTraceEntry[] Errors, UnimplementedItem[] Unimplemented)
+{
+    public ResourceNotice[] ResourceNotices { get; init; } = [];
+}
 internal sealed record CampaignPoint(double ElapsedSeconds, int Runs, CoverageCounts Coverage, int PendingBranches);
 internal sealed record CampaignReport(string Mode, uint Seed, double ElapsedSeconds, long StepsPerRun, long TimePerRunMs, long WallBudgetSeconds,
     long Checkpoints, long PrunedBranches, VmCoverageReport Coverage, CampaignRun[] Runs, CampaignPoint[] Curve);

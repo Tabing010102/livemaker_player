@@ -147,6 +147,7 @@ public sealed class TraceCommand : ICliCommand
                         o.Get(PropertyType.PR_TEXT).AsString(), o.MenuItems.Where(i => i.Enabled && i.Visible).Select(i => i.Name).ToArray())).ToArray())
                 {
                     NewPages = vm.PageCount - initialPages,
+                    ResourceNotices = vm.Diagnostics.ResourceNotices.ToArray(),
                     StopReason = vm.State is VmState.Faulted or VmState.Terminated or VmState.Completed ? vm.State.ToString()
                         : vm.InstructionCount >= steps ? "instruction-limit" : vm.PageCount - initialPages >= stopPages ? "page-limit" : "virtual-time-limit"
                 };
@@ -159,6 +160,8 @@ public sealed class TraceCommand : ICliCommand
             foreach (var missing in vm.Diagnostics.Unimplemented.OrderByDescending(m => m.Count).ThenBy(m => m.Kind, StringComparer.Ordinal).ThenBy(m => m.Name, StringComparer.Ordinal))
                 context.Output.WriteLine($"  unimpl:{missing.Kind} {missing.Name} count={missing.Count} first={missing.FirstLocation}");
             if (vm.Diagnostics.Unimplemented.Count == 0) context.Output.WriteLine("  (none)");
+            foreach (var notice in vm.Diagnostics.ResourceNotices)
+                context.Output.WriteLine($"resource-notice:{notice.Kind} {notice.Source} @ {notice.Location}");
             if (translation is not null) foreach (var diagnostic in translation.Diagnostics.Distinct()) context.Error.WriteLine(diagnostic);
             if (saveAt is not null && !verifiedSave) { context.Error.WriteLine("Save verification step was not reached."); return 1; }
             return vm.State == VmState.Faulted ? 1 : 0;
@@ -179,6 +182,7 @@ internal sealed record TraceReport(string State, long Instructions, long Display
 {
     public long NewPages { get; init; }
     public string StopReason { get; init; } = "";
+    public ResourceNotice[] ResourceNotices { get; init; } = [];
 }
 internal sealed record TraceObject(string Name, string Kind, string Source, string Text, string[] Choices);
 [JsonSerializable(typeof(TraceReport))]
