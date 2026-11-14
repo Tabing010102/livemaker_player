@@ -34,11 +34,13 @@ public sealed partial class LmVm
                 if (before is not null && after is not null && owner.Get(PropertyType.PR_TEXT).AsString() == before && before != after)
                 {
                     var flags = owner.MenuItems.Select(m => (m.Enabled, m.Visible, m.Selected, m.Checked)).ToArray();
+                    int activeIndex = owner.Control.ActiveIndex;
                     SetProperty(owner.Name, PropertyType.PR_TEXT, after);
                     for (int i = 0; i < flags.Length && i < owner.MenuItems.Count; i++)
                     {
                         var item = owner.MenuItems[i]; (item.Enabled, item.Visible, item.Selected, item.Checked) = flags[i];
                     }
+                    owner.Control.ActiveIndex = activeIndex >= 0 && activeIndex < owner.MenuItems.Count ? activeIndex : -1;
                 }
             }
         }
@@ -48,5 +50,13 @@ public sealed partial class LmVm
     {
         foreach (var owner in Scene.Objects)
             if (owner.TextPlayback is { Finished: false, DisplayOnly: false } playback) playback.Relocalize(this, owner, playback.Text);
+    }
+
+    /// <summary>Hands device input to a host overlay without synthesizing map-out or key-up callbacks.</summary>
+    public void SuspendInput()
+    {
+        Input.Reset();
+        foreach (var owner in Scene.Objects) owner.Control.Hovered = false;
+        SetEditComposition("", 0);
     }
 }

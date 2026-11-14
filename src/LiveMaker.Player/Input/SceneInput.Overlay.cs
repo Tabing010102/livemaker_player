@@ -6,9 +6,8 @@ public sealed partial class SceneInput
     public void Suspend()
     {
         if (leftCapture is { } capture) vm.ReleaseControl(capture.Owner, notify: false);
-        if (previous is { } hover) vm.HoverControl(hover.Owner, -1, false);
         leftCapture = rightCapture = previous = null;
         presenter.Hover = null; presenter.Pressed = false;
-        vm.Input.Reset(); vm.SetEditComposition("", 0);
+        vm.SuspendInput();
     }
 }

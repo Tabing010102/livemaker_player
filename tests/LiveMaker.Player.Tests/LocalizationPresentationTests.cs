@@ -98,6 +98,16 @@ public sealed class LocalizationPresentationTests
         Assert.NotNull(input.Captured);
         dispatches.Clear(); overlay.ApplyInput(input, none with { PressedKeys = [(int)KeyboardKey.F6], Mouse = new(150, 10) }, 2050); vm.Update(2050);
         Assert.Null(input.Captured); Assert.False(vm.Input.LeftDown); Assert.Empty(dispatches); Assert.Empty(vm.Diagnostics.Errors);
+        overlay.Perform("menu", "off"); overlay.ApplyInput(input, none, 2060); vm.Update(2060);
+        var menu = vm.Scene.Create("menu", SceneObjectKind.Menu);
+        vm.SetProperty(menu.Name, PropertyType.PR_TEXT, "first\r\nsecond"); vm.SetProperty(menu.Name, PropertyType.PR_LEFT, 10); vm.SetProperty(menu.Name, PropertyType.PR_TOP, 60);
+        vm.SetProperty(menu.Name, PropertyType.PR_ONMAPOUT, "notify.lsb"); presenter.Build();
+        var hit = Assert.Single(presenter.Hits, h => h.Owner == menu && h.MenuIndex == 0);
+        var point = new Vector2(hit.Bounds.X + 2, hit.Bounds.Y + 2);
+        overlay.ApplyInput(input, none with { MouseInside = true, Mouse = point }, 2070); vm.Update(2070);
+        Assert.Equal(0, menu.Control.ActiveIndex); dispatches.Clear();
+        overlay.ApplyInput(input, none with { PressedKeys = [(int)KeyboardKey.F6] }, 2080); vm.Update(2080);
+        Assert.Equal(0, menu.Control.ActiveIndex); Assert.False(menu.Control.Hovered); Assert.Empty(dispatches);
     }
 
     [Fact]

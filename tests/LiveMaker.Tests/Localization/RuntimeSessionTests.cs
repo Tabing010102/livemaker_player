@@ -12,6 +12,28 @@ namespace LiveMaker.Tests.Localization;
 public sealed class RuntimeSessionTests
 {
     [Fact]
+    public void TranslatingAnOpenStaticMenuPreservesItsActiveIndexAndItemFlags()
+    {
+        LsbScript Menu(string value)
+        {
+            var command = new LsbCommand { Type = CommandType.Menu, LineNumber = 1, NotUpdate = 1 };
+            command.Components.Add(new(PropertyType.PR_NAME, ExpressionParser.Parse("\"menu\"")));
+            command.Components.Add(new(PropertyType.PR_TEXT, ExpressionParser.Parse("\"" + value + "\"")));
+            command.Components.Add(new(PropertyType.PR_HANDLEKEY, ExpressionParser.Parse("TRUE")));
+            return Script(command);
+        }
+        var original = Menu("first\\nsecond\\nthird"); var source = new MemoryScriptSource(); source.Add("main.lsb", original);
+        using var vm = new LmVm(source); vm.Start("main.lsb"); vm.Update(0); vm.Update(1);
+        var owner = vm.Scene.Find("menu")!; owner.MenuItems[1].Enabled = false; owner.MenuItems[0].Checked = true;
+        vm.SetActiveMenuItem(owner, 2); vm.FocusControl(owner.Name);
+        source.Add("main.lsb", Menu("甲\\n乙\\n丙"));
+        vm.RefreshLocalization(new Dictionary<string, LsbScript> { ["main.lsb"] = original });
+        Assert.Equal(["甲", "乙", "丙"], owner.MenuItems.Select(i => i.Name));
+        Assert.Equal(2, owner.Control.ActiveIndex); Assert.False(owner.MenuItems[1].Enabled); Assert.True(owner.MenuItems[0].Checked);
+        Assert.Same(owner, vm.FocusedControl); Assert.Empty(vm.Diagnostics.Errors);
+    }
+
+    [Fact]
     public void TraceUsesExternalCatalogAndRejectsOnlyInvalidAnchorsAndMarkers()
     {
         using var tmp = new LocalizationTemporaryDirectory();
