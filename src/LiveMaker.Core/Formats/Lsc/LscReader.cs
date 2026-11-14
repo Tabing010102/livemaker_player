@@ -18,7 +18,8 @@ public static class LscReader
         encoding ??= new();
         List<XElement> source;
         byte paramType;
-        if (data.Span.StartsWith("LiveMaker"u8)) source = ReadText(encoding.DecodeText(data.Span), encoding, out paramType);
+        Dictionary<CommandType, HashSet<PropertyType>>? parameterMasks = null;
+        if (data.Span.StartsWith("LiveMaker"u8)) source = ReadText(encoding.DecodeText(data.Span), encoding, out paramType, out parameterMasks);
         else
         {
             using var stream = new MemoryStream(data.ToArray(), writable: false);
@@ -29,14 +30,10 @@ public static class LscReader
             paramType = ReadParamType((string?)root.Element("ParamType"));
             source = root.Element("Command")?.Elements("Item").ToList() ?? throw new InvalidDataException("Missing LSC Command list.");
             if (root.Element("Param") is { } parameterTable)
-                foreach (var command in source)
-                {
-                    var name = (string?)command.Attribute("Command") ?? "";
-                    if (parameterTable.Element(name) is { } mask)
-                        FilterComponents(command, mask.Elements().Where(e => e.Value == "1").Select(e => Property(e.Name.LocalName)).ToHashSet());
-                }
+                parameterMasks = parameterTable.Elements().ToDictionary(mask => ParseCommand(mask.Name.LocalName),
+                    mask => mask.Elements().Where(e => e.Value.Trim() == "1").Select(e => Property(e.Name.LocalName)).ToHashSet());
         }
-        return Compile(source, new(project?.Constants), project?.Tags, paramType);
+        return Compile(source, new(project?.Constants), project?.Tags, paramType, parameterMasks);
     }
 
     private static byte ReadParamType(string? text)
@@ -46,7 +43,8 @@ public static class LscReader
         throw new InvalidDataException("Invalid LSC ParamType byte.");
     }
 
-    private static List<XElement> ReadText(string text, LmEncoding encoding, out byte paramType)
+    private static List<XElement> ReadText(string text, LmEncoding encoding, out byte paramType,
+        out Dictionary<CommandType, HashSet<PropertyType>> parameterMasks)
     {
         var lines = Regex.Replace(text, @"\r+\n|\r", "\n", RegexOptions.CultureInvariant).Split('\n');
         if (!lines[0].StartsWith("LiveMakerB", StringComparison.Ordinal) || !int.TryParse(lines[0].AsSpan(10), CultureInfo.InvariantCulture, out var version) || version is < 101 or > 104)
@@ -56,6 +54,18 @@ public static class LscReader
             throw new InvalidDataException("Invalid text LSC parameter table.");
         paramType = ReadParamType(lines[1]);
         if (lines.Length < maskStart + lastCommand + 1) throw new InvalidDataException("Truncated text LSC parameter table.");
+        parameterMasks = [];
+        for (int type = 0; type <= lastCommand; type++)
+        {
+            string maskText = lines[maskStart + type];
+            // B104 starts XOR encoding on the final mask row, before the first command.
+            if (version == 104 && type == lastCommand)
+                maskText = encoding.Decode(Convert.FromHexString(maskText).Select(b => (byte)(b ^ 0x77)).ToArray());
+            var mask = maskText.Split('\t', StringSplitOptions.RemoveEmptyEntries)
+                .Select(p => (PropertyType)(int.Parse(p, CultureInfo.InvariantCulture) + 1)).ToHashSet();
+            if (mask.Any(p => p == PropertyType.PR_NONE || !Enum.IsDefined(p))) throw new InvalidDataException("Invalid text LSC property ID.");
+            parameterMasks.Add((CommandType)type, mask);
+        }
         var result = new List<XElement>();
         for (var i = maskStart + lastCommand + 1; i < lines.Length; i++)
         {
@@ -97,13 +107,6 @@ public static class LscReader
                 if (CommandSchema.Fields(type, 117).Any(f => f.Kind == FieldKind.Components))
                 {
                     if ((int)type > lastCommand) throw new InvalidDataException($"Missing {type} component mask.");
-                    var maskText = lines[maskStart + (int)type];
-                    // B104 starts XOR encoding on the final mask row, before the first command.
-                    if (version == 104 && (int)type == lastCommand)
-                        maskText = encoding.Decode(Convert.FromHexString(maskText).Select(b => (byte)(b ^ 0x77)).ToArray());
-                    var mask = maskText.Split('\t', StringSplitOptions.RemoveEmptyEntries)
-                        .Select(p => (PropertyType)(int.Parse(p, CultureInfo.InvariantCulture) + 1)).ToHashSet();
-                    FilterComponents(element, mask);
                 }
                 result.Add(element);
             }
@@ -116,7 +119,8 @@ public static class LscReader
     private static IEnumerable<string> SplitArray(string text) => text.Length == 0 ? [] : text.Contains('\x02', StringComparison.Ordinal)
         ? text.Split('\x02') : EventGlyph.SplitParameters(text);
 
-    private static LsbScript Compile(List<XElement> source, LscExpressionCompiler expressions, IReadOnlyDictionary<string, string>? tags, byte paramType)
+    private static LsbScript Compile(List<XElement> source, LscExpressionCompiler expressions, IReadOnlyDictionary<string, string>? tags, byte paramType,
+        IReadOnlyDictionary<CommandType, HashSet<PropertyType>>? parameterMasks)
     {
         var script = new LsbScript { Version = 117, Format = LsbFileFormat.Utf8, ParamType = paramType };
         var loops = new Stack<(uint Indent, int Start, XElement Source, uint Line, List<LsbCommand> Breaks, List<LsbCommand> Continues)>();
@@ -166,7 +170,9 @@ public static class LscReader
                     {
                         case FieldKind.Components:
                             foreach (var child in item.Elements())
-                                if (TryProperty(child.Name.LocalName, out var property)) command.Components.Add(new(property, expressions.Compile(child.Value)));
+                                if (TryProperty(child.Name.LocalName, out var property)
+                                    && (parameterMasks is null || parameterMasks.TryGetValue(type, out var enabled) && enabled.Contains(property)))
+                                    command.Components.Add(new(property, expressions.Compile(child.Value)));
                             break;
                         case FieldKind.Expression: command.Arguments[field.Name] = expressions.Compile(value.Length == 0 && field.Name == "DifferenceOnly" ? "FALSE" : value); break;
                         case FieldKind.String: command.Arguments[field.Name] = Text(value); break;
@@ -198,17 +204,22 @@ public static class LscReader
         if (conditionals.Count != 0) throw new InvalidDataException("Unclosed LSC IFDEF.");
         foreach (var command in script.Commands)
             if (command.Arguments.GetValueOrDefault("End") is uint end && end == script.Commands.Count) command.Arguments["End"] = uint.MaxValue;
-        BuildMasks(script);
+        BuildMasks(script, parameterMasks);
         return script;
     }
 
-    private static void BuildMasks(LsbScript script)
+    private static void BuildMasks(LsbScript script, IReadOnlyDictionary<CommandType, HashSet<PropertyType>>? parameterMasks)
     {
         script.ParameterStreamSize = (uint)(((int)Enum.GetValues<PropertyType>().Max() + 7) / 8);
         for (var i = 0; i < 64; i++)
         {
             var commands = script.Commands.Where(c => (int)c.Type == i).ToArray();
-            var properties = commands.SelectMany(c => c.Components).Select(c => c.Property).Distinct().Order().ToArray();
+            // Explicit editor tables are authoritative, including unused rows and enabled empty properties.
+            // Synthetic sources get the complete canonical row plus any explicitly authored extension properties.
+            IEnumerable<PropertyType> enabled = parameterMasks is null
+                ? NativeComponentProperties.ForCommand((CommandType)i).Concat(commands.SelectMany(c => c.Components).Select(c => c.Property))
+                : parameterMasks.GetValueOrDefault((CommandType)i) ?? [];
+            var properties = enabled.Distinct().Order().ToArray();
             var mask = new byte[script.ParameterStreamSize];
             foreach (var property in properties) { var bit = (int)property - 1; mask[bit / 8] |= (byte)(1 << (bit % 8)); }
             script.CommandParameterMasks.Add(mask);
@@ -233,12 +244,6 @@ public static class LscReader
         return Enum.TryParse(mapped, out property) && property != PropertyType.PR_NONE && Enum.IsDefined(property);
     }
     private static PropertyType Property(string name) => TryProperty(name, out var property) ? property : throw new InvalidDataException($"Unknown LSC property '{name}'.");
-    private static void FilterComponents(XElement command, HashSet<PropertyType> mask)
-    {
-        if (!CommandSchema.Fields(ParseCommand((string)command.Attribute("Command")!), 117).Any(f => f.Kind == FieldKind.Components)) return;
-        foreach (var child in command.Elements().ToArray())
-            if (TryProperty(child.Name.LocalName, out var property) && !mask.Contains(property)) child.Remove();
-    }
     private static CommandType ParseCommand(string name) => Enum.TryParse<CommandType>(name, out var type) && Enum.IsDefined(type)
         ? type : throw new InvalidDataException($"Unknown LSC command '{name}'.");
     private static LsbCommand New(CommandType type, XElement source, uint line) => new()

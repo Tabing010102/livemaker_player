@@ -19,7 +19,7 @@ public sealed partial class LmVm
     private void CreateObject(LsbCommand command, SceneObjectKind kind)
     {
         var nameExpression = command.Components.FirstOrDefault(c => c.Property == PropertyType.PR_NAME)?.Expression;
-        var name = nameExpression is null ? "" : Expressions.Evaluator.Evaluate(nameExpression).AsString();
+        var name = nameExpression is null || nameExpression.Operations.Count == 0 ? "" : Expressions.Evaluator.Evaluate(nameExpression).AsString();
         if (name.Length == 0) { ReportUnimplemented("object", "unnamed:" + kind); return; }
         var item = Scene.Create(name, kind);
         item.Origin = Location;

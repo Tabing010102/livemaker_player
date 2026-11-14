@@ -38,7 +38,7 @@ IDA已确认`TPage_Create`默认1、`TPage_LoadLsb`读取该字节、`TParam_Cre
 |---|---|
 | 版本/表尺寸 | 样例和全部候选均为v117、64种指令、22字节mask；与原生加载的64行×22字节布局相符 |
 | mask位序/数量 | bit0=PR_NAME、按位递增序列读取；独立解析及字节重建通过，实际组件参数与表一致 |
-| mask集合差异 | 合成编译按页面实际字段合并，样例常保留更宽的编辑器启用集合；空表达式为默认值，不能要求mask逐页完全相同 |
+| mask集合差异 | **P6-KIT4更正**：此轮仅验证位序/布局，遗漏原版缺位nil与空解析器不等价；合成源码须发完整规范行，显式编辑器表保留版本差异。见下文 |
 | 比样例多的属性 | Button.CURSOR、Cinema缩放、Img角度/拖影、Timer.PARENT及新特效/Memo/Map/Wave探针等，均列在JSON；这是新增实验覆盖，不是位序偏移 |
 | 原生属性上限 | 旧运行时设置171项（0..170）；候选实际启用属性没有越界，表尾未使用位保持0 |
 | 公共指令头 | 原生`18A90C`读取Indent/Mute/NotUpdate/LineNumber的4/1/1/4字节，与写出器相符；不输出编辑器Color |
@@ -49,6 +49,10 @@ IDA已确认`TPage_Create`默认1、`TPage_LoadLsb`读取该字节、`TParam_Cre
 
 候选结果：ParamType零值0、未链接引用0、表达式结果约定异常0、超出旧运行时属性表的实际使用0。
 证据：`tmp/p6-kit3/native-audit-candidate.json`；全部mask和活动字段差异保留，不以Player运行成功代替这项检查。
+
+KIT4补充：用户LiveLog双顺序GAL探针及静态`191772 → 17D9F4 → 17DA03`确认ImgNew的PR_DELAY缺位nil读取。
+因此上表历史上的“mask差异只是观察”不足以接受合成产物；审计脚本现逐页检查24类规范完整行，
+而非仅聚合有值属性的并集。原始版本表仍不要求逐页相同；完整证据见[COMP-KIT4-01](../compatibility.md#comp-kit4-01)。
 
 ### 仍需原版确认
 

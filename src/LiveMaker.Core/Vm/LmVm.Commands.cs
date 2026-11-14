@@ -196,7 +196,7 @@ public sealed partial class LmVm
     private void Cabinet(LsbCommand command)
     {
         var nameExpression = command.Components.FirstOrDefault(p => p.Property == PropertyType.PR_NAME)?.Expression;
-        var name = nameExpression is null ? "" : Expressions.Evaluator.Evaluate(nameExpression).AsString();
+        var name = nameExpression is null || nameExpression.Operations.Count == 0 ? "" : Expressions.Evaluator.Evaluate(nameExpression).AsString();
         var targets = command.Get<List<LiveParser>>("Targets").SelectMany(p => EventGlyph.SplitParameters(Expressions.Evaluator.Evaluate(p).AsString())).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var exclude = Evaluate(command, "Act").AsBool();
         var save = command.Type == CommandType.SaveCabinet;

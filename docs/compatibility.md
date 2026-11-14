@@ -1,5 +1,26 @@
 # 兼容性语义与证据记录
 
+<a id="comp-kit4-01"></a>
+### COMP-KIT4-01：组件完整属性行与 nil / 空解析器（2026-11-15）
+
+- **确认，样例运行时**：掩码缺位留下 nil；置位且表达式为空则创建非 nil `TLiveParser`，操作数列表长度为0。
+  `18FDA7..18FDC8`按掩码分配，`18FE34`只读取已分配项；二者在原版中不等价。
+- **ImgNew根因确认**：`191772`读`command+80h`，即`18h + 26*4`，零基属性26为`PR_DELAY`；
+  `19177E`无条件调用解析器复制`17D9F4`，后者`17DA03`读源指针`+8`。缺位会在读取GAL之前解引用nil。
+  用户权威实跑`probe-8c9c0a6/results-20261115-024723282`的两种GAL顺序均停在第一条ImgNew，
+  automatic/loose/unpacked均尾止`transitions.lsb(9)`，与静态路径相符。
+- **Menu默认应用差异确认，具体致不可见字段未隔离**：公共应用`18FF8A`跳过nil，非nil空解析器进入类型默认值分支。
+  用户截图确认两侧项目都不可见（旧答卷`menuVisible=1`误填不采用）。不能直接归咎`PR_VISIBLE`：
+  `16BC8E`构造已置true，`1909B4`的空值默认也是true；Menu单字段因果关系仍待进一步证据。
+- **规范集合确认**：样例261份LSB的全部头部行众数，独立匹配42份官方XML表众数；覆盖24种组件命令。
+  无表源码用规范集合加显式扩展属性；有XML/B101–104表则精确保留其行，包括未使用行及启用但未赋值属性。
+  不对读入LSB规范化；空表达式写`00 00 00 00`。选择与版本变体见[LSC格式](formats/lsc.md#component-rows)。
+- **Player约定及修复**：组件属性empty==absent；原有应用循环已跳过空表达式，名字读取两处补上相同规则，
+  避免空`PR_NAME`求成字符串`"0"`。24类全部属性的状态指纹/未命名对象测试、样例字节往返及Player基线比较见
+  [KIT4验收](verification/acceptance-kit4.md)。原生恢复效果由probe v2用户确认。
+- 来源：同一`tmp/Game_runtime.exe`的只读PE/Capstone反汇编，VA/ImageBase约定沿用[IDA地标](research/ida-landmarks.md)；
+  汇编、独立表调查与原始空表达式偏移保存在`tmp/p6-kit4/`。
+
 ### COMP-KIT3-01：LSB ParamType与原生调用返回值（2026-11-15）
 
 - **确认**：LSB版本后的u8为页面返回值`ParamType`，原生构造缺省1。源码XML及B101–104第2行必须保留；

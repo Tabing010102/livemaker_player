@@ -17,6 +17,26 @@ Q1/Q13 的证据链见 [事件与表达式研究](ida-q1-q13.md)；兼容性结�
 
 ## 2. Delphi VMT / RTTI
 
+### P6-KIT4：组件掩码、ImgNew及原生日志
+
+同一目标的只读PE/Capstone汇编复核；证据`tmp/p6-kit4/*.asm.txt`，未启动原版进程。
+
+| VA | 核实点 |
+|---|---|
+| `18FDA7..18FDC8` | 按掩码为`command+18h+4*propertyIndex`分配TLiveParser；缺位仍为nil |
+| `18FE34` | 从LSB读取组件，仅读取已分配解析器；空表达式是u32操作数0 |
+| `18FF8A` | 公共属性应用遇nil直接跳过；非nil解析器进入getter/default及setter路径 |
+| `191772 / 19177E` | ImgNew从`command+80h`取零基26即PR_DELAY，无条件调用解析器复制 |
+| `17D9F4 / 17DA03` | 解析器复制；直接读源`+8`，nil会在任何GAL读取前异常 |
+| `194C3C` | Menu执行：创建对象、调用公共属性应用；具体致项目不可见的缺省字段尚未隔离 |
+| `16BC8E / 16C744` | 控件构造把`+30h`可见置true；可见setter读取同字段，排除“构造默认不可见”的解释 |
+| `1909B4` | PR_VISIBLE空解析器的默认参数true；不能据此单独解释Menu不可见 |
+| `18B8E9 / 1B5328..1B542F` | 命令异常设置停止位，主循环随后跳过更新/绘制及延迟保存 |
+| `CFD8A / CFDFE / 18B82A / D1046` | 可选LiveLog装载/Init/逐命令Write/Final；Init及Write在EAX传PChar，Final无参，不用返回值 |
+
+日志在命令执行前输出，挂起同一命令不重复写，故尾行仅为失败/等待定位点。
+源码、ABI自建harness及刷盘测量见`verification/native-log/`；完整结论见COMP-KIT4-01。
+
 ### P6-KIT3：LSB页面头、参数工厂和原生独有路径
 
 本轮使用协调者指定会话`c6c57ab5`，仍为同一目标、同一imagebase；旧`livemaker_runtime/p4_text/p6_media_runtime`会话已失效。

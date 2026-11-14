@@ -30,6 +30,7 @@ public sealed class LscCorpusTests(ITestOutputHelper output)
                         : System.Text.RegularExpressions.Regex.Match(text, @"<ParamType>(\d+)</ParamType>").Groups[1].Value;
                     byte expected = byte.Parse(declared, System.Globalization.CultureInfo.InvariantCulture);
                     var script = LscReader.Read(source, project: project);
+                    AssertDeclaredMasks(text, script);
                     Assert.Equal(expected, script.ParamType);
                     Assert.Equal(expected, script.Write(LsbFileFormat.Legacy, LmEncoding.Cp932)[4]);
                     parameterTypes[expected] = parameterTypes.GetValueOrDefault(expected) + 1;
@@ -42,6 +43,34 @@ public sealed class LscCorpusTests(ITestOutputHelper output)
         output.WriteLine($"Read {count} scripts, {commands} commands, {texts} TextIns.");
         Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors)); Assert.Equal(172, count);
         Assert.Equal(167, parameterTypes[1]); Assert.Equal(3, parameterTypes[3]); Assert.Equal(2, parameterTypes[4]);
+    }
+
+    private static void AssertDeclaredMasks(string text, LsbScript script)
+    {
+        if (text.StartsWith("LiveMakerB", StringComparison.Ordinal))
+        {
+            var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+            int version = int.Parse(lines[0].AsSpan(10), System.Globalization.CultureInfo.InvariantCulture);
+            int first = version == 104 ? 5 : 4, last = int.Parse(lines[first - 1], System.Globalization.CultureInfo.InvariantCulture);
+            for (int i = 0; i <= last; i++)
+            {
+                string row = lines[first + i];
+                if (version == 104 && i == last) row = LmEncoding.Cp932.GetString(Convert.FromHexString(row).Select(b => (byte)(b ^ 0x77)).ToArray());
+                var expected = row.Split('\t', StringSplitOptions.RemoveEmptyEntries).Select(p => (PropertyType)(int.Parse(p, System.Globalization.CultureInfo.InvariantCulture) + 1)).Order();
+                Assert.Equal(expected, script.ComponentProperties((CommandType)i));
+            }
+        }
+        else
+        {
+            string param = System.Text.RegularExpressions.Regex.Match(text, @"<Param>.*?</Param>", System.Text.RegularExpressions.RegexOptions.Singleline).Value;
+            var table = System.Xml.Linq.XElement.Parse(param);
+            foreach (var row in table.Elements())
+            {
+                var expected = row.Elements().Where(p => p.Value == "1").Select(p => Enum.Parse<PropertyType>(p.Name.LocalName switch
+                { "PR_PARAM1" => "PR_PARAM", "PR_PADDINGRIGHT" => "PR_PADDING_RIGHT", _ => p.Name.LocalName })).Order();
+                Assert.Equal(expected, script.ComponentProperties(Enum.Parse<CommandType>(row.Name.LocalName)));
+            }
+        }
     }
 
     [Theory]
