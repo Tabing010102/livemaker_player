@@ -93,6 +93,7 @@ public sealed partial class LmVm
     }
     private void RestoreScene(SaveRecord scene, VmSaveSupplement? extra, Dictionary<string, TextPlayback>? texts)
     {
+        restoredMemorySources.Clear();
         systemValues["@ActiveCompo"] = scene.Text("FocusedComponent");
         var records = new List<(SaveRecord Record, string Parent)>();
         void Walk(SaveRecord r, string parent)
@@ -127,7 +128,7 @@ public sealed partial class LmVm
                 Scene.RestoreOrder(item, detail.Order); item.Origin = detail.Origin;
             }
             var properties = item.Properties.ToArray();
-            LoadObjectSource(item, item.Get(PropertyType.PR_SOURCE).AsString());
+            LoadObjectSource(item, item.Get(PropertyType.PR_SOURCE).AsString(), restoredSource: true);
             foreach (var (key, value) in properties) item.Set(key, value);
             if (detail is not null)
             {

@@ -92,12 +92,25 @@ public sealed partial class LmVm
             }
         }
         if (property == PropertyType.PR_COMPOTYPE) return NativeKind(item.Kind);
+        if (item.Cinema is null && property is PropertyType.PR_WIDTH or PropertyType.PR_HEIGHT)
+        {
+            if (item.Kind == SceneObjectKind.Caption)
+            {
+                var metrics = Measure(item);
+                return property == PropertyType.PR_WIDTH ? metrics.Width : metrics.Height;
+            }
+            if (item.Kind == SceneObjectKind.CgCaption)
+            {
+                var layout = CgCaptionLayout.Create(item);
+                return property == PropertyType.PR_WIDTH ? layout.Width : layout.Height;
+            }
+        }
         if (property is PropertyType.PR_WIDTH or PropertyType.PR_HEIGHT or PropertyType.PR_ORIGWIDTH or PropertyType.PR_ORIGHEIGHT && item.Kind is SceneObjectKind.Menu or SceneObjectKind.Slider or SceneObjectKind.Scrollbar or SceneObjectKind.Gauge)
         { var size = GetControlSize(item); return property is PropertyType.PR_WIDTH or PropertyType.PR_ORIGWIDTH ? size.Width : size.Height; }
         return item.Get(property);
     }
     private TextMetrics Measure(SceneObject item) => TextMeasurer.Measure(new(item.TextPlayback?.VisibleText ?? item.Get(PropertyType.PR_TEXT).AsString(),
-        item.Get(PropertyType.PR_FONTNAME).AsString(), item.Get(PropertyType.PR_FONTHEIGHT).AsInt(), item.Get(PropertyType.PR_WIDTH).AsInt(), item.Get(PropertyType.PR_LINESPACE).AsInt()) { Owner = item });
+        item.Get(PropertyType.PR_FONTNAME).AsString(), item.Get(PropertyType.PR_FONTHEIGHT).AsInt(), item.Kind == SceneObjectKind.Caption ? 0 : item.Get(PropertyType.PR_WIDTH).AsInt(), item.Get(PropertyType.PR_LINESPACE).AsInt()) { Owner = item });
     public void SetProperty(string name, PropertyType property, LmValue value)
     {
         if (!Enum.IsDefined(property)) { ReportUnimplemented("prop", ((int)property).ToString(System.Globalization.CultureInfo.InvariantCulture)); return; }
@@ -134,13 +147,15 @@ public sealed partial class LmVm
         SetCinemaProperty(item, property, value);
         if (property is PropertyType.PR_PAUSED or PropertyType.PR_ANIPAUSED) RefreshCinemaPause(item);
     }
-    private void LoadObjectSource(SceneObject item, string source)
+    private void LoadObjectSource(SceneObject item, string source, bool restoredSource = false)
     {
         StopCinemaSounds(item); item.Cinema = null;
         if (source.Length == 0 || source.StartsWith('$')) return;
         var resolved = Files?.Resolve(source);
         if (resolved is null)
         {
+            if (restoredSource && source.StartsWith("mem:", StringComparison.OrdinalIgnoreCase))
+                restoredMemorySources.Add(GamePath.ParseReference(source).Path);
             if (item.Kind == SceneObjectKind.Sound) Audio.Stop(item.Name);
             else if (item.Kind == SceneObjectKind.PreviewMenu) { item.PreviewMenu = null; item.PreviewSelection = null; item.MenuItems.Clear(); }
             else ResetMissingImage(item);
@@ -173,7 +188,7 @@ public sealed partial class LmVm
             {
                 var gal = GalDecoder.Decode(bytes, Expressions.Encoding.GameEncoding); size = (gal.Width, gal.Height, gal.Frames.Count);
             }
-            else if (item.Kind is SceneObjectKind.Image or SceneObjectKind.Tile or SceneObjectKind.Button or SceneObjectKind.Box)
+            else if (item.Kind is SceneObjectKind.Image or SceneObjectKind.Tile or SceneObjectKind.Button or SceneObjectKind.Box or SceneObjectKind.CgCaption)
             {
                 var image = StandardImageCodec.Decode(bytes); size = (image.Width, image.Height, 1);
             }

@@ -6,6 +6,7 @@ public sealed record ScriptLocation(string Script, int Instruction, uint Line)
 }
 public sealed record VmTraceEntry(long TimeMs, string Kind, string Detail, ScriptLocation? Location = null,
     string? Sender = null, int? Page = null);
+public sealed record ResourceNotice(string Kind, string Source, long TimeMs, ScriptLocation? Location);
 public sealed record VmFrameStatus(string Script, int NextInstruction, string? WaitKind, string? WaitTarget, long? Deadline, bool Event,
     string? WaitExpression, string[] Parameters);
 public sealed class UnimplementedItem(string kind, string name, ScriptLocation? firstLocation)
@@ -20,6 +21,7 @@ public sealed class VmDiagnostics
     private readonly Dictionary<(string Kind, string Name), UnimplementedItem> unimplemented = [];
     public IReadOnlyCollection<UnimplementedItem> Unimplemented => unimplemented.Values;
     public List<VmTraceEntry> Errors { get; } = [];
+    public List<ResourceNotice> ResourceNotices { get; } = [];
     public event Action<VmTraceEntry>? Trace;
     internal void Emit(VmTraceEntry entry) => Trace?.Invoke(entry);
     internal void Missing(long now, string kind, string name, ScriptLocation? location)

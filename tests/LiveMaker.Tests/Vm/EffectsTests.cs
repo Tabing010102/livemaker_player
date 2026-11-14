@@ -12,6 +12,24 @@ namespace LiveMaker.Tests.Vm;
 
 public sealed class EffectsTests
 {
+    [Fact]
+    public void OmittedMotionNamesKeepBothThumbnailAxesAliveUntilTheyReachFullSize()
+    {
+        var x = Motion("", PropertyType.PR_ZOOMX, 256, 400, 2);
+        var y = Motion("", PropertyType.PR_ZOOMY, 256, 400, 2);
+        x.Arguments["Name"] = new LiveParser(); y.Arguments["Name"] = new LiveParser();
+        using var vm = Create(x, y, Wait("TRUE", 10000));
+        vm.SetProperty("target", PropertyType.PR_ZOOMX, 1); vm.SetProperty("target", PropertyType.PR_ZOOMY, 1);
+        vm.Update(0);
+        Assert.Equal(2, vm.Scene.Objects.Count(o => o.PropertyMotion is { Anonymous: true }));
+        foreach (long now in new long[] { 16, 216, 416, 432 }) vm.Update(now);
+        Assert.DoesNotContain(vm.Scene.Objects, o => o.Kind == SceneObjectKind.PropMotion);
+        Assert.Equal(256, vm.GetProperty("target", PropertyType.PR_ZOOMX).AsInt());
+        Assert.Equal(256, vm.GetProperty("target", PropertyType.PR_ZOOMY).AsInt());
+        Assert.Equal(1, vm.GetProperty("target", PropertyType.PR_FLOATZOOMX).AsFloat());
+        Assert.Equal(1, vm.GetProperty("target", PropertyType.PR_FLOATZOOMY).AsFloat());
+    }
+
     [Theory]
     [InlineData(0, 20.0)]
     [InlineData(1, 16.08174406815371)]

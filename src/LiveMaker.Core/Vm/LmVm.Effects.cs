@@ -8,7 +8,7 @@ public sealed partial class LmVm
 {
     private void CreatePropertyMotion(LsbCommand command)
     {
-        var name = Evaluate(command, "Name").AsString();
+        var name = Evaluate(command, "Name", LmValue.Empty).AsString();
         var motion = new PropertyMotion(Evaluate(command, "ObjName").AsString(),
             PropertyDefaults.FromRuntimeId(Evaluate(command, "ObjProp").AsInt()), Evaluate(command, "Value").AsFloat(),
             Evaluate(command, "Time").AsInt(), Evaluate(command, "MoveType").AsInt()) { Anonymous = name.Length == 0 };

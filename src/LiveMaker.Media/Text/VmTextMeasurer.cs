@@ -26,7 +26,8 @@ public sealed class VmTextMeasurer(FontProvider fonts, GameMediaCache media, str
         var caret = result.GetCursor(visible);
         var line = result.Lines.LastOrDefault(l => l.StartIndex <= visible);
         return new((int)MathF.Round(caret.X), (int)MathF.Round(caret.Y),
-            (int)MathF.Ceiling(line?.Height ?? Math.Max(1, Math.Abs(request.FontHeight))), (int)MathF.Ceiling(result.Size.Y));
+            (int)MathF.Ceiling(line?.Height ?? Math.Max(1, Math.Abs(request.FontHeight))), (int)MathF.Ceiling(result.Size.Y))
+        { Width = (int)MathF.Ceiling(result.Lines.Select(l => l.Width).DefaultIfEmpty(0).Max()) };
     }
     public TextLayoutResult Layout(SceneObject owner)
     {
@@ -35,7 +36,22 @@ public sealed class VmTextMeasurer(FontProvider fonts, GameMediaCache media, str
         var style = Style(owner);
         var width = Math.Max(1, owner.Get(PropertyType.PR_WIDTH).AsInt());
         var fragments = playback is null ? [new TextRun(owner.Get(PropertyType.PR_TEXT).AsString(), style)] : Fragments(playback.Text, playback.LayoutGlyphs, style);
-        var result = new TextLayout(fonts).Layout(fragments, new(width, LineSpacing: owner.Get(PropertyType.PR_LINESPACE).AsInt(), OutputScale: OutputScale));
+        var result = new TextLayout(fonts).Layout(fragments, new(width, LineSpacing: owner.Get(PropertyType.PR_LINESPACE).AsInt(), OutputScale: OutputScale)
+        { Wrap = owner.Kind != SceneObjectKind.Caption });
+        if (owner.Kind == SceneObjectKind.Caption)
+        {
+            // Captions have intrinsic dimensions; HA_* aligns shorter rows inside the longest one.
+            float naturalWidth = result.Lines.Select(l => l.Width).DefaultIfEmpty(0).Max();
+            int align = owner.Get(PropertyType.PR_HALIGN).AsInt();
+            float Shift(int index)
+            {
+                var row = result.Lines.FirstOrDefault(l => index >= l.StartIndex && index < l.EndIndex);
+                float space = naturalWidth - (row?.Width ?? naturalWidth);
+                return align == 1 ? space / 2 : align == 2 ? space : 0;
+            }
+            result = new(result.Elements.Select(e => e with { Position = e.Position + new Vector2(Shift(e.RevealIndex), 0) }).ToArray(),
+                result.Lines, result.Carets, result.OutputScale, new(naturalWidth, result.Size.Y));
+        }
         if (playback is { DisplayOnly: false, Finished: false } && playback.Pages.Count > 0)
         {
             var page = playback.Pages[playback.PageIndex]; result = result.SliceTokens(page.Start, page.End);
