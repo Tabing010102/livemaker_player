@@ -45,6 +45,7 @@ internal sealed record SavedCinema(long PositionTicks, long Frame, bool Complete
     public SavedCinemaProperty[] ClipProperties { get; init; } = [];
 }
 internal sealed record SavedCinemaProperty(int Track, Cinema.CinemaProperty Property, SavedValue Value);
+internal sealed record SavedPushedVariable(string Name, OperandType Type, bool IsArray, int[] Dimensions, SavedValue[] Values);
 internal sealed record SavedPreviewSelection(int Index, long ElapsedMs, bool Complete, SavedCinema? Cinema);
 internal sealed record SavedEvent(string? Key, ScriptLocation? Origin);
 internal sealed record SavedDbStrings(string Table, string[][] Rows);
@@ -55,6 +56,7 @@ internal sealed class VmSaveSupplement
     public string NativeHash { get; set; } = "";
     public string[] Strings { get; set; } = [];
     public List<SavedDbStrings> DatabaseStrings { get; set; } = [];
+    public SavedPushedVariable[][]? LegacyVariableStack { get; set; }
     public List<SavedFrame> Frames { get; set; } = [];
     public List<SavedObject> Objects { get; set; } = [];
     public List<SavedEvent> Events { get; set; } = [];

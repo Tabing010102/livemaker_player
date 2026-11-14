@@ -16,8 +16,24 @@ public sealed partial class LmVm
                 mapper.S("Name", v.Name), R("Value", mapper.Parameter(v.Value))))))).ToList();
     }
 
-    private void RestoreVariableStack(SaveRecord record)
+    private SavedPushedVariable[][]? CaptureLegacyVariableStack(SaveRecord record) => record.Fields.Any(f => f.Name == "VariableStack") ? null
+        : Expressions.Variables.ValueStack.Select(group => group.Select(v => new SavedPushedVariable(v.Name, v.Value.Type, v.Value.IsArray,
+            v.Value.Dimensions.ToArray(), v.Value.Values.Select(SavedValue.From).ToArray())).ToArray()).ToArray();
+
+    private void RestoreVariableStack(SaveRecord record, SavedPushedVariable[][]? legacy)
     {
+        if (legacy is not null)
+        {
+            Expressions.Variables.RestoreValueStack(legacy.Select(group => (IReadOnlyList<PushedVariable>)group.Select(v =>
+            {
+                var variable = new LmVariable(v.Type);
+                if (v.IsArray) variable.Resize(v.Dimensions);
+                if (variable.Count != v.Values.Length) throw new InvalidDataException("Pushed variable dimensions do not match its elements.");
+                for (var i = 0; i < v.Values.Length; i++) variable.Set(v.Values[i].Value(), i);
+                return new PushedVariable(v.Name, variable);
+            }).ToArray()));
+            return;
+        }
         var groups = record.Fields.FirstOrDefault(f => f.Name == "VariableStack")?.Value as List<SaveRecord> ?? [];
         Expressions.Variables.RestoreValueStack(groups.Select(group => (IReadOnlyList<PushedVariable>)group.Records("Variables").Select(v =>
         {

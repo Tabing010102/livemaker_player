@@ -257,7 +257,7 @@ public sealed partial class LmVm
         if (extra is null) texts = RestoreNativeTexts(r);
         Scene.Clear(); frames.Clear(); events.Clear(); activeEvents.Clear(); mediaStops.Clear(); Flip = null; saveRequest = null;
         RestoreVariables(r, false);
-        RestoreVariableStack(r);
+        RestoreVariableStack(r, extra?.LegacyVariableStack);
         Expressions.Database.Restore(Mapper.ReadDatabase(r.Record("Database")), false, r.Record("Database").Text("SelectedTable"));
         RestoreDbStrings(extra);
         frames.AddRange(restored); Expressions.Variables.Depth = StackDepth;
@@ -333,6 +333,7 @@ public sealed partial class LmVm
                 t.Records.Select(row => row.Select(v => v.Type == OperandType.String ? v.AsString() : "").ToArray()).ToArray())).ToList()
         };
         if (status) return extra;
+        extra.LegacyVariableStack = CaptureLegacyVariableStack(record);
         extra.Frames = frames.Select(f => new SavedFrame(f.ResultVariable, SavedValue.From(f.Result), f.IsEvent, f.EventKey, new(f.Branches),
             f.Wait is { } w ? new(w.Kind, w.Target, w.Deadline - Now, w.StopEvents) : null,
             f.ResultValues.IsArray ? f.ResultValues.Values.Select(SavedValue.From).ToArray() : null,

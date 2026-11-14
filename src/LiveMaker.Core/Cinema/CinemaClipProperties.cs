@@ -18,7 +18,6 @@ public static class CinemaClipProperties
             case CinemaProperty.COP_BACKSIDE: return Exchange(track.OppositeSurface, v => track.Flag2 = (byte)(v.AsBool() ? 1 : 0));
             case CinemaProperty.COP_HFLIP: return Exchange(track.FlipX, v => track.Flag0 = (byte)(v.AsBool() ? 1 : 0));
             case CinemaProperty.COP_VFLIP: return Exchange(track.FlipY, v => track.Flag1 = (byte)(v.AsBool() ? 1 : 0));
-            case CinemaProperty.COP_LEADTIME: return Exchange(track.AuthoredStart, v => track.AuthoredStart = Math.Max(0, v.AsInt()));
             case CinemaProperty.COP_SOURCE:
                 return Exchange(track.Content switch { CinemaImage i => i.Source, CinemaSound s => s.Source, CinemaEffect e => e.Source ?? "", _ => "" },
                     v => track.Content = track.Content switch { CinemaImage i => i with { Source = v.AsString() }, CinemaSound s => s with { Source = v.AsString() }, CinemaEffect e => e with { Source = v.AsString() }, _ => track.Content });
@@ -102,7 +101,14 @@ public static class CinemaClipProperties
                 case CinemaProperty.COP_WIPEDIFFERENCEONLY: return Exchange(wipe.Flag1 != 0, v => track.Content = wipe with { Flag1 = (byte)(v.AsBool() ? 1 : 0) });
             }
         }
-        return property is CinemaProperty.COP_TEXT or CinemaProperty.COP_FONTNAME or CinemaProperty.COP_WIPESOURCE ? LmValue.Empty : LmValue.Zero;
+        return property switch
+        {
+            CinemaProperty.COP_TEXT or CinemaProperty.COP_FONTNAME or CinemaProperty.COP_WIPESOURCE => LmValue.Empty,
+            CinemaProperty.COP_FONTHEIGHT or CinemaProperty.COP_ROWSPACE => LmValue.From(12),
+            CinemaProperty.COP_FONTCOLOR => LmValue.From(0xffffff),
+            CinemaProperty.COP_STARTZOOMX or CinemaProperty.COP_ENDZOOMX or CinemaProperty.COP_STARTZOOMY or CinemaProperty.COP_ENDZOOMY => LmValue.From(1.0),
+            CinemaProperty.COP_STARTALPHA or CinemaProperty.COP_ENDALPHA => LmValue.From(255), _ => LmValue.Zero
+        };
 
         bool End() => property.ToString().StartsWith("COP_END", StringComparison.Ordinal);
         int Integer(CinemaRange<int> range) => End() ? range.End : range.Start;
@@ -118,6 +124,10 @@ public static class CinemaClipProperties
         var fields = track.Content switch { CinemaImage image => image.TileFields, CinemaEffect effect => effect.Fields, _ => [] };
         if (fields.Count == 0) return null;
         bool tile = track.Kind == CinemaTrackKind.Tile, fire = track.Kind == CinemaTrackKind.Fire;
+        if (property is >= CinemaProperty.COP_LEADTIME and <= CinemaProperty.COP_ENDDPARAM3 or CinemaProperty.COP_IMAGEREPEATED && track.Kind != CinemaTrackKind.Particle) return null;
+        if (property == CinemaProperty.COP_POWER && !fire) return null;
+        if (property is >= CinemaProperty.COP_STARTSCROLLX and <= CinemaProperty.COP_DISTANCEY && !tile) return null;
+        if (property is CinemaProperty.COP_STARTALPHA or CinemaProperty.COP_ENDALPHA && fire) return null;
         var offset = property switch
         {
             CinemaProperty.COP_STARTX => 56, CinemaProperty.COP_STARTY => 60, CinemaProperty.COP_ENDX => 48, CinemaProperty.COP_ENDY => 52,
@@ -137,7 +147,10 @@ public static class CinemaClipProperties
             CinemaProperty.COP_ENDCLIPLEFT => tile ? 152 : 92, CinemaProperty.COP_ENDCLIPTOP => tile ? 156 : 96,
             CinemaProperty.COP_ENDCLIPWIDTH => tile ? 168 : 108, CinemaProperty.COP_ENDCLIPHEIGHT => tile ? 172 : 112,
             CinemaProperty.COP_CLIPTYPEX => tile ? 176 : 116, CinemaProperty.COP_CLIPTYPEY => tile ? 177 : 117,
-            CinemaProperty.COP_PARTMOTION => 144, CinemaProperty.COP_POWER => fire ? 164 : 140,
+            CinemaProperty.COP_LEADTIME => 140, CinemaProperty.COP_PARTMOTION => 144, CinemaProperty.COP_POWER => 164,
+            CinemaProperty.COP_STARTZOOMX when fire => 128, CinemaProperty.COP_ENDZOOMX when fire => 136,
+            CinemaProperty.COP_STARTZOOMY when fire => 144, CinemaProperty.COP_ENDZOOMY when fire => 152,
+            CinemaProperty.COP_ZOOMTYPEX when fire => 160, CinemaProperty.COP_ZOOMTYPEY when fire => 161,
             CinemaProperty.COP_STARTDELAY => 148, CinemaProperty.COP_ENDDELAY => 152,
             CinemaProperty.COP_STARTDELAYMARGIN => 156, CinemaProperty.COP_ENDDELAYMARGIN => 160,
             CinemaProperty.COP_STARTAPPEARX => 164, CinemaProperty.COP_STARTAPPEARY => 168,
@@ -156,7 +169,8 @@ public static class CinemaClipProperties
         if (proceduralProperty && track.Kind is not (CinemaTrackKind.Particle or CinemaTrackKind.Fire)) return null;
         if (property is >= CinemaProperty.COP_STARTCOLOR and <= CinemaProperty.COP_ENDBDCOLOR && track.Kind != CinemaTrackKind.Box) return null;
         if (property is >= CinemaProperty.COP_STARTBLURSPAN and <= CinemaProperty.COP_ENDBLURDELAY && track.Kind != CinemaTrackKind.Box) return null;
-        bool real = property is >= CinemaProperty.COP_STARTDPARAM1 and <= CinemaProperty.COP_ENDDPARAM3;
+        bool real = property is >= CinemaProperty.COP_STARTDPARAM1 and <= CinemaProperty.COP_ENDDPARAM3
+            || fire && property is CinemaProperty.COP_STARTZOOMX or CinemaProperty.COP_ENDZOOMX or CinemaProperty.COP_STARTZOOMY or CinemaProperty.COP_ENDZOOMY;
         for (var i = 0; i < fields.Count; i++)
         {
             var field = fields[i]; var start = int.Parse(field.Name.AsSpan(6), NumberStyles.HexNumber, CultureInfo.InvariantCulture);

@@ -36,7 +36,7 @@ internal sealed class FunctionFixture : IDisposable
         Files.WriteAllBytes("mem:data.txt", "one\r\n\r\ntwo\r\n"u8);
         Files.WriteAllBytes("mem:table.tsv", "number int\r\n7\r\n"u8);
         var pixel = new RgbaImage(1, 1, [255, 0, 0, 255]);
-        Files.SetTranslationOverride("original.gal", GalEncoder.Encode(pixel)); Files.SetTranslationOverride("new.gal", GalEncoder.Encode(pixel));
+        Files.WriteAllBytes("mem:original.gal", GalEncoder.Encode(pixel)); Files.WriteAllBytes("mem:new.gal", GalEncoder.Encode(pixel));
         Files.WriteAllBytes("mem:named.lcm", NamedCinema());
         Vm.Scene.Create("cinema", SceneObjectKind.Cinema); Vm.SetProperty("cinema", PropertyType.PR_SOURCE, "mem:named.lcm");
         Vm.Start("main.lsb"); Vm.Update(0);

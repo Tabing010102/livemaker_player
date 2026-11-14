@@ -4,6 +4,11 @@ using LiveMaker.Core.Formats.SaveDat;
 using LiveMaker.Core.Host;
 using LiveMaker.Core.Text;
 using LiveMaker.Core.Vm;
+using LiveMaker.Core.Cinema;
+using LiveMaker.Core.Formats.Lcm;
+using LiveMaker.Tests.Cinema;
+using LiveMaker.Core.Archive;
+using LiveMaker.Tests.TestSupport;
 using static LiveMaker.Tests.Vm.ExecutionTests;
 
 namespace LiveMaker.Tests.Expressions;
@@ -58,6 +63,20 @@ public sealed class ExtendedFunctionTests
     }
 
     [Fact]
+    public void ImportedPrePushVarVersion138KeepsNewStackValuesInItsCompanion()
+    {
+        var game = Path.Combine(TestResources.OfficialDirectory, "mes-control", "runimage");
+        using var files = GameFileSystem.Open(game); using var vm = LmVm.FromGame(files);
+        vm.AttachSaves(new(new(), gameDirectory: game)); Assert.True(vm.LoadGame(0));
+        vm.Expressions.Variables.Declare("p6_push", OperandType.String, VariableScope.Global, () => "汉字𠀀");
+        vm.Expressions.Evaluator.Evaluate("PushVar(\"p6_push\")"); vm.Expressions.Evaluator.Evaluate("p6_push=\"changed\"");
+        vm.SaveGame(31, "v138"); Assert.Equal(138, vm.Saves!.File.Entries.Single(e => e.Name == "GAMESAVEDATA31").Record!.Get<int>("Version"));
+        vm.Expressions.Evaluator.Evaluate("PopVar()"); Assert.True(vm.LoadGame(31));
+        Assert.Equal("changed", vm.Expressions.Evaluator.Evaluate("p6_push").AsString()); vm.Expressions.Evaluator.Evaluate("PopVar()");
+        Assert.Equal("汉字𠀀", vm.Expressions.Evaluator.Evaluate("p6_push").AsString());
+    }
+
+    [Fact]
     public void DbCursorFailuresDirectAccessAndSortHaveIndependentState()
     {
         using var fixture = new FunctionFixture(); var e = fixture.Vm.Expressions.Evaluator;
@@ -93,6 +112,16 @@ public sealed class ExtendedFunctionTests
         Assert.False(e.Evaluate("DBCopyTable(\"db\")").AsBool());
         Assert.Equal(1, e.Evaluate("DBRecordCount(\"other\")").AsInt());
         e.Evaluate("DBCreateTable(\"other\",FALSE)"); Assert.Empty(vm.Expressions.Database.Active!.Fields);
+    }
+
+    [Fact]
+    public void DbInsertIgnoresSurplusValuesLikeTheVerificationKitAndNativeDispatcher()
+    {
+        var runtime = new ExpressionRuntime(); var e = runtime.Evaluator;
+        Assert.True(e.Evaluate("DBCreateTable(\"vk_table\",FALSE)").AsBool());
+        Assert.True(e.Evaluate("DBAddField(\"value\",PT_INT,0)").AsBool());
+        Assert.True(e.Evaluate("DBInsert(1,TRUE,\"\")").AsBool()); Assert.True(e.Evaluate("DBSetInt(\"value\",73)").AsBool());
+        Assert.Equal(73, e.Evaluate("DBGetInt(\"value\")").AsInt()); Assert.Single(runtime.Database.Active!.Records);
     }
 
     [Theory]
@@ -140,5 +169,20 @@ public sealed class ExtendedFunctionTests
         Assert.Equal("new.gal", e.Evaluate("GetCinemaProp(\"cinema\",\"renamed\",COP_SOURCE)").AsString());
         Assert.Equal(53, e.Evaluate("GetCinemaProp(\"cinema\",\"renamed\",COP_STARTX)").AsInt());
         Assert.Empty(vm.Diagnostics.Errors);
+    }
+
+    [Fact]
+    public void CinemaPropertyNumbersAndFieldCategoriesDoNotAliasUnrelatedEffects()
+    {
+        Assert.Equal(65, (int)CinemaProperty.COP_SOURCE); Assert.Equal(100, (int)CinemaProperty.COP_NAME);
+        var image = CinemaFixture.Document(new CinemaFixture.Track(CinemaFixture.Image())).Tracks[0];
+        CinemaClipProperties.Access(image, CinemaProperty.COP_LEADTIME, 99);
+        Assert.Equal(0, CinemaClipProperties.Access(image, CinemaProperty.COP_LEADTIME).AsInt()); Assert.Equal(0, image.AuthoredStart);
+        var box = CinemaFixture.Document(new CinemaFixture.Track(CinemaFixture.Box())).Tracks[0];
+        CinemaClipProperties.Access(box, CinemaProperty.COP_STARTWIDTH, 80);
+        Assert.Equal(80, CinemaClipProperties.Access(box, CinemaProperty.COP_STARTWIDTH).AsInt());
+        CinemaClipProperties.Access(box, CinemaProperty.COP_STARTCOLOR, 0x123456);
+        Assert.Equal(0x123456, CinemaClipProperties.Access(box, CinemaProperty.COP_STARTCOLOR).AsInt());
+        Assert.Equal(0, CinemaClipProperties.Access(box, CinemaProperty.COP_STARTDPARAM1).AsFloat());
     }
 }

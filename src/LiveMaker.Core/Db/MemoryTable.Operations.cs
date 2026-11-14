@@ -23,7 +23,8 @@ public sealed partial class MemoryTable
 
     public bool Insert(IReadOnlyList<LmValue> values, LegacyByteView bytes)
     {
-        if (values.Count > Fields.Count) return false;
+        // Native inserts first, then assigns supplied values by ordinal. Excess
+        // arguments target nonexistent columns and are ignored, not a failed insert.
         Records.Add(Fields.Select((f, i) => Cell(i, i < values.Count ? values[i] : LmValue.Default(f.Type), bytes)).ToArray());
         RecordNumber = Records.Count - 1; return true;
     }
