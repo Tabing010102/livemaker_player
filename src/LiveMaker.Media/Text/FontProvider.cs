@@ -1,4 +1,6 @@
 using FontStashSharp;
+using LiveMaker.Media.Diagnostics;
+using System.Diagnostics;
 
 namespace LiveMaker.Media.Text;
 
@@ -7,15 +9,33 @@ public sealed class FontProvider(SystemFontCatalog catalog, IEnumerable<string>?
 {
     private static readonly string[] Defaults = ["Microsoft YaHei", "MS Gothic", "Noto Sans CJK SC", "Segoe UI", "Arial", "DejaVu Sans"];
     private string[] fallbacks = (fallbackNames ?? []).Concat(Defaults).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-    private readonly Dictionary<(string, bool, bool), FontSystem> systems = [];
+    private sealed record SystemEntry(FontSystem System, SystemFontFace[] Faces) { public long LastUse { get; set; } }
+    private readonly Dictionary<(string, bool, bool), SystemEntry> systems = [];
     private readonly Dictionary<SystemFontFace, byte[]> data = [];
+    private long generation, hits, misses, evictions;
+    public CacheStatistics Statistics => new(systems.Count, data.Values.Sum(v => v.LongLength), hits, misses, evictions);
+    public IEnumerable<object> AtlasTextures => systems.Values.SelectMany(e => e.System.Atlases).Select(a => a.Texture).OfType<object>();
+    public Action<MediaOperation>? Operation { get; set; }
+    public void BeginFrame() => generation++;
+    public void TrimUnused()
+    {
+        foreach (var (key, entry) in systems.OrderBy(p => p.Value.LastUse).ToArray())
+        {
+            if (systems.Count <= 16 || entry.LastUse == generation) break;
+            entry.System.Dispose(); systems.Remove(key); evictions++;
+        }
+        var used = systems.Values.SelectMany(e => e.Faces).ToHashSet();
+        foreach (var face in data.Keys.Where(f => !used.Contains(f)).ToArray()) data.Remove(face);
+    }
+    /// <summary>Layouts store styles/metrics, never atlas handles; rebuilding glyphs preserves positions.</summary>
+    public void ResetAtlases() { foreach (var entry in systems.Values) entry.System.Reset(); }
 
     public void SetFallbacks(IEnumerable<string> names)
     {
         var next = names.Concat(Defaults).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         if (fallbacks.SequenceEqual(next, StringComparer.OrdinalIgnoreCase)) return;
-        foreach (var system in systems.Values) system.Dispose();
-        systems.Clear(); fallbacks = next;
+        foreach (var entry in systems.Values) entry.System.Dispose();
+        systems.Clear(); data.Clear(); fallbacks = next;
     }
 
     public SpriteFontBase GetFont(TextStyle style, float outputScale)
@@ -23,11 +43,13 @@ public sealed class FontProvider(SystemFontCatalog catalog, IEnumerable<string>?
         if (!(outputScale > 0) || !float.IsFinite(outputScale)) throw new ArgumentOutOfRangeException(nameof(outputScale));
         if (!(style.Size > 0) || !float.IsFinite(style.Size)) throw new ArgumentOutOfRangeException(nameof(style));
         var key = (style.FontFamily, style.Bold, style.Italic);
-        if (!systems.TryGetValue(key, out var system))
+        if (!systems.TryGetValue(key, out var entry))
         {
+            misses++;
+            long started = Stopwatch.GetTimestamp();
             var faces = new[] { style.FontFamily }.Concat(fallbacks).Select(n => catalog.Find(n, style.Bold, style.Italic)).OfType<SystemFontFace>().Distinct().ToArray();
             if (faces.Length == 0) throw new InvalidOperationException($"No fonts found for {style.FontFamily} or the fallback chain.");
-            system = new FontSystem(new FontSystemSettings { GlyphRenderResult = GlyphRenderResult.NonPremultiplied }) { UseKernings = false };
+            var system = new FontSystem(new FontSystemSettings { GlyphRenderResult = GlyphRenderResult.NonPremultiplied }) { UseKernings = false };
             try
             {
                 foreach (var face in faces)
@@ -35,11 +57,14 @@ public sealed class FontProvider(SystemFontCatalog catalog, IEnumerable<string>?
                     if (!data.TryGetValue(face, out var bytes)) data.Add(face, bytes = face.Load());
                     system.AddFont(bytes);
                 }
-                systems.Add(key, system);
+                systems.Add(key, entry = new(system, faces));
+                Operation?.Invoke(new("font-load", style.FontFamily, Stopwatch.GetElapsedTime(started).TotalMilliseconds));
             }
             catch { system.Dispose(); throw; }
         }
-        return system.GetFont(style.Size * outputScale);
+        else hits++;
+        entry.LastUse = generation;
+        return entry.System.GetFont(style.Size * outputScale);
     }
 
     public TextMeasure Measure(string text, TextStyle style, float outputScale)
@@ -52,7 +77,7 @@ public sealed class FontProvider(SystemFontCatalog catalog, IEnumerable<string>?
 
     public void Dispose()
     {
-        foreach (var system in systems.Values) system.Dispose();
+        foreach (var entry in systems.Values) entry.System.Dispose();
         systems.Clear(); data.Clear();
     }
 }

@@ -29,8 +29,12 @@
   未配置或找不到 SoundFont 时返回只有时间线的静音 clip，仍正常结束/循环。
   SoundFont 以显式参数或演示入口的 `LM_SOUNDFONT` 配置，不复制到仓库。
 
-离线 PCM 的代价是内存（48 kHz stereo float 每分钟约 23 MB）；clip 可共享，
-但目前没有流式 BGM 解码。MIDI PCM 仅覆盖时间线，不额外把 release/reverb 尾音计入时长。
+离线 PCM 的代价是内存（48 kHz stereo float 每分钟约 23 MB）；clip 可共享。
+P5-PERF 已将原先的 8 条 FIFO 改为默认 128 MiB 的字节 LRU，仍被已加载声音对象引用的 clip 保留，
+释放对象后才允许回收；SoundFont 每个宿主只读一次，解码器把自身拥有的 PCM 数组直接交给不可变 clip，
+消除第二份整曲复制。仍未启用流式 BGM：回调保持不解码、不读文件，seek/循环/暂停/淡出算法不变。
+MIDI PCM 仅覆盖时间线，不额外把 release/reverb 尾音计入时长。预算、逐样本一致性与边界见
+[`performance.md`](performance.md)。
 
 ### NVorbis 尾部差异
 

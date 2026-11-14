@@ -3,6 +3,7 @@ using FontStashSharp;
 using FontStashSharp.Interfaces;
 using LiveMaker.Core.Imaging;
 using LiveMaker.Media.Text;
+using LiveMaker.Media.Diagnostics;
 using Raylib_cs;
 using DrawingRectangle = System.Drawing.Rectangle;
 
@@ -16,6 +17,33 @@ internal sealed class RaylibTextRenderer(FontProvider fonts, TextureCache images
         public void Dispose() { if (Texture.Id != 0) { Raylib.UnloadTexture(Texture); Texture = default; } }
     }
     private readonly List<Atlas> atlases = [];
+    private long draws, uploads, evictions, activeWorkingSet;
+    private bool resetPending, rebuilding;
+    public long BudgetBytes { get; set; } = 32L * 1024 * 1024;
+    public CacheStatistics Statistics => new(atlases.Count(a => a.Texture.Id != 0), atlases.Sum(a => (long)a.Texture.Width * a.Texture.Height * 4), draws, uploads, evictions, BudgetBytes, activeWorkingSet);
+    public void BeginFrame()
+    {
+        fonts.BeginFrame();
+        rebuilding = resetPending;
+        if (!resetPending) return;
+        evictions += Statistics.Entries;
+        fonts.ResetAtlases();
+        // PlatformAgnostic FontSystem.Reset drops atlas references but leaves GPU ownership to the adapter.
+        foreach (var atlas in atlases) atlas.Dispose();
+        atlases.Clear();
+        resetPending = false;
+    }
+    public void EndFrame()
+    {
+        fonts.TrimUnused();
+        var live = fonts.AtlasTextures.ToHashSet(ReferenceEqualityComparer.Instance);
+        foreach (var atlas in atlases)
+            if (atlas.Texture.Id != 0 && !live.Contains(atlas)) { atlas.Dispose(); evictions++; }
+        atlases.RemoveAll(a => a.Texture.Id == 0);
+        long bytes = Statistics.Bytes;
+        if (rebuilding) activeWorkingSet = bytes;
+        resetPending = bytes > Math.Max(BudgetBytes, activeWorkingSet);
+    }
     public ITexture2DManager TextureManager => this;
     public object CreateTexture(int width, int height)
     {
@@ -25,11 +53,13 @@ internal sealed class RaylibTextRenderer(FontProvider fonts, TextureCache images
     public System.Drawing.Point GetTextureSize(object texture) { var t = ((Atlas)texture).Texture; return new(t.Width, t.Height); }
     public unsafe void SetTextureData(object texture, DrawingRectangle bounds, byte[] data)
     {
+        uploads++;
         Rlgl.DrawRenderBatchActive();
         fixed (byte* pixels = data) Raylib.UpdateTextureRec(((Atlas)texture).Texture, new(bounds.X, bounds.Y, bounds.Width, bounds.Height), pixels);
     }
     public void Draw(object texture, Vector2 position, DrawingRectangle? source, FSColor color, float rotation, Vector2 scale, float depth)
     {
+        draws++;
         var t = ((Atlas)texture).Texture;
         var r = source ?? new DrawingRectangle(0, 0, t.Width, t.Height);
         Raylib.DrawTexturePro(t, new(r.X, r.Y, r.Width, r.Height), new(position.X, position.Y, r.Width * scale.X, r.Height * scale.Y), Vector2.Zero, rotation, new(color.R, color.G, color.B, color.A));

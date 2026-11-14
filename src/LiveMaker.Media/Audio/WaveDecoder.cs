@@ -61,7 +61,7 @@ public static class WaveDecoder
                 if (!float.IsFinite(sample)) throw new InvalidDataException("Nonfinite WAVE sample.");
                 samples[index++] = sample;
             }
-        return new(rate, channels, samples);
+        return AudioClip.TakeOwnership(rate, channels, samples);
     }
 
     private static int U16(ReadOnlySpan<byte> bytes, int p) => BinaryPrimitives.ReadUInt16LittleEndian(bytes[p..]);

@@ -38,8 +38,10 @@ $results = foreach ($scenario in Get-ChildItem (Join-Path $PSScriptRoot 'scenari
         $start.Environment['DOTNET_BUNDLE_EXTRACT_BASE_DIR'] = Join-Path $OutputDirectory 'bundle-cache'
         $start.Environment['TEMP'] = $OutputDirectory
         $start.Environment['TMP'] = $OutputDirectory
+        $virtualTimeout = if ($phases[$index].timeoutMs) { [long]$phases[$index].timeoutMs } else { 600000L }
         foreach ($argument in @($game, '--scenario', $scenarioPath, '--captures', $phaseDirectory, '--report', (Join-Path $phaseDirectory 'result.json'),
             '--log', (Join-Path $phaseDirectory 'player.log'), '--save-dir', $saveDirectory,
+            '--timeout-ms', $virtualTimeout.ToString([Globalization.CultureInfo]::InvariantCulture),
             '--wall-timeout-ms', ($WallSeconds * 1000).ToString([Globalization.CultureInfo]::InvariantCulture))) { $start.ArgumentList.Add($argument) }
         if ($Coverage) { $start.ArgumentList.Add('--coverage') }
         $process = [Diagnostics.Process]::Start($start)

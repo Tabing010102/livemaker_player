@@ -23,27 +23,63 @@ public static class TtcSplitter
             uint signature = U32(bytes, offset);
             Check(signature is 0x00010000 or 0x4f54544f or 0x74727565, "Unsupported sfnt signature.");
             var tables = Tables(bytes, offset).ToArray();
-            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var nameTable = tables.FirstOrDefault(t => t.Tag == 0x6e616d65);
-            if (nameTable is not null)
-            {
-                var data = bytes.AsSpan(nameTable.Offset, nameTable.Length).ToArray();
-                int n = U16(data, 2), storage = U16(data, 4);
-                for (int j = 0; j < n; j++)
-                {
-                    int entry = 6 + j * 12, platform = U16(data, entry), name = U16(data, entry + 6);
-                    if (name is not (1 or 4 or 6 or 16) || platform is not (0 or 3)) continue;
-                    int start = storage + U16(data, entry + 10), length = U16(data, entry + 8);
-                    Check(start <= data.Length - length && length % 2 == 0, "Invalid sfnt name string.");
-                    string value = Encoding.BigEndianUnicode.GetString(data, start, length).TrimEnd('\0');
-                    if (value.Length > 0) names.Add(value);
-                }
-            }
+            var names = nameTable is null ? [] : Names(bytes.AsSpan(nameTable.Offset, nameTable.Length).ToArray());
             var os2 = tables.FirstOrDefault(t => t.Tag == 0x4f532f32);
             int flags = os2 is { Length: >= 64 } ? U16(bytes, os2.Offset + 62) : 0;
-            result.Add(new(i, offset, names.ToArray(), (flags & 32) != 0, (flags & 1) != 0));
+            result.Add(new(i, offset, names, (flags & 32) != 0, (flags & 1) != 0));
         }
         return result;
+    }
+
+    /// <summary>Read only sfnt directories, names and style flags; never allocate glyph tables during indexing.</summary>
+    public static IReadOnlyList<FontFaceInfo> Faces(Stream stream)
+    {
+        byte[] Read(long offset, int count)
+        {
+            Check(offset >= 0 && count >= 0 && offset <= stream.Length - count, "Font table exceeds file.");
+            var bytes = new byte[count]; stream.Position = offset; stream.ReadExactly(bytes); return bytes;
+        }
+        var header = Read(0, 12);
+        bool collection = U32(header, 0) == 0x74746366;
+        int count = collection ? checked((int)U32(header, 8)) : 1;
+        Check(count is > 0 and < 1000, "Invalid font face count.");
+        var offsets = collection ? Read(12, count * 4) : [];
+        var result = new List<FontFaceInfo>();
+        for (int i = 0; i < count; i++)
+        {
+            int offset = collection ? checked((int)U32(offsets, i * 4)) : 0;
+            var face = Read(offset, 12);
+            Check(U32(face, 0) is 0x00010000 or 0x4f54544f or 0x74727565, "Unsupported sfnt signature.");
+            var directory = Read(offset + 12L, U16(face, 4) * 16);
+            string[] names = []; int flags = 0;
+            for (int p = 0; p < directory.Length; p += 16)
+            {
+                uint tag = U32(directory, p);
+                int start = checked((int)U32(directory, p + 8)), length = checked((int)U32(directory, p + 12));
+                Check(start <= stream.Length - length, "Font table exceeds file.");
+                if (tag == 0x6e616d65) names = Names(Read(start, length));
+                if (tag == 0x4f532f32 && length >= 64) flags = U16(Read(start + 62L, 2), 0);
+            }
+            result.Add(new(i, offset, names, (flags & 32) != 0, (flags & 1) != 0));
+        }
+        return result;
+    }
+
+    private static string[] Names(byte[] data)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        int n = U16(data, 2), storage = U16(data, 4);
+        for (int j = 0; j < n; j++)
+        {
+            int entry = 6 + j * 12, platform = U16(data, entry), name = U16(data, entry + 6);
+            if (name is not (1 or 4 or 6 or 16) || platform is not (0 or 3)) continue;
+            int start = storage + U16(data, entry + 10), length = U16(data, entry + 8);
+            Check(start <= data.Length - length && length % 2 == 0, "Invalid sfnt name string.");
+            string value = Encoding.BigEndianUnicode.GetString(data, start, length).TrimEnd('\0');
+            if (value.Length > 0) names.Add(value);
+        }
+        return names.ToArray();
     }
 
     public static byte[] Extract(byte[] source, int faceIndex)

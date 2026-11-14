@@ -1,13 +1,18 @@
 using System.Security.Cryptography;
+using System.Diagnostics;
+using LiveMaker.Media.Diagnostics;
+using MeltySynth;
 using LiveMaker.Core.Host;
 
 namespace LiveMaker.Media.Audio;
 
 /// <summary>Millisecond VM properties over a PCM mixer; virtual runs consume PCM without opening a device.</summary>
-public sealed class MixerAudioHost(AudioMixer mixer, string? soundFont = null, bool virtualClock = false) : IAudioHost
+public sealed class MixerAudioHost(AudioMixer mixer, string? soundFont = null, bool virtualClock = false, long budgetBytes = MixerAudioHost.DefaultBudgetBytes) : IAudioHost
 {
-    private sealed class Track(AudioClip clip, bool midi)
+    public const long DefaultBudgetBytes = 128L * 1024 * 1024;
+    private sealed class Track(AudioClip clip, bool midi, string key)
     {
+        public string Key { get; } = key;
         public AudioClip Clip { get; } = clip;
         public bool Midi { get; } = midi;
         public float Volume = 1, Pan;
@@ -16,21 +21,32 @@ public sealed class MixerAudioHost(AudioMixer mixer, string? soundFont = null, b
         public bool Repeat;
     }
     private readonly Dictionary<string, Track> tracks = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, AudioClip> cache = new(StringComparer.Ordinal);
+    private readonly BudgetCache<string, AudioClip> cache = new(budgetBytes, StringComparer.Ordinal);
+    private SoundFont? loadedSoundFont;
     private readonly float[] scratch = new float[4096];
     private long lastTime, remainder;
     public AudioMixer Mixer { get; } = mixer;
     public bool VirtualClock { get; } = virtualClock;
+    public Action<MediaOperation>? Operation { get; set; }
+    public CacheStatistics Statistics => cache.Statistics;
+    public void Trim()
+    {
+        var pinned = tracks.Values.Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
+        cache.Trim((key, _) => pinned.Contains(key));
+    }
     public void Load(string name, string source, ReadOnlyMemory<byte> data, long now)
     {
         var key = Convert.ToHexString(SHA256.HashData(data.Span));
-        if (!cache.TryGetValue(key, out var clip))
+        if (!cache.TryGet(key, out var clip))
         {
-            clip = AudioDecoder.Decode(data.ToArray(), soundFont);
-            if (cache.Count >= 8) cache.Remove(cache.Keys.First());
-            cache[key] = clip;
+            long started = Stopwatch.GetTimestamp();
+            bool midi = data.Span.StartsWith("MThd"u8);
+            if (midi && loadedSoundFont is null && !string.IsNullOrEmpty(soundFont) && File.Exists(soundFont)) loadedSoundFont = new SoundFont(soundFont);
+            clip = midi ? MidiDecoder.DecodeWithSoundFont(data.ToArray(), loadedSoundFont, out _) : AudioDecoder.Decode(data.ToArray());
+            cache.Set(key, clip, clip.PcmBytes);
+            Operation?.Invoke(new(data.Span.StartsWith("MThd"u8) ? "midi-synthesis" : "audio-decode", source, Stopwatch.GetElapsedTime(started).TotalMilliseconds));
         }
-        Stop(name); tracks[name] = new(clip, data.Span.StartsWith("MThd"u8));
+        Mixer.Remove(Key(name)); tracks[name] = new(clip, data.Span.StartsWith("MThd"u8), key); Trim();
     }
     private static string Key(string name) => name.ToUpperInvariant();
     public void Play(string name, bool repeat, long now, double fadeInMs = 0)
@@ -40,7 +56,7 @@ public sealed class MixerAudioHost(AudioMixer mixer, string? soundFont = null, b
         if (track.StartPosition > 0) Mixer.Seek(Key(name), TimeSpan.FromMilliseconds(track.StartPosition));
         SetRepeat(name, repeat, track.RepeatPosition);
     }
-    public void Stop(string name) { Mixer.Remove(Key(name)); tracks.Remove(name); }
+    public void Stop(string name) { Mixer.Remove(Key(name)); tracks.Remove(name); Trim(); }
     public bool FadeOut(string name, double durationMs) { Mixer.Stop(Key(name), TimeSpan.FromMilliseconds(durationMs)); return true; }
     public void SetPaused(string name, bool paused, long now) => Mixer.Pause(Key(name), paused);
     public void Seek(string name, double positionMs, long now)

@@ -15,6 +15,10 @@ public static class MidiDecoder
     /// <summary>Offline synthesis keeps file I/O and SoundFont loading off the audio thread.</summary>
     public static AudioClip Decode(byte[] bytes, string? soundFontPath, out MidiMetadata metadata,
         int sampleRate = 48000, MidiLoopPolicy loopPolicy = MidiLoopPolicy.FirstEvent)
+        => DecodeWithSoundFont(bytes, !string.IsNullOrEmpty(soundFontPath) && File.Exists(soundFontPath) ? new SoundFont(soundFontPath) : null, out metadata, sampleRate, loopPolicy);
+
+    public static AudioClip DecodeWithSoundFont(byte[] bytes, SoundFont? soundFont, out MidiMetadata metadata,
+        int sampleRate = 48000, MidiLoopPolicy loopPolicy = MidiLoopPolicy.FirstEvent)
     {
         metadata = Inspect(bytes);
         long frames = checked((long)Math.Ceiling(metadata.Seconds * sampleRate));
@@ -26,14 +30,14 @@ public static class MidiDecoder
             _ => 0
         };
         long loopFrame = Math.Clamp((long)Math.Round(loopTime * sampleRate), 0, Math.Max(0, frames - 1));
-        if (string.IsNullOrEmpty(soundFontPath) || !File.Exists(soundFontPath)) return AudioClip.Silence(sampleRate, frames, loopFrame);
-        var synth = new Synthesizer(soundFontPath, sampleRate);
+        if (soundFont is null) return AudioClip.Silence(sampleRate, frames, loopFrame);
+        var synth = new Synthesizer(soundFont, sampleRate);
         using var stream = new MemoryStream(bytes, writable: false);
         var sequencer = new MidiFileSequencer(synth);
         sequencer.Play(new MidiFile(stream), false);
         var samples = new float[checked((int)(frames * 2))];
         sequencer.RenderInterleaved(samples);
-        return new(sampleRate, 2, samples, loopFrame);
+        return AudioClip.TakeOwnership(sampleRate, 2, samples, loopFrame);
     }
 
     /// <summary>SMF type 0/1 tempo map. CC111 values are preserved, not interpreted as controller gain.</summary>
