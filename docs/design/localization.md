@@ -1,4 +1,4 @@
-# 翻译工具链与运行时替换（Phase 3）
+# 翻译工具链与运行时替换（Phase 3 / P5-L10N）
 
 ## 入口与产物
 
@@ -101,7 +101,7 @@ name/names 互斥及按上述源码规则得到的完整字符串序列。全量
   没有名字表时取事件参数的文件名（去掉 `.gal`），不猜测显示文本。
 - 回填从**通过验证的条目**收集原名→译名。相同原名的不同译法构成冲突；该名字保留原值，其他名字正常替换。
 - 输出名字表为 UTF-8 BOM，原值的末尾字面 `\n` 保留，未修改行/其他列保留内容。空译名或 TAB/CR/LF 拒绝，避免破坏 TSV。
-  画面名字图片由译者另行放入 `files/グラフィック/名前/`；名字表用于文本代替与历史显示。
+  画面名字图片可用下文的 `render-names` 生成到 `files/グラフィック/名前/`；名字表用于文本代替与历史显示。
 - PR_TEXT 检查组件参数、SetProp 指令、编译 SetProp 函数；只静态追踪编译临时变量的字面赋值和符号 PR_TEXT。
   字符串常量整串导出，仅含 message，菜单的原始分隔符（通常 CRLF）原样保留；表达式记录位置、表达式文本和统计数。
   回填改写该属性值入口，不修改其他用户共享的临时变量定义。
@@ -171,13 +171,87 @@ var report = package.Apply(script, gameRelativePath);
 Apply 原地修改加载的 LsbScript，不接触源文件；应对每次加载的原脚本应用一次。
 损坏/缺失旁车、多份目录文件指向相同资源时告警；其他资源的目录照常加载。
 
-Phase 4 接入建议：
+Player / trace 的运行时接入：
 
 1. 使用 GameFileSystem 的 `GameFileLayer.Translation` 判别已生成的离线脚本，避免对同一语言覆盖脚本再次套用运行时译文。
 2. 普通原脚本读取后调用 Apply，再交给 VM；LCM 解析后调用 CinemaDocument 重载。
 3. 纯运行时模式在 DB 名字表加载前调用 `CreateNameTableOverride(source, encoding, report)`，得到经源锚点验证的 UTF-8 BOM 字节；
    由宿主交给 TSV/DB 加载入口。离线模式直接使用 `files/` 中已生成的名字表。
 4. 字体列表交给 Media 字体选择；语言覆盖层继续使用现有 VFS。
+
+### 外置译文根目录
+
+```powershell
+dotnet run --project src/LiveMaker.Cli -- trace '<游戏目录>' --lang zh-Hans `
+  --translations 'D:/work/translations' --show-text --save-dir 'D:/work/saves'
+dotnet run --project src/LiveMaker.Player -- '<游戏目录>' --lang zh-Hans `
+  --translations 'D:/work/translations' --save-dir 'D:/work/saves'
+```
+
+`--translations` 是包含语言子目录的根目录，以上读取 `D:/work/translations/zh-Hans/manifest.json`。
+省略时为 `<游戏目录>/translations`。`GameFileSystem.Open(..., translationsDirectory: ...)`、
+`LanguageDirectory(lang)`、`SetLanguage(lang)` 共用同一根；语言参数仍须是单个目录名。
+设置根目录本身不选择语言，未指定 `--lang` 时从原文开始。读取、重载和 trace 均不写入游戏目录。
+
+### 会话切换、字体与热重载
+
+- `TranslationSession.Select/Reload` 重新读取目录、清除脚本缓存、刷新 VFS 挂载和生成的名字表。
+  始终从原脚本开始校验，避免把译文当作原文再次计算锚点。物理 `files/` 名字表优先于自动生成值。
+- 活动调用帧切到同位置的新脚本，当前 `TextPlayback` 原地换字形并重排，TextIns.Wait 保持对象身份。
+  同一 TextIns 的后续页也立即使用新目录。静态组件 PR_TEXT 仅在现值仍等于原创建常量时更新，菜单项状态按索引保留。
+- 按不变的控制 glyph 和它们之间的相对文字进度映射游标，保留条件判定、变量结果和已消费事件。
+  已消费但在译文中移到后面的事件进入跳过集合，该集合也保存在播放器续行补充条目中。
+  重载不会增加指令执行数、页完成通知、已读或历史条数；自动分页增加时继续从当前页起点显示。
+- DB 中带 `画像` / `文字列` 列的名字表按键更新；当前及未显示页的 HistChar 名字值同步映射。
+  已提交历史记录及 `DisplayOnly` 历史视图保留原先冻结文本。
+- `VmTextMeasurer.FontOverride` 可在运行中改变；每种语言分别记住当前会话的选择，空值使用 manifest 首选字体，
+  原文空值使用脚本字体。manifest 字体链后追加默认缺字回退链。选择改变后重建相应字体系统、失效布局并重排当前页。
+- Player 每 1000 播放毫秒比较译文目录的路径、长度和修改时间，JSON、manifest 或覆盖图片变化后自动重载；
+  F9 可立即重载。manifest 无法解析时保留当前选择并显示诊断；单份 catalog 损坏沿用前述隔离策略。
+  VFS 的修订号同时使图像、LPM、状态条切片缓存失效，并通知渲染器释放旧 GPU 纹理，因此当前名字牌也能立即切换。
+- 热切换是播放器扩展。活动脚本的命令类型/行号结构和富文本控制 glyph 必须兼容；修改控制流程的离线脚本应重启加载。
+  普通 JSON 页段替换经过锚点/占位符校验，满足此条件。
+
+覆盖层快捷键、脚本化驱动和 P4-UI 输入隔离见 [`player.md`](player.md#本地化覆盖层p5-l10n)。
+
+### 名字牌生成（从 Phase 6 提前）
+
+```powershell
+dotnet run --project src/LiveMaker.Cli -- render-names '<游戏目录>' '<译文根>/zh-Hans' `
+  --font 'Microsoft YaHei' --size 20 --padding-x 8 --padding-y 5 --outline 1
+```
+
+- 从显式覆盖名字表或经过原锚点校验生成的名字表取译名，逐行生成 PNG，输出路径为
+  `files/<名字表目录>/<图片键>.png`，由 `.gal → .png` 扩展名回退替代原图。
+- 使用原 GAL 的尺寸与边框像素，擦除留白以内的旧文字；内底色采样内区左上角，文字颜色取内区最常见的亮色。
+  可用 `--color RRGGBB` / `--outline-color RRGGBB` 指定。复杂底纹需自行制作覆盖图，自动擦除按纯色名字牌设计。
+- 指定字号为上限；按真实字形墨迹边界缩小到可用区域、居中，二倍采样后降采样。
+  字体和描边用 FontStashSharp，CPU 纹理适配器直接输出 RGBA，无窗口、无 GDI 绘字、无新增依赖。
+- `--font` 省略时用 manifest 首选字体，再默认微软雅黑；字体不存在报错。
+  `--encoding` 控制原游戏读取，`--overwrite` 允许替换已有 PNG。译文错误照常诊断，其余有效名字正常生成。
+- 样例原名字牌为 130×30；生成 91 张（包含未被正文引用的名字表行），正文使用的 80 个名字键全部已有译名。
+  所有衍生 PNG、译文和原始导出均放在工作区 `tmp/p5-l10n/`，不进仓库。
+
+### P5-L10N 验收证据（2026-11-14）
+
+环境为 Windows `zh-CN`、ANSI 代码页 936，直接运行本项目 Player。译文由本任务直接翻译：
+8 个开头相关脚本共 **330 页段**（其中 320 条正文发生字节变化，其余为标点/停顿），**80/80 人名键**；
+覆盖序章、神殿分支、地下圣域、第一村庄及早期战斗/技能提示。清单在 `translation-coverage.json`。
+序章到第一个图片式地图选择实际仅 11 页，几百页翻译范围包含该节点之后的早期分支。
+
+证据目录均相对于 `tmp/p5-l10n/`：
+
+| 验收 | 文件与结果 |
+| --- | --- |
+| 运行时中文 trace | `trace-zh.txt`，13 页中文，包含地图选择后的反馈台词，`trace-zh-warnings.txt` 为空 |
+| 坏锚点 / 缺标记 / 条目数 | `translations/zh-bad/` 为故障副本；`fault-injection.json` 列出位置；`trace-bad*.txt` 显示两个坏条目恢复原文，邻接好条目保持中文，72/73 的脚本被跳过 |
+| 原文 / 中文画面 | `original/`、`zh-Hans/`：`page-002.png` 首句、`page-003.png` 菲娜名字牌、`timeline-034000.png` 首个地图选择画面 |
+| 语言、字体、布局 | `switch/` + `switch-actions.json`；同一当前页在原文/中文/宋体间切换，边界、名字、消息框可见，`switch-warnings.log` 为空 |
+| 文件修改自动重载 | `LocalizationPresentationTests` 隐藏窗口测试直接改 JSON，验证当前页更新、像素变化、页/历史不重复；其中样例门控测试在真实首句等待时改用合成译文并截图，输出在 `tests/*/l10n-sample/`；`hotreload*.log` 为外部进程修改真实包的补充记录 |
+| 名字牌 | `render-names.log`：91 PNG、0 拒绝；译文包的 `files/グラフィック/名前/` |
+
+合成回归还覆盖外置根隔离、菜单输入/IME/按键 repeat 阻断与恢复、移动已消费事件后存读档不重放、
+源脚本不改动、长名字不越边框。完整构建和资源/无资源两轮结果见 [`player.md`](player.md#p5-l10n-验证)。
 
 ## 验收与边界
 
