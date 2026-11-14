@@ -9,7 +9,7 @@
 没有游戏素材、字体或 SoundFont 随包。
 
 两个 `Properties/PublishProfiles/win-x64.pubxml` 固定 win-x64、自包含、单文件和原生库自解包。
-原生 raylib/.NET 文件由 .NET bundle loader 解包；默认缓存位置由 .NET 决定，
+需要落盘的原生 raylib 文件由 .NET bundle loader 解包；默认缓存位置由 .NET 决定，
 可用 `DOTNET_BUNDLE_EXTRACT_BASE_DIR` 覆盖。发布后的可执行文件不依赖开发目录、NuGet 缓存或已安装 SDK。
 嵌入调试符号避免散落 PDB。`-NoReadyToRun` 可生成不预编译的对照包。
 
@@ -29,8 +29,30 @@ Player 为 `WinExe`，错误和结果写到 UTF-8 日志：默认
 `build/smoke-publish.ps1` 仅复制两个 EXE 到干净目录，设置空的 `DOTNET_ROOT[_X64]`、
 只含 Windows 系统目录的 PATH 和独立 bundle 缓存，检查 CLI 的反射命令目录、Player 的 PE GUI 子系统，
 再用隐藏 Player 到首句对话和后一页，核对文字、文字像素及 PNG。
-它记录首次/缓存后进程耗时和 Player 的 `startupMs`（进入首帧，包含 VFS/字体/窗口初始化）、
+同时验证 EXE 内嵌 PerMonitorV2 清单，以及错误游戏路径退出 1 并写入可读日志。
+它记录首轮/再次启动的进程耗时和 Player 的 `startupMs`（进入首帧，包含 VFS/字体/窗口初始化）、
 `wallMs`（整个游戏循环）以及原生解包文件。此验证仍使用系统 GPU 驱动和系统 CJK 字体。
+
+合并 `main@dd4a70d` 后的发布尺寸（字节；SHA-256 见产物 `manifest.json`）：
+
+| 配置 | Player（裁剪） | CLI（未裁剪） |
+| --- | ---: | ---: |
+| 默认 ReadyToRun | 37,524,169 | 90,982,639 |
+| `-NoReadyToRun` 对照 | 21,022,359 | 75,369,669 |
+
+ReadyToRun 增加包体，以减少首次方法执行的 JIT 工作；保留可重现实测开关。
+`startupMs` 从进入 GameApplication 起算，不包含 OS 创建进程、CLR 启动及 bundle 首次解包。
+外部 `ProcessMs` 包含这些开销和整个三页流程，不能当作纯首帧启动时间。
+
+默认发布包的干净目录实测：两次首帧初始化分别 **1219.4 / 976.8ms**，完整三页流程
+**30.565 / 30.233s**，虚拟时间均为 23968ms，首句对话差分文字像素均为 2164。
+CLI help 进程耗时 244.2ms。提取缓存包含 1,905,152 字节的 `raylib.dll`。
+证据：`tmp/p5-rel/publish-smoke/smoke.json`、`run-1/page-002.png`、`run-2/page-002.png`；
+PE GUI 子系统、DPI manifest、无开发 PATH、错误路径日志均通过。这是功能冒烟及两次观测，不是严格的冷启动基准。
+
+不启用 ReadyToRun 的同源对照也通过：首帧初始化 **1233.4 / 1329.6ms**，三页流程
+**30.922 / 31.377s**，CLI help 226.3ms；见 `tmp/p5-rel/no-r2r-smoke/smoke.json`。
+样本很少，不能把这些数值外推成通用性能比例。
 
 ## 2. 窗口外壳
 
@@ -57,6 +79,20 @@ Player 为 `WinExe`，错误和结果写到 UTF-8 日志：默认
 分别在 100%/150%/200% 显示器间移动窗口；检查文字、鼠标命中、编辑框候选位置；按 F11 / Alt+Enter 往返；
 按 Ctrl+Plus/Minus；在系统菜单悬停观察手形热点，移到标题栏观察系统光标；
 使用 `--inactive pause` 离焦 5 秒再返回，检查文字/声音不跳跃。多显示器 DPI 与真实热点观感属于手动验收项。
+
+### 交给用户统一实机验收包的最小实验
+
+以下只是实验设计，本任务未执行原版游戏、真实 IME、音频设备对照或跨显示器实验。
+协调者将它们并入统一验收工具，用户操作后回传日志和截图；可见 Player 始终带自动退出上限。
+
+| 编号 | 准备与步骤 | 记录内容与可区分的结果 |
+| --- | --- | --- |
+| REL-M1：DPI / 全屏 / 缩放 | 两台显示器分别 100% 与 150%/200%；Player `--timeout-ms 30000 --wall-timeout-ms 45000`；拖动跨屏，依次 F11、Alt+Enter、Ctrl+Plus/Minus，并点击同一菜单及编辑框 | 记录 HWND 客户区、framebuffer、GetWindowScaleDPI、Viewport、逻辑鼠标位置、全屏前后尺寸；截图文字和 IME caret。正确结果为逻辑位置不变、无二次放大、返回原尺寸；异常分为 bitmap 模糊、命中偏移、缩放重复、候选位置偏移 |
+| REL-M2：离焦与 LPB 开关 | 用户在官方工程制作仅 StopOnDeactive 不同的两份构建，在原版副本与 Player 各播放一段有声音/渐显的内容，失焦 5 秒再返回；Player 分别 project/pause/continue | 保存两份 LPB 的字节差分以定位未知字段；记录切换时间、前后文字/动画帧、可观测音频或录音，Player 另记 VM/音频位置。开关 1 应冻结且恢复不补跑，0 应继续；区分声音独自继续、恢复跳帧、输入捕获残留 |
+| REL-M3：原生光标热点 | 原版副本与 Player 的系统菜单/存读档界面，在不同 DPI 下将 hand.cur 移到菜单边界，再移到标题栏；全部点击由用户完成 | 截图须包含系统光标（GPU 游戏截图不含光标）；记 CursorSource、原生 cursor handle/hotspot、屏幕和逻辑坐标。区分正确手形/箭头切换、热点偏移、缩放差异和离开控件后未恢复 |
+
+完整存档与原版的双向互通、现代 IME 组字、音频设备差异的其它项目沿用各模块文档，不以本任务的
+隐藏窗口/Unicode 提交测试代替实机结论。
 
 ## 3. 集中的命令行注册表
 
@@ -97,6 +133,7 @@ Player 为 `WinExe`，错误和结果写到 UTF-8 日志：默认
 运行：`LiveMaker.Player.exe <游戏> --scenario flow.json --captures <目录> --report result.json --log player.log`。
 隐含 hidden、virtual-time、no-audio；不能同时指定 auto-click 或 FrameDriver。
 场景默认总上限 600000ms、单步 20000ms、另有真实时间 120000ms 上限，可由 `--wall-timeout-ms` 调整。
+场景总播放时限采用 JSON 的 `timeoutMs`；普通运行才使用 `--timeout-ms` / `--exit-ms`。
 整套执行器 `build/run-scenarios.ps1` 另有进程级 watchdog，并为每次运行创建新存档目录。
 
 | action | 字段与行为 |
@@ -111,6 +148,9 @@ Player 为 `WinExe`，错误和结果写到 UTF-8 日志：默认
 | `drag` | 命名 `target` 的滑块真实按下/拖动/释放，`fraction:0..1` 为轨道位置 |
 | `save` / `load` | `slot`；save 还需 `caption`。宿主存档接口，用于可重复检查点；真实 SAVE/LOAD UI 验收使用 click 步骤 |
 
+wait/assert 还可指定 `slot` 检查非空存档标题，并用 `caption` 检查标题子串。样例流程通过真实 SAVE
+备注框写入 `P5-REL slot8`，以此确认第 8 槽确实由本次运行生成，而非误认从游戏导入的已有存档。
+
 命名点击先等转场结束，查真实可用项并通过最上层命中测试；遮挡、透明 mask、禁用项不会被绕过。
 普通鼠标下/上、按键下/上分帧执行。运行器不修改 VM 语义，不用表达式注入来绕过游戏流程。
 截图场景默认不捕获每个完成页，避免长流程累计图像；GPU 每四个虚拟帧交换一次，截图强制渲染当前帧。
@@ -121,11 +161,59 @@ Player 为 `WinExe`，错误和结果写到 UTF-8 日志：默认
 
 ## 5. 两款工程验收
 
-场景文件位于 `build/scenarios/`，证据位于工作区 `tmp/p5-rel/scenarios/<场景名>/`。
+场景文件位于 `build/scenarios/`，最终证据位于工作区 `tmp/p5-rel/scenarios/final/<场景名>/`。
 手册/任务里的名称与 LPM 的命名项不完全一致：mes-control 的可点击名实际为「はじめから」、
 「続きから」、「シーン回想」，画面可显示「初めから」「つづきから」「回想モード」。场景以命名项为准。
 
+最终使用上述裁剪 + ReadyToRun **发布 EXE** 执行，三个外部资源路径保持只读，SoundFont 为工作区
+`tmp/soundfonts/GeneralUser-GS-1.471.sf2`。`suite.json` 汇总 9 个场景：**8 通过、1 失败**，
+无进程 watchdog 强制终止。场景通过只说明步骤条件通过，画面缺口仍列在下一节。
+
+| 场景文件 | 实际覆盖 | 结果与主要截图 |
+| --- | --- | --- |
+| `sample-story` | 标题 → スタート → 首句 → 第一个地图选择 `00` → 继续 → SAVE 第 8 槽，编辑备注 → 返回标题 → LOAD 第 8 槽 → 尝试继续 | 第 36 步失败（索引从 0 开始）；`first-dialogue.png`、`first-choice.png`、`save-confirm.png`、`saved-slot.png`、`title-return.png`、`failure.png` |
+| `sample-recollection` | 标题 → シーン回想 → 回想菜单 → タイトルに戻る | 通过；`scene-recollection.png`、`title-return.png` |
+| `sample-settings` | システム → テキスト設定 → 通常テキスト速度 → 实际拖动滑块 → 返回标题 | 通过；`settings-before.png`、`settings-after.png`、`title-return.png` |
+| `sample-password` | パスワード → 点击 Edit → Unicode 提交/全文断言 → キャンセル → 标题 | 通过；`password-entered.png`、`title-return.png` |
+| `official-story` | はじめから → 对话 → 学校/玩具屋等选择 → 学校 → 继续 | 通过；`dialogue.png`、`choice.png`、`continued.png` |
+| `official-continue` | 続きから → 第 1 槽 → 实际点击确认 → 原版「無論！」存档恢复 → 推进至地点选择 | 通过；`load-confirm.png`、`loaded.png`、`loaded-continued.png` |
+| `official-cg` | ＣＧモード → 等缩略图准备完成 → 右键返回标题 | 输入流程通过，缩略图异常；`cg-mode.png`、`title-return.png` |
+| `official-recollection` | シーン回想 → 回想列表 → 右键返回标题 | 输入流程通过，缩略图异常；`recollection.png`、`title-return.png` |
+| `official-options` | オプション → 实际选项菜单 → Escape → 菜单消失断言 → 标题 | 通过；`options.png`、`title-return.png` |
+
+样例 SAVE 会先出现「セーブメモ」输入框，保存后仍停留存档列表，需要右键返回；返回标题的确认是
+普通「タイトルに戻る」菜单，LOAD 确认才是「ダイアログOK」。CG 模式的命名菜单出现时缩略图准备
+仍可能运行，过早右键会被准备阶段消耗。因此脚本使用真实名字、状态后置断言和有限准备等待。
+早期脚本定位过程保留在 `tmp/p5-rel/scenarios/iterations/`；它们不计入上述最终结果。
+
+### 构建与测试（合并后）
+
+基线为 `main@dd4a70d`，在 `wt/p5-rel` 执行。`LM_TEST_OUTPUT`、`LM_EVIDENCE_DIR`、
+`TEMP/TMP` 都指向工作区 `tmp/p5-rel/` 的各轮子目录。
+
+| 命令/环境 | 结果 | 日志（`tmp/p5-rel/` 下） |
+| --- | --- | --- |
+| `dotnet build` | 0 警告、0 错误 | `build-final.log` |
+| 三资源变量 + `LM_GPU_TESTS=1` + 指定 GeneralUser-GS 1.471，`dotnet test --no-build` | 406 通过，0 失败，0 跳过；335.6 秒 | `test-all-final.log` |
+| 清除上述五个变量，`dotnet test --no-build` | 340 通过，66 跳过，0 失败；4.9 秒 | `test-no-resources-final.log` |
+
+新增测试覆盖 JSON 默认值/错误字段、每步时钟、自动推进停止、失败/阻塞报告、拒绝读档、
+旧参数别名、暂停恢复时间线、LPR 失焦策略、DPI 缩放几何，以及隐藏 Windows 标题、全屏往返、
+CUR 成功/失败缓存和恢复。没有运行原版游戏、桌面自动化或手动修改游戏素材。
+
 ## 6. 已知问题
 
-完成实际运行后在本节逐项记录失败步骤、截图、现象和疑似区域。LPB 离焦设置映射与多显示器 DPI
-仍沿用第 2 节的验证边界。
+本任务只记录以下兼容性问题；没有为这些场景修改 VM、媒体效果或本地化逻辑。路径均相对于
+`tmp/p5-rel/scenarios/final/`，完整状态和脚本位置见各目录 `result.json`。
+
+| 编号 / 优先级 | 场景、步骤与现象 | 证据 | 疑似区域 / 建议 |
+| --- | --- | --- | --- |
+| REL-01 / 阻塞 | `sample-story` 第 36 步：第 8 槽真实保存成功并回标题读取；场景恢复后，在 `ノベルシステム/システムメニュー/セーブ.lsb:46 [pc=39]` 报 **Array index out of range**，VM Faulted，最后继续截图被阻塞 | `sample-story/saved-slot.png` 显示 `08. 00/01/01 00:00 P5-REL slot8`；`title-return.png`、`failure.png`；对应 `saves-*/save.dat` 保留 | 存档恢复/AfterLoad 回调、调用帧数组及小说系统续行；先以这份槽位和脚本位置复现，不能用直接宿主 LoadGame 的状态相等测试代替此 UI 往返 |
+| REL-02 / 画面 | mes-control CG/回想第 3 步：缩略图只剩细线或不可见；CG 的 `CGサムネイル0` 命中宽约 **0.453px**，回想约 **1.418px**，截图可见竖线；未实现项清单却为空 | `official-cg/cg-mode.png`、`official-recollection/recollection.png`，相应 snapshot 的 bounds | 缩略图初始缩放、PropMotion 终值和整数/浮点 zoom 的换算；需沿这些组件属性复核，不能仅按空 diagnostics 判通过 |
+| REL-03 / 画面 | LOAD 确认、保存备注及密码输入框的说明/标题空白，按钮和 Edit 可以操作；官方 LOAD 的 `ダイアログキャプション` bounds 为宽 **0**、高 **194** | `official-continue/load-confirm.png`（第 5 步）、`sample-story/save-confirm.png`、`sample-password/password-before.png` | Caption 自动尺寸/文本测量与裁剪；报告可见文本有说明串，但 GPU 画面未显示 |
+| REL-04 / 画面 | CG 页码显示类似 `10 / 2`；样例地图 HP/MP/LUK 字图的基线/范围异常，MP 值在顶部之外，相关 Caption 高度约 104、MP top=-41 | `official-cg/cg-mode.png`、`sample-story/first-choice.png`、`sample-story/failure.png` | CgCaption 字图度量、原始图片字体裁片/组件几何；与普通 TTF 字体问题分开核对 |
+| REL-05 / 资源诊断 | 官方原版存档续行报告 `resource:mem:__workscr.gal`，随后能正常进入地点选择 | `official-continue/result.json`、`loaded-continued.png` | 原生存档里的临时截图/背景恢复资源；检查是否需要重建，不妨碍本次续行 |
+| REL-06 / 资源诊断 | 样例回想/主流程保留 `runimage\\グラフィック\\キャラ\\ダミー.gal`、`グラフィック\\キャラ\\コマンド\\0.gal`、`グラフィック\\キャラ\\立ち\\表情\\立ち【顔色】ダミー.gal`；浏览空存档槽时另有 `save:__savescr4/7/9.gal` | `sample-recollection/result.json`、`sample-story/result.json` | 前三条沿用 P4-FX 已证实的缺失可选层；脸部现已正常。后者发生于空槽/保存前预览，宜区分预期空缩略图与真实读取失败，不应粗暴改写资源路径 |
+
+发布边界：CLI 裁剪仍因反射发现失败而关闭；LPB 离焦设置映射未确认。实机 DPI、光标热点、真实 IME、
+音频设备及原版存档互通按第 2 节与相关模块文档交给统一用户验收包。
