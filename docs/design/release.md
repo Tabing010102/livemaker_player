@@ -18,6 +18,10 @@
 CLI 保持 `false`：反射 `Assembly.GetTypes()` / `Activator.CreateInstance` 产生 IL2026/IL2067，
 实测裁剪包执行 help 返回 `Unknown command 'help'`。后续换成源生成命令目录后才能开启。
 两者启用 ReadyToRun；不是 Native AOT，仍保留 JIT 和所需泛型代码。
+P5-PERF 另提供 `build/publish.ps1 -NativeAot` 可选开关：仅 Player 使用 Native AOT，
+发布为 EXE＋同目录 `raylib.dll`，CLI 仍使用原先的未裁剪自包含包。
+默认保持 ReadyToRun 单文件；AOT 的体积/启动测量和验证范围见 [`performance.md`](performance.md)。
+不要对 AOT 目录只复制 EXE，旧 `smoke-publish.ps1` 的单文件复制假设仅适用于默认包。
 
 Player 为 `WinExe`，错误和结果写到 UTF-8 日志：默认
 `%LOCALAPPDATA%/LiveMakerPlayer/logs/player.log`，`--log` 可覆盖；自动化时指定独立路径。

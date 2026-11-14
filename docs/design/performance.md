@@ -1,0 +1,194 @@
+# 长时间运行、缓存预算与启动性能（P5-PERF）
+
+日期：2026-11-14。基线 `main@fb3c369`；诊断基线 `71f7f52` 仅增加采样，不改变缓存策略。
+本线未修改 Core/VM、指令调度、音频位置算法或存档格式。证据统一位于工作区 `tmp/p5-perf/`，不含入库游戏资源。
+
+## 1. 预算与引用规则
+
+| 选项 | 默认 | 计费与保护范围 |
+| --- | ---: | --- |
+| `--image-cache-mb` | 256 MiB | GAL 全部合成帧、普通 RGBA、控件裁片；条目数是源文件数 |
+| `--texture-cache-mb` | 256 MiB | 已上传 RGBA 纹理，按 width×height×4；条目数是图像对象数 |
+| `--audio-cache-mb` | 128 MiB | 解码 float32 PCM；同内容哈希共享，按真正分配的样本数计费 |
+| `--font-atlas-mb` | 32 MiB | RGBA 字体纹理，按 width×height×4；最近重建帧最小工作集可超额 |
+
+预算面向普通 8 GB 机器；单位是二进制 MiB，接受非负整数，图像/音频设 0 表示仅保留工作集。
+CPU/GPU/PCM 为 LRU，在完整帧提交后回收；原生 GPU 创建/销毁始终在渲染线程。
+保护集合包括所有 SceneGraph 对象的 SOURCE 属性（含不可见、后台、Cabinet），LPM 的全部状态/预览图，
+当前 Cinema 的时间线资源、控件动画、文本行内图，以及呈现列表中的图片和过渡遮罩。
+一个动画源按整组帧保留；图片被布局或转场继续引用时也不回收。CPU 淘汰同时使对应 GPU 项失效，
+避免 GPU 字典的强键继续保活 CPU 像素。语言切换、mem/save 修订仍走原先的显式失效语义。
+
+**预算不是进程硬上限。** 必需场景或已加载声音超过预算时保留它们，采样的 `pinnedBytes` 给出超额原因；
+分配/解码中的临时缓冲、VM/脚本/历史、SoundFont、字体源、驱动私有开销另计。
+`renderTargets` 单列三个主场景面及实际 Cinema 面，估算每像素 4 字节颜色＋4 字节深度；空闲 Cinema 面及时释放。
+字体来源缓存 `fontFaces` 计 sfnt 数组字节，FontStashSharp 内部结构不假装包含在 atlas 字节中。
+
+### 音频选择
+
+原先缓存按 8 条 FIFO 限制，大曲和小音效同价；现在以 PCM 字节 LRU 计费。
+仍由已加载声音持有的 clip（含暂停/已结束、可再次 Play 的对象）保留，VM 释放声音后才能淘汰。
+SoundFont 每个音频宿主只解析一次，每曲建立独立合成器，保持 MIDI 初始控制器状态。
+解码器内部数组转移所有权，公共 `AudioClip` 构造器继续复制调用者缓冲。
+
+本次采用任务允许的 MIDI 合成结果预算方案，未改分段合成或 OGG 实时流式。
+NVorbis 支持分块读取，但现有混音器允许任意 seek/跨尾插值/多声音共享，音频回调约定不读文件、不解码、不分配；
+直接换成按需解码会把缺页等待移入回调，后台预取又需要尚未定义的欠载/seek 同步策略。
+因此本次保持整段波形与位置确定性，明确保留大曲同步合成卡顿；不以静音填充或改变播放时钟掩盖未就绪资源。
+`AudioCacheParityTests` 使用独立 MeltySynth 正向整段合成，对共享 SoundFont 的两次合成及 seek/loop/fade 逐样本严格相等；
+OGG 用独立 NVorbis 4096 帧分块读取对照整曲，含已有 2048 帧 EOS 补零样本，误差容限为 **0**。
+
+### 字体与普通主循环
+
+- 系统索引冷扫只读 sfnt 目录、name 与 OS/2 标志，避免为查名字读取整份 TTC 字形数据。
+- `--font-cache DIR` 默认 `save-dir/cache`；`fonts-v1.json` 使用源生成 JSON，记录路径/长度/UTC 修改时间。
+  每次仍枚举字体目录以发现增删；元数据变化重读，损坏/不可写缓存退化为扫描，采用同目录临时文件原子替换。
+- 图集超过预算时在下个帧开始前 Reset，适配器显式销毁旧纹理。重建帧的实际字形量作为必要工作集，
+  避免单页大于预算时每帧重新光栅化；布局不存旧纹理句柄，像素/度量不变。
+  此下限保留到下一次图集增长触发重建，因此曾经特大的页面可能暂时维持高水位；字体预算 0 也至少保留最近重建帧所需图集。
+- 闲置 FontSystem 使用 LRU 清到 16 个（当前帧使用者不删除），同步删除不再需要的 sfnt 缓存。
+- 普通运行没有 `--captures` 或页数上限时，不再每页做两次 GPU 回读和文字像素差分。
+  显式截图、场景页截图保持原行为。报告选择列表只留最近 1024 项，`selectionCount` 为累计总数。
+
+## 2. JSONL 与复现工具
+
+`--perf-log FILE` 可选，默认不记录；`--perf-interval-ms` 默认 5000，最小 100。
+每条为源生成 JSON，`kind` 为 `startup`、`sample`、`stall` 或 `final`。
+
+- `workingSetBytes/privateBytes/managedBytes/heapBytes/allocatedBytes`、三代 GC 累计次数、`gcPauseMs`（累计暂停）。
+- 每缓存 `entries/bytes/hits/misses/evictions/budgetBytes/pinnedBytes`。image 命中以源查找为单位，纹理以 Get 为单位；
+  atlas 的 hits/misses 分别是绘制调用/上传脏矩形次数，属于适配器可见计数，不冒充库内部逐字形查找次数。
+- 每区间帧数、平均、nearest-rank p95/p99、最大、超过 50ms 的帧数。
+  帧时间**包含 60 FPS 等待/交换**，不是纯 CPU 绘制成本；`stagesMs` 拆 input、vm、scene、render-and-present、captures、cache-maintenance。
+- `stall` 附这帧实际解码、MIDI 合成、字体加载、纹理上传的来源和耗时；没有媒体操作的长帧仍保留阶段耗时，
+  不把推测的驱动调度、GC 或 OS 抢占写成已确认原因。初始化中的操作随对应 startup 记录。
+- sample 有指令数、页完成次数和脚本位置；退出前 final 刷出不足一个采样区间的数据。不强制 GC，不改 VM 时钟。
+
+```powershell
+$out = 'D:/OpenSourceProjects/livemaker_player/tmp/p5-perf'
+./build/perf-soak.ps1 -Player "$out/optimized-bin/LiveMaker.Player.exe" `
+  -OutputDirectory "$out/replay" -Seconds 900 `
+  -SampleGame 'D:/OpenSourceProjects/livemaker_player/exapmle/G-RJ124341-Ver1.07/Game.exe' `
+  -OfficialDirectory 'D:/OpenSourceProjects/livemaker_player/tmp/official' `
+  -CheckpointDirectory "$out/checkpoint" `
+  -SoundFont 'D:/OpenSourceProjects/livemaker_player/tmp/soundfonts/GeneralUser-GS-1.471.sf2'
+uv run build/perf-summary.py "$out/replay/sample-start/perf.jsonl" `
+  "$out/replay/sample-deep/perf.jsonl" "$out/replay/mes-control/perf.jsonl"
+```
+
+脚本同时启动三个独立 Player，全部 hidden、真实时钟、160ms 自动点击、音频开启；每个进程都有
+`--timeout-ms 900000 --wall-timeout-ms 930000`，另有进程 watchdog。深层使用
+`tmp/p4-acc/random123-autoscrap-saves` 的完整副本 slot 2，不修改原检查点。
+这三条是有限首项路线，会反复走锁门/商店路线，页数不是唯一剧情覆盖数；不代表访问全部 2319 GAL/46 MIDI。
+
+汇总脚本仅需 Python 标准库，通过 uv 执行；每个日志旁输出 `.summary.json` 和独立 SVG。
+稳态是最后 20% 的采样均值；峰值指 5 秒采样中的最大值，不包含采样间已释放的瞬态分配；
+斜率是后半段最小二乘回归。全程平均按帧数加权；
+不能由区间分位数精确重建全程分位数，故报告明确输出“区间 p95/p99 的中位数”。
+
+## 3. 三条长跑数据
+
+原始 JSONL、SVG 和摘要分别位于 `baseline/` 与 `optimized/`。两轮各 3×15 分钟，全部退出 0、无 watchdog。
+初轮的基线与优化内存数据如下（MiB，采样峰值 / 最后 20% 稳态均值）：
+
+| 入口 | 工作集：基线 → 优化 | 私有字节：基线 → 优化 | 托管存活量：基线 → 优化 |
+| --- | --- | --- | --- |
+| 样例从头 | 859.0 / 649.8 → 563.5 / 553.1 | 1018.4 / 794.7 → 707.8 / 697.1 | 651.8 / 205.3 → 325.9 / 211.2 |
+| 样例 slot 2 | 611.9 / 491.1 → 516.7 / 461.9 | 746.2 / 619.9 → 639.9 / 584.3 | 314.2 / 154.7 → 310.6 / 160.2 |
+| mes-control | 610.3 / 548.3 → 506.4 / 406.1 | 724.5 / 661.8 → 620.2 / 518.2 | 287.4 / 159.2 → 204.5 / 122.5 |
+
+优化轮的后半段私有字节斜率分别为 **-1.04 / -8.70 / -13.21 MiB/分钟**，三个入口均未出现持续正向增长。
+累计分配量分别从 **29226.5 / 29780.8 / 10443.0 MiB** 降至 **25508.1 / 26123.1 / 7540.1 MiB**；
+Gen2 次数从 **149 / 112 / 93** 降至 **64 / 40 / 11**。普通主流程图像工作集较小，默认预算下图像没有触发淘汰；
+mes-control 原先 8 条音频 FIFO 发生 444 次淘汰，新字节预算没有反复解码这组小声音。
+
+初轮优化期间本任务同时执行了测试/发布/场景，两个样例在约 133.7s、738.1s 出现同刻 2.55s、3.96s 阻塞，
+落在 vm/scene 阶段且无媒体操作，不能归因为某张 GAL 或缓存维护。含这类干扰的 >50ms 帧为 **235 / 235 / 21**，
+基线为 **16 / 11 / 18**。这组长尾数据完整保留，**不拿它宣称优化改善了帧长尾**；
+重复对照使用独立的只读资源副本，并停止本任务其它编译/测试/窗口负载，结果补录在下表。
+
+### 零预算压力与工作集保护
+
+`zero-budget/` 为三个入口各 60 秒，四个预算均设 0，全部退出 0、无 watchdog。
+末帧 CPU 图像/GPU/PCM MiB 分别为 **12.3/12.3/49.6、13.4/13.4/49.7、1.6/1.6/18.0**，全部为仍被场景/声音持有的工作集。
+对应图像/GPU/音频/atlas 淘汰次数为 **43/43/10/2、31/31/14/1、148/160/15/9**。
+小预算会重复解码并提高峰值临时分配，不能理解为把进程 RAM 压到零；推荐保留默认预算。
+
+## 4. 发布启动
+
+同源诊断基线/优化版均使用裁剪、ReadyToRun、win-x64 自包含单文件，产物位于
+`publish-baseline/` 与 `publish-optimized/LiveMaker.Player/`。
+`build/perf-startup.ps1` 顺序运行，无自动点击，每轮创建相同初始状态的新存档，只把字体索引复制给下一轮并复用 bundle，
+20s 播放上限、40s 墙钟上限。第一轮缓存为空，后两轮复用缓存；这是**应用缓存冷/热**，
+没有清空 Windows 文件页缓存或重启，不能称存储冷启动。
+分解阶段为 VFS/项目/译文、窗口、字体索引、呈现/音频设备、VM/初始空帧，以及标题菜单稳定首帧累计值。
+后者包含脚本固有等待、标题音乐合成与首次图片上传；`StartupMs` 只到初始空帧。
+外部 ProcessMs 还包含 CLR/bundle/退出和整个 20s 游戏循环，不能当作首帧时间。
+自动点击/深层运行中的同名 `title-first-frame-total` 可能是后续菜单，只有此专用无输入启动实验用于标题计时。
+
+### 同初始状态的发布对照
+
+证据为 `startup-controlled-{baseline,optimized,aot}/startup.json`。冷值是一轮，热值是随后两轮的均值；单位 ms。
+
+| 指标 | 基线 R2R | 优化 R2R | 优化 Native AOT |
+| --- | ---: | ---: | ---: |
+| 初始空帧，冷 / 热 | 1189.2 / 1118.2 | 459.9 / 445.7 | 415.1 / 408.1 |
+| 字体索引，冷 / 热 | 733.3 / 674.5 | 31.0 / 14.7 | 23.5 / 8.9 |
+| 标题菜单稳定首帧，冷 / 热 | 13799.8 / 13412.0 | 12732.4 / 12603.6 | 12579.2 / 12423.6 |
+| VFS/项目/译文，热 | 13.3 | 11.8 | 2.6 |
+| 窗口，热 | 362.9 | 341.1 | 329.6 |
+| 呈现/音频设备，热 | 58.4 | 69.1 | 64.8 |
+| VM/初始空帧，热 | 9.1 | 8.9 | 2.2 |
+
+主要可解释收益来自避免读取整份字体与复用索引；标题仍被脚本固定等待和整首 MIDI 合成主导。
+早期 `startup-{baseline,optimized,aot}` 复用了整个 save.dat，游戏第二次启动跳过了部分初次逻辑，
+导致标题从约 13s 变为约 8s；这轮不用于性能结论。修正后的 runner 保持游戏状态一致，以上数据全部退出 0。
+
+### Native AOT
+
+本机 .NET 10 / Windows 原生工具链成功构建，无 AOT/裁剪告警；新增 `build/publish.ps1 -NativeAot`。
+仅 Player 开启 AOT，关闭 managed 单文件与 ReadyToRun，CLI 继续使用现有未裁剪自包含发布。
+默认符号探针产生大 PDB，正式开关设 `DebugType=None/DebugSymbols=false`，输出仅 EXE、raylib.dll 与许可证。
+
+| 包 | 运行负载大小（字节，不计许可证） |
+| --- | ---: |
+| 诊断基线 R2R 单文件 | 38,384,536 |
+| 优化 R2R 单文件 | 38,519,704 |
+| AOT Player EXE | 15,115,264 |
+| AOT raylib.dll | 1,905,152 |
+| AOT 合计 | **17,020,416**（比优化 R2R 小约 55.8%） |
+
+`publish-aot-switch/manifest.json` 记录 SHA-256、NativeAot/ReadyToRun 和必需 DLL。
+AOT 十场景同样 **9 通过 / 1 个既有 REL-01 失败**，与优化 R2R 的 **45/45 PNG SHA-256 相同**；真实音频启动亦完成。
+默认仍为 R2R：本小样本标题额外收益约 0.15–0.18s，AOT 需要携带独立原生 DLL，且不替代更长的用户实机验收。
+需要 Visual Studio C++ 工作负载，依据 [.NET Native AOT 文档](https://learn.microsoft.com/dotnet/core/deploying/native-aot/)。
+
+## 5. 确定性、回归与验收边界
+
+两份 CLI 相同 `trace --steps 1000000 --time-ms 600000 --fast --show-text --events --save-at 100000`，
+分别用独立存档目录：移除唯一的 `performance ...` 墙钟统计行后 **24,921 行完全相同**。
+两边新 VM 存读档指纹均为 `1bc02347d4775a97732bdb9bcce251525436fd819b2501e14cc52802bb908c95`。
+证据 `trace-{baseline,optimized}.log`、`trace-comparison.json`。
+
+测试覆盖 LRU 顺序、活动项超额/释放后回收、控制条裁片计费、加载/暂停/共享声音保留、SoundFont/OGG 逐样本一致、
+字体索引失效/损坏恢复、流式 sfnt 元数据与整文件读取一致、GPU 纹理淘汰/重新上传、atlas 回收前后像素相等与防抖。
+GPU 用例由 `LM_GPU_TESTS=1` 门控，真实 OGG/SoundFont 分别由资源变量门控。
+`git merge main` 为 Already up to date（main `fb3c369`），随后 Debug/Release 构建均 **0 警告 / 0 错误**。
+Debug 全套资源轮（含 `LM_GPU_TESTS=1`、GeneralUser-GS-1.471）为 **452 通过 / 0 失败 / 0 跳过，338.812s**；
+清除三个资源变量、GPU 和 SoundFont 后为 **375 通过 / 77 跳过 / 0 失败，3.239s**。
+日志 `build-final.log`、`test-all.log`、`test-no-resources.log`，测试证据在 `tests-all/`、`tests-no-resources/`。
+
+`build/run-scenarios.ps1` 同源基线/优化发布包各完整运行 10 条，均 **9 通过 / 1 失败**，没有 watchdog。
+失败均为 `sample-story` 读档后 `Array index out of range`（REL-01，另线负责），其它场景不回退。
+两轮 **45/45 PNG 文件 SHA-256 完全相同**，证据 `scenarios-{baseline,optimized}/`、`scenario-pixel-comparison.json`。
+Native AOT 的额外对照为 `scenarios-aot/`、`scenario-aot-pixel-comparison.json`。
+
+### 交给统一实机包的最小实验
+
+| 编号 | 准备/步骤 | 记录与可区分结果 |
+| --- | --- | --- |
+| PERF-M1：8 GB 实际设备连续游玩 | 安装标准发布包，默认预算、开启音频；用户按正常路线玩 60–120 分钟，加载多个场景/CG/曲目；带 `--timeout-ms 7200000 --wall-timeout-ms 7260000 --perf-log` | 每 5s 的私有字节/工作集、缓存 pinnedBytes、设备音频断续、温度/降频环境；区分缓存稳定、活动场景确实超预算、驱动增长和外部内存压力 |
+| PERF-M2：声音切换与随机 seek | 用户实际音频设备上连续换 OGG/MIDI、暂停/恢复、循环、音量淡出，并打开重图场景；同设置原版副本作主观听感对照 | 录音与 Player clip 位置/长帧日志；区分媒体解码阻塞首音、输出设备欠载、原有 MIDI 循环尾音差异，不把本次 PCM 逐样本测试当原版听感证明 |
+| PERF-M3：真正存储冷启动 | 用户重启机器后首开发布包，再关闭重开两次，保持字体/驱动/分辨率/SoundFont 相同，统一工具截取首个标题帧 | OS 创建进程到首标题的端到端时间，分段 startup 日志与截图；区分 bundle 解包、磁盘冷页、字体索引重建、游戏脚本固有等待 |
+
+本线没有运行原版、桌面自动化或手工 IME/设备实验；没有把三条 15 分钟路线外推为全游戏两小时上界证明。
