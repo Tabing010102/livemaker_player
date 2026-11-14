@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "kitId": "lm3-p6-kit-v1",
+  "statusValues": ["pass", "fail", "not-run", "blocked"],
+  "machine": { "windows": "", "gpuDriver": "", "displayDpi": [], "audioDevice": "", "audioSampleRate": "", "soundfont": "", "imeNameVersion": "" },
+  "native": { "status": "not-run", "localeEmulator": "", "lastExperiment": "", "savePath": "", "captureBlackFrames": false, "error": "" },
+  "transitions": { "status": "not-run", "differenceOnly": "", "emptyMaskWhite": "", "framePairs": [], "notes": "" },
+  "compositing": { "status": "not-run", "notes": "" },
+  "midi": { "status": "not-run", "loopSeconds": "", "controllerStateAcrossLoop": "", "recording": "", "notes": "" },
+  "ogg": { "status": "not-run", "seekWorked": "", "loopTags": "", "tailAudio": "", "recording": "" },
+  "saveState": { "status": "not-run", "slot14Created": false, "notes": "" },
+  "interop": { "status": "not-run", "direction": "", "slot24Created": false, "afterLoadRan": "", "error": "" },
+  "effects": { "status": "not-run", "particle": "", "fire": "", "trails": "" },
+  "lpm": { "status": "not-run", "magentaBackgroundVisible": "", "selectedFallback": "", "disabledFallback": "" },
+  "defaults": { "status": "not-run", "rejectedComponent": "", "notes": "" },
+  "input": {
+    "status": "not-run",
+    "steps": [
+      { "step": 1, "action": "A按下，拖出后区外释放", "confirmed": "", "notes": "" },
+      { "step": 2, "action": "A按下，拖出再拖回释放", "confirmed": "", "notes": "" },
+      { "step": 3, "action": "点击父框外的B", "confirmed": "", "notes": "" },
+      { "step": 4, "action": "快速双击A", "confirmed": "", "notes": "" }
+    ]
+  },
+  "host": {
+    "ime": { "status": "not-run", "candidatePosition": "", "caretOnlyRefresh": "", "commitCancel": "", "longPaste": "", "evidence": [] },
+    "dpi": { "status": "not-run", "runs": [], "evidence": [] },
+    "fullscreen": { "status": "not-run", "notes": "", "evidence": [] },
+    "cursor": { "status": "not-run", "hotspot": "", "evidence": [] },
+    "audio": { "status": "not-run", "devices": [], "fade": "", "loops": "", "evidence": [] }
+  },
+  "additionalNotes": ""
+}

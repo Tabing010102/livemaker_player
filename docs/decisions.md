@@ -464,3 +464,16 @@ uv run --with pylivemaker tool/prepare_test_resources.py
   输出 PNG 覆盖。没有新增绘图库、字体包或系统区域依赖。
 - 真实验收译文 330 页、80 名字键及 91 张衍生名字牌只保存在 `tmp/p5-l10n/`。
   证据、限制及命令见 [`design/localization.md`](design/localization.md)、[`player.md`](design/player.md)。
+
+## D-P6-KIT-01：统一原版验证程序与显式证据通道（2026-11-14）
+
+- 采用代码生成ASCII LSC XML→既有LscReader→Legacy v117的路径；所有字符串为CP932子集，链接内部符号跳转。
+  不向原版脚本写UTF-8扩展，也不依赖编辑器。增加LPB对称写回，未知尾部/原始字符串不变时保留；新目录表可显式替换。
+- 归档使用VfWriter的EXE前缀能力；生成时从用户样例读取LPB、INSTALL.DAT、OGG、光标和live.dll。
+  合成图/MIDI/LPM和源码由生成器创建。manifest记录来源及SHA-256，输出目录必须为空。
+- 变量、媒体时间序列、原生槽位和save:截图共用save.dat。外部Win32采集器由用户运行，记录窗口显示面及时间戳，
+  补足SaveScreen不含转场混合的限制。采集器不注入、不合成用户输入。
+- 比较器按vk_变量身份及维度/元素、PushVar/返回帧数量、测试DB和RGB截图比较；缺失两侧同样失败。
+  时间/随机效果/字体光栅仍须人工判读。IME、多DPI、音频设备以及录音用结果模板记录。
+- 8个自动项目可以顺序全跑，3个人工项目单独选择；所有未知结果继续作为待确认，不因基线自比较一致而提升可信等级。
+  基线VM暴露的PushVar/DB及程序化效果缺项在套件说明中列出，本任务未修改VM语义。
