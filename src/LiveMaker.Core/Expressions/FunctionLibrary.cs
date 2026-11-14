@@ -6,7 +6,7 @@ using LiveMaker.Core.Text;
 namespace LiveMaker.Core.Expressions;
 
 /// <summary>Manual calc.html builtins. Mutating arguments retain their lvalues.</summary>
-public sealed class FunctionLibrary(ExpressionRuntime runtime)
+public sealed partial class FunctionLibrary(ExpressionRuntime runtime)
 {
     public uint RandomState { get; set; } = 0x4c4d3301;
     public LmValue Invoke(CalcFunction function, IReadOnlyList<FunctionArgument> arguments)
@@ -125,25 +125,8 @@ public sealed class FunctionLibrary(ExpressionRuntime runtime)
             case CalcFunction.LoadTextFile:
                 if (runtime.Files?.Exists(S(1)) != true) return false;
                 A(0).RequireArray().Replace(EventGlyph.SplitParameters(runtime.Encoding.DecodeText(runtime.Files.ReadAllBytes(S(1)))).Select(LmValue.From)); return true;
-            case CalcFunction.DBCreateTable: return runtime.Database.Create(S(0), B(1));
-            case CalcFunction.DBGetTableCount: return runtime.Database.Tables.Count;
-            case CalcFunction.DBGetTable:
-                if ((uint)I(0) >= runtime.Database.Tables.Count) return false;
-                var table = runtime.Database.Tables[I(0)]; A(1).Set(table.Name); A(2).Set(table.IsStatus); return true;
-            case CalcFunction.DBDeleteTable: return runtime.Database.Delete(arguments.Count == 0 ? null : S(0));
-            case CalcFunction.DBSetActive: return runtime.Database.Activate(S(0));
-            case CalcFunction.DBGetActive: return runtime.Database.Active?.Name ?? "";
-            case CalcFunction.DBRecordCount: return (arguments.Count == 0 ? runtime.Database.Active : runtime.Database.Find(S(0)))?.Records.Count ?? -1;
-            case CalcFunction.DBLoadTsvFile:
-                if (runtime.Database.Active is not { } active || runtime.Files?.Exists(S(0)) != true) return false;
-                active.LoadTsv(runtime.Encoding.DecodeText(runtime.Files.ReadAllBytes(S(0))), runtime.Bytes); return true;
-            case CalcFunction.DBDirectGetStr:
-            case CalcFunction.DBDirectGetInt:
-            case CalcFunction.DBDirectGetFloat:
-            case CalcFunction.DBDirectGetBool:
-                var found = runtime.Database.Find(S(0))?.DirectGet(A(1).Values, A(2).Values, B(3), B(4), S(5)) ?? V(6);
-                return found.ConvertTo(function switch { CalcFunction.DBDirectGetStr => OperandType.String, CalcFunction.DBDirectGetFloat => OperandType.Float, CalcFunction.DBDirectGetBool => OperandType.Boolean, _ => OperandType.Integer });
-            default: return runtime.HostFunction?.Invoke(function, arguments) ?? runtime.Unimplemented(function);
+            default: return InvokeDatabase(function, arguments) ?? InvokeExtended(function, arguments)
+                ?? runtime.HostFunction?.Invoke(function, arguments) ?? runtime.Unimplemented(function);
         }
     }
     public static IReadOnlyList<string> Split(string text, string? delimiters)

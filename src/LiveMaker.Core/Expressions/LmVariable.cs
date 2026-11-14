@@ -46,6 +46,15 @@ public sealed class LmVariable(OperandType type)
         if (copy.Length > 1_000_000) throw new ExpressionEvaluationException("Array exceeds execution limit.");
         values = copy; dimensions = [values.Length]; IsArray = true;
     }
+    internal LmVariable Clone()
+    {
+        var copy = new LmVariable(Type); copy.CopyFrom(this); return copy;
+    }
+    internal void CopyFrom(LmVariable source)
+    {
+        if (Type != source.Type) throw new ArgumentException("Variable types must match.", nameof(source));
+        values = source.values.ToArray(); dimensions = source.dimensions.ToArray(); IsArray = source.IsArray;
+    }
 }
 
 /// <summary>Preserves lvalues, including array elements and writable system variables.</summary>
