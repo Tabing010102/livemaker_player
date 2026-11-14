@@ -16,7 +16,7 @@ internal sealed class VerificationScripts
     public void Build()
     {
         Main(); Transitions(); Compositing(); Midi(); Ogg(); SaveState(); Effects(); Lpm(); Defaults(); Input(); Host();
-        PauseFade(); RepeatSelection(); Focus();
+        PauseFade(); RepeatSelection(); Focus(); Captions(); Transient();
         var all = new Script(); all.Var("vk_done", 1, "0");
         foreach (var experiment in VerificationCatalog.Experiments.Where(e => e.Automatic)) all.Call(experiment.Id + ".lsb");
         all.Calc("vk_done = 1"); all.Title("DONE - zip the results directory (save.dat and captures).");
@@ -49,7 +49,7 @@ internal sealed class VerificationScripts
         var s = new Script(); s.Var("vk_choice", 1, "-1"); s.Label("menu"); s.Calc("vk_choice = -1");
         s.Stage("LiveMaker verification kit v1 - choose an experiment");
         s.Object("Menu", "menu", ("PR_PARENT", "\"\""), ("PR_LEFT", "20"), ("PR_TOP", "55"), ("PR_WIDTH", "600"),
-            ("PR_FONTHEIGHT", "22"), ("PR_FONTCOLOR", "$FFFFFF"), ("PR_TEXT", Q("Run automatic suite\r\n" + string.Join("\r\n", VerificationCatalog.Experiments.Select(e => e.Title)) + "\r\nQuit")),
+            ("PR_FONTHEIGHT", "20"), ("PR_ROWCOUNT", "18"), ("PR_FONTCOLOR", "$FFFFFF"), ("PR_TEXT", Q("Run automatic suite\r\n" + string.Join("\r\n", VerificationCatalog.Experiments.Select(e => e.Title)) + "\r\nQuit")),
             ("PR_ONSELECT", Q("select.lsb")));
         s.Add("Wait", ("Calc", "vk_choice < 0"), ("Time", "0"), ("StopEvent", "FALSE")); s.Delete("menu");
         s.Add("Call", ("Page", "automatic.lsb"), ("Calc", "vk_choice == 0"));
@@ -296,6 +296,61 @@ internal sealed class VerificationScripts
         var finish = new Script(); finish.Calc("vk_focus_done = 1"); finish.Add("Exit", ("Calc", "TRUE")); Put("focus-finish", finish);
     }
 
+    private void Captions()
+    {
+        var s = new Script(); s.Stage("FIX-VIS: left / center / right; red lines mark 26px cells");
+        for (int i = 0; i < 3; i++)
+        {
+            string name = "caption" + N(i), cg = "cgcaption" + N(i); int x = 30 + i * 200;
+            s.Object("Caption", name, ("PR_PARENT", Q("stage")), ("PR_LEFT", N(x)), ("PR_TOP", "70"), ("PR_FONTNAME", Q("Arial")),
+                ("PR_FONTHEIGHT", "24"), ("PR_FONTCOLOR", "$FFFFFF"), ("PR_HALIGN", N(i)), ("PR_TEXT", Q("AB A?\r\nB\r\n")));
+            for (int row = 0; row < 4; row++) s.Box("guide" + N(i) + "_" + N(row), x, 190 + row * 26, 90, 1, "$0000FF");
+            s.Object("CGCaption", cg, ("PR_PARENT", Q("stage")), ("PR_SOURCE", Q("atlas.gal")), ("PR_MAPTEXT", Q("ABA0123")),
+                ("PR_GLYPHWIDTH", "12"), ("PR_GLYPHHEIGHT", "26"), ("PR_LEFT", N(x)), ("PR_TOP", "190"), ("PR_HALIGN", N(i)), ("PR_TEXT", Q("AB A?\r\nB\r\n")));
+            s.Object("CGCaption", "triple" + N(i), ("PR_PARENT", Q("stage")), ("PR_SOURCE", Q("atlas.gal")), ("PR_MAPTEXT", Q("ABA0123")),
+                ("PR_GLYPHWIDTH", "12"), ("PR_GLYPHHEIGHT", "26"), ("PR_LEFT", N(x)), ("PR_TOP", "310"), ("PR_TEXT", Q("AAA")));
+            foreach (var target in new[] { name, cg })
+                foreach (var prop in new[] { "WIDTH", "HEIGHT", "ORIGWIDTH", "ORIGHEIGHT" }) s.Var("vk_" + target + "_" + prop, 1, "GetProp(" + Q(target) + ", PR_" + prop + ")");
+        }
+        s.Wait(100); Capture(s, "captions-layout"); s.Stage("FIX-VIS-01: anonymous zoom X/Y from 1 to 256, 400ms");
+        s.Var("vk_vis_page", 4, Q("")); s.Calc("vk_vis_page = 1 + 0 / 2");
+        s.Caption("page", "", 390); s.Set("page", "PR_TEXT", "vk_vis_page ++ \"/2\"");
+        for (int i = 0; i < 3; i++)
+        {
+            string name = "thumb" + N(i);
+            s.Object("ImgNew", name, ("PR_PARENT", Q("stage")), ("PR_SOURCE", Q("grid.gal")), ("PR_LEFT", N(70 + i * 200)), ("PR_TOP", "180"), ("PR_ZOOMX", "1"), ("PR_ZOOMY", "1"));
+            foreach (var axis in new[] { "X", "Y" }) s.Add("PropMotion", ("ObjName", Q(name)), ("ObjProp", "PR_ZOOM" + axis), ("Value", "256"), ("Time", "400"), ("MoveType", "0"), ("Paused", "FALSE"));
+        }
+        s.Wait(200); Capture(s, "thumbnails-middle"); s.Wait(250); Capture(s, "thumbnails-page1");
+        for (int i = 0; i < 3; i++) foreach (var axis in new[] { "X", "Y" }) s.Var("vk_thumb" + N(i) + "_zoom" + axis, 1, "GetProp(" + Q("thumb" + N(i)) + ", PR_ZOOM" + axis + ")");
+        s.Var("vk_vis_first_page", 4, "vk_vis_page"); s.Calc("vk_vis_page = 1 + 2 / 2"); s.Set("page", "PR_TEXT", "vk_vis_page ++ \"/2\"");
+        s.Wait(32); Capture(s, "thumbnails-page2"); Finish(s, "captions", 28); Put("captions", s);
+    }
+
+    private void Transient()
+    {
+        var s = new Script(); s.Stage("FIX-SAVE: preparing a transient background (slot29)");
+        s.Object("ImgNew", "transient_source", ("PR_PARENT", Q("stage")), ("PR_SOURCE", Q("old.gal")), ("PR_TOP", "60")); s.Wait(32);
+        s.Var("vk_transient_capture", 1, "Int(SaveScreen(\"mem:__workscr.gal\", 0, 0, FALSE, 0))");
+        s.Stage("Saved menu - temporary background reference"); s.Box("underlay", 0, 60, 640, 400, "$804000");
+        s.Object("ImgNew", "transient_background", ("PR_PARENT", Q("stage")), ("PR_SOURCE", Q("mem:__workscr.gal")));
+        s.Caption("menu_label", "Temporary menu overlay; load callback removes background", 350);
+        s.Var("vk_transient_save_done", 1, "1"); s.Save(29, "transient-save", "transient-after.lsb"); s.Add("Exit", ("Calc", "TRUE")); Put("transient-save", s);
+        var after = new Script(); after.Var("vk_transient_exists_on_load", 1, "Int(FileExists(\"mem:__workscr.gal\"))");
+        after.Wait(16); Capture(after, "transient-load", false); after.Delete("transient_background");
+        after.Wait(16); Capture(after, "transient-cleanup", false); after.Stage("STORY RESTORED - transient overlay removed");
+        after.Box("story", 60, 100, 520, 300, "$008040"); after.Wait(16); Capture(after, "transient-story", false);
+        Finish(after, "transient-load", 30); Put("transient-after", after);
+        var load = new Script(); load.Stage("FIX-SAVE: choose cold load or create a NEW menu first"); load.Var("transient_choice", 1, "-1");
+        load.Object("Menu", "transient_mode", ("PR_PARENT", Q("stage")), ("PR_LEFT", "30"), ("PR_TOP", "90"), ("PR_FONTHEIGHT", "24"),
+            ("PR_TEXT", Q("Load without creating mem\r\nCreate NEW MENU mem then load")), ("PR_ONSELECT", Q("transient-choice.lsb")));
+        load.Add("Wait", ("Calc", "transient_choice < 0"), ("Time", "0"), ("StopEvent", "FALSE"));
+        load.Add("Call", ("Page", "transient-warm.lsb"), ("Calc", "transient_choice == 1")); load.Add("GameLoad", ("No", "29")); load.Add("Exit", ("Calc", "TRUE")); Put("transient-load", load);
+        var choice = new Script(); choice.Calc("transient_choice = StrToIntDef(@ParamStr[1], -1)"); choice.Add("Exit", ("Calc", "TRUE")); Put("transient-choice", choice);
+        var warm = new Script(); warm.Stage("NEW MENU IMAGE - distinct from saved background"); warm.Box("new_menu", 20, 60, 600, 300, "$FF00FF"); warm.Wait(32);
+        warm.Calc("SaveScreen(\"mem:__workscr.gal\", 0, 0, FALSE, 0)"); warm.Add("Exit", ("Calc", "TRUE")); Put("transient-warm", warm);
+    }
+
     private void Capture(Script s, string name, bool automatic = true)
     {
         if (automatic) Screenshots.Add("save:" + name + ".gal");
@@ -324,7 +379,7 @@ internal sealed class VerificationScripts
         public void Box(string name, int x, int y, int width, int height, string color) => Object("BoxNew", name, ("PR_PARENT", Q("stage")),
             ("PR_LEFT", N(x)), ("PR_TOP", N(y)), ("PR_WIDTH", N(width)), ("PR_HEIGHT", N(height)), ("PR_COLOR", color));
         public void Caption(string name, string text, int top) => Object("Caption", name, ("PR_PARENT", Q("stage")), ("PR_TEXT", Q(text)),
-            ("PR_LEFT", "12"), ("PR_TOP", N(top)), ("PR_WIDTH", "616"), ("PR_FONTHEIGHT", "18"), ("PR_FONTCOLOR", "$FFFFFF"), ("PR_FONTNAME", Q("Arial")));
+            ("PR_LEFT", "12"), ("PR_TOP", N(top)), ("PR_FONTHEIGHT", "18"), ("PR_FONTCOLOR", "$FFFFFF"), ("PR_FONTNAME", Q("Arial")));
         public void Title(string text) { Delete("heading"); Caption("heading", text, 12); }
         public void Stage(string title)
         { Delete("stage"); Object("BoxNew", "stage", ("PR_PARENT", Q("")), ("PR_WIDTH", "640"), ("PR_HEIGHT", "480"), ("PR_COLOR", "$000000")); Title(title); }

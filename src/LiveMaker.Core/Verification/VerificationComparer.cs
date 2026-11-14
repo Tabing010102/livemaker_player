@@ -56,7 +56,8 @@ public static class VerificationComparer
                 if (!b.Records("Variables").Any(v => v.Text("Name") == "vk_done" && v.Record("Value").Records("Elements").Any(e => e.Get<int>("Value") == 1))) errors.Add("player did not complete the automatic suite");
             }
         }
-        IEnumerable<string> expectedImages = selectedSlot is null ? manifest.ExpectedScreenshots : selectedSlot == 18 ? ["save:input-final.gal"] : [];
+        IEnumerable<string> expectedImages = selectedSlot is null ? manifest.ExpectedScreenshots : selectedSlot == 18 ? ["save:input-final.gal"]
+            : selectedSlot == 30 ? ["save:transient-load.gal", "save:transient-cleanup.gal", "save:transient-story.gal"] : [];
         foreach (var key in expectedImages)
         {
             if (!reference.Images.TryGetValue(key, out var a)) errors.Add("reference missing " + key);

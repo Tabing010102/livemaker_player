@@ -18,6 +18,10 @@
   "REL-M1": { "status": "not-run", "dpiPairs": [], "returnedToOriginalSize": "", "doubleScaling": "", "candidateOffset": "", "evidence": [] },
   "REL-M2": { "status": "not-run", "variant": "", "lpbByteOffset": "", "playerInactivePolicy": "", "unfocusedWallMs": "", "textMotionAudioFrozen": "", "catchupOnReturn": "", "captureRemaining": "", "notes": "" },
   "REL-M3": { "status": "not-run", "dpi": "", "buttonEdgeHotspot": "", "titleBarArrowRestored": "", "cursorVisibleInCapture": "", "evidence": [] },
+  "FIX-VIS-01": { "status": "not-run", "thumbnailBounds": "", "zoomEnd": "", "pageNumbers": "", "evidence": [] },
+  "FIX-VIS-02": { "status": "not-run", "hpMpLuk": "", "threeLuckGlyphs": "", "loadCommentPasswordBaselines": "", "evidence": [] },
+  "FIX-VIS-03": { "status": "not-run", "alignment": "", "unknownAndSpaceAdvance": "", "duplicateMapping": "", "trailingEmptyLine": "", "evidence": [] },
+  "FIX-SAVE-01": { "status": "not-run", "context": "synthetic-or-official", "coldOrWarm": "", "memAvailable": "", "oldOrNewMenuVisible": "", "cleanupAndResume": "", "evidence": [] },
   "input": {
     "status": "not-run",
     "steps": [

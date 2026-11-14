@@ -13,7 +13,12 @@ New-Item -ItemType Directory -Force (Join-Path $Output 'captures') | Out-Null
 Add-Type -Path (Join-Path $PSScriptRoot 'NativeCapture.cs')
 Copy-Item (Join-Path $Kit 'kit-manifest.json') $Output
 Copy-Item (Join-Path $PSScriptRoot '../docs/verification/results-template.json') (Join-Path $Output 'results.json')
-$arguments = @((Join-Path $Kit 'loose'), '--inactive', $Inactive, '--timeout-ms', ($Seconds * 1000), '--wall-timeout-ms', (($Seconds + 15) * 1000),
+$settings = @{ logicalWidth = 640; logicalHeight = 480; gameSource = 'loose' }
+if (Test-Path (Join-Path $Kit 'recording-settings.json')) {
+    $settings = Get-Content (Join-Path $Kit 'recording-settings.json') -Raw | ConvertFrom-Json -AsHashtable
+    Copy-Item (Join-Path $Kit 'recording-settings.json') $Output
+}
+$arguments = @((Join-Path $Kit $settings.gameSource), '--inactive', $Inactive, '--timeout-ms', ($Seconds * 1000), '--wall-timeout-ms', (($Seconds + 15) * 1000),
     '--save-dir', (Join-Path $Output 'saves'), '--captures', (Join-Path $Output 'gpu'), '--capture-at-ms', '5000,10000,15000,20000,25000,30000',
     '--report', (Join-Path $Output 'player-report.json'), '--log', (Join-Path $Output 'player.log'))
 if ($SoundFont) { $arguments += @('--soundfont', $SoundFont) }
@@ -26,7 +31,7 @@ while (!$game.HasExited -and $clock.Elapsed.TotalSeconds -lt $Seconds + 15) {
     if ($game.MainWindowHandle -ne 0) {
         try {
             $time = $clock.ElapsedMilliseconds
-            $observation = [NativeCapture]::Observe($game.MainWindowHandle)
+            $observation = [NativeCapture]::Observe($game.MainWindowHandle, $settings.logicalWidth, $settings.logicalHeight)
             $png = [NativeCapture]::CaptureWindow($game.MainWindowHandle)
             $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($png))
             $name = $null

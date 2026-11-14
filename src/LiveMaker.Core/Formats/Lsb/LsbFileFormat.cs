@@ -11,7 +11,8 @@ public static class LsbExtendedFormat
     public static Encoding Utf8 { get; } = new UTF8Encoding(false, true);
 }
 
-internal sealed class LsbBinaryWriter(Stream stream, bool unicode) : BinaryWriter(stream)
+internal sealed class LsbBinaryWriter(Stream stream, bool unicode, Encoding? legacyEncoding = null) : BinaryWriter(stream)
 {
     public bool Unicode { get; } = unicode;
+    public Encoding? LegacyEncoding { get; } = legacyEncoding;
 }

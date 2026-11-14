@@ -48,7 +48,8 @@ public static class NativeCapture
         public double DerivedScale { get; set; } public double DerivedViewportX { get; set; } public double DerivedViewportY { get; set; }
         public double DerivedLogicalX { get; set; } public double DerivedLogicalY { get; set; }
     }
-    public static Observation Observe(IntPtr window)
+    public static Observation Observe(IntPtr window) => Observe(window, 640, 480);
+    public static Observation Observe(IntPtr window, int logicalWidth, int logicalHeight)
     {
         IntPtr awareness = SetThreadDpiAwarenessContext(new IntPtr(-4));
         try
@@ -59,8 +60,8 @@ public static class NativeCapture
             uint x = 0, y = 0;
             if (GetIconInfo(cursor.Cursor, out IconInfo icon))
             { x = icon.XHotspot; y = icon.YHotspot; if (icon.Mask != IntPtr.Zero) DeleteObject(icon.Mask); if (icon.Color != IntPtr.Zero) DeleteObject(icon.Color); }
-            double scale = Math.Max(0.0001, Math.Min(client.Right / 640.0, client.Bottom / 480.0));
-            double vx = (client.Right - 640 * scale) / 2, vy = (client.Bottom - 480 * scale) / 2;
+            double scale = Math.Max(0.0001, Math.Min(client.Right / (double)logicalWidth, client.Bottom / (double)logicalHeight));
+            double vx = (client.Right - logicalWidth * scale) / 2, vy = (client.Bottom - logicalHeight * scale) / 2;
             return new Observation { ClientWidth = client.Right, ClientHeight = client.Bottom, WindowWidth = rect.Right - rect.Left, WindowHeight = rect.Bottom - rect.Top,
                 Dpi = GetDpiForWindow(window), Foreground = GetForegroundWindow() == window, CursorHandle = cursor.Cursor.ToInt64(), CursorVisible = (cursor.Flags & 1) != 0,
                 ScreenX = cursor.Position.X, ScreenY = cursor.Position.Y, ClientX = point.X, ClientY = point.Y, HotspotX = x, HotspotY = y,

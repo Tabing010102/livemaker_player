@@ -12,7 +12,7 @@ using LiveMaker.Core.Text;
 
 namespace LiveMaker.Core.Verification;
 
-public sealed record VerificationKitOptions(string OutputDirectory, string RuntimePath, string SampleGame);
+public sealed record VerificationKitOptions(string OutputDirectory, string RuntimePath, string SampleGame, string? OfficialDirectory = null);
 
 public static class VerificationKitBuilder
 {
@@ -97,6 +97,8 @@ public static class VerificationKitBuilder
         }
         manifest = manifest with { FocusVariants = variants };
         VerificationCatalog.WriteManifest(Path.Combine(output, "kit-manifest.json"), manifest);
+        if (options.OfficialDirectory is not null)
+            OfficialVerificationBuilder.Build(Path.Combine(output, "official-mes-control"), options.OfficialDirectory, options.RuntimePath, dll, install);
         return manifest;
     }
 
@@ -158,6 +160,12 @@ public static class VerificationKitBuilder
         Image("dot.gal", 12, 12, (x, y) => (255, 220, 60, (byte)((x - 6) * (x - 6) + (y - 6) * (y - 6) <= 25 ? 255 : 0)));
         Image("button.gal", 110, 50, (x, y) => x < 2 || y < 2 || x >= 108 || y >= 48 ? ((byte)255, (byte)255, (byte)255, (byte)255) : ((byte)40, (byte)120, (byte)220, (byte)255));
         Image("bg.gal", 640, 400, (_, _) => (255, 0, 255, 255));
+        Image("atlas.gal", 48, 52, (x, y) =>
+        {
+            int cell = x / 12 + y / 26 * 4;
+            if (x % 12 == 0 || y % 26 == 0 || x % 12 == 11 || y % 26 == 25) return (255, 255, 255, 255);
+            return ((byte)(40 + cell * 25), (byte)(210 - cell * 20), (byte)(30 + cell * 15), 255);
+        });
         files.Add("probe.lpm", Encoding.ASCII.GetBytes("""
             <?xml version="1.0" encoding="shift_jis"?><PrevMenu><Version>106</Version><BGFile>bg.gal</BGFile><Width>640</Width><Height>400</Height><Button><Item><Name>probe</Name><Path>button.gal</Path><Left>60</Left><Top>60</Top><Group>-1</Group><InImagePath/><OutImagePath/><DownImagePath/><DisImagePath/><SettleImagePath/></Item></Button></PrevMenu>
             """));

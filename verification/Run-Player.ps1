@@ -42,4 +42,32 @@ foreach ($case in @(
     & dotnet @scenarioArgs > (Join-Path $directory 'console.log') 2>&1
     if ($LASTEXITCODE -ne 0) { throw "Scenario failed: $scenarioName (see $directory/report.json)" }
 }
+foreach ($mode in 'cold', 'warm') {
+    $directory = Join-Path $Output ("transient-$mode")
+    New-Item -ItemType Directory -Force (Join-Path $directory 'saves') | Out-Null
+    Copy-Item (Join-Path $Output 'player/save.dat') (Join-Path $directory 'saves/save.dat')
+    $loadArgs = @($player, (Join-Path $Kit 'loose'), '--save-dir', (Join-Path $directory 'saves'),
+        '--captures', (Join-Path $directory 'captures'), '--report', (Join-Path $directory 'report.json'),
+        '--log', (Join-Path $directory 'player.log'), '--timeout-ms', '15000', '--wall-timeout-ms', '120000')
+    if ($mode -eq 'cold') { $loadArgs += @('--hidden', '--virtual-time', '--load-slot', '29') }
+    else { $loadArgs += @('--scenario', (Join-Path $PSScriptRoot 'scenarios/transient-warm.json')) }
+    if ($SoundFont) { $loadArgs += @('--soundfont', $SoundFont) }
+    & dotnet @loadArgs > (Join-Path $directory 'console.log') 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "Transient $mode load failed; see $directory/report.json" }
+    & dotnet $cli verify-compare (Join-Path $directory 'saves') (Join-Path $directory 'saves') --kit $Kit --slot 30 --output (Join-Path $directory 'observations') > (Join-Path $directory 'compare.log') 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "Transient $mode result was incomplete." }
+}
+if (Test-Path (Join-Path $Kit 'official-mes-control')) {
+    foreach ($name in 'official-cg', 'official-recollection', 'official-continue') {
+        $directory = Join-Path $Output $name
+        New-Item -ItemType Directory -Force (Join-Path $directory 'saves') | Out-Null
+        Copy-Item (Join-Path $Kit 'official-mes-control/native-input/save.dat') (Join-Path $directory 'saves/save.dat')
+        $officialArgs = @($player, (Join-Path $Kit 'official-mes-control/loose'), '--scenario', (Join-Path $repo "build/scenarios/$name.json"),
+            '--save-dir', (Join-Path $directory 'saves'), '--captures', (Join-Path $directory 'captures'),
+            '--report', (Join-Path $directory 'report.json'), '--log', (Join-Path $directory 'player.log'), '--wall-timeout-ms', '180000')
+        if ($SoundFont) { $officialArgs += @('--soundfont', $SoundFont) }
+        & dotnet @officialArgs > (Join-Path $directory 'console.log') 2>&1
+        if ($LASTEXITCODE -ne 0) { throw "Official scenario failed: $name" }
+    }
+}
 Write-Output "Completed. Results: $Output"

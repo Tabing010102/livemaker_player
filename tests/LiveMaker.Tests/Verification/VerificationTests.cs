@@ -2,6 +2,7 @@ using LiveMaker.Core.Archive;
 using LiveMaker.Core.Formats.Gal;
 using LiveMaker.Core.Formats.Lpb;
 using LiveMaker.Core.Formats.Lsb;
+using LiveMaker.Core.Formats.Lsc;
 using LiveMaker.Core.Formats.SaveDat;
 using LiveMaker.Core.Text;
 using LiveMaker.Core.Verification;
@@ -13,6 +14,23 @@ namespace LiveMaker.Tests.Verification;
 public sealed class VerificationTests
 {
     private static LsbString Text(string text) => LsbString.FromText(text, LmEncoding.Cp932);
+
+    [Fact]
+    public void SourceCompiledJapaneseTranscodesExplicitlyWithoutMutatingUnicodeIr()
+    {
+        var script = LscReader.Read(System.Text.Encoding.UTF8.GetBytes("""
+            <Page><Version>200</Version><Command>
+            <Item Command="VarNew"><Name>名前</Name><Type>4</Type><InitVal>"ソ\\道"</InitVal></Item>
+            <Item Command="TextIns"><Text>あソ&lt;EVENT VALUE="通知" END&gt;</Text><Target>"本文"</Target></Item>
+            </Command></Page>
+            """));
+        var unicode = script.Write(); var native = script.Write(LsbFileFormat.Legacy, LmEncoding.Cp932);
+        var restored = LsbScript.Read(native, LmEncoding.Cp932);
+        Assert.Equal("名前", restored.Commands[0].Get<LsbString>("Name").Text);
+        Assert.Equal("あソ", string.Concat(restored.Commands[1].Text!.Glyphs.OfType<CharacterGlyph>().Select(c => c.Character.Text)));
+        Assert.Equal("通知", Assert.Single(restored.Commands[1].Text!.Glyphs.OfType<EventGlyph>()).Name);
+        Assert.Equal(native, restored.Write()); Assert.Equal(unicode, script.Write());
+    }
 
     [Fact]
     public void LpbVersionGatesPreserveTypedSettingsOriginalBytesAndFolderTail()
@@ -94,7 +112,7 @@ public sealed class VerificationTests
             using (var input = File.OpenRead(Path.Combine(sample, "Game.exe")))
             { var data = new byte[1_977_856]; input.ReadExactly(data); File.WriteAllBytes(prefix, data); }
             var manifest = VerificationKitBuilder.Build(new(kit, prefix, sample));
-            Assert.Equal(9, manifest.Experiments.Count(e => e.Automatic)); Assert.Equal(47, manifest.ExpectedScreenshots.Count);
+            Assert.Equal(11, manifest.Experiments.Count(e => e.Automatic)); Assert.Equal(51, manifest.ExpectedScreenshots.Count);
             Assert.Equal(2, manifest.FocusVariants.Count);
             var focus0 = File.ReadAllBytes(Path.Combine(kit, "focus-continue", "loose", "live.lpb"));
             var focus1 = File.ReadAllBytes(Path.Combine(kit, "focus-pause", "loose", "live.lpb"));

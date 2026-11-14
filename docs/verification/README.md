@@ -1,6 +1,6 @@
 # LiveMaker 3 实机验证套件（P6-KIT，第一批）
 
-套件把 **9 项自动实验、5 项人工实验** 放进一个可单独选择的菜单，自动保存变量、时间序列和截图。
+套件把 **11 项自动实验、6 项人工实验** 放进一个可单独选择的菜单，自动保存变量、时间序列和截图。
 生成器只复制原版运行时并打包，不执行它；开发验证只运行本项目 Player / trace。
 原版是否启动、原生存档互通和真实设备表现，最终由用户运行本套件确定。
 
@@ -12,6 +12,7 @@
 $ws = 'D:\OpenSourceProjects\livemaker_player'
 $kit = "$ws\tmp\verify-kit\run1"
 $env:LM_SAMPLE_GAME = "$ws\exapmle\G-RJ124341-Ver1.07"
+$env:LM_OFFICIAL_DIR = "$ws\tmp\official"
 $env:LM_SOUNDFONT = "$ws\tmp\soundfonts\GeneralUser-GS-1.471.sf2"
 dotnet build
 dotnet run --no-build --project src/LiveMaker.Cli -- build-verify-kit $kit --runtime "$ws\tmp\Game_runtime.exe"
@@ -29,13 +30,14 @@ uv run --no-project --with pylivemaker python verification/check-kit.py $kit
 | `loose/` | 同一套编译脚本/资源、可审阅的 ASCII LSC XML；供新 Player 运行 |
 | `kit-manifest.json` | 实验问题、槽位、出处、限制、预期截图，以及所有输入 SHA-256/来源 |
 | `focus-continue/`、`focus-pause/` | REL-M2 专用两份完整游戏；各含native/loose/manifest，直接进入离焦实验；两份LPB仅Flag3一字节不同 |
+| `official-mes-control/` | 设置LM_OFFICIAL_DIR或--official-dir后生成；完整官方LSC项目的原版v117构建、散文件与native-input/save.dat原始v138槽位 |
 
 `live.lpb` 使用样例头部标志，标题改为 `LiveMaker Verification Kit v1`，初始脚本为 `main.lsb`，
 分辨率为 640×480，退出脚本和持久初始变量清空，目录表为盘号 0 的根目录。
 所有资源放在根目录。`INSTALL.DAT` 从样例复制，验证 `is108` 中允许内嵌归档的标志为 1。
 缺少它会进入原版的启动失败/光盘分支。
 
-LSC 由代码生成，再经 `LscReader` 编译；所有字符串限制为 ASCII（也是 CP932 的严格子集），
+主套件LSC由代码生成，再经 `LscReader` 编译；主探针字符串限制为 ASCII（也是 CP932 的严格子集），
 输出原版 v117，不带 UTF-8 扩展魔数。内部 Jump 的符号标签链接为编译指令索引。
 截图背景、MIDI、按钮和 LPM 均为合成；OGG `DS-ba12o.ogg`、光标、LPB 头部和安装元数据来自用户样例。
 **生成目录及其内容不提交到仓库。**
@@ -43,6 +45,10 @@ LSC 由代码生成，再经 `LscReader` 编译；所有字符串限制为 ASCII
 生成器逐条校验 VF CRC/解压数据、全部 LSB 往返和 LPB 目录表；Python 检查器用 pylivemaker 独立
 检查 VF、LSB、LPB 前缀，用 Pillow 的 GAL 插件解码全部合成图。pylivemaker 尚不认识 LPB 目录表，
 其尾部由独立 `struct.unpack` 验证，不把“忽略尾部后读成功”当成完整检查。
+官方项目没有现成live.lpb，因此从live.lpr生成设置/持久变量及单盘目录表；81份LSC显式转为CP932，
+跨脚本Jump/Call与GameSave的符号标签链接为编译PC。原版资源字节保留，提供原始v138存档作为独立输入。
+检查器核对官方VF/81份LSB/LPB及304个GAL与官方源文件逐字节一致；pylivemaker对其中部分多层Gale的alpha解码有限制，
+不将这些未改动资源声称为pylivemaker逐像素验证通过。主套件的9个合成GAL（含多帧确认图）均独立解码。
 
 ## 2. 先跑我们的播放器
 
@@ -55,13 +61,15 @@ dotnet run --no-build --project src/LiveMaker.Cli -- verify-compare `
 ```
 
 `Run-Player.ps1` 使用隐藏窗口、16ms 虚拟帧、自动选择第一菜单项，随后运行 trace；
-前 37.5 秒每 250ms 采集呈现帧，脚本另存 47 张逻辑面 GAL。
+前 37.5 秒每 250ms 采集呈现帧，脚本另存 51 张逻辑面 GAL。
 保存 `player.log`、`player-runtime.log`、`player-report.json`、`trace.log`、`player/save.dat`、`player/captures/` 和完整性报告。
 显式日志路径使所有证据留在给定输出目录。
 自比较应 `Equal=True, Complete=True`，进程退出码 0。
 随后复用 P5-REL JSON 场景运行器，执行重复选择、Unicode提交/淡入淡出和两个离焦场景的日志通道检查，
 结果分别在 `scenario-repeat-selection/`、`scenario-host-controls/`、`scenario-focus-continue/`、`scenario-focus-pause/`。
 场景定义在 `verification/scenarios/`。隐藏虚拟时钟运行不会验证实际离焦冻结或真实IME。
+另跑临时背景的冷/暖加载，输出 `transient-cold/`、`transient-warm/`；有官方构建时，继续运行P5-REL的
+official-cg、official-recollection、official-continue三个场景及官方原始slot0。
 
 **完整性表示实验流程和观测文件到齐，不表示 VM 所有语义已兼容。**
 基线 `d17f152` 的已知缺项：`PushVar/PopVar`、`DBAddField/DBInsert/DBSetInt`、
@@ -86,7 +94,7 @@ pwsh -NoProfile -File verification/Run-Native.ps1 -Kit $kit -Output $run
 
 **只在 `tmp/` 的生成目录运行；不要运行 `exapmle/` 里的原游戏。**
 打开后选择第一项 **Run automatic suite**。自动实验约一分钟，最后显示 `DONE` 五秒并正常退出。
-每项也能从菜单单独运行；单项结束回菜单。人工项目单独选择，自动全跑不代替人工输入。
+每项也能从菜单单独运行；单项结束回菜单。菜单可用滚轮滚动。人工项目单独选择，自动全跑不代替人工输入。
 
 采集器最多运行 180 秒，以 100ms 间隔抓客户区 PNG（含系统光标）；相同帧只写一次，`frames.jsonl` 仍保留时间戳、哈希和引用。
 保持窗口可见、无遮挡、不最小化；这是外部显示面采集，原版 DirectDraw 若返回黑图，
@@ -132,6 +140,9 @@ Compress-Archive -Path "$run\native\save.dat", "$run\captures", "$run\frames.jso
 | pause-fade / 25 | 2秒合成WAV；目标500ms请求1秒MovieStop淡出、600ms暂停、2600ms恢复；按100ms目标间隔记录实际elapsed、INDEX、PLAYING、Exists。看暂停期对象是否被淡出删除。 | P4-ACC §7.2 |
 | repeat-selection / 26 | 标题式双项PrevMenu、两帧各500ms的确认GAL；记录down/ONSELECT开始及返回/ONPLAYEND、StackCount与相对tick。真人按A/B/A/B快速连选后点Finish。 | P4-ACC §7.1 |
 | focus / 27 | 声音、渐显文字、20秒位移与100ms计时器；每秒检查点，Finish后最终保存。用两份只差StopOnDeactive的生成物及Player三种inactive策略。 | REL-M2、COMP-KIT-02 |
+| captions / 28 | 三种HA对齐的Caption/12×26字图；两行不同长度、空格、未知?、重复A映射与尾空行；三个同字图。另跑省略Name的双轴zoom，截图200ms/终态/页码1及2。 | FIX-VIS-01～03 |
+| transient-save / 29 | 合成mem:__workscr.gal背景并保存其引用，像素不进save.dat。 | FIX-SAVE-01 |
+| transient-load / 30 | 冷启动直接读slot29，或先用NEW MENU覆写mem再读；记录FileExists并拍读入/清理/剧情恢复三个阶段。 | FIX-SAVE-01 |
 
 默认值的属性顺序：`ALPHA, BRIGHTNESS, VISIBLE, PAUSED, WIDTH, HEIGHT, DELAY, REPEAT, VOLUME,
 COUNT, INDEX, FONTHEIGHT, IGNOREMOUSE, CAPTUREMASK, PRIORITY, ZOOMX, ZOOMY, REWINDONLOAD`（均省略 `PR_`）。
@@ -204,7 +215,7 @@ dotnet run --no-build --project src/LiveMaker.Cli -- verify-compare "$run\native
 变量按名字/调用深度/Local标志/同名出现次数配对，保留类型、维度、每个元素和数值delta；
 还比较原生PushVar组数、返回帧数和 `vk_` DB 的列/行/单元原始字节。
 不比较原生完整文件哈希、OS时间、未知调度字段或播放器续行扩展。
-默认必须包含全部自动槽位、完成标记及47张截图；两边都缺失也会失败。退出码0为完整且相等，1为差异/缺失，2为参数错误。
+默认必须包含全部自动槽位、完成标记及51张截图；两边都缺失也会失败。退出码0为完整且相等，1为差异/缺失，2为参数错误。
 字体光栅、随机效果和实际采样时间本来可能不同，报告是定位工具，不能自动替代兼容性判定。
 
 ## 7. 新播放器的真人设备检查
@@ -287,7 +298,64 @@ foreach ($variant in 'focus-continue','focus-pause') {
 - REL-M1无法在当前公开报告中得到逐帧的真实renderer framebuffer/GetWindowScaleDPI/Viewport内部值；
   采集器记录Win32实际像素/DPI及明确标记的推导值，Player最终报告给最后的DpiScale。需要逐帧内部遥测时由后续Player任务补入口。
 
-## 10. 扩展实验
+## 10. FIX-VIS-01～03 与 FIX-SAVE-01
+
+### 最小受控图像/存档探针
+
+自动slot28及其4张GAL直接记录三个HA对齐、TTF自然尺寸与基线、12×26字片边界。
+MAPTEXT=`ABA0123`，输入`AB A?`、`B`和末尾空行；重复A的第二张图颜色不同，能分辨首项/末项映射。
+三份`AAA`对应三个同字图的长度问题。红线间距26px；记录WIDTH/HEIGHT与ORIGWIDTH/ORIGHEIGHT。
+第二画面复制官方的省略Name双轴zoom方式，200ms/450ms截图，记录最终zoom=256及字符串页码1、2。
+
+自动slot29保存瞬态背景引用；原版第一次自动全跑完成后，使用其save.dat重开：
+
+```powershell
+pwsh -NoProfile -File verification/Run-Native.ps1 -Kit $kit -Output "$ws\tmp\p6-kit\native-transient-cold" `
+  -ImportSave "$run\native\save.dat"
+```
+
+菜单选 Load transient slot 29 → Load without creating mem；另一独立运行选 Create NEW MENU mem then load。
+slot30的`vk_transient_exists_on_load`与`save:transient-load/cleanup/story.gal`记录三阶段。
+用`verify-compare ... --slot 30`导出全部数据和三张图。冷/暖画面有差异是要测的结果，不预设必须一致。
+
+### FIX-VIS-01 / FIX-SAVE-01：官方完整上下文
+
+`official-mes-control`是从官方源码编译的新构建，未执行原版；不要求安装官方编辑器。
+第一次运行都导入附带原始slot0，然后分别观察CG、回想和读档：
+
+```powershell
+$official = "$kit\official-mes-control"
+pwsh -NoProfile -File verification/Run-Native.ps1 -Kit $official `
+  -ImportSave "$official\native-input\save.dat" -Output "$ws\tmp\p6-kit\native-official" -Seconds 300
+```
+
+- **FIX-VIS-01**：标题选CGモード/回想模式，静置2秒，翻到下一页再返回；记录缩略图终态、1/2与2/2页码。
+  对照`Run-Player`输出official-cg/official-recollection的截图。
+- **FIX-SAVE-01 冷路径**：重新启动，选「続きから」→第一个槽→「OK」，记录LOAD确认、菜单消失、剧情恢复。
+- **暖路径**：另开同输入存档，先进入其它菜单（例如设置）再返回，再按同样路径读slot0。
+  记录是否闪现旧标题/新菜单背景、何时消失、剧情是否继续。外部每100ms截图可能跨过80ms清理窗口，
+  可加`-IntervalMs 50`；最小slot29/30探针另有脚本内三阶段截图。
+- 新Player完整场景已复用`build/scenarios/official-*.json`。未修改官方脚本业务行为，仅显式转码、链接及构建设置；
+  原版启动/续行的最终真实性仍须用户运行新构建确认。
+
+### FIX-VIS-02：样例真实状态栏与对话框
+
+准备原始样例的独立副本（仅复制，不运行；源仍只读）：
+
+```powershell
+$sampleContext = "$ws\tmp\verify-kit\sample-context"
+pwsh -NoProfile -File verification/Prepare-SampleContext.ps1 -Output $sampleContext -SampleGame $env:LM_SAMPLE_GAME
+pwsh -NoProfile -File verification/Run-Native.ps1 -Kit $sampleContext `
+  -Output "$ws\tmp\p6-kit\native-sample-visual" -Seconds 300 -IncludeFrame
+pwsh -NoProfile -File verification/Run-VisiblePlayer.ps1 -Player $player -Kit $sampleContext `
+  -Output "$ws\tmp\p6-kit\player-sample-visual" -Seconds 300 -SoundFont $env:LM_SOUNDFONT
+```
+
+从新游戏推进到首个地图；记录800×600客户区中的HP/MP/LUK字片、三个“幸”标记、边框和标题基线。
+再分别停在LOAD确认、保存备注、密码框，记录字体/DPI、文字边界和裁切。上下文副本另用800×600推导坐标。
+这一路不使用合成槽位比较器；选择对应PNG用`verify-compare --images`比较，并填写结果表中的FIX-VIS-02。
+
+## 11. 扩展实验
 
 在 `VerificationCatalog.Experiments` 增加稳定ID、槽位、问题/来源/限制；在 `VerificationScripts` 增加LSC构造，
 使用 `Capture` 注册必须出现的截图，用 `vk_` 前缀记录观测，`Finish` 写非空caption。

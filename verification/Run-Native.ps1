@@ -20,6 +20,11 @@ Copy-Item -Recurse (Join-Path $Kit 'native') $native
 New-Item -ItemType Directory (Join-Path $Output 'native') | Out-Null
 Copy-Item (Join-Path $Kit 'kit-manifest.json') $Output
 Copy-Item (Join-Path $PSScriptRoot '../docs/verification/results-template.json') (Join-Path $Output 'results.json')
+$settings = @{ logicalWidth = 640; logicalHeight = 480 }
+if (Test-Path (Join-Path $Kit 'recording-settings.json')) {
+    $settings = Get-Content (Join-Path $Kit 'recording-settings.json') -Raw | ConvertFrom-Json -AsHashtable
+    Copy-Item (Join-Path $Kit 'recording-settings.json') $Output
+}
 if (Test-Path (Join-Path $Kit 'focus-variant.json')) { Copy-Item (Join-Path $Kit 'focus-variant.json') $Output }
 if ($ImportSave) {
     Copy-Item $ImportSave (Join-Path $native 'save.dat')
@@ -32,7 +37,8 @@ $exe = Join-Path $native 'Verify.exe'
 $metadata = @{ startedUtc = [DateTime]::UtcNow.ToString('O'); os = [Environment]::OSVersion.VersionString; powershell = $PSVersionTable.PSVersion.ToString();
     executableSha256 = (Get-FileHash $exe -Algorithm SHA256).Hash; runDirectory = $native; intervalMs = $IntervalMs; seconds = $Seconds; importSave = [bool]$ImportSave }
 $metadata | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $Output 'host.json')
-if (Test-Path (Join-Path $Kit 'focus-variant.json')) { Write-Output 'Focus probe starts directly. After 3s, Alt+Tab away for 5s, return, then click Finish.' }
+if ($settings.instructions) { Write-Output $settings.instructions }
+elseif (Test-Path (Join-Path $Kit 'focus-variant.json')) { Write-Output 'Focus probe starts directly. After 3s, Alt+Tab away for 5s, return, then click Finish.' }
 else { Write-Output 'Select Run automatic suite (or Load player slot 14 for interop). Keep the game unobscured and not minimized.' }
 # Only this user-operated script launches the original runtime.
 Start-Process -FilePath $LocaleEmulator -ArgumentList @('-run', ('"' + $exe + '"')) -WorkingDirectory $native | Out-Null
@@ -49,7 +55,7 @@ while (!$game.HasExited -and $clock.Elapsed.TotalSeconds -lt $Seconds) {
     if ($game.MainWindowHandle -ne 0) {
         $time = $clock.ElapsedMilliseconds
         try {
-            $observation = [NativeCapture]::Observe($game.MainWindowHandle)
+            $observation = [NativeCapture]::Observe($game.MainWindowHandle, $settings.logicalWidth, $settings.logicalHeight)
             $png = if ($IncludeFrame) { [NativeCapture]::CaptureWindow($game.MainWindowHandle) } else { [NativeCapture]::Capture($game.MainWindowHandle) }
             $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($png))
             $name = $null
