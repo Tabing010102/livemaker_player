@@ -1,6 +1,7 @@
 using System.Numerics;
 using LiveMaker.Core.Cinema;
 using LiveMaker.Core.Formats.Lcm;
+using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Vm;
 using LiveMaker.Media.Text;
 using LiveMaker.Player.Presentation;
@@ -11,6 +12,15 @@ public sealed partial class ScenePresenter
 {
     private readonly Dictionary<(CinemaText, float), TextLayoutResult> cinemaText = [];
     private readonly HashSet<string> cinemaGaps = new(StringComparer.Ordinal);
+
+    private void AddObjectCinema(List<PresentationItem> items, SceneObject owner, SceneCinema cinema, Vector2 origin, RectF? clip)
+    {
+        int first = items.Count;
+        AddCinema(items, cinema, origin, clip);
+        float brightness = cinema.MotionState?.OwnedProperties.HasFlag(MotionOwnedProperties.Brightness) == true
+            ? 1 : Math.Clamp(owner.Get(PropertyType.PR_BRIGHTNESS).AsInt(), 0, 255) / 255f;
+        for (int i = first; i < items.Count; i++) items[i] = items[i] with { Brightness = items[i].Brightness * brightness };
+    }
 
     private void AddCinema(List<PresentationItem> items, SceneCinema cinema, Vector2 origin, RectF? inheritedClip)
     {

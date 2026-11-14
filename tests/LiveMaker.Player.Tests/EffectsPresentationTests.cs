@@ -114,7 +114,8 @@ public sealed class EffectsPresentationTests
         using var fonts = new FontProvider(SystemFontCatalog.ScanSystem());
         using var renderer = new PresentationRenderer(128, 96, 128, 96, fonts);
         using var files = GameFileSystem.Open(TestArtifacts.DirectoryFor("effects-brightness-game"));
-        using var vm = new LmVm(new MemoryScriptSource()) { Files = files };
+        var scripts = new MemoryScriptSource(); scripts.Add("main.lsb", new());
+        using var vm = new LmVm(scripts) { Files = files }; vm.Start("main.lsb");
         var media = new GameMediaCache(files, LmEncoding.Cp932); var text = new VmTextMeasurer(fonts, media);
         var presenter = new ScenePresenter(vm, media, text, fonts);
         var box = vm.Scene.Create("box", SceneObjectKind.Box);
@@ -132,6 +133,17 @@ public sealed class EffectsPresentationTests
         vm.SetProperty("movie", PropertyType.PR_SOURCE, "mem:motion.lmt"); Assert.Equal(255, vm.GetProperty("movie", PropertyType.PR_BRIGHTNESS).AsInt());
         vm.SetProperty("movie", PropertyType.PR_BRIGHTNESS, 0);
         Assert.All(presenter.Build().Items, item => Assert.Equal(1, item.Brightness));
+        vm.Scene.Clear(); vm.Scene.Create("button", SceneObjectKind.Button);
+        vm.SetProperty("button", PropertyType.PR_SOURCE, "mem:movie.lcm"); vm.SetProperty("button", PropertyType.PR_BRIGHTNESS, 128); vm.Update(0);
+        Assert.NotNull(vm.Scene.Find("button")!.Control.Animation.Cinema);
+        renderer.SetScene(presenter.Build()); renderer.Render(TimeSpan.Zero, false);
+        Assert.InRange(Pixel(renderer.Capture(), 3, 4)[0], 127, 129);
+        vm.SetProperty("button", PropertyType.PR_SOURCE, "mem:motion.lmt"); vm.SetProperty("button", PropertyType.PR_BRIGHTNESS, 0); vm.Update(0);
+        vm.SetProperty("button", PropertyType.PR_PLUSX, 20);
+        var motionScene = presenter.Build(); Assert.NotEmpty(motionScene.Items);
+        Assert.All(motionScene.Items, item => Assert.Equal(1, item.Brightness));
+        renderer.SetScene(motionScene); renderer.Render(TimeSpan.Zero, false);
+        Assert.Equal(0, Pixel(renderer.Capture(), 3, 4)[0]); Assert.Equal(255, Pixel(renderer.Capture(), 23, 4)[0]);
     }
 
     private static PresentationList Checker(bool next) => new(Enumerable.Range(0, 48).Select(i => (PresentationItem)new SolidItem(

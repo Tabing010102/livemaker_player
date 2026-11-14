@@ -108,12 +108,7 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                 bool controlMotion = obj.Kind == SceneObjectKind.Button && obj.Control.Animation.Cinema is not null;
                 if (controlMotion) AddControlMotion(items, obj, obj.Control.Animation.Cinema!, origin + plus, inheritedClip, -1, updateHits);
                 else if (obj.Cinema is { } cinema && obj.Kind != SceneObjectKind.Button)
-                {
-                    int first = items.Count;
-                    AddCinema(items, cinema, cinema.Motion is null ? position : origin + plus, cinema.Motion is null ? clip : inheritedClip);
-                    float cinemaBrightness = cinema.MotionState?.OwnedProperties.HasFlag(LiveMaker.Core.Cinema.MotionOwnedProperties.Brightness) == true ? 1 : brightness;
-                    for (int i = first; i < items.Count; i++) items[i] = items[i] with { Brightness = items[i].Brightness * cinemaBrightness };
-                }
+                    AddObjectCinema(items, obj, cinema, cinema.Motion is null ? position : origin + plus, cinema.Motion is null ? clip : inheritedClip);
                 else switch (obj.Kind)
                 {
                     case SceneObjectKind.Box:
@@ -183,7 +178,7 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                             bool active = obj.Control.ActiveIndex == i;
                             if (obj.PreviewSelection is { } selection && selection.Index == i && (!selection.Complete || state.Settled))
                             {
-                                if (selection.Cinema is { } selectedCinema) AddCinema(items, selectedCinema, position, clip);
+                                if (selection.Cinema is { } selectedCinema) AddObjectCinema(items, obj, selectedCinema, position, clip);
                                 else if (media.Image(selection.Source, selection.FrameIndex) is { } selectedImage)
                                     Add(new SpriteItem(selectedImage, new(position.X + b.Left, position.Y + b.Top, selectedImage.Width, selectedImage.Height)));
                                 continue;

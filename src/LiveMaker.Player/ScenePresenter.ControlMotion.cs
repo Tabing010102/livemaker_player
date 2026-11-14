@@ -11,7 +11,7 @@ public sealed partial class ScenePresenter
 {
     private void AddControlMotion(List<PresentationItem> items, SceneObject owner, SceneCinema cinema, Vector2 origin, RectF? clip, int index, bool updateHits)
     {
-        AddCinema(items, cinema, origin, clip);
+        AddObjectCinema(items, owner, cinema, origin, clip);
         if (!updateHits || !vm.IsInputAvailable(owner)) return;
         var element = cinema.MotionState?.Element ?? cinema.Snapshot.Elements.LastOrDefault();
         if (element is null) return;
