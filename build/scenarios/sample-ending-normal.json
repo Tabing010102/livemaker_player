@@ -1,0 +1,43 @@
+{
+  "name": "sample-normal-ending-and-title",
+  "prepareRoute": "../routes/sample-normal.json",
+  "prepareUntil": "normal-unlocked",
+  "timeoutMs": 900000,
+  "steps": [
+    { "action": "wait", "target": "スタート" },
+    { "action": "load", "slot": 21 },
+    { "action": "wait", "ms": 1000 },
+    { "action": "capture", "name": "ending-dialogue" },
+    { "action": "advance", "target": "　周回しないでタイトルに戻る", "timeoutMs": 600000 },
+    { "action": "capture", "name": "completed-ending" },
+    { "action": "click", "target": "　周回しないでタイトルに戻る" },
+    { "action": "wait", "target": "タイトルに戻る" },
+    { "action": "click", "target": "タイトルに戻る" },
+    { "action": "advance", "target": "スタート", "timeoutMs": 60000 },
+    { "action": "capture", "name": "returned-title" },
+    { "action": "click", "target": "シーン回想" },
+    { "action": "wait", "target": "- タイトルに戻る -" },
+    { "action": "click", "target": "【ストーリー/NPC】" },
+    { "action": "wait", "text": "●エンディング―――ノーマル" },
+    { "action": "key", "key": "PageDown" },
+    { "action": "key", "key": "PageDown" },
+    { "action": "wait", "target": "●エンディング―――ノーマル" },
+    { "action": "capture", "name": "unlocked-recollection" }
+  ],
+  "restarts": [
+    {
+      "name": "normal-unlock-after-restart",
+      "steps": [
+        { "action": "wait", "target": "スタート" },
+        { "action": "click", "target": "シーン回想" },
+        { "action": "wait", "target": "【ストーリー/NPC】" },
+        { "action": "click", "target": "【ストーリー/NPC】" },
+        { "action": "wait", "text": "●エンディング―――ノーマル" },
+        { "action": "key", "key": "PageDown" },
+        { "action": "key", "key": "PageDown" },
+        { "action": "wait", "target": "●エンディング―――ノーマル" },
+        { "action": "capture", "name": "persistent-ending-unlock" }
+      ]
+    }
+  ]
+}

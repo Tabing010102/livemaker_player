@@ -8,6 +8,7 @@ using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Localization;
 using LiveMaker.Core.Text;
 using LiveMaker.Core.Vm;
+using LiveMaker.Core.Vm.Automation;
 
 namespace LiveMaker.Cli.Commands;
 
@@ -15,7 +16,7 @@ public sealed class TraceCommand : ICliCommand
 {
     public string Name => "trace";
     public string Description => "Run a game headlessly with virtual time, automatic clicks and an implementation-gap summary.";
-    public string Usage => "lmplayer trace <game.exe|directory> [--steps N] [--time-ms N] [--frame-ms N] [--click-ms N] [--choice N] [--choice-mode fixed|rotate|random] [--choice-prefix N,N,...] [--prefer-choice REGEX] [--seed N] [--fast] [--coverage FILE] [--stop-after-pages N] [--quiet-pages] [--show-text] [--events] [--instructions] [--instant-text] [--encoding NAME] [--lang LANG] [--translations DIR] [--save-dir DIR] [--save-at N] [--save-on-exit] [--save-slot N] [--load-slot N] [--script PATH]";
+    public string Usage => "lmplayer trace <game.exe|directory> [--route FILE] [--route-until ID] [--route-after ID] [--route-report FILE] [--fresh] [--wall-seconds N] [--steps N] [--time-ms N] [--frame-ms N] [--click-ms N] [--choice N] [--choice-mode fixed|rotate|random] [--choice-prefix N,N,...] [--prefer-choice REGEX] [--seed N] [--fast] [--coverage FILE] [--stop-after-pages N] [--quiet-pages] [--show-text] [--events] [--instructions] [--instant-text] [--encoding NAME] [--lang LANG] [--translations DIR] [--save-dir DIR] [--save-at N] [--save-on-exit] [--save-slot N] [--load-slot N] [--script PATH]";
     public int Execute(CommandContext context, string[] arguments)
     {
         try
@@ -29,12 +30,21 @@ public sealed class TraceCommand : ICliCommand
             string? preferChoice = null;
             bool saveOnExit = false;
             bool clickSpecified = false;
+            string? routePath = null, routeReport = null, routeUntil = null, routeAfter = null;
+            long wallSeconds = long.MaxValue;
+            bool freshStart = false;
             for (var i = 0; i < arguments.Length; i++)
             {
                 string Next() => ++i < arguments.Length ? arguments[i] : throw new ArgumentException("Missing option value.");
                 switch (arguments[i])
                 {
                     case "--steps": steps = Positive(Next()); break;
+                    case "--route": routePath = Next(); break;
+                    case "--fresh": freshStart = true; break;
+                    case "--route-report": routeReport = Next(); break;
+                    case "--route-until": routeUntil = Next(); break;
+                    case "--route-after": routeAfter = Next(); break;
+                    case "--wall-seconds": wallSeconds = Positive(Next()); break;
                     case "--time-ms": time = Positive(Next()); break;
                     case "--frame-ms": frameMs = checked((int)Positive(Next())); break;
                     case "--click-ms": clickMs = checked((int)Positive(Next())); clickSpecified = true; break;
@@ -66,6 +76,22 @@ public sealed class TraceCommand : ICliCommand
                 }
             }
             if (path is null) throw new ArgumentException("A game path is required.");
+            var route = routePath is null ? null : PlayRoute.Load(routePath);
+            if (routeAfter is not null)
+            {
+                int after = route is null ? -1 : Array.FindIndex(route.Steps, s => s.Id == routeAfter);
+                if (after < 0 || loadSlot is null || after + 1 == route!.Steps.Length) throw new ArgumentException("--route-after requires --load-slot and a nonfinal route step ID.");
+                route = route! with { Steps = route.Steps[(after + 1)..] };
+            }
+            if (routeUntil is not null)
+            {
+                int until = route is null ? -1 : Array.FindIndex(route.Steps, s => s.Id == routeUntil);
+                if (until < 0) throw new ArgumentException("--route-until must name a step in --route.");
+                route = route! with { Steps = route.Steps[..(until + 1)] };
+            }
+            if (route is not null) seed = route.Seed;
+            var routeRunner = route is null ? null : new PlayRouteRunner(route);
+            if (route is not null && startScript is not null) throw new ArgumentException("Formal routes start normally; --script cannot be combined with --route.");
             if (fast && !clickSpecified) clickMs = frameMs;
             if (saveSlot < 0 || loadSlot < 0) throw new ArgumentException("Slot numbers must be nonnegative.");
             saveDirectory ??= VmSaveStore.DefaultDirectory(path);
@@ -80,7 +106,12 @@ public sealed class TraceCommand : ICliCommand
             }
             var options = new VmOptions { InstantText = instant, TraceInstructions = instructions, CollectCoverage = true, RandomSeed = seed };
             using var vm = new LmVm(scripts, options, encoding) { Files = files };
-            vm.AttachSaves(new(encoding, saveDirectory, files.GameDirectory));
+            if (freshStart)
+            {
+                if (loadSlot is not null || File.Exists(Path.Combine(saveDirectory, "save.dat"))) throw new ArgumentException("--fresh requires a new save directory and cannot load a slot.");
+            }
+            var saves = new VmSaveStore(encoding, saveDirectory, files.GameDirectory, importLegacy: !freshStart);
+            vm.AttachSaves(saves);
             var project = VmProjectLoader.Load(files, encoding);
             if (project is not null) vm.LoadProject(project);
             vm.Start(startScript ?? project?.InitialScript.Text ?? "ゲームメイン.lsb");
@@ -107,8 +138,11 @@ public sealed class TraceCommand : ICliCommand
             var watch = Stopwatch.StartNew();
             for (long now = vm.Now; now <= time && vm.InstructionCount < steps && vm.PageCount - initialPages < stopPages; now += frameMs)
             {
+                routeRunner?.Observe(vm);
+                if (routeRunner?.Finished == true || watch.Elapsed.TotalSeconds >= wallSeconds) break;
                 if (fast) vm.Input.KeysDown.Add(17); // The novel system owns CTRL skip, including its unskippable waits.
-                if (now >= nextClick) { vm.AutoInput(strategy); nextClick = now + clickMs; }
+                if (now >= nextClick) { if (routeRunner is null) vm.AutoInput(strategy); else routeRunner.Input(vm); nextClick = now + clickMs; }
+                if (routeRunner?.Failure is not null) break;
                 var budget = Math.Min(vm.Options.InstructionsPerUpdate, steps - vm.InstructionCount);
                 if (!verifiedSave && saveAt is { } milestone) budget = Math.Min(budget, Math.Max(1, milestone - vm.InstructionCount));
                 vm.Update(now, (int)budget);
@@ -128,6 +162,13 @@ public sealed class TraceCommand : ICliCommand
                 if (vm.State is VmState.Faulted or VmState.Terminated || vm.State == VmState.Completed && vm.PendingEventCount == 0) break;
             }
             watch.Stop();
+            routeRunner?.Observe(vm);
+            if (routeRunner is not null)
+            {
+                if (!routeRunner.Finished) routeRunner.Fail("Execution stopped before route completion: " + vm.State);
+                context.Output.WriteLine($"route name={route!.Name} completed={routeRunner.Completed} nextStep={routeRunner.NextStep} failure={routeRunner.Failure}");
+                if (routeReport is not null) routeRunner.WriteReport(routeReport);
+            }
             if (saveOnExit && vm.State != VmState.Faulted) vm.SaveGame(saveSlot, "trace checkpoint");
             context.Output.WriteLine($"trace state={vm.State} steps={vm.InstructionCount} timeMs={vm.Now} pages={vm.PageCount} dispatches={dispatches} batches={batches} budgetHits={budgetHits} @ {vm.Location}");
             context.Output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"performance elapsedSeconds={watch.Elapsed.TotalSeconds:F3} stepsPerSecond={vm.InstructionCount / watch.Elapsed.TotalSeconds:F0} newPages={vm.PageCount - initialPages} pagesPerSecond={(vm.PageCount - initialPages) / watch.Elapsed.TotalSeconds:F3}"));
@@ -148,7 +189,10 @@ public sealed class TraceCommand : ICliCommand
                 {
                     NewPages = vm.PageCount - initialPages,
                     ResourceNotices = vm.Diagnostics.ResourceNotices.ToArray(),
+                    Route = routeRunner?.Result,
                     StopReason = vm.State is VmState.Faulted or VmState.Terminated or VmState.Completed ? vm.State.ToString()
+                        : routeRunner?.Finished == true ? routeRunner.Completed ? "route-completed" : "route-failed"
+                        : watch.Elapsed.TotalSeconds >= wallSeconds ? "wall-time-limit"
                         : vm.InstructionCount >= steps ? "instruction-limit" : vm.PageCount - initialPages >= stopPages ? "page-limit" : "virtual-time-limit"
                 };
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(coveragePath))!);
@@ -164,7 +208,7 @@ public sealed class TraceCommand : ICliCommand
                 context.Output.WriteLine($"resource-notice:{notice.Kind} {notice.Source} @ {notice.Location}");
             if (translation is not null) foreach (var diagnostic in translation.Diagnostics.Distinct()) context.Error.WriteLine(diagnostic);
             if (saveAt is not null && !verifiedSave) { context.Error.WriteLine("Save verification step was not reached."); return 1; }
-            return vm.State == VmState.Faulted ? 1 : 0;
+            return vm.State == VmState.Faulted || routeRunner?.Failure is not null ? 1 : 0;
         }
         catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException)
         { context.Error.WriteLine($"{ex.Message}\nUsage: {Usage}"); return 2; }
@@ -183,6 +227,7 @@ internal sealed record TraceReport(string State, long Instructions, long Display
     public long NewPages { get; init; }
     public string StopReason { get; init; } = "";
     public ResourceNotice[] ResourceNotices { get; init; } = [];
+    public RouteResult? Route { get; init; }
 }
 internal sealed record TraceObject(string Name, string Kind, string Source, string Text, string[] Choices);
 [JsonSerializable(typeof(TraceReport))]

@@ -655,3 +655,14 @@ uv run --with pylivemaker tool/prepare_test_resources.py
   幻灯片配置可以恢复，但Windows接口不提供精确的剩余换片计时；恢复后从配置重新开始。
 - 反馈ZIP只取结果文件白名单，排除资源/程序/缓存与壁纸私有路径；分析器不解压未知路径，逐项汇总缺件、比较、答卷、实际MIDI bank及录音电平。
   随机效果、字体、时间量化的原始差异不自动裁定为语义失败；真实LFT缺语料时明确跳过。
+
+## D-P6-PLAY-01：合法输入路线、空白 Status 与生成式检查点（2026-11-14）
+
+- PlayRoute 的顺序步骤与上下文规则仅调用玩家输入 API；变量观察不求值表达式。未知选择严格失败并记录可用项。
+- `trace --fresh` 要求新的保存目录并禁用资源旁 `save.dat` 的自动导入；正式通关不能混入已有永久解锁。
+- 章节检查点由正常路线产生，场景通过 `prepareRoute/prepareUntil` 重建，不提交原游戏资源或存档。
+  样例四结局共享普通路线前缀，由 `new-sample-routes.ps1` 生成完整 JSON；`prepareVariant` 选择分支，
+  `restarts` 验证新进程中的结局回想条目。
+- 研究续跑支持 `--route-after`，报告保留本次指令/时间与新增显示页；验收路线须另做空白完整重放。
+- 隐藏 Player 每次有虚拟/真实 timeout，进程外 watchdog 兜底。页段条件、永久标志与返回标题共同判定结局。
+- 实机反向互通仍由用户套件验证；完整复现与证据见 [playthrough.md](research/playthrough.md)。

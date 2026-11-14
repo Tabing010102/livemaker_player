@@ -1,0 +1,23 @@
+{
+  "name": "mes-control-long-ending-credits-and-title",
+  "prepareRoute": "../routes/official-long.json",
+  "prepareUntil": "long-ending-start",
+  "timeoutMs": 900000,
+  "steps": [
+    { "action": "wait", "target": "はじめから" },
+    { "action": "load", "slot": 20 },
+    { "action": "advance", "text": "夕日で真っ赤に照らされ", "timeoutMs": 480000 },
+    { "action": "capture", "name": "ending-dialogue" },
+    { "action": "advance", "component": "キャラ", "property": "PR_SOURCE", "value": "グラフィック\\エンディング\\エンディング.lcm", "timeoutMs": 60000 },
+    { "action": "wait", "ms": 3000 },
+    { "action": "capture", "name": "credits" },
+    { "action": "wait", "component": "キャラ", "property": "PR_PLAYING", "value": "FALSE", "timeoutMs": 180000 },
+    { "action": "capture", "name": "credits-final" },
+    { "action": "key", "key": "Enter" },
+    { "action": "advance", "target": "はじめから", "timeoutMs": 240000 },
+    { "action": "capture", "name": "returned-title" },
+    { "action": "click", "target": "ＣＧモード" },
+    { "action": "wait", "target": "CGサムネイル0" },
+    { "action": "capture", "name": "unlocked-cg" }
+  ]
+}
