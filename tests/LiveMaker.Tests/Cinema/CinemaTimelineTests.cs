@@ -170,7 +170,7 @@ public sealed class CinemaTimelineTests
         var particle = new CinemaEffect(CinemaTrackKind.Particle, "", []);
         var text = new CinemaText("hello", 2, "Noto", 24, 7, 3, 0x123456, 1, CinemaFixture.Transform);
         var snapshot = new CinemaTimeline(CinemaFixture.Document(new(particle), new(text))).EvaluateFrame(1);
-        Assert.NotEmpty(Assert.IsType<CinemaProceduralState>(snapshot.Elements[0].Content).UnimplementedReason);
+        Assert.Empty(Assert.IsType<CinemaProceduralState>(snapshot.Elements[0].Content).UnimplementedReason);
         Assert.Equal(text, Assert.IsType<CinemaTextState>(snapshot.Elements[1].Content).Style);
     }
 
@@ -184,7 +184,7 @@ public sealed class CinemaTimelineTests
         Assert.Equal(new CinemaRectangle(0, 0, 10, 11), snapshot.Elements[0].Pose.Clip);
         var fire = Assert.IsType<CinemaProceduralState>(snapshot.Elements[1].Content);
         Assert.Equal(new CinemaPoint(12, 12), fire.Size); Assert.Equal(CinemaTrackKind.Fire, fire.Parameters.Kind);
-        Assert.Equal(2, fire.LocalFrame); Assert.NotEmpty(fire.UnimplementedReason);
+        Assert.Equal(2, fire.LocalFrame); Assert.Empty(fire.UnimplementedReason); Assert.Equal(7, fire.Power);
     }
 
     [Fact]

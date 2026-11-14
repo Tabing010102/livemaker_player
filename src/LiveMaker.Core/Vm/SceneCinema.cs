@@ -7,7 +7,7 @@ namespace LiveMaker.Core.Vm;
 /// <summary>Per-component timeline state. Resource timelines are immutable and may be shared.</summary>
 public sealed class SceneCinema
 {
-    internal SceneCinema(string source, CinemaTimeline timeline, long now)
+    public SceneCinema(string source, CinemaTimeline timeline, long now)
     {
         Source = source; Timeline = timeline; LastUpdate = now;
         if (timeline.Document.Signature == "LiveMotion") Motion = new(timeline);
@@ -19,6 +19,7 @@ public sealed class SceneCinema
     public MotionSource? Motion { get; internal set; }
     internal Dictionary<(int Track, CinemaProperty Property), Expressions.LmValue> ClipOverrides { get; } = [];
     public CinemaSnapshot Snapshot { get; internal set; }
+    public CinemaEffects? Effects { get; internal set; }
     public MotionSourceState? MotionState { get; internal set; }
     public CinemaPoint Anchor { get; internal set; }
     public long Frame { get; internal set; }

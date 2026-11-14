@@ -19,8 +19,7 @@ public sealed class AppendixAcceptanceTests
     public static IEnumerable<object[]> CommandCases => Commands.Split(' ').Select(n => new object[] { Enum.Parse<CommandType>(n) });
     public static IEnumerable<object[]> FunctionCases => (Functions + " DBDirectGetStr").Split(' ').Select(n => new object[] { n });
     public static IEnumerable<object[]> EventCases => Events.Split(' ').Select(n => new object[] { n });
-    public static readonly CommandType[] DeferredGraphicalCommands = [CommandType.ParticleNew, CommandType.FireNew, CommandType.MemoNew, CommandType.MapImgNew, CommandType.WaveNew];
-    public static IEnumerable<object[]> AllCommandCases => Enum.GetValues<CommandType>().Except(DeferredGraphicalCommands).Select(c => new object[] { c });
+    public static IEnumerable<object[]> AllCommandCases => Enum.GetValues<CommandType>().Select(c => new object[] { c });
 
     [Fact]
     public void AppendixInventoryHas53Commands81CompiledFunctionsAnd42TemplateEvents()

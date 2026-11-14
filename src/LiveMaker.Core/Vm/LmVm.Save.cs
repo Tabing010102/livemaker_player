@@ -346,6 +346,7 @@ public sealed partial class LmVm
         {
             Cinema = CaptureCinema(o.Cinema),
             PropertyMotion = CapturePropertyMotion(o.PropertyMotion),
+            Visual = CaptureVisual(o.Visual),
             PreviewSelection = o.PreviewSelection is { } selection ? new(selection.Index, selection.ElapsedMs, selection.Complete, CaptureCinema(selection.Cinema)) : null
         }).ToList();
         extra.Events = events.Select(e => new SavedEvent(e.Key, e.Origin)).ToList();

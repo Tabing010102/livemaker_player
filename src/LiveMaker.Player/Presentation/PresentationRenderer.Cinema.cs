@@ -11,8 +11,11 @@ public sealed partial class PresentationRenderer
     private void PrepareCinemaTransitions(PresentationList list)
     {
         preparedCinema.Clear();
-        foreach (var item in list.Items.OfType<CinemaTransitionItem>())
+        preparedWaves.Clear();
+        foreach (var layer in Layers(list))
         {
+            if (layer is WaveItem wave) { PrepareWave(wave); continue; }
+            var item = (CinemaTransitionItem)layer;
             int index = preparedCinema.Count;
             if (cinemaTargets.Count <= index) cinemaTargets.Add((Raylib.LoadRenderTexture(OutputWidth, OutputHeight), Raylib.LoadRenderTexture(OutputWidth, OutputHeight), Raylib.LoadRenderTexture(OutputWidth, OutputHeight)));
             var pair = cinemaTargets[index];
@@ -26,12 +29,28 @@ public sealed partial class PresentationRenderer
             ComposeCinemaTransition(item, pair.From, pair.To);
             Raylib.EndTextureMode();
         }
+        TrimWaves();
 
         void Layer(RenderTexture2D target, PresentationList value)
         {
             Raylib.BeginTextureMode(target); Raylib.ClearBackground(Color.Blank);
             foreach (var child in value.Items) DrawItem(child);
             Raylib.EndTextureMode();
+        }
+    }
+
+    private static IEnumerable<PresentationItem> Layers(PresentationList list)
+    {
+        foreach (var item in list.Items)
+        {
+            if (item is WaveItem wave)
+            { foreach (var child in Layers(wave.Children)) yield return child; yield return item; }
+            else if (item is CinemaTransitionItem cinema)
+            {
+                foreach (var child in Layers(cinema.From)) yield return child;
+                foreach (var child in Layers(cinema.To)) yield return child;
+                yield return item;
+            }
         }
     }
 

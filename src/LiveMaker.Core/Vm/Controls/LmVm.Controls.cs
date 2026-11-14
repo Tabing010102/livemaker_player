@@ -38,7 +38,7 @@ public sealed partial class LmVm
         if (!IsInputAvailable(item)) { item.Control.Hovered = false; return; }
         if (item.Kind == SceneObjectKind.Button && item.Control.Hovered != inside && !item.Control.Clicked) item.Control.Animation.Restart(Now);
         item.Control.Hovered = inside; item.Control.HoverPart = part;
-        if (item.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu)
+        if (item.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu or SceneObjectKind.MapImage)
             SetActiveMenuItem(item, inside ? index : -1);
     }
     public void SetActiveMenuItem(SceneObject menu, int index)
@@ -76,6 +76,7 @@ public sealed partial class LmVm
         systemValues["@SelIndex"] = index; systemValues["@SelStr"] = selected.Name;
         Diagnostics.Emit(new(Now, "choice", selected.Name, Location, name));
         QueueObjectEvent(menu, PropertyType.PR_ONSELECT, ItemParameters(menu, index));
+        if (menu.Kind == SceneObjectKind.MapImage && menu.Get(PropertyType.PR_AUTOSCRAP).AsBool()) { Scene.Delete(name); return true; }
         if (menu.Kind == SceneObjectKind.PreviewMenu) StartPreviewSelection(menu, index);
         else if (menu.Get(PropertyType.PR_AUTOSCRAP).AsBool()) CloseMenu(name);
         return true;
@@ -131,19 +132,20 @@ public sealed partial class LmVm
     public static bool ControlAxisReversed(SceneObject item) => (item.Kind is SceneObjectKind.Slider or SceneObjectKind.Gauge && item.Get(PropertyType.PR_ORIENTATION).AsInt() == 1) ^ item.Get(PropertyType.PR_REVERSE).AsBool();
     public void CommitEditText(string value)
     {
-        if (FocusedControl is not { Kind: SceneObjectKind.Edit } edit || edit.Get(PropertyType.PR_READONLY).AsBool()) return;
-        edit.Set(PropertyType.PR_TEXT, edit.Control.Edit.Insert(edit.Get(PropertyType.PR_TEXT).AsString(), value));
+        if (FocusedControl is not { Kind: SceneObjectKind.Edit or SceneObjectKind.Memo } edit || edit.Get(PropertyType.PR_READONLY).AsBool()) return;
+        edit.Set(PropertyType.PR_TEXT, edit.Control.Edit.Insert(edit.Get(PropertyType.PR_TEXT).AsString(), value, edit.Kind == SceneObjectKind.Memo));
     }
     public void SetEditComposition(string value, int cursor)
     {
-        if (FocusedControl is not { Kind: SceneObjectKind.Edit } edit) return;
+        if (FocusedControl is not { Kind: SceneObjectKind.Edit or SceneObjectKind.Memo } edit) return;
         edit.Control.Edit.Composition = edit.Get(PropertyType.PR_READONLY).AsBool() ? "" : value;
         edit.Control.Edit.CompositionCursor = Math.Clamp(cursor, 0, value.Length);
     }
     public void CancelMenu(SceneObject menu)
     {
         if (!menu.Get(PropertyType.PR_RCLICKSCRAP).AsBool()) return;
-        systemValues["@SelIndex"] = -1; systemValues["@SelStr"] = ""; CloseMenu(menu.Name);
+        systemValues["@SelIndex"] = -1; systemValues["@SelStr"] = "";
+        if (menu.Kind == SceneObjectKind.MapImage) Scene.Delete(menu.Name); else CloseMenu(menu.Name);
     }
     private void UpdateControlInput()
     {
@@ -152,7 +154,7 @@ public sealed partial class LmVm
         var candidates = Scene.DrawOrder().Where(o => IsInputAvailable(o) && o.Get(PropertyType.PR_HANDLEKEY).AsBool()).ToArray();
         if (focusedControl is null)
         {
-            var target = candidates.LastOrDefault(o => o.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu or SceneObjectKind.Edit)
+            var target = candidates.LastOrDefault(o => o.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu or SceneObjectKind.Edit or SceneObjectKind.Memo)
                 ?? candidates.LastOrDefault();
             if (target is not null) FocusControl(target.Name);
         }
@@ -189,10 +191,10 @@ public sealed partial class LmVm
                     if (ControlAxisReversed(item)) sign = -sign;
                     if (sign != 0) ChangeControlValue(item, (int)Math.Clamp((long)item.Get(PropertyType.PR_VALUE).AsInt() + sign * (long)item.Get(PropertyType.PR_SMALLCHANGE).AsInt(), int.MinValue, int.MaxValue));
                     break;
-                case SceneObjectKind.Edit:
+                case SceneObjectKind.Edit: case SceneObjectKind.Memo:
                     string value = item.Get(PropertyType.PR_TEXT).AsString();
-                    if (item.Control.Edit.Composition.Length == 0 && (!item.Get(PropertyType.PR_READONLY).AsBool() || key is not (8 or 46)))
-                        item.Set(PropertyType.PR_TEXT, item.Control.Edit.Key(value, key, Input.KeysDown.Contains(16), Input.KeysDown.Contains(17)));
+                    if (item.Control.Edit.Composition.Length == 0 && (!item.Get(PropertyType.PR_READONLY).AsBool() || key is not (8 or 46 or 13)))
+                        item.Set(PropertyType.PR_TEXT, item.Control.Edit.Key(value, key, Input.KeysDown.Contains(16), Input.KeysDown.Contains(17), item.Kind == SceneObjectKind.Memo));
                     QueueObjectEvent(item, PropertyType.PR_ONNOTIFY, [key.ToString(CultureInfo.InvariantCulture), item.Get(PropertyType.PR_TEXT).AsString()]);
                     break;
             }
@@ -218,7 +220,7 @@ public sealed partial class LmVm
     }
     private void SetControlProperty(SceneObject item, PropertyType property, LmValue value)
     {
-        if (property == PropertyType.PR_TEXT && item.Kind == SceneObjectKind.Edit) item.Control.Edit.Reset(value.AsString());
+        if (property == PropertyType.PR_TEXT && item.Kind is SceneObjectKind.Edit or SceneObjectKind.Memo) item.Control.Edit.Reset(value.AsString());
         if (item.Kind is SceneObjectKind.Slider or SceneObjectKind.Scrollbar or SceneObjectKind.Gauge && property is PropertyType.PR_MIN or PropertyType.PR_MAX or PropertyType.PR_VALUE)
         {
             item.Set(PropertyType.PR_VALUE, ClampControlValue(item, item.Get(PropertyType.PR_VALUE).AsInt()));

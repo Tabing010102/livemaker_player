@@ -183,7 +183,9 @@ public sealed partial class LmVm
     }
     private static SceneObjectKind? ObjectKind(CommandType command) => command switch
     {
-        CommandType.BoxNew => SceneObjectKind.Box, CommandType.ImgNew or CommandType.MapImgNew => SceneObjectKind.Image,
+        CommandType.BoxNew => SceneObjectKind.Box, CommandType.ImgNew => SceneObjectKind.Image,
+        CommandType.ParticleNew => SceneObjectKind.Particle, CommandType.FireNew => SceneObjectKind.Fire,
+        CommandType.MemoNew => SceneObjectKind.Memo, CommandType.MapImgNew => SceneObjectKind.MapImage, CommandType.WaveNew => SceneObjectKind.Wave,
         CommandType.MesNew => SceneObjectKind.Message, CommandType.Timer => SceneObjectKind.Timer, CommandType.Sound => SceneObjectKind.Sound,
         CommandType.Cinema => SceneObjectKind.Cinema, CommandType.Movie => SceneObjectKind.Movie,
         CommandType.Caption => SceneObjectKind.Caption, CommandType.CGCaption => SceneObjectKind.CgCaption, CommandType.Menu => SceneObjectKind.Menu,
