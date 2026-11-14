@@ -1,9 +1,41 @@
-# LiveMaker 3 实机验证套件（P6-KIT，第一批）
+# LiveMaker 3 实机验证套件（开发者指南，P6-KIT2）
 
-套件把 **18 项实验（11 项自动、7 项人工）** 放进一个可单独选择的菜单，自动保存变量、时间序列和截图。
+套件现有 **32 项脚本实验（15 项自动、17 项交互/独立恢复）**，自动实验保存59张逻辑截图。
+用户入口是生成目录的 `先读我.txt`（一页）和 `开始验证.cmd`；本文件保留开发、生成与判读细节。
 生成器只复制原版运行时并打包，不执行它；开发验证只运行本项目 Player / trace。
 原版是否启动、原生存档互通和真实设备表现，最终由用户运行本套件确定。
-本批构建、独立检查及隐藏Player基线的验收记录见[acceptance.md](acceptance.md)。
+第一批历史记录见[acceptance.md](acceptance.md)，KIT2记录见[acceptance-kit2.md](acceptance-kit2.md)。
+
+## 0. 一键准备、演练、分析
+
+```powershell
+$ws = 'D:\OpenSourceProjects\livemaker_player'
+$kit = "$ws\tmp\verify-kit\final-<git-short-sha>"
+$env:DOTNET_CLI_UI_LANGUAGE = 'en'
+dotnet build -m:1
+pwsh -NoProfile -File verification/Prepare-Kit.ps1 -Output $kit `
+  -Runtime "$ws\tmp\Game_runtime.exe" `
+  -ModernRuntime "$ws\tmp\p6-func\installer\app\LivePlayer.exe" `
+  -Ffmpeg "$ws\tmp\p6-media\ffmpeg\ffmpeg-master-latest-win64-lgpl-shared\bin\ffmpeg.exe" `
+  -SampleGame "$ws\exapmle\G-RJ124341-Ver1.07" -OfficialDirectory "$ws\tmp\official"
+uv run --no-project --with pylivemaker python verification/check-kit.py $kit
+pwsh -NoProfile -File verification/Run-Player.ps1 -Kit $kit -Output "$ws\tmp\p6-kit2\player-final"
+pwsh -NoProfile -File "$kit\scripts\Start-Verification.ps1" -Kit $kit `
+  -Output "$ws\tmp\p6-kit2\dry-final" -DryRun
+uv run --no-project python verification/analyze-feedback.py '<返回的zip>' --output "$ws\tmp\p6-kit2\analysis"
+```
+
+Prepare只生成/复制，从未调用原版或LE；`-PublishDirectory`可复用同一提交的发布包。
+它调用现有publish脚本生成自包含Player/CLI，复制本机LGPL ffmpeg/ffprobe、依赖DLL和许可。
+`Generate-KitMedia.ps1`生成3秒320×180、25fps MPEG-1/AVI-MPEG4/WMV2：可见毫秒时间码、每秒100ms白闪与880Hz短音；另有WMA/MP3。
+`build-info.json`记录提交、脏树状态、运行时/ffmpeg哈希。测试视频和原版资源只存在工作区tmp。
+
+`build-verify-kit`新增可选 `--modern-runtime`、`--media-dir`。主实验继续使用样例运行时；
+`cases/named-cinema`单独使用官方安装包解出的新版LivePlayer（函数169/170及v113名称），不需要编辑器。
+不给新版运行时时，该case只保留loose，manifest标明原因且删除不能正确执行的原版EXE。
+所有case都有独立LPB入口与短入口脚本，Call结束自动Terminate；手工实验中的Finish避免退回长菜单。
+
+引导的状态、采集、续做、ZIP和扩展契约见[guide.md](guide.md)；全部登记项映射见本文§13。
 
 ## 1. 生成与独立检查
 
@@ -62,7 +94,7 @@ dotnet run --no-build --project src/LiveMaker.Cli -- verify-compare `
 ```
 
 `Run-Player.ps1` 使用隐藏窗口、16ms 虚拟帧、自动选择第一菜单项，随后运行 trace；
-前 37.5 秒每 250ms 采集呈现帧，脚本另存 51 张逻辑面 GAL。
+前 37.5 秒每 250ms 采集呈现帧，脚本另存 59 张逻辑面 GAL。
 保存 `player.log`、`player-runtime.log`、`player-report.json`、`trace.log`、`player/save.dat`、`player/captures/` 和完整性报告。
 自动Player及后续场景用`--coverage`将覆盖率写入各自报告；trace另写`trace-coverage.json`，便于区分未触达、资源诊断与`unimpl`。
 显式日志路径使所有证据留在给定输出目录。
@@ -101,7 +133,7 @@ pwsh -NoProfile -File verification/Run-Native.ps1 -Kit $kit -Output $run
 
 采集器最多运行 180 秒，以 100ms 间隔抓客户区 PNG（含系统光标）；相同帧只写一次，`frames.jsonl` 仍保留时间戳、哈希和引用。
 保持窗口可见、无遮挡、不最小化；这是外部显示面采集，原版 DirectDraw 若返回黑图，
-在 `results.json` 记录并用系统录屏保留转场过程。采集器到时停止截图并等待游戏正常退出；人工实验完成后关闭窗口即可收集存档。
+在 `results.json` 记录并用系统录屏保留转场过程。采集器到时请求关闭，五秒后仍未退出则终止副本；人工完成后正常关闭即可收集存档。
 可用 `-Seconds 600 -IntervalMs 100` 延长操作时间。
 光标/窗口边界实验增加 `-IncludeFrame`，记录标题栏和边框。每帧另有客户区/窗口像素尺寸、DPI、前景状态、
 屏幕/客户区鼠标坐标、cursor handle和hotspot。`Derived*` 是按640×480及Win32客户区推算的viewport/逻辑坐标，
@@ -203,7 +235,7 @@ $import = "$ws\tmp\p6-kit\player-from-native"
 New-Item -ItemType Directory $import
 Copy-Item "$run\native\save.dat" "$import\save.dat"
 dotnet run --no-build --project src/LiveMaker.Player -- "$kit\loose" --hidden --virtual-time `
-  --load-slot 14 --save-dir $import --exit-ms 180000 --soundfont $env:LM_SOUNDFONT `
+  --load-slot 14 --save-dir $import --timeout-ms 180000 --wall-timeout-ms 210000 --soundfont $env:LM_SOUNDFONT `
   --log "$import\player.log" --report "$import\player-report.json"
 ```
 
@@ -219,7 +251,7 @@ dotnet run --no-build --project src/LiveMaker.Cli -- verify-compare "$run\native
 变量按名字/调用深度/Local标志/同名出现次数配对，保留类型、维度、每个元素和数值delta；
 还比较原生PushVar组数、返回帧数和 `vk_` DB 的列/行/单元原始字节。
 不比较原生完整文件哈希、OS时间、未知调度字段或播放器续行扩展。
-默认必须包含全部自动槽位、完成标记及51张截图；两边都缺失也会失败。退出码0为完整且相等，1为差异/缺失，2为参数错误。
+默认必须包含全部自动槽位、完成标记及59张截图；两边都缺失也会失败。退出码0为完整且相等，1为差异/缺失，2为参数错误。
 字体光栅、随机效果和实际采样时间本来可能不同，报告是定位工具，不能自动替代兼容性判定。
 
 ## 7. 新播放器的真人设备检查
@@ -382,3 +414,57 @@ pwsh -NoProfile -File verification/Run-VisiblePlayer.ps1 -Player $player -Kit $s
 使用 `Capture` 注册必须出现的截图，用 `vk_` 前缀记录观测，`Finish` 写非空caption。
 新资源由 `VerificationKitBuilder` 合成或在生成时读取；不要把样例资源放进仓库。
 需要真人操作的项目设 `Automatic=false`，补结果模板和操作步骤。修改脚本后重新生成整套目录，不能混用旧slot的PC与新脚本。
+
+## 13. 全部已登记实机项 → 用户步骤/实验总表
+
+§4给出第一批18项的精确观测定义，下面把它们和后续登记合并到用户步骤，重复项只操作一次。
+
+|登记项/原始出处|脚本/槽位或用户步骤|判读与边界|
+|---|---|---|
+|transitions、COMP-FX-03、P4-F01/F02|automatic → transitions/10|中间帧外采；同编号/相对进度配对|
+|compositing、COMP-MEDIA-03、COMP-CM-02、COMP-FX-02|automatic → compositing/11|RGB像素与getter|
+|midi、COMP-FX-04、COMP-MEDIA-02|automatic → midi/12；media|CC111位置自动；音色/延音真人|
+|ogg、尾部2048帧|automatic → ogg/13；media|位置自动；静音补尾听感真人|
+|save-state、COMP-SAVE-01、COMP-SAVEINT-01|automatic/14 → interop/24|原→新、新→原→新；每份输入留副本|
+|effects、COMP-CMINT-03、COMP-CM-04、VIS-M1|automatic → effects/15|250/500/1000ms；随机像素不要求相等|
+|lpm、COMP-UI-01/02、P4-C08|automatic → lpm/16|普通/选中/禁用；hover由input补充|
+|defaults、phase4/components §9|automatic → defaults/17|22类×18 getter；原版拒绝无源组件也是结果|
+|input、COMP-UI-03|input/18 + visual-input/36|拖出/拖回/越父边界/事件顺序|
+|interop-load/24|interop|与FUNC-1合并|
+|host/19、Q4、REL-M1/3|host；可选multi-dpi|中文IME/候选、光标、缩放/全屏；第二显示器非必需|
+|pause-fade、P4-ACC §7.2|automatic → pause-fade/25|暂停期淡出Exists/INDEX/PLAYING|
+|repeat-selection、P4-ACC §7.1|input → repeat-selection/26|A/B/A/B实际事件时间|
+|focus/27、REL-M2、COMP-KIT-02|focus，两种LPB×三策略|8个短窗口；约3分钟|
+|captions/28、FIX-VIS-01～03|automatic/28；official；sample-save|合成字图+官方CG/回想+样例真实状态栏|
+|transient-save/29、transient-load/30、FIX-SAVE-01|automatic/29；transient/30；official|冷/暖mem与完整游戏上下文|
+|movie-missing/31、COMP-ACC2-01|transient → movie-missing/31|弹窗、前检查点与最终属性|
+|PERF-M1，performance.md|可选soak|60–120分钟实际游玩，5秒perf；默认预算|
+|PERF-M2，performance.md|media → audio-stress/39|与MEDIA-M1合并；OGG/MIDI切换、中/尾seek、大图、暂停淡出|
+|PERF-M3，performance.md|可选cold-start|重启后继续，三次20秒启动；约5分钟＋重启|
+|SF-01，phase5-saveflow §6|sample-save，同进程/重启UI第8槽|50ms外采；地图七项就绪和mem过渡图|
+|SF-02，phase5-saveflow §6|sample-save，UI LOAD三种输入|不操作、释放再Enter、旧菜单位置单击；按实际时间判读|
+|SF-03，phase5-saveflow §6|automatic cabinet-wait/37；restore cabinet-restore/38|100ms Timer、200ms事件Wait、柜内文字；原生/companion分别恢复|
+|FUNC-1，functions.md §8.1|interop/24|PushVar组=1；before99 / after41 / DB73是当前Player期望|
+|FUNC-2，functions.md §8.2|automatic db-delete/32|当前Player return=1/count=1/recno=0/value=22；原版FALSE仍可能真删除|
+|FUNC-3，functions.md §8.3|functions → host-functions/41，仅可见Player|三个Select确认/取消、Unicode读取、焦点内外IME、Alert、URL、临时壁纸自动恢复|
+|FUNC-4，functions.md §8.4|cinema → named-cinema/33|自写v113，两实例/两轨前驱链；新版运行时；before/after/chain图|
+|FUNC-5，functions.md §8.5|focus|复用REL-M2|
+|MEDIA-M1，video.md|media → audio-stress/39 + pause-fade/25|20ms目标采样；真实设备欠载看perf，虚拟采样不能证实听感|
+|MEDIA-M2，video.md|media → video/40|MPEG/AVI/WMV时间码/短音、overlay/缩放/暂停/末帧/点击/1秒淡出；WMA/MP3|
+|MEDIA-M3，video.md|可选lft问询|本机无真实.lft；询问用户是否有语料，无则跳过。有则收文件名/字体参数，再生成1×/2×/粗体/空格/缺字/描边对照；不能用合成文件关闭问题|
+|VIS-M2，particles.md|automatic → particle-modes/34|三模式GAL/LMT两组、DURATION500；另有Cinema GAL/LMT×repeat/once四格；两页各250/500/1000/3000图|
+|VIS-M3，particles.md|visual-input/36|重叠矩形/椭圆/凹多边形，Memo中文多行，Wave子按钮|
+|VIS-M4，particles.md|restore → visual-restore/35及memo-restore/42|slot34保持250ms检查点；slot36保存真人Memo滚动/选区，重启拍图；Timer日志辨别重发|
+|MIDI-M1，audio.md|midi-bank → midi-listen/43|两首真实MIDI各前10秒＋显式CC91/93合成；Player强制system，记录可用的@MidiPort；固定音量真人评审|
+|MIDI-M2，audio.md|midi-bank → midi-state/44、midi-restore/45|3秒slot46检查点；program/CC7/11/64/RPN/bend与跨中点长音；暂停、循环、重启及欠载日志|
+|MIDI-M3，audio.md|可选midi-device|非默认设备切换及重启设置持久化，保留原版STATUSSAVEDATA；无非默认设备则跳过|
+
+### 新观测的判读
+
+- slot34仅保留250ms状态；后续500/1000/3000ms观测进入最终slot0和59张必需截图，不用末态覆盖恢复输入。
+- slot37由独立150ms Timer申请保存，另一100ms通知含200ms Wait。是否允许打断由`vk_cab_events`及存档PC确认；
+  不把目标150ms写成实测。读后回调等2秒再LoadCabinet，最终slot38记录事件/文本。
+- `VerificationCinemaWriter`只写合成图片轨（v112 LMT、v113 LCM），不是完整格式编辑器；
+  第二轨AuthoredStart故意写999但Previous=0，实际起点应为60帧，能识别错误地独立使用AuthoredStart。
+- 新版运行时启动、原生非空PushVar读取、真实IME/音频/DPI、LFT等均由用户结果判定。
+  开发演练的自动答案和虚拟时钟截图只证明收集流程可走通。

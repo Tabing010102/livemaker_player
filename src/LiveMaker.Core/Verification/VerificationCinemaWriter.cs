@@ -12,7 +12,7 @@ public static class VerificationCinemaWriter
         using var output = new MemoryStream(); using var w = new BinaryWriter(output, Encoding.ASCII, true);
         w.Write("LiveCinema112"u8); w.Write(200); w.Write(240); w.Write(-1); w.Write((byte)0); w.Write(0); w.Write(0); w.Write(0); w.Write(1);
         w.Write((byte)6); w.Write(-1); w.Write(240); w.Write(0); w.Write(0); w.Write(1); w.Write(0); w.Write(new byte[3]);
-        string source = motion ? "particle.lmt" : "confirm.gal"; w.Write(source.Length); w.Write(Encoding.ASCII.GetBytes(source));
+        string source = motion ? "particle.lmt" : "particle.gal"; w.Write(source.Length); w.Write(Encoding.ASCII.GetBytes(source));
         w.Write((byte)1); w.Write(0);
         foreach (int value in new[] { 40, 40, 0, 0, 100, 0, 100, 0, 80, 0, 80, 0 }) w.Write(value);
         w.Write((byte)0); w.Write((byte)0);

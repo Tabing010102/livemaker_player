@@ -41,7 +41,7 @@ internal sealed partial class VerificationScripts
         for (int row = 0; row < 2; row++) for (int col = 0; col < 3; col++)
         {
             string[] p = col switch { 0 => ["10", "1.05", "2"], 1 => ["0.01", "-1", "1"], _ => ["1", "50", "0.1"] };
-            s.Object("ParticleNew", "mode" + N(row * 3 + col), ("PR_PARENT", Q("stage")), ("PR_SOURCE", Q(row == 0 ? "confirm.gal" : "particle.lmt")),
+            s.Object("ParticleNew", "mode" + N(row * 3 + col), ("PR_PARENT", Q("stage")), ("PR_SOURCE", Q(row == 0 ? "particle.gal" : "particle.lmt")),
                 ("PR_LEFT", N(20 + col * 205)), ("PR_TOP", N(65 + row * 180)), ("PR_WIDTH", "180"), ("PR_HEIGHT", "160"),
                 ("PR_DELAY", "40"), ("PR_DURATION", "500"), ("PR_PARTMOTION", N(col + 2)), ("PR_PARAM", p[0]), ("PR_PARAM2", p[1]), ("PR_PARAM3", p[2]),
                 ("PR_APPEARX", "90"), ("PR_APPEARY", col == 0 ? "80" : "150"));

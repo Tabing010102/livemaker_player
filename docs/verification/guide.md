@@ -1,0 +1,53 @@
+# KIT2 引导、采集与扩展契约
+
+## 进度与运行
+
+- `verification/guide-steps.json`和`guide-midi.json`声明步骤/时长/运行顺序/导入关系/比较槽/问题；核心约50–60分钟。
+  `guide-extra.json`可在生成时经`-ExtraSteps`附加新任务。ID必须唯一。
+- `Run-Session.ps1`仅在用户模式启动LE原版副本；DryRun入口立即把Engine改为Player。
+  Player始终有`--timeout-ms`和`--wall-timeout-ms`；外部watchdog与finally清理子进程。
+  演练用隐藏/虚拟时钟和合成输入，答卷一律“未观察”，`actualEngine=Player`、`dryRun=true`明确记录。
+- `progress.json`临时文件写好后原子替换；记录running/completed/skipped/failed、UTC时间和每轮目录。
+  默认跳过已完成/已跳过项，失败和中断项重做；`-Only id1,id2`定向开发，`-Redo id`重做。
+  结果目录有独占锁，拒绝同目录并发；manifest哈希防止换版误续做。
+- 原版复制到`kit/work/native-<uuid>`，存档收集到结果树；不会写入原始样例。
+  主机检查记录显示像素/DPI、winmm音频/MIDI输出名；设备名不能证明实际输出，另询问非默认映射器。
+- `先读我.txt`和`.cmd`是用户入口；脚本与JSON定义、NativeCapture/HostProbe源码均随生成包提供。
+
+## 采集与隐私边界
+
+- SF-01/02以50ms目标周期采集窗口，记录仅当前测试窗口前景时的左键/Enter状态。
+  依据确认LOAD的点击挑选0/100/250/500/1000/5000ms附近帧；外部采样有调度误差，不声称精确原生帧钩子。
+- 壁纸路径/布局只放`kit/work/wallpaper-recovery.json`，不入反馈；IDesktopWallpaper保存各显示器图片、纯色、启用状态和幻灯片列表/间隔/随机顺序。
+  Host步骤前备份、finally恢复；终端被强制关闭后，再次启动先恢复。测试网页标签由用户关闭。
+  幻灯片恢复的是配置，Windows接口不提供精确剩余换片时间。
+  文件对话框明确只选套件内“测试文件/中文路径”。
+- ZIP只包含结果树答卷、日志、PNG/GAL、测试save.dat、比较报告及哈希清单；排除程序、媒体、资源与缓存。
+  不录全桌面，不收集账号/进程/网络/个人文件。用户选择允许后，仅media和midi-bank步骤启动WASAPI loopback，
+  先提示关闭其它发声程序；它包含默认输出设备的全部系统声音。用户可选只填听感。
+  `LoopbackRecorder.cs`直接调用Windows COM，无第三方依赖；保存原设备mix format WAV、QPC对齐的静音间隙、
+  48kHz等实际格式、峰值/RMS（float32/PCM16）、packet discontinuity和错误。设备不可用时留下原因并继续主观提问。
+  录音在每个子进程finally停止，不驻留；DryRun不录系统声音。开发用自己的Player完成真实loopback非零波形检查。
+  `player.log/console.log`保留实际`MIDI bank: ...`来源行，分析器汇总；MIDI步骤强制system，不受LM_SOUNDFONT污染。
+- `analyze-feedback.py`直接读取ZIP，不提取未知内容；拒绝路径穿越/重复条目、核验哈希，输出summary.md/json：
+  每步状态/问答/备注、逐槽变量比较、截图差异计数及缺失文件。Equal=false是原始差异，不自动认定兼容性失败。
+
+## 可选实验
+
+PERF-M1是真人60–120分钟游玩，不能用虚拟时钟短跑关闭；PERF-M3先记录boot时间并退出，
+用户重启后才执行，并排在所有Player启动之前。三次保持空游戏存档和同一字体缓存，第一次OS冷页与后两次暖页分开记录。
+DryRun只标模拟，不声称真的重启或完成长玩。多DPI/第二设备可选，缺第二屏不阻塞核心。
+LFT步骤只问询真实语料；没有字体资源时明确跳过，不能用合成字体代替原设计的灰阶/行方向/基线证据。
+
+## 后续P6-PLAY / P6-MIDI接入
+
+`guide-extra.json`增加稳定ID、references、instructions、runs、questions。run可指定：
+
+- `game`：相对套件目录（含native、loose或recording-settings.json）；不填则走cases/`case`。
+- `import`：`#套件相对路径`、`@前步骤/相对结果路径`，或本步运行目录下的相对路径。
+- `loadSlot`、`soundFont`（套件相对路径）、`inactive`、`seconds`、`dryScenario`。
+- `compare`：reference/player为运行目录，slot省略表示全部自动观测。
+
+近结局存档应与对应最终脚本一起复制；原版经游戏UI加载，Player可loadSlot。MIDI听感分默认系统gm.dls与指定SF2，
+所有Player进程清除继承的LM_SOUNDFONT后显式选择，避免测试环境污染。最终main合并后重新build/publish/生成空目录，
+不能只替换程序并继续旧manifest进度。资源来源与哈希需写build-info或对应输入清单。

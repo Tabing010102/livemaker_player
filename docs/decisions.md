@@ -639,3 +639,19 @@ uv run --with pylivemaker tool/prepare_test_resources.py
 - Fire复用CPU缓冲及GPU纹理，粒子共享批次；Wave为子树一个复用离屏面；粒子/缓冲/历史设显式有界预算。
 - 原生存档只写核实的属性/Parser；可选companion存精确时钟/池/热量/历史，和P6-FUNC的片段属性覆盖一起恢复。
 - 动作公式和火焰表来自手册/IDA，调色板、随机细节及粗时钟采样属于可替换外观近似；交给统一kit的实验见particles.md §6。
+
+## D-P6-KIT2-01：数据驱动的用户引导与可恢复证据（2026-11-14）
+
+- 第一批18项保留，补函数/存档/媒体/视觉/MIDI探针；自动流程15项，59张逻辑图。每项有独立入口，避免用户在长英文菜单中定位。
+- 新版运行时只用于v113命名Cinema：样例旧版没有函数169/170；轨道由独立合成写出器生成，不要求编辑器。
+- `guide-steps.json`与`guide-midi.json`定义短步骤，生成物可附加`guide-extra.json`。
+  原子进度、每次尝试独立目录、manifest哈希与独占锁支持中断续做；冷启动必须看到boot时间变化。
+- DryRun把原版请求改为隐藏Player并自动回答“未观察”，不调用LE、不启动原版。开发验收不据此宣布实机通过。
+- 用户选择允许后用Windows自带WASAPI共享loopback，自己编写COM绑定，无额外音频/GPL依赖；记录默认输出的全系统声音，
+  明确要求关闭其它发声程序。WAV保存mix format及QPC静音间隙，JSON记录peak/RMS/格式/不连续包与错误；无设备回退为主观题。
+  接口依据：Microsoft `IAudioCaptureClient::GetBuffer/ReleaseBuffer`、`IAudioClient::Initialize` 文档；停止和COM释放在工作线程finally。
+- 壁纸恢复使用IDesktopWallpaper，保留各显示器图片、颜色、布局、启用状态、幻灯片列表/间隔/随机顺序；
+  恢复文件只留kit/work、不进反馈ZIP。正常/异常finally恢复，下次启动先恢复强制关闭留下的记录。
+  幻灯片配置可以恢复，但Windows接口不提供精确的剩余换片计时；恢复后从配置重新开始。
+- 反馈ZIP只取结果文件白名单，排除资源/程序/缓存与壁纸私有路径；分析器不解压未知路径，逐项汇总缺件、比较、答卷、实际MIDI bank及录音电平。
+  随机效果、字体、时间量化的原始差异不自动裁定为语义失败；真实LFT缺语料时明确跳过。

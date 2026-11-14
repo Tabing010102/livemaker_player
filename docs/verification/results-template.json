@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "kitId": "lm3-p6-kit-v1",
+  "kitId": "lm3-p6-kit-v2",
   "statusValues": ["pass", "fail", "not-run", "blocked"],
   "machine": { "windows": "", "gpuDriver": "", "displayDpi": [], "audioDevice": "", "audioSampleRate": "", "soundfont": "", "imeNameVersion": "" },
   "native": { "status": "not-run", "localeEmulator": "", "lastExperiment": "", "savePath": "", "captureBlackFrames": false, "error": "" },

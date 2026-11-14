@@ -13,6 +13,7 @@ public static partial class VerificationKitBuilder
         foreach (bool motion in new[] { false, true }) foreach (bool repeat in new[] { false, true })
             files.Add($"particle-{(motion ? "lmt" : "gal")}-{(repeat ? "repeat" : "once")}.lcm", VerificationCinemaWriter.Particles(motion, repeat));
         files.Add("midi-state.mid", MidiStateProbe());
+        files.Add("particle.gal", ConfirmationAnimation(files["dot.gal"]));
         using (var stream = new MemoryStream())
         {
             using var writer = new BinaryWriter(stream, Encoding.ASCII, true);
@@ -32,6 +33,15 @@ public static partial class VerificationKitBuilder
             {
                 int p = (y * width + x) * 4; bool hover = name == "map-hover.gal";
                 pixels[p] = (byte)(hover ? 240 : 40 + x % 150); pixels[p + 1] = (byte)(40 + y % 150); pixels[p + 2] = (byte)(hover ? 40 : 180); pixels[p + 3] = 255;
+                if (name == "map.gal")
+                {
+                    bool rectangle = x is >= 10 and <= 130 && y is >= 10 and <= 110;
+                    bool ellipse = (x - 155.0) * (x - 155) / (75 * 75) + (y - 105.0) * (y - 105) / (65 * 65) <= 1;
+                    bool polygon = x is >= 10 and <= 70 && y is >= 140 and <= 210 || x is >= 70 and <= 150 && y is >= 180 and <= 210;
+                    pixels[p] = (byte)(rectangle ? 230 : polygon ? 170 : 30);
+                    pixels[p + 1] = (byte)(ellipse ? 200 : rectangle ? 100 : 30);
+                    pixels[p + 2] = (byte)(polygon ? 220 : ellipse ? 180 : 30);
+                }
             }
             files.Add(name, GalEncoder.Encode(new(width, height, pixels)));
         }
