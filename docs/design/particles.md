@@ -49,6 +49,8 @@ ANGLE=31 为256/周；FLOATANGLE=167 为弧度；缩放整数256/实数1为等�
 模拟以粒子出生时间和60Hz年龄计算；相同参数及种子在不同宿主帧分割下结果相同。
 GAL 多帧按原延时选帧，非重复动画结束可消亡；静态图由运动边界决定寿命。
 LMT 使用共用 MotionSource，保持每粒子独立年龄。连续参数变化只影响新发射粒子的初值。
+Cinema的图像重复位为false时，LMT源结束移除粒子；重复时采用`12B434`的绝对帧取模规则，
+`frame % (duration - repeatStart) + repeatStart`，和普通Cinema大步规则分开。
 原版 x87 的随机初相位/速度扰动、STAR 半径阈值和 TWISTER 大步行为尚未逐像素校准；
 这些数值近似明确属于播放器策略，不能由现有合成图声称与原版逐点相同。
 
@@ -74,6 +76,8 @@ LUT[i] = min(254, RoundToEven(i / (d - 0.05 * ((1023 - i) / 1023)^3)))
 不要抄 Hex-Rays 显示的巨大负浮点数。当前调色板按原32位表的九个锚点插值，冷色透明，
 呈暗红→橙→浅黄；**调色板及透明色阈值是近似**。原版表为 `1C4E60→1BBDCC`，
 15/16位另有表。GPU 使用同一个 RGBA 对象和同一纹理，revision 变化才 `UpdateTexture`。
+原构造器先用4.5建立初表，当前首帧统一按PR_POWER公式重建；没有显式Power的默认创建路径
+外观仍需slot17/VIS-M1确认，不把这一路的默认色焰强度宣称为精确匹配。
 
 ## 3. MapImg、Memo、Wave
 
@@ -135,3 +139,83 @@ Cinema 随机访问从过去的轨段重求 pose，Motion 加一次捕获锚点�
 | VIS-M4（原生恢复） | VIS-M2运行250ms存档，原版重启恢复；另以Player companion恢复 | 原版是否重建而非续存粒子/火焰、DURATION余量、Memo caret/滚动、既有事件是否重发 |
 
 slot17可覆盖创建默认值，尚未覆盖的四项在此给出方案，由协调者统一加入下一批验证程序。
+
+## 7. 复现与最终合并
+
+本分支先合并P6-FUNC的`51db8da`，随后在交付前合并P6-MEDIA的`26d2938`。
+前者的片段写时复制/companion与后者的视频/音频宿主均保留；静态完整性测试已改为全部64条指令。
+基准CLI均在本worktree临时切换对应main构建，再切回分支；没有构建其它任务的worktree。
+
+```powershell
+$ws = 'D:/OpenSourceProjects/livemaker_player'
+$out = "$ws/tmp/p6-visual"
+$env:LM_TEST_OUTPUT = "$out/tests-main26-all"
+$env:LM_EVIDENCE_DIR = "$out/tests-main26-all/controls"
+$env:TEMP = "$out/process-temp"; $env:TMP = $env:TEMP
+$env:LM_SAMPLE_GAME = "$out/resources/game" # 原样副本，供kit测试派生目录
+$env:LM_OFFICIAL_DIR = "$ws/tmp/official"
+$env:LM_SAMPLE_EXTRACT = "$ws/tmp/game_pylm"
+$env:LM_GPU_TESTS = '1'
+$env:LM_SOUNDFONT = "$ws/tmp/soundfonts/GeneralUser-GS-1.471.sf2"
+$env:LM_TEST_MEDIA = "$out/media"
+$env:LM_FFMPEG = "$out/backend/ffmpeg.exe"
+$env:LM_FFPROBE = "$out/backend/ffprobe.exe"
+dotnet build -m:1 --no-restore
+dotnet test --no-build
+# 第二轮清除上述三资源变量、GPU、SoundFont及三个媒体/后端变量，再执行相同test。
+pwsh -NoProfile -File build/run-scenarios.ps1 -SampleGame "$ws/exapmle/G-RJ124341-Ver1.07" `
+  -OfficialDirectory "$ws/tmp/official" -OutputDirectory "$out/scenarios-main26" -Coverage
+```
+
+新增媒体/后端来自P6-MEDIA的合成素材与独立LGPL后端，复制到本任务tmp后供测试使用。
+早轮继承的旧`ControlIntegrationTests`仍把部分证据写入系统TEMP；发现其默认值问题后，
+最终轮使用main的`7c1a7de`修复并同时显式指定三种输出/TEMP路径，没有在工作区外清理或修改既有文件。
+
+百万步对照（两款各main/分支一轮，`--steps 1000000 --time-ms 600000 --fast --show-text --events --save-at 100000`）：
+
+| 游戏 | 排除唯一performance墙钟行后的相同行数 | fresh-VM存读档指纹 |
+|---|---:|---|
+| 样例 | 11,732 | `6c0dfef8ef0425fb2dc339691a57f488274367cbc401800f7df0621d378e96d7` |
+| mes-control | 24,694 | `bd6f615db6775b747898e07bd21bd8355e07f7819d500e3af68abc8ed79dcdc6` |
+
+原始对照在`trace-main26-*.log`、`trace-merged26-*.log`和`trace-main26-comparison.json`。
+Kit独立检查器通过61条归档、44份脚本、9张合成GAL以及两份离焦变体的逐字节/独立解码检查；
+见`kit-independent-check.log`。这项检查没有执行原版。
+
+### 性能抽样
+
+`perf-acceptance.jsonl`为合并`26d2938`后8秒真实时钟、隐藏窗口、无音频的合成场景；
+运行前结束其它本任务的构建/测试/场景进程。粒子每20ms发射、96×128火焰、Memo、地图和Wave同时存在。
+纹理工作集固定49,984字节；包括Wave的4张离屏面共9,830,400字节，已计入现有renderTargets诊断。
+Frame统计包含60FPS等待，不当作纯CPU模拟耗时。
+
+首帧543.10ms包含MS Gothic冷加载359.57ms；热身后大部分区间p95约16.7ms，
+但6.89秒观察到一帧56.42ms（scene=53.98ms、VM=0.47ms、render=1.92ms，无媒体操作）。
+该单帧原因未定位，**不声称长帧已经归零**。合并前同设置两轮的热身后最大17.013/16.863ms、
+均无>50ms帧；保留全部日志，不选择较好的一轮代替最终测量。
+本任务落实批次、复用缓冲和纹理、预算计费；极端粒子量和长时间实机仍需VIS-M1/M2与P5-PERF联合观察。
+
+### 合并后发现的既有音频测试时序问题
+
+`test-main26-all.log`首轮917通过、1失败：
+`ProgressiveAudioTests.IndependentVoicesRemainBoundedAndMatchWholeMidiThroughSeekLoopAndFade`
+在`seek=0 block=16 name=a pos=341.3333`等待缓冲10秒超时。该轮另有场景/trace负载。
+独立复跑通过；停止其它本任务负载的全量复跑`test-main26-all-quiet.log`为918/918通过。
+没有修改音频实现或放宽等待/PCM断言；保留失败日志供P6-MIDI/协调者排查，不把“复跑通过”解释为已找到根因。
+
+### 最终验收结果
+
+最后功能提交`5d5e01f`补齐非重复粒子LMT结束消亡及独立循环公式，并增加相应回归。
+该版本重新构建和完整跑两轮测试；最终不再同时启动场景/trace负载。
+
+| 检查 | 结果 | `tmp/p6-visual/`证据 |
+|---|---|---|
+| `dotnet build -m:1 --no-restore` | 0警告、0错误 | `build-acceptance.log` |
+| 全资源＋GPU＋SoundFont＋可选媒体/后端，`dotnet test --no-build` | **919通过、0失败、0跳过；206.818秒** | `test-acceptance-all.log` |
+| 清除上述八个资源/设备/后端变量，`dotnet test --no-build` | **820通过、99跳过、0失败；4.053秒** | `test-acceptance-no-resources.log` |
+| 合并26d2938后的场景及全部重启阶段 | **12/12；0 watchdog** | `scenarios-main26/suite.json` |
+| 两款百万步trace与100,000步fresh-VM指纹 | 均和main完全相同，见上表 | `trace-main26-comparison.json` |
+| 合成/kit effects序列 | 两组250/500/1000ms PNG，slot15已保存 | `evidence/synthetic/`、`evidence/kit/`、`evidence/sources.json` |
+| 最终实时时钟抽样 | 446帧；热身后385帧，区间p95最大16.775ms，1帧56.419ms | `perf-acceptance-summary.json`、原始JSONL |
+
+期间未运行原版、未使用桌面自动化，`livemaker_runtime`的IDB已保存；未修改工作区规则、计划或协调进度文件。
