@@ -6,6 +6,7 @@ public sealed class SceneVisual(uint seed, long now)
 {
     public uint Seed { get; } = seed;
     public long ElapsedMs { get; internal set; }
+    internal bool Initialized { get; set; }
     internal long LastUpdate { get; set; } = now;
     public ParticleSimulation? Particles { get; internal set; }
     public FireSimulation? Fire { get; internal set; }

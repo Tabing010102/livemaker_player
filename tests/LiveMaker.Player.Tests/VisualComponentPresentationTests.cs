@@ -14,6 +14,14 @@ namespace LiveMaker.Player.Tests;
 public sealed class VisualComponentPresentationTests
 {
     [Fact]
+    public void WaveHitsUseTheSameScanlineDisplacementAsTheirVisibleChildren()
+    {
+        var graph = new SceneGraph(); var owner = graph.Create("child", SceneObjectKind.Button);
+        var hit = new SceneHit(owner, new(10, 100, 8, 80), new(0, 100, 100, 80)) { Waves = [new(100, 20, 80, 0)] };
+        Assert.True(hit.Contains(new(34, 120))); Assert.False(hit.Contains(new(14, 120)));
+        Assert.True(hit.Contains(new(-6, 160))); Assert.False(hit.Contains(new(34, 80)));
+    }
+    [Fact]
     public void HiddenSyntheticComponentsAndCinemaProduceChangingFrames()
     {
         RequireGpu();

@@ -219,6 +219,7 @@ public sealed partial class ScenePresenter
     }
     public static int EditIndexAt(SceneHit hit, Vector2 point)
     {
+        point = hit.Unwarp(point);
         string value = hit.Owner.Get(PropertyType.PR_TEXT).AsString();
         var boundaries = StringInfo.ParseCombiningCharacters(value).Append(value.Length).ToArray();
         if (hit.Text is null) return value.Length;

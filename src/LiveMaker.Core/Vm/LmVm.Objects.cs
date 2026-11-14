@@ -57,7 +57,6 @@ public sealed partial class LmVm
         if (item.Visual is { } visual && item.Kind is SceneObjectKind.Particle or SceneObjectKind.Fire or SceneObjectKind.Wave)
         {
             if (property == PropertyType.PR_PLAYING) return !CinemaPaused(item);
-            if (property == PropertyType.PR_INDEX) return (int)Math.Min(int.MaxValue, visual.ElapsedMs);
             if (item.Kind == SceneObjectKind.Fire && property is PropertyType.PR_WIDTH or PropertyType.PR_HEIGHT)
                 return (int)Math.Round(item.Get(property == PropertyType.PR_WIDTH ? PropertyType.PR_ORIGWIDTH : PropertyType.PR_ORIGHEIGHT).AsInt()
                     * item.Get(property == PropertyType.PR_WIDTH ? PropertyType.PR_FLOATZOOMX : PropertyType.PR_FLOATZOOMY).AsFloat());

@@ -25,8 +25,16 @@ public sealed record SceneHit(SceneObject Owner, RectF Bounds, RectF? Clip, int 
     public Matrix3x2? LocalTransform { get; init; }
     public RectF? LocalBounds { get; init; }
     public MapRegion? MapRegion { get; init; }
+    public IReadOnlyList<WaveHitTransform> Waves { get; init; } = [];
+    public Vector2 Unwarp(Vector2 point)
+    {
+        for (int i = Waves.Count - 1; i >= 0; i--)
+        { var w = Waves[i]; point.X -= MathF.Sin((point.Y - w.Top) * MathF.Tau / Math.Max(1, w.Wavelength) - w.Phase) * w.Amplitude; }
+        return point;
+    }
     public bool Contains(Vector2 p)
     {
+        p = Unwarp(p);
         if (Clip is { } clip && !Inside(clip, p)) return false;
         var bounds = Bounds;
         if (LocalTransform is { } transform)
@@ -51,6 +59,7 @@ public sealed record SceneHit(SceneObject Owner, RectF Bounds, RectF? Clip, int 
     }
     private static bool Inside(RectF r, Vector2 p) => p.X >= r.X && p.Y >= r.Y && p.X < r.X + r.Width && p.Y < r.Y + r.Height;
 }
+public readonly record struct WaveHitTransform(float Top, float Amplitude, float Wavelength, float Phase);
 
 /// <summary>Flattens primary/back surfaces and builds hit regions in the same painter order.</summary>
 public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmTextMeasurer text, FontProvider fonts)
@@ -89,11 +98,14 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                 if (obj.Kind == SceneObjectKind.Fire) bounds = bounds with { Width = N(PropertyType.PR_ORIGWIDTH) * zoom.X, Height = N(PropertyType.PR_ORIGHEIGHT) * zoom.Y };
                 if (obj.Kind == SceneObjectKind.Wave)
                 {
+                    if (updateHits && vm.IsInputAvailable(obj) && HasMouseEvents(obj)) hits.Add(new(obj, bounds, clip));
+                    int firstHit = hits.Count;
                     int first = items.Count;
                     Visit(obj.Name, position, Intersect(clip, bounds));
                     var children = items.GetRange(first, items.Count - first); items.RemoveRange(first, items.Count - first);
-                    items.Add(new WaveItem(new(children), bounds, N(PropertyType.PR_AMP), N(PropertyType.PR_WAVELEN),
-                        (float)((obj.Visual?.ElapsedMs ?? 0) % Math.Max(1, N(PropertyType.PR_DELAY))) * MathF.Tau / Math.Max(1, N(PropertyType.PR_DELAY))) { Clip = clip });
+                    float phase = (float)((obj.Visual?.ElapsedMs ?? 0) % Math.Max(1, N(PropertyType.PR_DELAY))) * MathF.Tau / Math.Max(1, N(PropertyType.PR_DELAY));
+                    items.Add(new WaveItem(new(children), bounds, N(PropertyType.PR_AMP), N(PropertyType.PR_WAVELEN), phase) { Clip = clip });
+                    for (int i = firstHit; i < hits.Count; i++) hits[i] = hits[i] with { Waves = [.. hits[i].Waves, new(position.Y, N(PropertyType.PR_AMP), N(PropertyType.PR_WAVELEN), phase)] };
                     continue;
                 }
                 RgbaImage? hitImage = null;

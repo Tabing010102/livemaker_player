@@ -69,8 +69,21 @@ public sealed class VisualComponentTests
         Assert.Equal(new[] { 14, 6, 11, 18, 19 }, new[] { "p", "f", "m", "map", "w" }.Select(n => vm.GetProperty(n, PropertyType.PR_COMPOTYPE).AsInt()));
         Assert.Equal(6, vm.Expressions.Evaluator.Evaluate("emits").AsInt());
         Assert.Equal(new double[] { 1, 2, 3, 4, 5, 6 }, vm.Scene.Find("p")!.Visual!.Particles!.Particles.Select(s => s.OriginX));
-        vm.SetProperty("p", PropertyType.PR_ANIPAUSED, true); vm.Update(500); Assert.Equal(100, vm.GetProperty("p", PropertyType.PR_INDEX).AsInt());
+        vm.SetProperty("p", PropertyType.PR_ANIPAUSED, true); vm.Update(500); Assert.Equal(100, vm.Scene.Find("p")!.Visual!.ElapsedMs);
+        Assert.Equal(0, vm.GetProperty("p", PropertyType.PR_INDEX).AsInt());
         vm.SetProperty("p", PropertyType.PR_ANIPAUSED, false); vm.Update(520); Assert.Equal(7, vm.Expressions.Evaluator.Evaluate("emits").AsInt());
+    }
+    [Fact]
+    public void ParticleIndexIsStoredPrewarmRatherThanAnElapsedClock()
+    {
+        var source = new MemoryScriptSource(); source.Add("main.lsb", Script(Object(CommandType.ParticleNew, "p",
+            (PropertyType.PR_PARTMOTION, "PM_SNOW"), (PropertyType.PR_HEIGHT, "250"), (PropertyType.PR_DELAY, "20"), (PropertyType.PR_INDEX, "100")), Wait("TRUE", 10000)));
+        using var vm = new LmVm(source); vm.Start("main.lsb"); vm.Update(0);
+        Assert.Equal(6, vm.Scene.Find("p")!.Visual!.Particles!.Particles.Count);
+        Assert.Equal(100, vm.GetProperty("p", PropertyType.PR_INDEX).AsInt());
+        vm.SetProperty("p", PropertyType.PR_INDEX, 900); vm.Update(20);
+        Assert.Equal(7, vm.Scene.Find("p")!.Visual!.Particles!.Particles.Count);
+        Assert.Equal(120, vm.Scene.Find("p")!.Visual!.ElapsedMs); Assert.Equal(900, vm.GetProperty("p", PropertyType.PR_INDEX).AsInt());
     }
     [Fact]
     public void FreshVmResumesParticlesFireWaveAndTrailWithTheSameFingerprint()

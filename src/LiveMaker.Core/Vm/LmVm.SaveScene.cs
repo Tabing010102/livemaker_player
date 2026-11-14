@@ -46,7 +46,7 @@ public sealed partial class LmVm
             foreach (var (field, property) in NativePropertyMap(item))
                 if (MapsProperty(item, field) && item.Properties.ContainsKey(property))
                 {
-                    if (property is PropertyType.PR_IGNOREMOUSE or PropertyType.PR_PARTMOTION) r[field].Value = checked((byte)item.Get(property).AsInt());
+                    if (property is PropertyType.PR_IGNOREMOUSE or PropertyType.PR_PARTMOTION or PropertyType.PR_FONTSTYLE) r[field].Value = checked((byte)item.Get(property).AsInt());
                     else m.Set(r, field, version < 200 && field is "ZoomX" or "ZoomY" ? item.Get(property).AsFloat() * 256 : item.Get(property));
                 }
             if (item.Kind == SceneObjectKind.Timer)
@@ -116,7 +116,7 @@ public sealed partial class LmVm
             var item = Scene.Create(r.Text("Name"), (SceneObjectKind)(r.Get<byte>("Type") & 0x7f), detail?.Parent ?? parent);
             foreach (var (field, property) in NativePropertyMap(item))
                 if (MapsProperty(item, field) && r.Fields.FirstOrDefault(f => f.Name == field) is { } value)
-                    item.Set(property, property is PropertyType.PR_IGNOREMOUSE or PropertyType.PR_PARTMOTION ? (int)(byte)value.Value :
+                    item.Set(property, property is PropertyType.PR_IGNOREMOUSE or PropertyType.PR_PARTMOTION or PropertyType.PR_FONTSTYLE ? (int)(byte)value.Value :
                         value.Storage == SaveStorage.Int32 && field is "ZoomX" or "ZoomY" ? Value(value).AsFloat() / 256 : Value(value));
             if (item.Kind == SceneObjectKind.Timer)
             {

@@ -21,9 +21,7 @@ public sealed partial class LmVm
         if (item.Visual is not { } visual) return;
         if (IsEmissionExpression(property)) visual.Expressions.Remove(property);
         if (property == PropertyType.PR_SOURCE)
-        { visual.ParticleMotionSource = null; if (visual.Particles is not null) { visual.Particles = new(visual.Seed); visual.ElapsedMs = 0; } }
-        if (property == PropertyType.PR_INDEX && item.Kind == SceneObjectKind.Particle)
-        { visual.ElapsedMs = Math.Max(0, value.AsInt()); visual.Particles = new(visual.Seed); }
+        { visual.ParticleMotionSource = null; if (visual.Particles is not null) { visual.Particles = new(visual.Seed); visual.ElapsedMs = 0; visual.Initialized = false; } }
         if (property is PropertyType.PR_PAUSED or PropertyType.PR_ANIPAUSED) visual.LastUpdate = Now;
         if (property == PropertyType.PR_POWER && item.Kind == SceneObjectKind.Fire) item.Set(property, Math.Clamp(value.AsInt(), 0, 255));
     }
@@ -33,6 +31,11 @@ public sealed partial class LmVm
         if (item.Visual is not { } v) return;
         long delta = Math.Max(0, Now - v.LastUpdate); v.LastUpdate = Now;
         if (CinemaPaused(item)) return;
+        if (!v.Initialized)
+        {
+            v.Initialized = true;
+            if (item.Kind == SceneObjectKind.Particle) v.ElapsedMs = Math.Max(0, item.Get(PropertyType.PR_INDEX).AsInt());
+        }
         v.ElapsedMs += delta;
         int N(PropertyType p) => item.Get(p).AsInt();
         if (v.Particles is { } particles)
