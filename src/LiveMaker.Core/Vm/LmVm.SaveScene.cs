@@ -43,9 +43,12 @@ public sealed partial class LmVm
             var r = originals.TryGetValue(item.Name, out var old) && (old.Get<byte>("Type") & 0x7f) == (int)item.Kind
                 ? Clone(old) : SaveDataCodec.CreateComponent((byte)item.Kind, version);
             m.Set(r, "Name", item.Name);
-            foreach (var (field, property) in NativeProperties)
+            foreach (var (field, property) in NativePropertyMap(item))
                 if (MapsProperty(item, field) && item.Properties.ContainsKey(property))
-                    m.Set(r, field, version < 200 && field is "ZoomX" or "ZoomY" ? item.Get(property).AsFloat() * 256 : item.Get(property));
+                {
+                    if (property == PropertyType.PR_IGNOREMOUSE) r[field].Value = checked((byte)item.Get(property).AsInt());
+                    else m.Set(r, field, version < 200 && field is "ZoomX" or "ZoomY" ? item.Get(property).AsFloat() * 256 : item.Get(property));
+                }
             if (item.Kind == SceneObjectKind.Timer)
             {
                 m.Set(r, "Script", item.Get(PropertyType.PR_ONNOTIFY)); m.Set(r, "Interval", item.Get(PropertyType.PR_DELAY));
@@ -72,7 +75,7 @@ public sealed partial class LmVm
             {
                 r["EnabledItems"].Value = item.MenuItems.Select(i => (byte)(i.Enabled ? 1 : 0)).ToArray();
                 r["VisibleItems"].Value = item.MenuItems.Select(i => (byte)(i.Visible ? 1 : 0)).ToArray();
-                r["CheckedItems"].Value = item.MenuItems.Select(i => (byte)(i.Checked ? 1 : 0)).ToArray();
+                r["CheckedItems"].Value = item.MenuItems.Select(i => (byte)(i.Selected ? 1 : 0)).ToArray();
             }
             if (item.Kind == SceneObjectKind.Message) CaptureNativeMessage(item, r);
             return r;
@@ -110,9 +113,10 @@ public sealed partial class LmVm
         {
             var detail = details?.GetValueOrDefault(r.Text("Name"));
             var item = Scene.Create(r.Text("Name"), (SceneObjectKind)(r.Get<byte>("Type") & 0x7f), detail?.Parent ?? parent);
-            foreach (var (field, property) in NativeProperties)
+            foreach (var (field, property) in NativePropertyMap(item))
                 if (MapsProperty(item, field) && r.Fields.FirstOrDefault(f => f.Name == field) is { } value)
-                    item.Set(property, value.Storage == SaveStorage.Int32 && field is "ZoomX" or "ZoomY" ? Value(value).AsFloat() / 256 : Value(value));
+                    item.Set(property, property == PropertyType.PR_IGNOREMOUSE ? (int)(byte)value.Value :
+                        value.Storage == SaveStorage.Int32 && field is "ZoomX" or "ZoomY" ? Value(value).AsFloat() / 256 : Value(value));
             if (item.Kind == SceneObjectKind.Timer)
             {
                 item.Set(PropertyType.PR_ONNOTIFY, r.Text("Script")); item.Set(PropertyType.PR_DELAY, r.Get<int>("Interval"));
@@ -156,6 +160,7 @@ public sealed partial class LmVm
             {
                 item.NextTimerTick = Now + item.Get(PropertyType.PR_DELAY).AsInt();
                 if (item.Kind == SceneObjectKind.Menu) item.MenuItems.AddRange(EventGlyph.SplitParameters(item.Get(PropertyType.PR_TEXT).AsString()).Select((n, index) => new MenuItem(n, originalIndex: index)));
+                if (item.Kind == SceneObjectKind.PreviewMenu) RestoreNativePreviewItems(item, r);
             }
             RestoreCinema(item, detail?.Cinema);
             RestorePropertyMotion(item, r, detail?.PropertyMotion);

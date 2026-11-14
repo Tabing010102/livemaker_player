@@ -30,6 +30,7 @@ public sealed partial class LmVm : IDisposable
         }
         public string? EventKey { get; } = eventKey;
         public bool IsEvent { get; } = isEvent;
+        public bool IsAfterLoad { get; set; }
         public Dictionary<uint, bool> Branches { get; } = [];
         public WaitState? Wait { get; set; }
         private static LmVariable MakeParameters(IReadOnlyList<string> parameters) { var value = new LmVariable(OperandType.String); value.Replace(parameters.Select(LmValue.From)); return value; }
@@ -153,7 +154,7 @@ public sealed partial class LmVm : IDisposable
                 // Exit can pop an event before its end-of-script path. Drain the remaining
                 // events against this input snapshot before resuming the root wait.
                 if (!frames.Contains(frame)) permitDispatch = Current?.Wait is not null || !frames.Any(f => f.IsEvent);
-                if (frame.Wait is not null || command.NotUpdate == 0 && !frame.IsEvent && !frames.Any(f => f.IsEvent)) { if (frame.Wait is not null) State = VmState.Waiting; break; }
+                if (frame.Wait is not null || !ContinuesWithoutUpdate(command) && !frame.IsEvent && !frames.Any(f => f.IsEvent)) { if (frame.Wait is not null) State = VmState.Waiting; break; }
             }
             if (remaining == 0)
             {
@@ -172,6 +173,9 @@ public sealed partial class LmVm : IDisposable
         }
         finally { Input.ClearEdges(); }
     }
+    // TComWhileInit/WhileLoop override GetNotUpdate with a constant true (18EFE4),
+    // even when their serialized flag is zero. Yielding here adds one frame per iteration.
+    private static bool ContinuesWithoutUpdate(LsbCommand command) => command.NotUpdate != 0 || command.Type is CommandType.WhileInit or CommandType.WhileLoop;
     private void Push(string reference, uint numericLabel, IReadOnlyList<string> parameters, string sender, string result, string? eventKey, bool isEvent = false)
     {
         if (frames.Count >= Options.MaximumStackDepth) throw new ExpressionEvaluationException("Call stack limit exceeded.");

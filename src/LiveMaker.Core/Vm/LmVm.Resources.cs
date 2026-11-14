@@ -10,7 +10,13 @@ public sealed partial class LmVm
 
     public void RecordResourceRequest(string source, ScriptLocation? origin)
     {
-        if (source.Length > 0) { resourceOrigins[source] = origin; restoredMemorySources.Remove(GamePath.ParseReference(source).Path); }
+        if (source.Length == 0) return;
+        resourceOrigins[source] = origin;
+        var path = GamePath.ParseReference(source).Path;
+        // Load callbacks also recreate transient images which were not themselves in the slot.
+        // mem: files survive an in-process load but are deliberately absent after a restart.
+        if (path.StartsWith("mem:", StringComparison.OrdinalIgnoreCase) && frames.Any(f => f.IsAfterLoad)) restoredMemorySources.Add(path);
+        else restoredMemorySources.Remove(path);
     }
 
     public void ReportMissingResource(string source)

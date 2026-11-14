@@ -1,0 +1,43 @@
+using LiveMaker.Core.Formats.Lsb;
+using LiveMaker.Core.Formats.SaveDat;
+
+namespace LiveMaker.Core.Vm;
+
+public sealed partial class LmVm
+{
+    // Native offsets are verified through the property dispatcher and class getters,
+    // independently of the stream schema (COMP-SAVEFLOW-03).
+    private static readonly (string Field, PropertyType Property)[] NativeControlProperties =
+    [
+        ("Native_050", PropertyType.PR_ONMOUSEMOVE), ("Native_054", PropertyType.PR_ONMOUSEIN),
+        ("Native_058", PropertyType.PR_ONMOUSEOUT), ("Native_05C", PropertyType.PR_ONLBTNDOWN),
+        ("Native_060", PropertyType.PR_ONLBTNUP), ("Native_064", PropertyType.PR_ONRBTNDOWN),
+        ("Native_068", PropertyType.PR_ONRBTNUP), ("Native_06C", PropertyType.PR_ONWHEELDOWN),
+        ("Native_070", PropertyType.PR_ONWHEELUP), ("Native_074", PropertyType.PR_IGNOREMOUSE),
+        ("Native_078", PropertyType.PR_CURSOR), ("Native_0A1", PropertyType.PR_HANDLEKEY),
+        ("Native_0A4", PropertyType.PR_ONKEYDOWN), ("Native_0A8", PropertyType.PR_ONKEYUP),
+        ("Native_0AC", PropertyType.PR_ONKEYREPEAT), ("Native_0B0", PropertyType.PR_ONFOCUSIN),
+        ("Native_0B4", PropertyType.PR_ONFOCUSOUT)
+    ];
+    private static readonly (string Field, PropertyType Property)[] NativePreviewProperties =
+    [
+        ("Native_0C4", PropertyType.PR_PAUSED), ("Native_0C5", PropertyType.PR_AUTOSCRAP),
+        ("Native_0C6", PropertyType.PR_RCLICKSCRAP), ("Native_0C8", PropertyType.PR_ONSELECT),
+        ("Native_0CC", PropertyType.PR_ONIDLE), ("Native_0D0", PropertyType.PR_ONMAPIN),
+        ("Native_0D4", PropertyType.PR_ONMAPOUT), ("Native_0D8", PropertyType.PR_ONPLAYEND)
+    ];
+    private static IEnumerable<(string Field, PropertyType Property)> NativePropertyMap(SceneObject item) => NativeProperties
+        .Concat(NonVisual(item) ? [] : NativeControlProperties)
+        .Concat(item.Kind == SceneObjectKind.PreviewMenu ? NativePreviewProperties : []);
+
+    private static void RestoreNativePreviewItems(SceneObject item, SaveRecord record)
+    {
+        var enabled = record.Get<byte[]>("EnabledItems"); var visible = record.Get<byte[]>("VisibleItems"); var selected = record.Get<byte[]>("CheckedItems");
+        for (int i = 0; i < item.MenuItems.Count; i++)
+        {
+            if (i < enabled.Length) item.MenuItems[i].Enabled = enabled[i] != 0;
+            if (i < visible.Length) item.MenuItems[i].Visible = visible[i] != 0;
+            if (i < selected.Length) item.MenuItems[i].Selected = selected[i] != 0;
+        }
+    }
+}

@@ -11,6 +11,8 @@ public sealed record ScenarioDocument
     public long StepTimeoutMs { get; set; } = 20000;
     public bool CapturePages { get; set; }
     public List<ScenarioStep> Steps { get; set; } = [];
+    /// <summary>The suite starts each phase in a fresh process, sharing this scenario's save directory.</summary>
+    public List<ScenarioDocument> Restarts { get; set; } = [];
     public static ScenarioDocument Load(string path) => Parse(File.ReadAllText(path));
     public static ScenarioDocument Parse(string json)
     {
@@ -22,10 +24,10 @@ public sealed record ScenarioDocument
         if (Version != 1 || TimeoutMs <= 0 || StepTimeoutMs <= 0 || Steps.Count == 0) throw new InvalidDataException("Scenario requires version 1, positive timeouts, and steps.");
         foreach (var step in Steps)
         {
-            if (step.TimeoutMs <= 0 || step.Ms < 0 || step.Page < 0 || step.Slot < 0 || step.Index < 0 || step.IntervalMs <= 0 || step.Fraction is < 0 or > 1)
+            if (step.TimeoutMs <= 0 || step.Ms < 0 || step.Page < 0 || step.Slot < 0 || step.SavedState < 0 || step.MinHistory < 0 || step.MinRead < 0 || step.Index < 0 || step.IntervalMs <= 0 || step.Fraction is < 0 or > 1 || step.TextFraction is < 0 or > 1)
                 throw new InvalidDataException("Invalid scenario number.");
             if (step.Button is not ("left" or "right")) throw new InvalidDataException("button must be left/right.");
-            bool condition = step.Ms is not null || step.Page is not null || step.Text is not null || step.Target is not null || step.Component is not null || step.Menu || step.Slot is not null;
+            bool condition = step.Ms is not null || step.Page is not null || step.Text is not null || step.Target is not null || step.Targets.Count > 0 || step.Component is not null || step.Menu || step.Slot is not null || step.SavedState is not null || step.MinHistory is not null || step.MinRead is not null;
             bool position = step.Target is not null || step.X is not null && step.Y is not null;
             bool valid = step.Action switch
             {
@@ -41,6 +43,13 @@ public sealed record ScenarioDocument
             };
             if (!valid) throw new InvalidDataException($"Invalid scenario action or arguments: {step.Action}");
             if (step.Property is not null && (step.Component is null || step.Value is null)) throw new InvalidDataException("property requires component and value.");
+            if (step.TextState is not null && (step.Component is null || step.TextState is not ("revealing" or "complete"))) throw new InvalidDataException("textState requires component and revealing/complete.");
+            if (step.TextFraction is not null && step.TextState != "revealing") throw new InvalidDataException("textFraction requires revealing textState.");
+        }
+        foreach (var restart in Restarts)
+        {
+            if (restart.Restarts.Count > 0) throw new InvalidDataException("Restart phases cannot have nested restarts.");
+            restart.Validate();
         }
     }
 }
@@ -50,6 +59,7 @@ public sealed record ScenarioStep
     public string? Name { get; set; }
     public long? TimeoutMs { get; set; }
     public string? Target { get; set; }
+    public List<string> Targets { get; set; } = [];
     public bool Prefix { get; set; }
     public int? Index { get; set; }
     public float? X { get; set; }
@@ -61,6 +71,12 @@ public sealed record ScenarioStep
     public long? Ms { get; set; }
     public string? Component { get; set; }
     public bool Visible { get; set; } = true;
+    public bool? InputAvailable { get; set; }
+    public string? TextState { get; set; }
+    public double? TextFraction { get; set; }
+    public int? SavedState { get; set; }
+    public int? MinHistory { get; set; }
+    public int? MinRead { get; set; }
     public string? Property { get; set; }
     public string? Value { get; set; }
     public bool Menu { get; set; }
@@ -76,7 +92,13 @@ public sealed record ScenarioControl(string Name, string Phase, bool InputAvaila
 public sealed record ScenarioSnapshot(long TimeMs, long Pages, string Location, string Text, IReadOnlyList<ScenarioTarget> Targets)
 {
     public IReadOnlyList<ScenarioControl> Controls { get; init; } = [];
+    public IReadOnlyList<ScenarioMessage> Messages { get; init; } = [];
+    public int HistoryCount { get; init; }
+    public int ReadCount { get; init; }
 }
+public sealed record ScenarioMessage(string Name, string Script, int Command, int Page, string Text, bool DisplayOnly, bool Boundary, bool Playing, bool Paused);
+public sealed record ScenarioHistory(string Group, string Text, string Script, int Command, int Page);
+public sealed record ScenarioSavedState(IReadOnlyList<ScenarioMessage> Messages, IReadOnlyList<ScenarioHistory> History, IReadOnlyList<LiveMaker.Core.Vm.VmReadMark> ReadMarks);
 public sealed record ScenarioStepResult(int Index, string Action, string? Name, string Status, long TimeMs, string? Detail, ScenarioSnapshot? Snapshot);
 public sealed record ScenarioReport(string Name, string Status, long TimeMs, IReadOnlyList<ScenarioStepResult> Steps);
 
@@ -170,6 +192,7 @@ public static class ScenarioKeys
     UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
 [JsonSerializable(typeof(ScenarioDocument))]
 [JsonSerializable(typeof(GameRunResult))]
+[JsonSerializable(typeof(ScenarioSavedState))]
 internal partial class ScenarioJson : JsonSerializerContext;
 
 public static class PlayerReports

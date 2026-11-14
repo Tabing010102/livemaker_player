@@ -3,6 +3,8 @@ using LiveMaker.Core.Archive;
 using LiveMaker.Core.Text;
 using LiveMaker.Core.Localization;
 using LiveMaker.Core.Vm;
+using LiveMaker.Core.Expressions;
+using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Media;
 using LiveMaker.Media.Text;
 using LiveMaker.Player.Automation;
@@ -23,6 +25,9 @@ public sealed class ScenarioTests
         Assert.Throws<JsonException>(() => ScenarioDocument.Parse("""{"steps":[],"timeotMs":2}"""));
         Assert.Throws<InvalidDataException>(() => ScenarioDocument.Parse("""{"steps":[{"action":"capture","name":"../escape"}]}"""));
         Assert.Throws<InvalidDataException>(() => ScenarioDocument.Parse("""{"steps":[{"action":"click","x":10}]}"""));
+        Assert.Throws<InvalidDataException>(() => ScenarioDocument.Parse("""{"steps":[{"action":"wait","component":"text","textFraction":0.4}]}"""));
+        var restart = ScenarioDocument.Parse("""{"steps":[{"action":"save","slot":1,"caption":"test"}],"restarts":[{"steps":[{"action":"wait","savedState":1,"targets":["menu"],"timeoutMs":500}]}]}""");
+        Assert.Equal(500, Assert.Single(Assert.Single(restart.Restarts).Steps).TimeoutMs);
     }
     [Fact]
     public void WaitAndInputUseIndependentStepClocksAndStopAdvancingAtTheCondition()
@@ -135,6 +140,38 @@ public sealed class ScenarioTests
             vm.Update(tick);
         }
         Assert.True(runner.Passed); Assert.Equal(frames, calls); Assert.False(overlay.Visible); Assert.False(overlay.DebugLayout);
+    }
+    [Fact]
+    public void SaveAssertionsRejectWrongPagesAndLostHistoryOrReadState()
+    {
+        string directory = TestArtifacts.DirectoryFor("scenario-save-state");
+        Directory.CreateDirectory(Path.Combine(directory, "game"));
+        using var files = GameFileSystem.Open(Path.Combine(directory, "game"), saveDirectory: Path.Combine(directory, "saves"));
+        var source = new MemoryScriptSource();
+        var word = new TpWord();
+        word.Glyphs.Add(new CharacterGlyph(LsbString.FromText("a", System.Text.Encoding.UTF8)));
+        word.Glyphs.Add(new ReturnGlyph(TextBreak.Page));
+        word.Glyphs.Add(new CharacterGlyph(LsbString.FromText("b", System.Text.Encoding.UTF8)));
+        var insert = new LsbCommand { Type = CommandType.TextIns, NotUpdate = 1 };
+        insert.Arguments["Text"] = word; insert.Arguments["Target"] = ExpressionParser.Parse("\"message\"");
+        insert.Arguments["Wait"] = ExpressionParser.Parse("TRUE");
+        var script = new LsbScript(); script.Commands.Add(insert); source.Add("main.lsb", script);
+        var clear = new LsbScript(); clear.Commands.Add(new() { Type = CommandType.ClrHist, NotUpdate = 1 }); source.Add("clear.lsb", clear);
+        var clearRead = new LsbScript(); clearRead.Commands.Add(new() { Type = CommandType.ClrRead, NotUpdate = 1 }); source.Add("read.lsb", clearRead);
+        using var vm = new LmVm(source, new() { InstantText = true }) { Files = files };
+        vm.AttachSaves(new(new(), files.SaveDirectory)); vm.Start("main.lsb"); vm.Update(0); vm.Update(1);
+        using var fonts = new FontProvider(SystemFontCatalog.ScanSystem());
+        var media = new GameMediaCache(files, new LmEncoding().GameEncoding); var text = new VmTextMeasurer(fonts, media);
+        var presenter = new ScenePresenter(vm, media, text, fonts);
+        var host = new GameScenarioHost(); host.SetFrame(new(vm, presenter, new SceneInput(vm, presenter), vm.Now));
+        Assert.True(host.Perform(new() { Action = "save", Slot = 1, Caption = "page a" }));
+        var assertion = new ScenarioStep { Action = "assert", SavedState = 1, MinHistory = 1, MinRead = 1 };
+        Assert.True(host.Matches(assertion, 0));
+        vm.SetProperty("message", PropertyType.PR_INDEX, 1); vm.Update(2);
+        Assert.False(host.Matches(assertion, 0));
+        vm.LoadGame(1); Assert.True(host.Matches(assertion, 0));
+        vm.Start("clear.lsb"); vm.Update(3); Assert.False(host.Matches(assertion, 0));
+        vm.LoadGame(1); vm.Start("read.lsb"); vm.Update(4); Assert.False(host.Matches(assertion, 0));
     }
     private sealed class Host : IScenarioHost
     {
