@@ -28,7 +28,8 @@ public sealed partial class LmVm
     ];
     private static IEnumerable<(string Field, PropertyType Property)> NativePropertyMap(SceneObject item) => NativeProperties
         .Concat(NonVisual(item) ? [] : NativeControlProperties)
-        .Concat(item.Kind == SceneObjectKind.PreviewMenu ? NativePreviewProperties : []);
+        .Concat(item.Kind == SceneObjectKind.PreviewMenu ? NativePreviewProperties : [])
+        .Concat(NativeVisualProperties(item.Kind));
 
     private static void RestoreNativePreviewItems(SceneObject item, SaveRecord record)
     {

@@ -10,9 +10,10 @@ public sealed class TextureCache : IDisposable
 {
     public const long DefaultBudgetBytes = 256L * 1024 * 1024;
     private readonly BudgetCache<RgbaImage, Texture2D> textures;
+    private readonly Dictionary<RgbaImage, long> revisions = new(ReferenceEqualityComparer.Instance);
     public TextureCache(long budgetBytes = DefaultBudgetBytes)
     {
-        textures = new(budgetBytes, ReferenceEqualityComparer.Instance) { Removed = (_, texture) => Raylib.UnloadTexture(texture) };
+        textures = new(budgetBytes, ReferenceEqualityComparer.Instance) { Removed = (image, texture) => { revisions.Remove(image); Raylib.UnloadTexture(texture); } };
     }
     public CacheStatistics Statistics => textures.Statistics;
     public Action<MediaOperation>? Operation { get; set; }
@@ -26,6 +27,17 @@ public sealed class TextureCache : IDisposable
             Operation?.Invoke(new("texture-upload", $"{image.Width}x{image.Height}", Stopwatch.GetElapsedTime(started).TotalMilliseconds));
         }
         return texture;
+    }
+    public unsafe Texture2D Get(RgbaImage image, long revision)
+    {
+        bool existed = textures.TryGet(image, out var texture);
+        if (!existed) texture = Get(image);
+        else if (!revisions.TryGetValue(image, out long previous) || previous != revision)
+        {
+            Rlgl.DrawRenderBatchActive();
+            fixed (byte* pixels = image.Pixels) Raylib.UpdateTexture(texture, pixels);
+        }
+        revisions[image] = revision; return texture;
     }
     public void Trim(IReadOnlySet<RgbaImage> retained) => textures.Trim((image, _) => retained.Contains(image));
     public void Invalidate(RgbaImage image) => textures.Remove(image);

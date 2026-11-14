@@ -28,7 +28,8 @@ public sealed partial class PresentationRenderer : IDisposable
     public int OutputHeight => final.Texture.Height;
     public CacheStatistics TextureStatistics => textures.Statistics;
     public CacheStatistics FontAtlasStatistics => text.Statistics;
-    public CacheStatistics RenderTargetStatistics => new(3 + cinemaTargets.Count * 3, (3L + cinemaTargets.Count * 3L) * OutputWidth * OutputHeight * 8, 0, 0, 0);
+    public CacheStatistics RenderTargetStatistics => new(3 + cinemaTargets.Count * 3 + waveTargets.Count,
+        (3L + cinemaTargets.Count * 3L + waveTargets.Count) * OutputWidth * OutputHeight * 8, 0, 0, 0);
     public Action<MediaOperation>? Operation { get => textures.Operation; set => textures.Operation = value; }
     public long FontAtlasBudgetBytes { get => text.BudgetBytes; set => text.BudgetBytes = value; }
     public void BeginFrame() => text.BeginFrame();
@@ -165,7 +166,13 @@ public sealed partial class PresentationRenderer : IDisposable
             case SpriteItem sprite:
                 var source = sprite.Source ?? new(0, 0, sprite.Image.Width, sprite.Image.Height);
                 var destination = sprite.Destination with { X = sprite.Destination.X + sprite.RotationOrigin.X, Y = sprite.Destination.Y + sprite.RotationOrigin.Y };
-                Raylib.DrawTexturePro(textures.Get(sprite.Image), new(source.X, source.Y, source.Width, source.Height), OutputRect(destination), sprite.RotationOrigin * Viewport.Scale, sprite.Rotation * 180 / MathF.PI, Color.White); break;
+                Raylib.DrawTexturePro(sprite.TextureRevision is { } revision ? textures.Get(sprite.Image, revision) : textures.Get(sprite.Image), new(source.X, source.Y, source.Width, source.Height), OutputRect(destination), sprite.RotationOrigin * Viewport.Scale, sprite.Rotation * 180 / MathF.PI, Color.White); break;
+            case ParticleBatchItem particles:
+                foreach (var particle in particles.Sprites)
+                    Raylib.DrawTexturePro(textures.Get(particle.Image), new(0, 0, particle.Image.Width, particle.Image.Height), OutputRect(particle.Destination),
+                        new Vector2(particle.Destination.Width, particle.Destination.Height) * Viewport.Scale / 2, particle.Rotation * 180 / MathF.PI, Color.White);
+                break;
+            case WaveItem wave: DrawWave(wave); break;
             case TextItem words: text.Draw(words, Viewport); break;
             case CinemaTransitionItem cinema: DrawCinemaTransition(cinema); break;
         }
@@ -231,6 +238,6 @@ public sealed partial class PresentationRenderer : IDisposable
     public void Dispose()
     {
         if (disposed) return;
-        disposed = true; text.Dispose(); textures.Dispose(); ReleaseTargets(); ReleaseCinemaTransitions(); Raylib.UnloadShader(shader); Raylib.UnloadShader(transitionShader);
+        disposed = true; text.Dispose(); textures.Dispose(); ReleaseTargets(); ReleaseCinemaTransitions(); ReleaseWaves(); Raylib.UnloadShader(shader); Raylib.UnloadShader(transitionShader);
     }
 }

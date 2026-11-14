@@ -46,7 +46,7 @@ public sealed partial class LmVm
             foreach (var (field, property) in NativePropertyMap(item))
                 if (MapsProperty(item, field) && item.Properties.ContainsKey(property))
                 {
-                    if (property == PropertyType.PR_IGNOREMOUSE) r[field].Value = checked((byte)item.Get(property).AsInt());
+                    if (property is PropertyType.PR_IGNOREMOUSE or PropertyType.PR_PARTMOTION or PropertyType.PR_FONTSTYLE) r[field].Value = checked((byte)item.Get(property).AsInt());
                     else m.Set(r, field, version < 200 && field is "ZoomX" or "ZoomY" ? item.Get(property).AsFloat() * 256 : item.Get(property));
                 }
             if (item.Kind == SceneObjectKind.Timer)
@@ -60,6 +60,7 @@ public sealed partial class LmVm
             }
             if (item.Kind == SceneObjectKind.Cinema && item.Cinema is { } cinema) m.Set(r, "Index", (int)cinema.Frame);
             if (item.PropertyMotion is { } motion) CaptureNativePropertyMotion(r, item, motion);
+            CaptureNativeVisual(item, r);
             if (r.Fields.Any(f => f.Name == "Children"))
                 r["Children"].Value = Scene.Children(item.Name).Where(o => !NonVisual(o)).Select(Capture).ToList();
             if (item.Kind == SceneObjectKind.Menu)
@@ -115,7 +116,7 @@ public sealed partial class LmVm
             var item = Scene.Create(r.Text("Name"), (SceneObjectKind)(r.Get<byte>("Type") & 0x7f), detail?.Parent ?? parent);
             foreach (var (field, property) in NativePropertyMap(item))
                 if (MapsProperty(item, field) && r.Fields.FirstOrDefault(f => f.Name == field) is { } value)
-                    item.Set(property, property == PropertyType.PR_IGNOREMOUSE ? (int)(byte)value.Value :
+                    item.Set(property, property is PropertyType.PR_IGNOREMOUSE or PropertyType.PR_PARTMOTION or PropertyType.PR_FONTSTYLE ? (int)(byte)value.Value :
                         value.Storage == SaveStorage.Int32 && field is "ZoomX" or "ZoomY" ? Value(value).AsFloat() / 256 : Value(value));
             if (item.Kind == SceneObjectKind.Timer)
             {
@@ -166,6 +167,7 @@ public sealed partial class LmVm
             }
             RestoreCinema(item, detail?.Cinema);
             RestorePropertyMotion(item, r, detail?.PropertyMotion);
+            RestoreVisual(item, r, detail?.Visual);
             if (detail?.PreviewSelection is { } selection && (uint)selection.Index < item.MenuItems.Count)
             {
                 StartPreviewSelection(item, selection.Index);

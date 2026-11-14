@@ -41,6 +41,12 @@ public sealed class CinemaTimeline
                 images[i] = info;
                 if (durations[i] == 0 && info is not null) durations[i] = ImagePeriod(info);
             }
+            if (track.Content is CinemaEffect { Kind: CinemaTrackKind.Particle, Source: { Length: > 0 } particleSource }
+                && !particleSource.EndsWith(".lmt", StringComparison.OrdinalIgnoreCase) && imageMetadata is not null)
+            {
+                if (!cache.TryGetValue(particleSource, out var info)) cache[particleSource] = info = imageMetadata(particleSource);
+                images[i] = info;
+            }
             if (track.Previous != -1)
             {
                 if ((uint)track.Previous >= count) throw new InvalidDataException("Invalid cinema predecessor.");
@@ -80,7 +86,7 @@ public sealed class CinemaTimeline
     public CinemaSnapshot Evaluate(TimeSpan elapsed, bool repeat = false) => EvaluateFrame(CinemaPlayback.ToFrame(elapsed), repeat);
 
     /// <summary>Repeating random access follows unit-frame playback. See CinemaPlayback for native large-step wrapping.</summary>
-    public CinemaSnapshot EvaluateFrame(long elapsedFrame, bool repeat = false)
+    public CinemaSnapshot EvaluateFrame(long elapsedFrame, bool repeat = false, bool includeTrails = true)
     {
         var (frame, cycle) = ResolveFrame(elapsedFrame, repeat);
         var elements = new List<CinemaElement>();
@@ -100,7 +106,12 @@ public sealed class CinemaTimeline
                     int surface = SurfaceAt(starts[i]);
                     wipes.Add(new(i, wipe, frame - starts[i], durations[i], surface, surface ^ 1));
                 }
-                else elements.Add(ElementAt(i, frame));
+                else
+                {
+                    var element = ElementAt(i, frame);
+                    if (includeTrails && element.Pose.BlurSpan > 0) element = element with { Trail = EvaluateTrail(i, frame, element.Pose) };
+                    elements.Add(element);
+                }
             }
         }
         return new(elapsedFrame, frame, !repeat && elapsedFrame >= DurationFrames, cycle,
@@ -224,11 +235,59 @@ public sealed class CinemaTimeline
             result = new CinemaBoxState(size.X, size.Y, Color(index, frame, a.Color, b.Color),
                 Int(index, frame, a.BorderWidth, b.BorderWidth), Color(index, frame, a.BorderColor, b.BorderColor));
         }
-        else result = new CinemaProceduralState((CinemaEffect)track.Content, frame - starts[index], RectSize(index, frame, a, b, cx, cy),
-            "Particle/fire simulation is not implemented; serialized parameters and evaluated bounds are available.");
+        else
+        {
+            var effect = (CinemaEffect)track.Content;
+            var size = RectSize(index, frame, a, b, cx, cy);
+            var previousFields = track.Previous >= 0 ? fields[track.Previous] : f;
+            int Range(int start, int end, byte curve = 0) => Int(index, frame, Field(previousFields, track.Previous >= 0 ? end : start), Field(f, end), curve);
+            static double RealField(IReadOnlyDictionary<int, byte[]> values, int offset) => values.TryGetValue(offset, out var bytes) && bytes.Length == 8 ? BinaryPrimitives.ReadDoubleLittleEndian(bytes) : 0;
+            double RealRange(int start, int end, byte curve = 0) => Real(index, frame, RealField(previousFields, track.Previous >= 0 ? end : start), RealField(f, end), curve);
+            if (effect.Kind == CinemaTrackKind.Fire)
+            {
+                sx = RealRange(128, 144, Byte(f, 160)); sy = RealRange(136, 152, Byte(f, 161));
+                result = new CinemaProceduralState(effect, frame - starts[index], size) { Power = Field(f, 164) };
+            }
+            else
+            {
+                int delayRange = Range(156, 160);
+                var particleImage = images[index];
+                bool repeatedImage = Document.Version >= 112 ? Byte(f, 248) != 0 : effect.Source?.EndsWith(".lmt", StringComparison.OrdinalIgnoreCase) == true;
+                result = new CinemaProceduralState(effect, frame - starts[index], size)
+                {
+                    Particle = new(size.X, size.Y, (Vm.ParticleMotion)Byte(f, 144), RealRange(200, 208), RealRange(216, 224), RealRange(232, 240),
+                        ImageWidth: particleImage?.Frames.FirstOrDefault()?.Width ?? 8, ImageHeight: particleImage?.Frames.FirstOrDefault()?.Height ?? 8,
+                        ImageDurationMs: !repeatedImage && particleImage is { Frames.Count: > 1 } ? particleImage.Frames.Sum(i => (long)Math.Max(1, i.DelayMilliseconds)) : 0),
+                    LeadTimeMs = Math.Max(0, Field(f, 140)), RepeatedImage = repeatedImage,
+                    Delay = Range(148, 152) - delayRange / 2, DelayRange = delayRange,
+                    Appear = new(Range(164, 172, Byte(f, 196)), Range(168, 176, Byte(f, 197))), AppearRange = new(Range(180, 188), Range(184, 192))
+                };
+            }
+        }
         var pose = new CinemaPose(position, pivot, sx, sy, rotation, track.FlipX, track.FlipY, opacity, clip, extension);
         return new(index, roots[index], track.Priority, SurfaceAt(starts[index]) ^ (track.OppositeSurface ? 1 : 0),
             frame - starts[index], pose, result);
+    }
+
+    public IReadOnlyList<CinemaElement> EvaluateTrail(int index, long frame, CinemaPose pose)
+    {
+        int span = Math.Clamp((int)Math.Ceiling(pose.BlurDelay * 60.0 / 1000), 0, 6000);
+        int delay = Math.Max(1, (int)Math.Round(pose.BlurSpan * 60.0 / 1000));
+        var history = new List<CinemaElement>();
+        for (int age = delay; age <= span && history.Count < 128; age += delay)
+        {
+            long at = frame - age;
+            for (int i = index; i >= 0; i = Document.Tracks[i].Previous)
+                if (IsActive(i, at))
+                {
+                    var sample = ElementAt(i, at); long alpha = sample.Pose.Blend.NativeAlpha;
+                    double strength = (1 - age / (double)(span + 1)) / 2;
+                    alpha = alpha > 255 ? 256 + (long)((alpha - 256) * strength) : (long)(alpha * strength);
+                    history.Add(sample with { Pose = sample.Pose with { Blend = new(alpha, alpha > 255 ? CinemaBlendMode.Additive : CinemaBlendMode.Alpha, alpha > 255 ? alpha - 256 : alpha), ExtensionValues = default } });
+                    break;
+                }
+        }
+        history.Reverse(); return history;
     }
 
     private CinemaPoint RectSize(int i, long frame, Channels a, Channels b, byte cx, byte cy)
@@ -316,6 +375,8 @@ public sealed class CinemaTimeline
                 ClipOrigin = FieldPoint(f, 84), ClipSize = FieldPoint(f, 100) };
             b = b with { Position = FieldPoint(f, 48), Size = new(Field(f, 76), Field(f, 80)),
                 ClipOrigin = FieldPoint(f, 92), ClipSize = FieldPoint(f, 108) };
+            if (effect.Kind == CinemaTrackKind.Particle)
+            { a = a with { Opacity = Field(f, 128) }; b = b with { Opacity = Field(f, 132) }; }
             if (effect.Kind == CinemaTrackKind.Box)
             {
                 a = a with { Opacity = Field(f, 128), Color = Field(f, 136), BorderWidth = Field(f, 144),

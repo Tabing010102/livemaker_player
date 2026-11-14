@@ -17,7 +17,11 @@ public sealed record SpriteItem(RgbaImage Image, RectF Destination, RectF? Sourc
 {
     public float Rotation { get; init; }
     public Vector2 RotationOrigin { get; init; }
+    public long? TextureRevision { get; init; }
 }
+public readonly record struct ParticleSprite(RgbaImage Image, RectF Destination, float Rotation);
+public sealed record ParticleBatchItem(IReadOnlyList<ParticleSprite> Sprites) : PresentationItem;
+public sealed record WaveItem(PresentationList Children, RectF Bounds, float Amplitude, float Wavelength, float Phase) : PresentationItem;
 public sealed record TextItem(TextLayoutResult Layout, Vector2 Position, float RevealProgress = float.MaxValue) : PresentationItem
 {
     public IReadOnlyList<float>? Opacities { get; init; }

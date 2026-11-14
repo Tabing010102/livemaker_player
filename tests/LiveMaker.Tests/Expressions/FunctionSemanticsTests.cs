@@ -103,7 +103,7 @@ public sealed class FunctionSemanticsTests
     {
         Assert.Equal(171, Enum.GetValues<CalcFunction>().Length);
         Assert.Equal(Enum.GetValues<CalcFunction>(), Cases.Select(c => (CalcFunction)c[0]));
-        Assert.Equal(59, AppendixAcceptanceTests.AllCommandCases.Count());
+        Assert.Equal(64, AppendixAcceptanceTests.AllCommandCases.Count());
     }
 
     [Theory]

@@ -31,6 +31,11 @@
 修改组件行为时，应同步扩展相应保存适配；不要把新的引擎状态只放在局部闭包/宿主缓存里。
 新组件可以先保留原生记录中的未命名字段，再逐项补充经过证据核对的属性映射。
 
+P6-VISUAL增加可选`SavedVisual`和`SavedCinema.Effects`：粒子出生/随机/发射时钟、火焰热量与冷却缓冲、
+Wave相位及普通图像残像历史随companion保存；Memo复用控件的caret/选区并增加纵向滚动。
+未使用这些状态时新增字段不序列化。原生type6/11/14/18/19映射属性和表达式，
+不把模拟缓冲自定义塞进原生流；详细映射与互通边界见 [particles.md](particles.md) §5。
+
 P4-FX增加可选PropertyMotion字段：初值、累计毫秒、目标身份、匿名标志随补充保存；已确认的原生type26字段同步写入。
 Flip的两个参数、Source和DifferenceOnly随现有FlipState保存。BrightnessModel=1标记0…255/255中性；
 旧无标记补充的加性值近似迁移为clamp(255+old,0,255)。详见 [`effects.md`](effects.md)。

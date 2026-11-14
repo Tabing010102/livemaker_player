@@ -622,7 +622,7 @@ uv run --with pylivemaker tool/prepare_test_resources.py
 
 ## D-P6-FUNC-01：完整函数分派、独立值栈和受限宿主（2026-11-14）
 
-- 用 171 项逐函数语义用例约束完整性，未知数值枚举继续使用诊断回退；五种图形指令的例外明确列出。
+- 用171项逐函数语义用例约束完整性，未知数值枚举继续使用诊断回退；五种图形指令例外已由P6-VISUAL后续补齐并删除。
 - PushVar 值组单独建模，不绑定 Call 返回；v200 写入原生自描述组，旧 v138 的新增值栈进入哈希绑定 companion。
   DB 新建字符串列保存容量+1，普通/持久分区沿用 Q2；DBDelete 的返回值冲突优先采用官方手册。
 - `Core/Host/SystemInteractions.cs` 承载文件对话框、Alert、IME 和标题枚举，Windows P/Invoke 隔离在 Player；
@@ -631,3 +631,11 @@ uv run --with pylivemaker tool/prepare_test_resources.py
   属性修改以 companion 恢复，未将该扩展声称为原版可读的属性修改快照。
 - 研究只用分配的 p4_text；新官方运行时仅离线解包并静态读取，未启动或新开 IDA。
   语义、完整清单、真机实验与验收证据见 [functions.md](design/functions.md)。
+
+## D-P6-VIS-01：共用特效模拟、独立随机流与有界呈现（2026-11-14）
+
+- 五种原生图形类型使用独立SceneObjectKind；删除静态指令测试的五项例外，完整64项分派受测试约束。
+- 独立组件和Cinema共用无设备粒子/火焰模拟，以虚拟时间推进；视觉LCG从VM种子派生，保留剧情随机顺序。
+- Fire复用CPU缓冲及GPU纹理，粒子共享批次；Wave为子树一个复用离屏面；粒子/缓冲/历史设显式有界预算。
+- 原生存档只写核实的属性/Parser；可选companion存精确时钟/池/热量/历史，和P6-FUNC的片段属性覆盖一起恢复。
+- 动作公式和火焰表来自手册/IDA，调色板、随机细节及粗时钟采样属于可替换外观近似；交给统一kit的实验见particles.md §6。

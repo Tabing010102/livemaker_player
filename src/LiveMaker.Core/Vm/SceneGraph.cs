@@ -6,8 +6,8 @@ namespace LiveMaker.Core.Vm;
 
 public enum SceneObjectKind
 {
-    Box = 2, Button = 3, Cinema = 4, Edit = 5, Image = 8, Caption = 9, Menu = 12, Message = 13,
-    Timer = 15, Movie = 16, Sound = 17, Tile = 20, Slider = 21, Scrollbar = 22, Gauge = 23,
+    Box = 2, Button = 3, Cinema = 4, Edit = 5, Fire = 6, Image = 8, Caption = 9, Memo = 11, Menu = 12, Message = 13, Particle = 14,
+    Timer = 15, Movie = 16, Sound = 17, MapImage = 18, Wave = 19, Tile = 20, Slider = 21, Scrollbar = 22, Gauge = 23,
     CgCaption = 24, PreviewMenu = 25, PropMotion = 26, Cabinet = 27
 }
 public sealed class MenuItem(string name, int group = 0, int originalIndex = -1)
@@ -43,6 +43,10 @@ public sealed class SceneObject
         if (kind is SceneObjectKind.Menu or SceneObjectKind.Button or SceneObjectKind.Edit or SceneObjectKind.Slider or SceneObjectKind.Scrollbar)
             properties[PropertyType.PR_HANDLEKEY] = true;
         if (kind == SceneObjectKind.Edit) properties[PropertyType.PR_IMEMODE] = 3;
+        if (kind == SceneObjectKind.Memo) { properties[PropertyType.PR_HANDLEKEY] = true; properties[PropertyType.PR_IMEMODE] = 3; }
+        if (kind == SceneObjectKind.Fire) { properties[PropertyType.PR_POWER] = 1; properties[PropertyType.PR_ORIGWIDTH] = 8; properties[PropertyType.PR_ORIGHEIGHT] = 8; }
+        if (kind == SceneObjectKind.Wave) { properties[PropertyType.PR_AMP] = 10; properties[PropertyType.PR_WAVELEN] = 200; properties[PropertyType.PR_DELAY] = 2000; }
+        if (kind == SceneObjectKind.MapImage) properties[PropertyType.PR_REPEAT] = true;
     }
     private readonly Dictionary<PropertyType, LmValue> properties = [];
     public string Name { get; internal set; }
@@ -56,6 +60,8 @@ public sealed class SceneObject
     public ControlState Control { get; } = new();
     public TextPlayback? TextPlayback { get; internal set; }
     public SceneCinema? Cinema { get; internal set; }
+    public SceneVisual? Visual { get; internal set; }
+    public ImageMap? ImageMap { get; internal set; }
     public PropertyMotion? PropertyMotion { get; internal set; }
     public LpmDocument? PreviewMenu { get; internal set; }
     public PreviewSelection? PreviewSelection { get; internal set; }

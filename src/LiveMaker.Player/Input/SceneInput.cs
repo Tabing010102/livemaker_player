@@ -49,7 +49,7 @@ public sealed partial class SceneInput(LmVm vm, ScenePresenter presenter)
         if (leftCapture is { } drag && vm.Input.LeftDown)
         {
             if (drag.Part == ControlPart.Thumb) Drag(drag, input.Mouse);
-            else if (drag.Owner.Kind == SceneObjectKind.Edit && !input.LeftPressed)
+            else if (drag.Owner.Kind is SceneObjectKind.Edit or SceneObjectKind.Memo && !input.LeftPressed)
             {
                 var current = presenter.Hits.FirstOrDefault(h => h.Owner == drag.Owner) ?? drag;
                 drag.Owner.Control.Edit.Select(drag.Owner.Get(PropertyType.PR_TEXT).AsString(), drag.Owner.Control.Edit.Anchor, ScenePresenter.EditIndexAt(current, input.Mouse));
@@ -65,7 +65,7 @@ public sealed partial class SceneInput(LmVm vm, ScenePresenter presenter)
             if (rightCapture is { } down)
             {
                 vm.QueueObjectEvent(down.Owner, PropertyType.PR_ONRBTNDOWN);
-                if (down.Owner.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu) vm.CancelMenu(down.Owner);
+                if (down.Owner.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu or SceneObjectKind.MapImage) vm.CancelMenu(down.Owner);
             }
         }
         if (input.RightReleased)
@@ -81,9 +81,10 @@ public sealed partial class SceneInput(LmVm vm, ScenePresenter presenter)
             {
                 vm.QueueObjectEvent(hit.Owner, input.Wheel > 0 ? PropertyType.PR_ONWHEELUP : PropertyType.PR_ONWHEELDOWN);
                 if (hit.Owner.Kind == SceneObjectKind.Menu) ScrollMenu(hit.Owner, input.Wheel > 0 ? -1 : 1);
+                if (hit.Owner.Kind == SceneObjectKind.Memo) hit.Owner.Control.Edit.ScrollY = Math.Max(0, hit.Owner.Control.Edit.ScrollY - input.Wheel * hit.Owner.Get(PropertyType.PR_FONTHEIGHT).AsInt() * 3);
             }
         }
-        if (vm.FocusedControl is { Kind: SceneObjectKind.Edit } edit)
+        if (vm.FocusedControl is { Kind: SceneObjectKind.Edit or SceneObjectKind.Memo } edit)
         {
             bool control = vm.Input.KeysDown.Contains(17);
             if (control && vm.Input.KeysClicked.Overlaps([67, 88]))
@@ -107,7 +108,7 @@ public sealed partial class SceneInput(LmVm vm, ScenePresenter presenter)
             grabOffset = Axis(hit, point) - (Vertical(hit.Owner) ? hit.Bounds.Y : hit.Bounds.X);
         else if (hit.MenuIndex >= 0) vm.ActivateMenuItem(hit.Owner.Name, hit.MenuIndex);
         else if (hit.Track is not null) Step(hit, point);
-        else if (hit.Owner.Kind == SceneObjectKind.Edit)
+        else if (hit.Owner.Kind is SceneObjectKind.Edit or SceneObjectKind.Memo)
         {
             int caret = ScenePresenter.EditIndexAt(hit, point);
             hit.Owner.Control.Edit.Select(hit.Owner.Get(PropertyType.PR_TEXT).AsString(), vm.Input.KeysDown.Contains(16) ? hit.Owner.Control.Edit.Anchor : caret, caret);

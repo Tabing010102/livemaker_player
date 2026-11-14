@@ -76,8 +76,8 @@ official-cg、official-recollection、official-continue三个场景及官方原�
 **完整性表示实验流程和观测文件到齐，不表示 VM 所有语义已兼容。**
 历史基线 `86cb698` 的缺项包括 `PushVar/PopVar`、`DBAddField/DBInsert/DBSetInt/DBGetInt`。
 P6-FUNC 已补齐这些函数和非空原生 PushVar 栈，验收见 [functions.md](../design/functions.md)。
-`ParticleNew/FireNew/MemoNew/WaveNew` 与粒子/火焰 Cinema 呈现、拖影由 P6-VISUAL 处理；
-探针继续保留给原版执行。旧基线 slot14 的空 PushVar 栈不能解释为原版行为。
+P6-VISUAL已补齐五种图形组件、Cinema粒子/火焰和拖影；effects/15的隐藏Player证据见
+[particles.md](../design/particles.md)，外观对照仍需用户运行。旧基线slot14的空PushVar栈不能解释为原版行为。
 
 ## 3. 用户运行原版
 

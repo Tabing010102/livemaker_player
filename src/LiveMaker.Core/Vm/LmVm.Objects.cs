@@ -23,12 +23,16 @@ public sealed partial class LmVm
         if (name.Length == 0) { ReportUnimplemented("object", "unnamed:" + kind); return; }
         var item = Scene.Create(name, kind);
         item.Origin = Location;
+        InitializeVisual(item);
         foreach (var parameter in command.Components)
         {
             if (parameter.Property == PropertyType.PR_NAME || parameter.Expression.Operations.Count == 0) continue;
+            if (kind == SceneObjectKind.Particle && IsEmissionExpression(parameter.Property))
+            { item.Visual!.Expressions[parameter.Property] = parameter.Expression; continue; }
             SetProperty(name, parameter.Property, Expressions.Evaluator.Evaluate(parameter.Expression));
         }
         if (item.Cinema is not null) UpdateCinema(item);
+        UpdateVisual(item);
         if (kind == SceneObjectKind.Button) UpdateControl(item);
         if (kind == SceneObjectKind.Timer) item.NextTimerTick = Now + Math.Max(0, item.Get(PropertyType.PR_DELAY).AsInt());
         if (kind is SceneObjectKind.Sound or SceneObjectKind.Movie)
@@ -53,6 +57,13 @@ public sealed partial class LmVm
         if (!Enum.IsDefined(property)) { ReportUnimplemented("prop", ((int)property).ToString(System.Globalization.CultureInfo.InvariantCulture)); return 0; }
         var item = Scene.Find(name);
         if (item is null) return PropertyDefaults.Value(property);
+        if (item.Visual is { } visual && item.Kind is SceneObjectKind.Particle or SceneObjectKind.Fire or SceneObjectKind.Wave)
+        {
+            if (property == PropertyType.PR_PLAYING) return !CinemaPaused(item);
+            if (item.Kind == SceneObjectKind.Fire && property is PropertyType.PR_WIDTH or PropertyType.PR_HEIGHT)
+                return (int)Math.Round(item.Get(property == PropertyType.PR_WIDTH ? PropertyType.PR_ORIGWIDTH : PropertyType.PR_ORIGHEIGHT).AsInt()
+                    * item.Get(property == PropertyType.PR_WIDTH ? PropertyType.PR_FLOATZOOMX : PropertyType.PR_FLOATZOOMY).AsFloat());
+        }
         if (item.PropertyMotion is { } motion)
         {
             if (property == PropertyType.PR_PLAYING) return !item.Get(PropertyType.PR_PAUSED).AsBool();
@@ -122,6 +133,7 @@ public sealed partial class LmVm
         if (property == PropertyType.PR_NAME) { Scene.Rename(item, value.AsString()); return; }
         if (property == PropertyType.PR_PARENT) { Scene.Reparent(item, value.AsString()); return; }
         item.Set(property, value);
+        SetVisualProperty(item, property, value);
         SetControlProperty(item, property, value);
         if (property == PropertyType.PR_ZOOMX) item.Set(PropertyType.PR_FLOATZOOMX, value.AsFloat() / 256);
         if (property == PropertyType.PR_ZOOMY) item.Set(PropertyType.PR_FLOATZOOMY, value.AsFloat() / 256);
@@ -183,6 +195,13 @@ public sealed partial class LmVm
             item.PreviewMenu = menu; item.PreviewSelection = null;
             item.Set(PropertyType.PR_WIDTH, menu.Width); item.Set(PropertyType.PR_HEIGHT, menu.Height); return;
         }
+        if (item.Kind == SceneObjectKind.Particle && bytes.AsSpan().StartsWith("LiveMotion"u8))
+        {
+            InitializeVisual(item);
+            item.Visual!.ParticleMotionSource = new(LiveMaker.Core.Formats.Lmt.LmtReader.Read(bytes, Expressions.Encoding.GameEncoding),
+                path => CinemaImageMetadata(SceneCinema.ResolveResource(source, path)));
+            return;
+        }
         if (bytes.AsSpan().StartsWith("LiveCinema"u8) || bytes.AsSpan().StartsWith("LiveMotion"u8))
         {
             LoadCinema(item, source, bytes); return;
@@ -194,7 +213,7 @@ public sealed partial class LmVm
             {
                 var gal = GalDecoder.Decode(bytes, Expressions.Encoding.GameEncoding); size = (gal.Width, gal.Height, gal.Frames.Count);
             }
-            else if (item.Kind is SceneObjectKind.Image or SceneObjectKind.Tile or SceneObjectKind.Button or SceneObjectKind.Box or SceneObjectKind.CgCaption)
+            else if (item.Kind is SceneObjectKind.Image or SceneObjectKind.Tile or SceneObjectKind.Button or SceneObjectKind.Box or SceneObjectKind.CgCaption or SceneObjectKind.Particle or SceneObjectKind.MapImage)
             {
                 var image = StandardImageCodec.Decode(bytes); size = (image.Width, image.Height, 1);
             }
@@ -206,7 +225,7 @@ public sealed partial class LmVm
     private static void SetImageSize(SceneObject item, (int Width, int Height, int Count) size)
     {
         item.Set(PropertyType.PR_ORIGWIDTH, size.Width); item.Set(PropertyType.PR_ORIGHEIGHT, size.Height);
-        if (item.Kind is not (SceneObjectKind.Tile or SceneObjectKind.Slider or SceneObjectKind.Scrollbar or SceneObjectKind.Gauge))
+        if (item.Kind is not (SceneObjectKind.Tile or SceneObjectKind.Slider or SceneObjectKind.Scrollbar or SceneObjectKind.Gauge or SceneObjectKind.Particle))
         { item.Set(PropertyType.PR_WIDTH, size.Width); item.Set(PropertyType.PR_HEIGHT, size.Height); }
         item.Set(PropertyType.PR_COUNT, size.Count);
     }
@@ -215,6 +234,8 @@ public sealed partial class LmVm
         foreach (var stopped in mediaStops.Where(p => p.Value <= Now && (Scene.Find(p.Key) is not { } item || !Scene.InCabinet(item))).Select(p => p.Key).ToArray()) { Scene.Delete(stopped); mediaStops.Remove(stopped); }
         foreach (var item in Scene.Objects.OrderBy(o => o.Order).ToArray())
         {
+            if (Scene.Find(item.Name) != item) continue;
+            UpdateVisual(item);
             if (Scene.Find(item.Name) != item) continue;
             if (item.Kind != SceneObjectKind.Button) UpdateCinema(item);
             UpdatePreviewSelection(item);

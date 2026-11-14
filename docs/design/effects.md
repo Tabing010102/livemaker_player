@@ -4,6 +4,8 @@
 实现覆盖样例的 26 条 PropMotion 和动态 CG 事件中的 16 种转场；编号 0–38 均有确定性呈现。
 **接口和运动公式有静态证据，几何效果的逐像素公式仍是播放器策略**，未执行原版动态对照。
 
+P6-VISUAL 的粒子、火焰、Memo、MapImg、Wave以及残像间隔/寿命补证见 [particles.md](particles.md)。
+
 ## 1. PropMotion
 
 - `SceneObject.PropertyMotion` 是独立 LT_PROPMOTION=26 对象，使用毫秒，不使用 LCM 的60Hz帧数。

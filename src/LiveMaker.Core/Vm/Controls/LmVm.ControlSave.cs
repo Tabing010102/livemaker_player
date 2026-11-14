@@ -3,17 +3,21 @@ namespace LiveMaker.Core.Vm;
 internal sealed record SavedControlAnimation(string Source, int Frame, long Elapsed, long LastUpdate, bool Pending, bool Finished, SavedCinema? Cinema = null);
 internal sealed record SavedGauge(double Display, double Loss, bool Initialized, int Target, long LastUpdate, long LossRemaining);
 internal sealed record SavedControl(int ActiveIndex, bool Clicked, MenuPhase Phase, long PhaseRemaining, long LastUpdate,
-    SavedControlAnimation Animation, SavedGauge Gauge, int Caret, int Anchor, float ScrollX);
+    SavedControlAnimation Animation, SavedGauge Gauge, int Caret, int Anchor, float ScrollX)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public float ScrollY { get; init; }
+}
 
 public sealed partial class LmVm
 {
     private static SavedControlAnimation SaveControlAnimation(ControlAnimation a, long clock) => new(a.Source, a.Frame, a.Elapsed, a.LastUpdate - clock, a.CompletionPending, a.Finished, CaptureCinema(a.Cinema));
     private SavedControl? SaveControl(SceneObject item)
     {
-        if (item.Kind is not (SceneObjectKind.Button or SceneObjectKind.Menu or SceneObjectKind.PreviewMenu or SceneObjectKind.Edit or SceneObjectKind.Slider or SceneObjectKind.Scrollbar or SceneObjectKind.Gauge)) return null;
+        if (item.Kind is not (SceneObjectKind.Button or SceneObjectKind.Menu or SceneObjectKind.PreviewMenu or SceneObjectKind.Edit or SceneObjectKind.Memo or SceneObjectKind.MapImage or SceneObjectKind.Slider or SceneObjectKind.Scrollbar or SceneObjectKind.Gauge)) return null;
         long clock = item.SuspendedAt ?? Now; var c = item.Control; var g = c.Gauge; var e = c.Edit;
         return new(c.ActiveIndex, c.Clicked, c.Phase, c.PhaseUntil - clock, c.LastUpdate - clock, SaveControlAnimation(c.Animation, clock),
-            new(g.DisplayValue, g.LossValue, g.Initialized, g.Target, g.LastUpdate - clock, g.LossUntil - clock), e.Caret, e.Anchor, e.ScrollX);
+            new(g.DisplayValue, g.LossValue, g.Initialized, g.Target, g.LastUpdate - clock, g.LossUntil - clock), e.Caret, e.Anchor, e.ScrollX) { ScrollY = e.ScrollY };
     }
     private void RestoreControlAnimation(SceneObject owner, ControlAnimation animation, SavedControlAnimation? saved, int index = -1)
     {
@@ -36,6 +40,7 @@ public sealed partial class LmVm
         g.DisplayValue = saved.Gauge.Display; g.LossValue = saved.Gauge.Loss; g.Initialized = saved.Gauge.Initialized; g.Target = saved.Gauge.Target;
         g.LastUpdate = Now + saved.Gauge.LastUpdate; g.LossUntil = Now + saved.Gauge.LossRemaining;
         c.Edit.Select(item.Get(Formats.Lsb.PropertyType.PR_TEXT).AsString(), saved.Anchor, saved.Caret); c.Edit.ScrollX = saved.ScrollX;
+        c.Edit.ScrollY = saved.ScrollY;
     }
     private static void ShiftControlClock(SceneObject item, long delta)
     {

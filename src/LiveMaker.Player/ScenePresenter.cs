@@ -24,8 +24,17 @@ public sealed record SceneHit(SceneObject Owner, RectF Bounds, RectF? Clip, int 
     public bool LinkOnly { get; init; }
     public Matrix3x2? LocalTransform { get; init; }
     public RectF? LocalBounds { get; init; }
+    public MapRegion? MapRegion { get; init; }
+    public IReadOnlyList<WaveHitTransform> Waves { get; init; } = [];
+    public Vector2 Unwarp(Vector2 point)
+    {
+        for (int i = Waves.Count - 1; i >= 0; i--)
+        { var w = Waves[i]; point.X -= MathF.Sin((point.Y - w.Top) * MathF.Tau / Math.Max(1, w.Wavelength) - w.Phase) * w.Amplitude; }
+        return point;
+    }
     public bool Contains(Vector2 p)
     {
+        p = Unwarp(p);
         if (Clip is { } clip && !Inside(clip, p)) return false;
         var bounds = Bounds;
         if (LocalTransform is { } transform)
@@ -39,6 +48,7 @@ public sealed record SceneHit(SceneObject Owner, RectF Bounds, RectF? Clip, int 
             p = Vector2.Transform(p - origin, Matrix3x2.CreateRotation(-Rotation)) + origin;
         }
         if (!Inside(bounds, p)) return false;
+        if (MapRegion is { } region && !region.Contains(p.X - bounds.X, p.Y - bounds.Y)) return false;
         if (LinkOnly && string.IsNullOrEmpty(Text?.HitTestLink(p - TextOrigin, Owner.TextPlayback is { } playback ? Text.VisibleCount(playback.GlyphIndex) : int.MaxValue))) return false;
         if (Mask is not { } image) return true;
         int x = Math.Clamp((int)((p.X - bounds.X) / bounds.Width * image.Width), 0, image.Width - 1);
@@ -49,6 +59,7 @@ public sealed record SceneHit(SceneObject Owner, RectF Bounds, RectF? Clip, int 
     }
     private static bool Inside(RectF r, Vector2 p) => p.X >= r.X && p.Y >= r.Y && p.X < r.X + r.Width && p.Y < r.Y + r.Height;
 }
+public readonly record struct WaveHitTransform(float Top, float Amplitude, float Wavelength, float Phase);
 
 /// <summary>Flattens primary/back surfaces and builds hit regions in the same painter order.</summary>
 public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmTextMeasurer text, FontProvider fonts)
@@ -86,6 +97,19 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                 if (obj.Kind is SceneObjectKind.Caption or SceneObjectKind.CgCaption)
                 { width = vm.GetProperty(obj.Name, PropertyType.PR_WIDTH).AsInt(); height = vm.GetProperty(obj.Name, PropertyType.PR_HEIGHT).AsInt(); }
                 var bounds = new RectF(position.X, position.Y, width, height);
+                if (obj.Kind == SceneObjectKind.Fire) bounds = bounds with { Width = N(PropertyType.PR_ORIGWIDTH) * zoom.X, Height = N(PropertyType.PR_ORIGHEIGHT) * zoom.Y };
+                if (obj.Kind == SceneObjectKind.Wave)
+                {
+                    if (updateHits && vm.IsInputAvailable(obj) && HasMouseEvents(obj)) hits.Add(new(obj, bounds, clip));
+                    int firstHit = hits.Count;
+                    int first = items.Count;
+                    Visit(obj.Name, position, Intersect(clip, bounds));
+                    var children = items.GetRange(first, items.Count - first); items.RemoveRange(first, items.Count - first);
+                    float phase = (float)((obj.Visual?.ElapsedMs ?? 0) % Math.Max(1, N(PropertyType.PR_DELAY))) * MathF.Tau / Math.Max(1, N(PropertyType.PR_DELAY));
+                    items.Add(new WaveItem(new(children), bounds, N(PropertyType.PR_AMP), N(PropertyType.PR_WAVELEN), phase) { Clip = clip });
+                    for (int i = firstHit; i < hits.Count; i++) hits[i] = hits[i] with { Waves = [.. hits[i].Waves, new(position.Y, N(PropertyType.PR_AMP), N(PropertyType.PR_WAVELEN), phase)] };
+                    continue;
+                }
                 RgbaImage? hitImage = null;
                 void Add(PresentationItem item) => items.Add(item with { Clip = Intersect(clip, item.Clip), Alpha = alpha, Brightness = brightness });
                 void Sprite(string source, RectF? destination = null)
@@ -115,6 +139,16 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                     AddObjectCinema(items, obj, cinema, cinema.Motion is null ? position : origin + plus, cinema.Motion is null ? clip : inheritedClip);
                 else switch (obj.Kind)
                 {
+                    case SceneObjectKind.Particle:
+                        DrawParticles(items, obj, position, clip, alpha, brightness); break;
+                    case SceneObjectKind.Fire:
+                        if (obj.Visual?.Fire is { Image: { } fireImage } fire)
+                            Add(new SpriteItem(fireImage, bounds) { TextureRevision = fire.Revision });
+                        break;
+                    case SceneObjectKind.MapImage:
+                        DrawMap(items, obj, position, clip, alpha, brightness, updateHits); break;
+                    case SceneObjectKind.Memo:
+                        DrawMemo(obj, bounds, clip, Add, updateHits); break;
                     case SceneObjectKind.Box:
                         if (source.Length > 0 && !source.StartsWith('$')) Sprite(source);
                         else DrawBox(obj, bounds, Add);
@@ -138,6 +172,7 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                         if (source.StartsWith('$')) Add(new SolidItem(bounds, SourceColor(source)));
                         else
                         {
+                            if (obj.Kind == SceneObjectKind.Image) DrawTrail(items, obj, origin + plus, clip, brightness);
                             Sprite(obj.Kind == SceneObjectKind.Button ? ControlVisual.ButtonSource(obj) : source);
                         }
                         if (obj.Kind == SceneObjectKind.Button && obj.Get(PropertyType.PR_TEXT).AsString().Length > 0)
@@ -237,7 +272,7 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                         }
                         break;
                 }
-                if (obj.Kind == SceneObjectKind.Button && !controlMotion || obj.Kind is SceneObjectKind.Box or SceneObjectKind.Image or SceneObjectKind.Tile && HasMouseEvents(obj)) Hit(bounds);
+                if (obj.Kind == SceneObjectKind.Button && !controlMotion || obj.Kind is SceneObjectKind.Box or SceneObjectKind.Image or SceneObjectKind.Tile or SceneObjectKind.Fire or SceneObjectKind.Particle && HasMouseEvents(obj)) Hit(bounds);
                 Visit(obj.Name, position, clip);
             }
         }
