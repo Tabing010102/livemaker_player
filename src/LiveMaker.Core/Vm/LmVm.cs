@@ -46,6 +46,7 @@ public sealed partial class LmVm : IDisposable
         ITextMeasurer? textMeasurer = null, IAudioHost? audio = null, IScreenCapture? screenCapture = null, ISystemHost? system = null)
     {
         this.scripts = scripts; Options = options ?? new(); Expressions = new(encoding);
+        if (Options.CollectCoverage) { Coverage = new(); Expressions.Evaluator.FunctionInvoked = Coverage.Function; }
         Expressions.SystemResolver = ResolveSystem; Expressions.HostFunction = InvokeHostFunction;
         Expressions.ReportUnimplemented = ReportUnimplemented; Expressions.Functions.RandomState = Options.RandomSeed;
         TextMeasurer = textMeasurer ?? new HeadlessTextMeasurer(); Audio = audio ?? new HeadlessAudioHost();
@@ -59,6 +60,7 @@ public sealed partial class LmVm : IDisposable
     public ExpressionRuntime Expressions { get; }
     public SceneGraph Scene { get; } = new();
     public VmDiagnostics Diagnostics { get; } = new();
+    public VmCoverage? Coverage { get; }
     public VmInput Input { get; } = new();
     public ITextMeasurer TextMeasurer { get; }
     public IAudioHost Audio { get; }
@@ -77,6 +79,10 @@ public sealed partial class LmVm : IDisposable
     public VmState State { get; private set; } = VmState.Ready;
     public ScriptLocation? Location { get; private set; }
     public bool InstructionBudgetExhausted { get; private set; }
+    public VmFrameStatus[] GetExecutionStack() => frames.Select(f => new VmFrameStatus(f.Path, f.Pc,
+        f.Wait?.Kind.ToString(), f.Wait?.Target, f.Wait?.Deadline, f.IsEvent,
+        f.Wait is not null && f.Pc > 0 && f.Script.Commands[f.Pc - 1].Arguments.GetValueOrDefault("Calc") is LiveParser condition ? condition.Render() : null,
+        f.Parameters.Values.Select(v => v.AsString()).ToArray())).ToArray();
     public void LoadProject(LpbProject project)
     {
         Project = project; Width = project.Width; Height = project.Height;
@@ -105,6 +111,7 @@ public sealed partial class LmVm : IDisposable
         if (State is VmState.Faulted or VmState.Terminated or VmState.Ready) return;
         try
         {
+            if (Coverage is not null) Coverage.Updates++;
             Audio.Update(now);
             UpdateControlInput();
             UpdateObjects();
@@ -122,7 +129,11 @@ public sealed partial class LmVm : IDisposable
                 if (Current is not { } frame) { State = VmState.Completed; break; }
                 if (frame.Wait is { } wait)
                 {
-                    if ((wait.Deadline is null || now < wait.Deadline) && wait.ContinueWaiting()) { State = VmState.Waiting; break; }
+                    if ((wait.Deadline is null || now < wait.Deadline) && wait.ContinueWaiting())
+                    {
+                        if (frame.Pc > 0 && frame.Pc <= frame.Script.Commands.Count) Coverage?.Wait(new(frame.Path, frame.Pc - 1, frame.Script.Commands[frame.Pc - 1].LineNumber));
+                        State = VmState.Waiting; break;
+                    }
                     frame.Wait = null;
                 }
                 if ((uint)frame.Pc >= frame.Script.Commands.Count)
@@ -134,6 +145,7 @@ public sealed partial class LmVm : IDisposable
                 InstructionCount++; remaining--;
                 if (Options.TraceInstructions) Diagnostics.Emit(new(Now, "cmd", command.Type.ToString(), Location));
                 if (command.Mute != 0) continue;
+                Coverage?.Command(Location, command.Type);
                 State = VmState.Running; Execute(frame, command);
                 if (CommitSaveRequest()) break;
                 if (State is VmState.Terminated or VmState.Faulted) break;
@@ -213,6 +225,7 @@ public sealed partial class LmVm : IDisposable
         if (evt.Kind == PropertyType.PR_ONIDLE && Scene.Find(evt.Sender)?.Get(PropertyType.PR_ONIDLE).AsString() != evt.Script)
         { if (evt.Key is not null) activeEvents.Remove(evt.Key); return; }
         Diagnostics.Emit(new(Now, "dispatch", evt.Kind + (evt.Parameters.Count > 0 ? ":" + evt.Parameters[0] : ""), evt.Origin, evt.Sender));
+        Coverage?.Dispatch(evt.Kind, evt.Parameters);
         Push(evt.Script, 0, evt.Parameters, evt.Sender, "", evt.Key, true);
     }
     internal void DispatchTextBatch(SceneObject owner, IReadOnlyList<EventGlyph> batch, ScriptLocation origin)
@@ -222,14 +235,19 @@ public sealed partial class LmVm : IDisposable
         {
             if (evt.Payload.Text.Length == 0) continue;
             if (owner.Get(PropertyType.PR_ONNOTIFY).AsString().Length != 0) QueueObjectEvent(owner, PropertyType.PR_ONNOTIFY, evt.Parameters);
-            else if (evt.Name == "PAUSE") owner.Set(PropertyType.PR_TEXTPAUSED, true);
-            else ReportUnimplemented("event", evt.Name);
+            else
+            {
+                Coverage?.FallbackEvent(evt.Name);
+                if (evt.Name == "PAUSE") owner.Set(PropertyType.PR_TEXTPAUSED, true);
+                else ReportUnimplemented("event", evt.Name);
+            }
         }
     }
     internal void ReportPage(SceneObject owner, TextPlayback playback)
     {
         if (playback.VisibleText.Length == 0) return;
         PageCount++;
+        Coverage?.Page(playback);
         if (currentRead is not null && readMessageBox.Equals(owner.Name, StringComparison.OrdinalIgnoreCase))
         { readMarks.Add(currentRead); currentRead = null; readMessageBox = ""; }
         if (playback.RecordHistory) RecordHistory(owner, playback);
