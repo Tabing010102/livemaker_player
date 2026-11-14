@@ -16,11 +16,12 @@ $captureTimes = ((1..150 | ForEach-Object { $_ * 250 }) -join ',')
 $arguments = @($player, (Join-Path $Kit 'loose'), '--hidden', '--virtual-time', '--auto-click', '--click-ms', '160',
     '--frame-ms', '16', '--exit-ms', '180000', '--save-dir', (Join-Path $Output 'player'),
     '--capture-dir', (Join-Path $Output 'player/captures'), '--capture-times', $captureTimes,
-    '--log', (Join-Path $Output 'player-runtime.log'), '--report', (Join-Path $Output 'player-report.json'))
+    '--log', (Join-Path $Output 'player-runtime.log'), '--report', (Join-Path $Output 'player-report.json'),
+    '--coverage')
 if ($SoundFont) { $arguments += @('--soundfont', $SoundFont) }
 & dotnet @arguments > (Join-Path $Output 'player.log') 2>&1
 if ($LASTEXITCODE -ne 0) { throw 'Player failed; see player.log' }
-& dotnet $cli trace (Join-Path $Kit 'loose') --script automatic.lsb --steps 100000 --time-ms 180000 --save-dir (Join-Path $Output 'trace') > (Join-Path $Output 'trace.log') 2>&1
+& dotnet $cli trace (Join-Path $Kit 'loose') --script automatic.lsb --steps 100000 --time-ms 180000 --save-dir (Join-Path $Output 'trace') --coverage (Join-Path $Output 'trace-coverage.json') > (Join-Path $Output 'trace.log') 2>&1
 if ($LASTEXITCODE -ne 0) { throw 'Trace failed; see trace.log' }
 Copy-Item (Join-Path $Kit 'kit-manifest.json') $Output
 # Completeness is checked even when comparing a result with itself.
@@ -29,6 +30,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Automatic suite was incomplete; see completene
 foreach ($case in @(
     @{ Name = 'repeat-selection'; Game = (Join-Path $Kit 'loose') },
     @{ Name = 'host-controls'; Game = (Join-Path $Kit 'loose') },
+    @{ Name = 'movie-missing'; Game = (Join-Path $Kit 'loose') },
     @{ Name = 'focus-continue'; Game = (Join-Path $Kit 'focus-continue/loose'); Scenario = 'focus-program' },
     @{ Name = 'focus-pause'; Game = (Join-Path $Kit 'focus-pause/loose'); Scenario = 'focus-program' }
 )) {
@@ -37,25 +39,28 @@ foreach ($case in @(
     $scenarioName = if ($case.Scenario) { $case.Scenario } else { $case.Name }
     $scenarioArgs = @($player, $case.Game, '--scenario', (Join-Path $PSScriptRoot "scenarios/$scenarioName.json"),
         '--save-dir', (Join-Path $directory 'saves'), '--captures', (Join-Path $directory 'captures'),
-        '--report', (Join-Path $directory 'report.json'), '--log', (Join-Path $directory 'player.log'), '--frame-ms', '16', '--wall-timeout-ms', '120000')
+        '--report', (Join-Path $directory 'report.json'), '--log', (Join-Path $directory 'player.log'), '--coverage',
+        '--frame-ms', '16', '--wall-timeout-ms', '120000')
     if ($SoundFont) { $scenarioArgs += @('--soundfont', $SoundFont) }
     & dotnet @scenarioArgs > (Join-Path $directory 'console.log') 2>&1
     if ($LASTEXITCODE -ne 0) { throw "Scenario failed: $scenarioName (see $directory/report.json)" }
 }
-foreach ($mode in 'cold', 'warm') {
-    $directory = Join-Path $Output ("transient-$mode")
+foreach ($mode in 'interop', 'cold', 'warm') {
+    $directory = Join-Path $Output $(if ($mode -eq 'interop') { 'interop-from-player' } else { "transient-$mode" })
+    $slot = if ($mode -eq 'interop') { 24 } else { 30 }
     New-Item -ItemType Directory -Force (Join-Path $directory 'saves') | Out-Null
     Copy-Item (Join-Path $Output 'player/save.dat') (Join-Path $directory 'saves/save.dat')
     $loadArgs = @($player, (Join-Path $Kit 'loose'), '--save-dir', (Join-Path $directory 'saves'),
         '--captures', (Join-Path $directory 'captures'), '--report', (Join-Path $directory 'report.json'),
-        '--log', (Join-Path $directory 'player.log'), '--timeout-ms', '15000', '--wall-timeout-ms', '120000')
-    if ($mode -eq 'cold') { $loadArgs += @('--hidden', '--virtual-time', '--load-slot', '29') }
+        '--log', (Join-Path $directory 'player.log'), '--coverage', '--timeout-ms', '15000', '--wall-timeout-ms', '120000')
+    if ($mode -eq 'interop') { $loadArgs += @('--hidden', '--virtual-time', '--load-slot', '14') }
+    elseif ($mode -eq 'cold') { $loadArgs += @('--hidden', '--virtual-time', '--load-slot', '29') }
     else { $loadArgs += @('--scenario', (Join-Path $PSScriptRoot 'scenarios/transient-warm.json')) }
     if ($SoundFont) { $loadArgs += @('--soundfont', $SoundFont) }
     & dotnet @loadArgs > (Join-Path $directory 'console.log') 2>&1
-    if ($LASTEXITCODE -ne 0) { throw "Transient $mode load failed; see $directory/report.json" }
-    & dotnet $cli verify-compare (Join-Path $directory 'saves') (Join-Path $directory 'saves') --kit $Kit --slot 30 --output (Join-Path $directory 'observations') > (Join-Path $directory 'compare.log') 2>&1
-    if ($LASTEXITCODE -ne 0) { throw "Transient $mode result was incomplete." }
+    if ($LASTEXITCODE -ne 0) { throw "$mode load failed; see $directory/report.json" }
+    & dotnet $cli verify-compare (Join-Path $directory 'saves') (Join-Path $directory 'saves') --kit $Kit --slot $slot --output (Join-Path $directory 'observations') > (Join-Path $directory 'compare.log') 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "$mode result was incomplete." }
 }
 if (Test-Path (Join-Path $Kit 'official-mes-control')) {
     foreach ($name in 'official-cg', 'official-recollection', 'official-continue') {
@@ -64,7 +69,7 @@ if (Test-Path (Join-Path $Kit 'official-mes-control')) {
         Copy-Item (Join-Path $Kit 'official-mes-control/native-input/save.dat') (Join-Path $directory 'saves/save.dat')
         $officialArgs = @($player, (Join-Path $Kit 'official-mes-control/loose'), '--scenario', (Join-Path $repo "build/scenarios/$name.json"),
             '--save-dir', (Join-Path $directory 'saves'), '--captures', (Join-Path $directory 'captures'),
-            '--report', (Join-Path $directory 'report.json'), '--log', (Join-Path $directory 'player.log'), '--wall-timeout-ms', '180000')
+            '--report', (Join-Path $directory 'report.json'), '--log', (Join-Path $directory 'player.log'), '--coverage', '--wall-timeout-ms', '180000')
         if ($SoundFont) { $officialArgs += @('--soundfont', $SoundFont) }
         & dotnet @officialArgs > (Join-Path $directory 'console.log') 2>&1
         if ($LASTEXITCODE -ne 0) { throw "Official scenario failed: $name" }

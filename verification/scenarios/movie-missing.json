@@ -1,0 +1,9 @@
+{
+  "name": "kit-missing-movie-source",
+  "timeoutMs": 15000,
+  "steps": [
+    { "action": "click", "target": "Missing Movie source" },
+    { "action": "wait", "slot": 31, "caption": "movie-missing" },
+    { "action": "capture", "name": "continued-after-missing-movie" }
+  ]
+}

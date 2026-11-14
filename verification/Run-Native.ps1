@@ -50,6 +50,9 @@ while ($clock.Elapsed.TotalSeconds -lt 30 -and !$game) {
 }
 if (!$game) { throw 'Native process not found after 30s. Record the LE/error dialog and return this directory.' }
 $lastHash = ''
+$lastDialogHash = ''
+$lastFrameFile = $null
+$lastDialogFile = $null
 while (!$game.HasExited -and $clock.Elapsed.TotalSeconds -lt $Seconds) {
     $game.Refresh()
     if ($game.MainWindowHandle -ne 0) {
@@ -58,13 +61,28 @@ while (!$game.HasExited -and $clock.Elapsed.TotalSeconds -lt $Seconds) {
             $observation = [NativeCapture]::Observe($game.MainWindowHandle, $settings.logicalWidth, $settings.logicalHeight)
             $png = if ($IncludeFrame) { [NativeCapture]::CaptureWindow($game.MainWindowHandle) } else { [NativeCapture]::Capture($game.MainWindowHandle) }
             $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($png))
-            $name = $null
             if ($hash -ne $lastHash) {
-                $name = '{0:D8}.png' -f $time
-                [IO.File]::WriteAllBytes((Join-Path $captures $name), $png)
+                $lastFrameFile = '{0:D8}.png' -f $time
+                [IO.File]::WriteAllBytes((Join-Path $captures $lastFrameFile), $png)
                 $lastHash = $hash
             }
-            @{ elapsedMs = $time; sha256 = $hash; file = $name; title = $game.MainWindowTitle; observation = $observation } | ConvertTo-Json -Depth 5 -Compress | Add-Content -Encoding utf8 (Join-Path $Output 'frames.jsonl')
+            $dialogFile = $null
+            $dialogTitle = $null
+            $dialogHash = $null
+            $dialog = [NativeCapture]::OwnedForeground($game.MainWindowHandle)
+            if ($dialog -ne [IntPtr]::Zero) {
+                $dialogPng = [NativeCapture]::CaptureWindow($dialog)
+                $dialogHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($dialogPng))
+                $dialogTitle = [NativeCapture]::Title($dialog)
+                if ($dialogHash -ne $lastDialogHash) {
+                    $lastDialogFile = 'dialog-{0:D8}.png' -f $time
+                    [IO.File]::WriteAllBytes((Join-Path $captures $lastDialogFile), $dialogPng)
+                    $lastDialogHash = $dialogHash
+                }
+                $dialogFile = $lastDialogFile
+            }
+            @{ elapsedMs = $time; sha256 = $hash; file = $lastFrameFile; title = $game.MainWindowTitle; observation = $observation;
+                dialogFile = $dialogFile; dialogTitle = $dialogTitle; dialogSha256 = $dialogHash } | ConvertTo-Json -Depth 5 -Compress | Add-Content -Encoding utf8 (Join-Path $Output 'frames.jsonl')
         } catch {
             @{ elapsedMs = $time; error = $_.Exception.Message } | ConvertTo-Json -Compress | Add-Content -Encoding utf8 (Join-Path $Output 'frames.jsonl')
         }

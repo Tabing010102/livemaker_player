@@ -52,7 +52,9 @@ public static class VerificationCatalog
         new("transient-save", 29, "Prepare transient save", true, "原生槽位保存临时背景引用但不保存mem像素时，冷/暖读档怎样呈现？",
             "FIX-SAVE-01；COMP-FIX-04", "创建mem:__workscr.gal背景并GameSave29；不写save:副本。另从冷启动/新菜单覆写mem后读取，回调拍读入/清理/恢复三张图。", "最小探针与official-mes-control附带v138槽位的完整上下文分别记录，不把合成探针当成官方流程的原生结果。"),
         new("transient-load", 30, "Load transient slot 29", false, "关闭重开与同进程新菜单背景是否造成不同读档画面？",
-            "FIX-SAVE-01；COMP-FIX-04", "菜单选cold或先创建NEW MENU mem再load，记录FileExists及三张截图到slot30。", "冷启动须使用刚生成slot29的save.dat；原版结果由用户执行。")
+            "FIX-SAVE-01；COMP-FIX-04", "菜单选cold或先创建NEW MENU mem再load，记录FileExists及三张截图到slot30。", "冷启动须使用刚生成slot29的save.dat；原版结果由用户执行。"),
+        new("movie-missing", 31, "Missing Movie source", false, "Movie源文件不存在时，原版弹窗、终止、保留停止对象还是继续等待？",
+            "COMP-ACC2-01；research/phase4-acceptance.md §8", "Movie前写slot31检查点；创建不存在的missing-probe.avi，记录立即存在性/PLAYING与ONPLAYEND，再限时5秒等待PLAYING结束，满5秒记录最终属性/截图并覆盖slot31。", "人工项目；可能弹窗阻塞。条件等待最多5秒，需结合wait_ms及最终PLAYING区分立即继续与超时；同进程前景弹窗由采集器另截图。")
     ];
 
     public static void WriteManifest(string path, VerificationManifest manifest) =>

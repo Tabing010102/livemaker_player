@@ -21,6 +21,8 @@ public static class NativeCapture
     [DllImport("user32.dll")] private static extern IntPtr GetWindowDC(IntPtr window);
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr window);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr window, StringBuilder text, int maximum);
     [DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr window, ref Point point);
     [DllImport("user32.dll")] private static extern bool GetCursorInfo(ref CursorInfo info);
     [DllImport("user32.dll")] private static extern bool GetIconInfo(IntPtr icon, out IconInfo info);
@@ -49,6 +51,13 @@ public static class NativeCapture
         public double DerivedLogicalX { get; set; } public double DerivedLogicalY { get; set; }
     }
     public static Observation Observe(IntPtr window) => Observe(window, 640, 480);
+    public static IntPtr OwnedForeground(IntPtr window)
+    {
+        IntPtr foreground = GetForegroundWindow(); GetWindowThreadProcessId(window, out uint owner); GetWindowThreadProcessId(foreground, out uint active);
+        return foreground != window && owner != 0 && owner == active ? foreground : IntPtr.Zero;
+    }
+    public static string Title(IntPtr window)
+    { var text = new StringBuilder(1024); GetWindowText(window, text, text.Capacity); return text.ToString(); }
     public static Observation Observe(IntPtr window, int logicalWidth, int logicalHeight)
     {
         IntPtr awareness = SetThreadDpiAwarenessContext(new IntPtr(-4));

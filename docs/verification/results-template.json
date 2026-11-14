@@ -22,6 +22,7 @@
   "FIX-VIS-02": { "status": "not-run", "hpMpLuk": "", "threeLuckGlyphs": "", "loadCommentPasswordBaselines": "", "evidence": [] },
   "FIX-VIS-03": { "status": "not-run", "alignment": "", "unknownAndSpaceAdvance": "", "duplicateMapping": "", "trailingEmptyLine": "", "evidence": [] },
   "FIX-SAVE-01": { "status": "not-run", "context": "synthetic-or-official", "coldOrWarm": "", "memAvailable": "", "oldOrNewMenuVisible": "", "cleanupAndResume": "", "evidence": [] },
+  "COMP-ACC2-01": { "status": "not-run", "slot31Caption": "", "dialogText": "", "confirmationRequired": "", "continuedOrTerminated": "", "initialExistsPlaying": "", "waitMs": "", "playEndEvents": "", "afterFiveSeconds": "", "evidence": [] },
   "input": {
     "status": "not-run",
     "steps": [

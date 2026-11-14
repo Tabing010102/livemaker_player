@@ -16,7 +16,7 @@ internal sealed class VerificationScripts
     public void Build()
     {
         Main(); Transitions(); Compositing(); Midi(); Ogg(); SaveState(); Effects(); Lpm(); Defaults(); Input(); Host();
-        PauseFade(); RepeatSelection(); Focus(); Captions(); Transient();
+        PauseFade(); RepeatSelection(); Focus(); Captions(); Transient(); MissingMovie();
         var all = new Script(); all.Var("vk_done", 1, "0");
         foreach (var experiment in VerificationCatalog.Experiments.Where(e => e.Automatic)) all.Call(experiment.Id + ".lsb");
         all.Calc("vk_done = 1"); all.Title("DONE - zip the results directory (save.dat and captures).");
@@ -49,7 +49,7 @@ internal sealed class VerificationScripts
         var s = new Script(); s.Var("vk_choice", 1, "-1"); s.Label("menu"); s.Calc("vk_choice = -1");
         s.Stage("LiveMaker verification kit v1 - choose an experiment");
         s.Object("Menu", "menu", ("PR_PARENT", "\"\""), ("PR_LEFT", "20"), ("PR_TOP", "55"), ("PR_WIDTH", "600"),
-            ("PR_FONTHEIGHT", "20"), ("PR_ROWCOUNT", "18"), ("PR_FONTCOLOR", "$FFFFFF"), ("PR_TEXT", Q("Run automatic suite\r\n" + string.Join("\r\n", VerificationCatalog.Experiments.Select(e => e.Title)) + "\r\nQuit")),
+            ("PR_FONTHEIGHT", "20"), ("PR_ROWCOUNT", "20"), ("PR_FONTCOLOR", "$FFFFFF"), ("PR_TEXT", Q("Run automatic suite\r\n" + string.Join("\r\n", VerificationCatalog.Experiments.Select(e => e.Title)) + "\r\nQuit")),
             ("PR_ONSELECT", Q("select.lsb")));
         s.Add("Wait", ("Calc", "vk_choice < 0"), ("Time", "0"), ("StopEvent", "FALSE")); s.Delete("menu");
         s.Add("Call", ("Page", "automatic.lsb"), ("Calc", "vk_choice == 0"));
@@ -349,6 +349,24 @@ internal sealed class VerificationScripts
         var choice = new Script(); choice.Calc("transient_choice = StrToIntDef(@ParamStr[1], -1)"); choice.Add("Exit", ("Calc", "TRUE")); Put("transient-choice", choice);
         var warm = new Script(); warm.Stage("NEW MENU IMAGE - distinct from saved background"); warm.Box("new_menu", 20, 60, 600, 300, "$FF00FF"); warm.Wait(32);
         warm.Calc("SaveScreen(\"mem:__workscr.gal\", 0, 0, FALSE, 0)"); warm.Add("Exit", ("Calc", "TRUE")); Put("transient-warm", warm);
+    }
+
+    private void MissingMovie()
+    {
+        var s = new Script(); s.Stage("MISSING MOVIE: record any dialog; the next checkpoint is after 5s");
+        s.Var("vk_movie_events", 4, Q("")); s.Var("movie_clock", 1, "@TickCount");
+        s.Var("vk_movie_before", 1, "1"); s.Save(31, "before missing movie");
+        s.Object("Movie", "missing_movie", ("PR_PARENT", Q("stage")), ("PR_SOURCE", Q("missing-probe.avi")), ("PR_LEFT", "60"), ("PR_TOP", "100"), ("PR_ONPLAYEND", Q("movie-missing-end.lsb")));
+        s.Var("vk_movie_exists_initial", 1, "Int(Exists(\"missing_movie\"))"); s.Var("vk_movie_playing_initial", 1, "Int(GetProp(\"missing_movie\", PR_PLAYING))");
+        s.Var("movie_wait_clock", 1, "@TickCount");
+        s.Add("Wait", ("Calc", "GetProp(\"missing_movie\", PR_PLAYING)"), ("Time", "5000"), ("StopEvent", "FALSE"));
+        s.Var("vk_movie_wait_ms", 1, "@TickCount - movie_wait_clock"); s.Var("vk_movie_wait_returned", 1, "1");
+        s.Add("Wait", ("Calc", "TRUE"), ("Time", "Max(1, 5000 - (@TickCount - movie_clock))"), ("StopEvent", "FALSE"));
+        s.Var("vk_movie_elapsed", 1, "@TickCount - movie_clock"); s.Var("vk_movie_exists", 1, "Int(Exists(\"missing_movie\"))");
+        foreach (var property in new[] { "PLAYING", "INDEX", "COUNT" }) s.Var("vk_movie_" + property, 1, "Int(GetProp(\"missing_movie\", PR_" + property + "))");
+        s.Var("vk_movie_after", 1, "1"); Capture(s, "movie-missing", false); Finish(s, "movie-missing", 31); Put("movie-missing", s);
+        var end = new Script(); end.Calc("vk_movie_events = vk_movie_events ++ IntToStr(@TickCount - movie_clock) ++ \":ONPLAYEND\\n\"");
+        end.Add("Exit", ("Calc", "TRUE")); Put("movie-missing-end", end);
     }
 
     private void Capture(Script s, string name, bool automatic = true)
