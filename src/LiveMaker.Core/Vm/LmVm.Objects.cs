@@ -31,11 +31,12 @@ public sealed partial class LmVm
         if (item.Cinema is not null) UpdateCinema(item);
         if (kind == SceneObjectKind.Button) UpdateControl(item);
         if (kind == SceneObjectKind.Timer) item.NextTimerTick = Now + Math.Max(0, item.Get(PropertyType.PR_DELAY).AsInt());
-        if (kind == SceneObjectKind.Sound)
+        if (kind is SceneObjectKind.Sound or SceneObjectKind.Movie)
         {
-            Audio.SetVolume(name, item.Get(PropertyType.PR_VOLUME).AsFloat() / 1000, item.Get(PropertyType.PR_BALANCE).AsFloat() / 10000);
-            Audio.Play(name, item.Get(PropertyType.PR_REPEAT).AsBool(), Now, Math.Max(0, item.Get(PropertyType.PR_DELAY).AsFloat()));
-            Audio.SetPaused(name, item.Get(PropertyType.PR_PAUSED).AsBool(), Now); item.MediaWasPlaying = Audio.GetPlayback(name).Playing;
+            var host = MediaHost(item);
+            host.SetVolume(name, item.Get(PropertyType.PR_VOLUME).AsFloat() / 1000, item.Get(PropertyType.PR_BALANCE).AsFloat() / 10000);
+            host.Play(name, item.Get(PropertyType.PR_REPEAT).AsBool(), Now, Math.Max(0, item.Get(PropertyType.PR_DELAY).AsFloat()));
+            host.SetPaused(name, item.Get(PropertyType.PR_PAUSED).AsBool() || kind == SceneObjectKind.Movie && item.Get(PropertyType.PR_ANIPAUSED).AsBool(), Now); item.MediaWasPlaying = host.GetPlayback(name).Playing;
         }
         if (kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu)
         {
@@ -67,9 +68,9 @@ public sealed partial class LmVm
                 if (property == PropertyType.PR_COUNT) return (int)cinema.Timeline.DurationFrames;
             }
         }
-        if (item.Kind == SceneObjectKind.Sound)
+        if (item.Kind is SceneObjectKind.Sound or SceneObjectKind.Movie)
         {
-            var playback = Audio.GetPlayback(name);
+            var playback = MediaHost(item).GetPlayback(name);
             switch (property)
             {
                 case PropertyType.PR_INDEX: return (int)playback.PositionMs;
@@ -136,13 +137,15 @@ public sealed partial class LmVm
         if (property == PropertyType.PR_TEXT && value.AsString().Length == 0) ClearText(item);
         if (property == PropertyType.PR_TEXTDELAY) item.TextPlayback?.SetDelayRate(value.AsInt(), Now);
         if (property is PropertyType.PR_PAUSED or PropertyType.PR_DELAY && item.Kind == SceneObjectKind.Timer) item.NextTimerTick = Now + Math.Max(0, item.Get(PropertyType.PR_DELAY).AsInt());
-        if (item.Kind == SceneObjectKind.Sound)
+        if (item.Kind is SceneObjectKind.Sound or SceneObjectKind.Movie)
         {
-            if (property == PropertyType.PR_PAUSED) Audio.SetPaused(name, value.AsBool(), Now);
-            if (property == PropertyType.PR_INDEX) Audio.Seek(name, value.AsInt(), Now);
-            if (property is PropertyType.PR_VOLUME or PropertyType.PR_BALANCE) Audio.SetVolume(name, item.Get(PropertyType.PR_VOLUME).AsFloat() / 1000, item.Get(PropertyType.PR_BALANCE).AsFloat() / 10000);
+            var host = MediaHost(item);
+            if (property == PropertyType.PR_PAUSED || property == PropertyType.PR_ANIPAUSED && item.Kind == SceneObjectKind.Movie)
+                host.SetPaused(name, item.Get(PropertyType.PR_PAUSED).AsBool() || item.Kind == SceneObjectKind.Movie && item.Get(PropertyType.PR_ANIPAUSED).AsBool(), Now);
+            if (property == PropertyType.PR_INDEX) host.Seek(name, value.AsInt(), Now);
+            if (property is PropertyType.PR_VOLUME or PropertyType.PR_BALANCE) host.SetVolume(name, item.Get(PropertyType.PR_VOLUME).AsFloat() / 1000, item.Get(PropertyType.PR_BALANCE).AsFloat() / 10000);
             if (property is PropertyType.PR_REPEAT or PropertyType.PR_REPEATPOS)
-                Audio.SetRepeat(name, item.Get(PropertyType.PR_REPEAT).AsBool(), item.Properties.ContainsKey(PropertyType.PR_REPEATPOS) ? item.Get(PropertyType.PR_REPEATPOS).AsFloat() : null);
+                host.SetRepeat(name, item.Get(PropertyType.PR_REPEAT).AsBool(), item.Properties.ContainsKey(PropertyType.PR_REPEATPOS) ? item.Get(PropertyType.PR_REPEATPOS).AsFloat() : null);
         }
         SetCinemaProperty(item, property, value);
         if (property is PropertyType.PR_PAUSED or PropertyType.PR_ANIPAUSED) RefreshCinemaPause(item);
@@ -156,15 +159,16 @@ public sealed partial class LmVm
         {
             if (restoredSource && source.StartsWith("mem:", StringComparison.OrdinalIgnoreCase))
                 restoredMemorySources.Add(GamePath.ParseReference(source).Path);
-            if (item.Kind == SceneObjectKind.Sound) Audio.Stop(item.Name);
+            if (item.Kind is SceneObjectKind.Sound or SceneObjectKind.Movie) MediaHost(item).Stop(item.Name);
             else if (item.Kind == SceneObjectKind.PreviewMenu) { item.PreviewMenu = null; item.PreviewSelection = null; item.MenuItems.Clear(); }
             else ResetMissingImage(item);
             ReportMissingResource(source); return;
         }
         bool mutable = source.StartsWith("mem:", StringComparison.OrdinalIgnoreCase) || source.StartsWith("save:", StringComparison.OrdinalIgnoreCase);
-        if (resolved.Layer == GameFileLayer.Archive && imageSizes.TryGetValue(source, out var cachedSize) && item.Kind is not (SceneObjectKind.Sound or SceneObjectKind.PreviewMenu))
+        if (resolved.Layer == GameFileLayer.Archive && imageSizes.TryGetValue(source, out var cachedSize) && item.Kind is not (SceneObjectKind.Sound or SceneObjectKind.Movie or SceneObjectKind.PreviewMenu))
         { SetImageSize(item, cachedSize); return; }
         var bytes = Files!.ReadAllBytes(resolved);
+        if (item.Kind == SceneObjectKind.Movie) { LoadMovie(item, source, bytes); return; }
         if (item.Kind == SceneObjectKind.Sound)
         {
             Audio.Load(item.Name, source, bytes, Now); return;
@@ -224,15 +228,16 @@ public sealed partial class LmVm
                     item.NextTimerTick = Now + Math.Max(1, item.Get(PropertyType.PR_DELAY).AsInt());
                     if (item.Get(PropertyType.PR_AUTOSCRAP).AsBool()) Scene.Delete(item.Name);
                 }
-                else if (item.Kind == SceneObjectKind.Sound)
+                else if (item.Kind is SceneObjectKind.Sound or SceneObjectKind.Movie)
                 {
-                    var playing = Audio.GetPlayback(item.Name).Playing;
-                    if (item.MediaWasPlaying && !playing && !item.Get(PropertyType.PR_REPEAT).AsBool())
+                    var playback = MediaHost(item).GetPlayback(item.Name);
+                    var playing = playback.Playing;
+                    if (item.MediaWasPlaying && !playing && !playback.Paused && !item.Get(PropertyType.PR_REPEAT).AsBool())
                     {
                         if (item.Get(PropertyType.PR_AUTOSCRAP).AsBool()) { Scene.Delete(item.Name); continue; }
                         QueueObjectEvent(item, PropertyType.PR_ONPLAYEND);
                     }
-                    item.MediaWasPlaying = playing;
+                    if (!playback.Paused) item.MediaWasPlaying = playing;
                 }
                 if (item.TextPlayback is { } text)
                 {

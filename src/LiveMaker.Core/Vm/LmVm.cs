@@ -43,15 +43,16 @@ public sealed partial class LmVm : IDisposable
     private readonly Dictionary<string, LmValue> systemValues = new(StringComparer.OrdinalIgnoreCase);
     private Frame? Current => frames.LastOrDefault();
     public LmVm(IScriptSource scripts, VmOptions? options = null, LmEncoding? encoding = null,
-        ITextMeasurer? textMeasurer = null, IAudioHost? audio = null, IScreenCapture? screenCapture = null, ISystemHost? system = null)
+        ITextMeasurer? textMeasurer = null, IAudioHost? audio = null, IScreenCapture? screenCapture = null, ISystemHost? system = null, IVideoHost? video = null)
     {
         this.scripts = scripts; Options = options ?? new(); Expressions = new(encoding);
         if (Options.CollectCoverage) { Coverage = new(); Expressions.Evaluator.FunctionInvoked = Coverage.Function; }
         Expressions.SystemResolver = ResolveSystem; Expressions.HostFunction = InvokeHostFunction;
         Expressions.ReportUnimplemented = ReportUnimplemented; Expressions.Functions.RandomState = Options.RandomSeed;
         TextMeasurer = textMeasurer ?? new HeadlessTextMeasurer(); Audio = audio ?? new HeadlessAudioHost();
+        Video = video ?? new NullVideoHost();
         ScreenCapture = screenCapture ?? new HeadlessScreenCapture(); SystemHost = system ?? new HeadlessSystemHost();
-        Scene.Removed += item => { Audio.Stop(item.Name); StopCinemaSounds(item); StopControlAnimations(item); if (item.PreviewSelection?.Animation is { } animation) StopCinemaSounds(animation); ClearText(item); };
+        Scene.Removed += item => { MediaHost(item).Stop(item.Name); StopCinemaSounds(item); StopControlAnimations(item); if (item.PreviewSelection?.Animation is { } animation) StopCinemaSounds(animation); ClearText(item); };
         Scene.Reparented += item => { foreach (var nested in new[] { item }.Concat(Scene.DrawOrder(item.Name))) RefreshCinemaPause(nested); };
         systemValues["@SoundON"] = true; systemValues["@TextDelay"] = 50;
         systemValues["@SelIndex"] = -1; systemValues["@SelStr"] = ""; systemValues["@HistoryMaxCount"] = 100;
@@ -113,6 +114,7 @@ public sealed partial class LmVm : IDisposable
         {
             if (Coverage is not null) Coverage.Updates++;
             Audio.Update(now);
+            Video.Update(now);
             UpdateControlInput();
             UpdateObjects();
             UpdatePropertyMotions(deltaMs);

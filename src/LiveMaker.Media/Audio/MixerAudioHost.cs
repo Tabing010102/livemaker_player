@@ -7,7 +7,7 @@ using LiveMaker.Core.Host;
 namespace LiveMaker.Media.Audio;
 
 /// <summary>Millisecond VM properties over a PCM mixer; virtual runs consume PCM without opening a device.</summary>
-public sealed class MixerAudioHost(AudioMixer mixer, string? soundFont = null, bool virtualClock = false, long budgetBytes = MixerAudioHost.DefaultBudgetBytes) : IAudioHost
+public sealed class MixerAudioHost(AudioMixer mixer, string? soundFont = null, bool virtualClock = false, long budgetBytes = MixerAudioHost.DefaultBudgetBytes, Video.FfmpegBackend? external = null) : IAudioHost, IDisposable
 {
     public const long DefaultBudgetBytes = 128L * 1024 * 1024;
     private sealed class Track(AudioClip clip, bool midi, string key)
@@ -22,15 +22,16 @@ public sealed class MixerAudioHost(AudioMixer mixer, string? soundFont = null, b
     }
     private readonly Dictionary<string, Track> tracks = new(StringComparer.OrdinalIgnoreCase);
     private readonly BudgetCache<string, AudioClip> cache = new(budgetBytes, StringComparer.Ordinal);
-    private SoundFont? loadedSoundFont;
+    private readonly Task<SoundFont?> loadedSoundFont = Task.Run(() => !string.IsNullOrEmpty(soundFont) && File.Exists(soundFont) ? new SoundFont(soundFont) : null);
     private readonly float[] scratch = new float[4096];
     private long lastTime, remainder;
     public AudioMixer Mixer { get; } = mixer;
     public bool VirtualClock { get; } = virtualClock;
     public Action<MediaOperation>? Operation { get; set; }
-    public CacheStatistics Statistics => cache.Statistics;
+    public CacheStatistics Statistics => cache.Statistics with { UnderrunFrames = Mixer.UnderrunFrames };
     public void Trim()
     {
+        foreach (var entry in cache.Entries) cache.UpdateSize(entry.Key, entry.Value.PcmBytes);
         var pinned = tracks.Values.Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
         cache.Trim((key, _) => pinned.Contains(key));
     }
@@ -41,12 +42,19 @@ public sealed class MixerAudioHost(AudioMixer mixer, string? soundFont = null, b
         {
             long started = Stopwatch.GetTimestamp();
             bool midi = data.Span.StartsWith("MThd"u8);
-            if (midi && loadedSoundFont is null && !string.IsNullOrEmpty(soundFont) && File.Exists(soundFont)) loadedSoundFont = new SoundFont(soundFont);
-            clip = midi ? MidiDecoder.DecodeWithSoundFont(data.ToArray(), loadedSoundFont, out _) : AudioDecoder.Decode(data.ToArray());
+            clip = midi ? ProgressiveDecoders.Midi(data.ToArray(), () => loadedSoundFont.GetAwaiter().GetResult(), loadedSoundFont.IsCompletedSuccessfully)
+                : data.Span.StartsWith("OggS"u8) ? ProgressiveDecoders.Ogg(data.ToArray())
+                : data.Span.StartsWith("RIFF"u8) && data.Length >= 12 && data.Span.Slice(8, 4).SequenceEqual("WAVE"u8) ? AudioDecoder.Decode(data.ToArray())
+                : external?.Prepare(data) is { } asset ? external.Audio(asset) : AudioClip.Silence(48000, 0);
             cache.Set(key, clip, clip.PcmBytes);
-            Operation?.Invoke(new(data.Span.StartsWith("MThd"u8) ? "midi-synthesis" : "audio-decode", source, Stopwatch.GetElapsedTime(started).TotalMilliseconds));
+            Operation?.Invoke(new(midi ? "midi-open-prefix" : "audio-open-prefix", source, Stopwatch.GetElapsedTime(started).TotalMilliseconds));
         }
         Mixer.Remove(Key(name)); tracks[name] = new(clip, data.Span.StartsWith("MThd"u8), key); Trim();
+    }
+    public void LoadClip(string name, AudioClip clip)
+    {
+        string key = "external:" + name;
+        Mixer.Remove(Key(name)); tracks[name] = new(clip, false, key); cache.Set(key, clip, clip.PcmBytes); Trim();
     }
     private static string Key(string name) => name.ToUpperInvariant();
     public void Play(string name, bool repeat, long now, double fadeInMs = 0)
@@ -103,4 +111,5 @@ public sealed class MixerAudioHost(AudioMixer mixer, string? soundFont = null, b
         }
         lastTime = now;
     }
+    public void Dispose() { Mixer.Dispose(); tracks.Clear(); cache.Clear(); }
 }
