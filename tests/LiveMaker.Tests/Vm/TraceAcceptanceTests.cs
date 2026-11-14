@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using System.Text;
+using System.Text.Json.Nodes;
 using LiveMaker.Core.Archive;
 using LiveMaker.Core.Expressions;
 using LiveMaker.Core.Formats.Lsb;
@@ -11,6 +13,21 @@ namespace LiveMaker.Tests.Vm;
 
 public sealed class TraceAcceptanceTests
 {
+    [Fact]
+    public void PreLocalizationCheckpointResumesWithoutConsumedControlField()
+    {
+        var word = new TpWord(); foreach (char c in "ABCD") word.Glyphs.Add(new CharacterGlyph(Str(c.ToString())) { TextSpeed = 100 });
+        var source = new MemoryScriptSource(); source.Add("main.lsb", Script(ExecutionTests.Text(word, true)));
+        using var vm = new LmVm(source); vm.Start("main.lsb"); vm.Update(0); vm.Update(100);
+        vm.SaveGame(0, "old checkpoint");
+        var entry = vm.Saves!.File.Entries.Single(e => e.Name == "LMPLAYER_VM_0");
+        var json = JsonNode.Parse(entry.Data)!;
+        foreach (var item in json["Objects"]!.AsArray()) (item?["Text"] as JsonObject)?.Remove("LocalizedConsumedControls");
+        entry.Data = Encoding.UTF8.GetBytes(json.ToJsonString());
+        using var fresh = new LmVm(source); fresh.AttachSaves(vm.Saves); Assert.True(fresh.LoadGame(0));
+        Assert.Equal("AB", fresh.Scene.Find("message")!.TextPlayback!.VisibleText);
+        fresh.Update(300); Assert.Equal("ABCD", fresh.Scene.Find("message")!.TextPlayback!.VisibleText); Assert.Empty(fresh.Diagnostics.Errors);
+    }
     [Fact]
     public void CoverageSeparatesSourceCallsAndDoesNotCountUnexecutedScriptsOrEmptyEnd()
     {
