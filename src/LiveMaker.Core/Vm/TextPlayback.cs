@@ -12,7 +12,7 @@ public sealed record PlayedGlyph(int SourceIndex, Glyph Glyph, string? Value = n
 public sealed record TextPage(int Start, int End);
 
 /// <summary>Resolved text and stable page ranges; revealing text never changes its layout.</summary>
-public sealed class TextPlayback
+public sealed partial class TextPlayback
 {
     private readonly List<TextPage> pages = [];
     private readonly List<PlayedGlyph> prepared = [];
@@ -27,7 +27,7 @@ public sealed class TextPlayback
     private bool negativeWait;
     internal TextPlayback(TpWord text, ScriptLocation origin, bool history, long now)
     { Text = text; Origin = origin; RecordHistory = history; NextGlyphAt = now; }
-    public TpWord Text { get; }
+    public TpWord Text { get; private set; }
     public ScriptLocation Origin { get; }
     /// <summary>Cursor in the resolved token stream, not a UTF-16 or source glyph offset.</summary>
     public int GlyphIndex { get; private set; }
@@ -238,7 +238,8 @@ public sealed class TextPlayback
         Playing, AtPageBoundary, Finished, pageReported, NextGlyphAt - now, VisibleText, HistoryText,
         played.Select(p => new SavedPlayedGlyph(p.SourceIndex, p.Value) { LayoutIndex = p.LayoutIndex, RevealedAgo = revealedAt.TryGetValue(p.LayoutIndex, out var at) ? now - at : null }).ToArray())
         { Prepared = prepared.Select(p => new SavedPlayedGlyph(p.SourceIndex, p.Value) { LayoutIndex = p.LayoutIndex }).ToArray(), Pages = pages.ToArray(), RevealPage = revealPage,
-            DisplayOnly = DisplayOnly, ScrollY = ScrollY, ViewHeight = ViewHeight, PendingNativeEvents = pendingNativeEvents, FadeRemaining = Math.Max(0, fadeUntil - now), NegativeWait = negativeWait };
+            DisplayOnly = DisplayOnly, ScrollY = ScrollY, ViewHeight = ViewHeight, PendingNativeEvents = pendingNativeEvents, FadeRemaining = Math.Max(0, fadeUntil - now), NegativeWait = negativeWait,
+            LocalizedConsumedControls = localizedConsumedControls.Order().ToArray() };
     internal static TextPlayback Restore(SavedText state, long now)
     {
         var result = new TextPlayback(TpWord.Read(state.Text, LsbExtendedFormat.Utf8, unicodeCharacters: true), state.Origin, state.RecordHistory, now)
@@ -250,6 +251,7 @@ public sealed class TextPlayback
         };
         foreach (var glyph in state.Prepared) result.prepared.Add(RestoreGlyph(glyph));
         result.pages.AddRange(state.Pages);
+        result.localizedConsumedControls.UnionWith(state.LocalizedConsumedControls);
         if (result.pages.Count == 0) throw new InvalidDataException("Saved text has no stable page ranges.");
         if ((uint)state.GlyphIndex > result.prepared.Count || (uint)state.PageIndex >= result.pages.Count)
             throw new InvalidDataException("Saved text cursor is outside the resolved text.");
@@ -281,6 +283,7 @@ public sealed class TextPlayback
         while (GlyphIndex < end && vm.Now >= NextGlyphAt)
         {
             var token = prepared[GlyphIndex]; var glyph = token.Glyph;
+            if (localizedConsumedControls.Remove(token.SourceIndex)) { GlyphIndex++; continue; }
             if (vm.Now < fadeUntil && (glyph is EventGlyph || glyph is ReturnGlyph { Kind: not TextBreak.Line })) { FlushAdded(); return; }
             GlyphIndex++;
             if (glyph is EventGlyph)
@@ -289,7 +292,7 @@ public sealed class TextPlayback
                 while (true)
                 {
                     var evt = (EventGlyph)prepared[GlyphIndex - 1].Glyph; batch.Add(evt);
-                    if (evt.EndBatch || GlyphIndex >= end || prepared[GlyphIndex].Glyph is not EventGlyph) break;
+                    if (evt.EndBatch || GlyphIndex >= end || prepared[GlyphIndex].Glyph is not EventGlyph || localizedConsumedControls.Contains(prepared[GlyphIndex].SourceIndex)) break;
                     GlyphIndex++;
                 }
                 vm.DispatchTextBatch(owner, batch, Origin); return;

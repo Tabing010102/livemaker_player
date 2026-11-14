@@ -1,10 +1,13 @@
 using System.Globalization;
+using LiveMaker.Player.Overlay;
 
 namespace LiveMaker.Player;
 
 public sealed record GameOptions(string Game)
 {
     public string? Language { get; init; }
+    public string? TranslationsDirectory { get; init; }
+    public IReadOnlyList<LocalizationAction> LocalizationActions { get; init; } = [];
     public string? SaveDirectory { get; init; }
     public int? LoadSlot { get; init; }
     public string Encoding { get; init; } = "cp932";
@@ -36,16 +39,16 @@ public sealed record GameOptions(string Game)
 }
 
 /// <summary>One option registry, including legacy spellings. Localization options can be added here.</summary>
+public sealed record PlayerOption(string Names, string? Value, string Description, Func<GameOptions, string?, GameOptions> Apply);
+
 public static class PlayerCommandLine
 {
-    private sealed record Option(string Names, string? Value, string Description, Func<GameOptions, string?, GameOptions> Apply);
     private static int Int(string? value) => int.Parse(value!, CultureInfo.InvariantCulture);
     private static long Long(string? value) => long.Parse(value!, CultureInfo.InvariantCulture);
-    private static readonly Option[] Options =
+    private static readonly PlayerOption[] Options =
     [
-        new("--lang", "LANG", "Translation language under translations/.", (o,v) => o with { Language = v }),
+        .. LocalizationPlayerOptions.Definitions,
         new("--encoding", "NAME", "Game encoding (default cp932).", (o,v) => o with { Encoding = v! }),
-        new("--font", "NAME", "Override font name/path.", (o,v) => o with { Font = v }),
         new("--soundfont", "FILE", "MIDI SoundFont (or LM_SOUNDFONT).", (o,v) => o with { SoundFont = v }),
         new("--no-audio", null, "Offline audio clock, no device.", (o,_) => o with { NoAudio = true }),
         new("--save-dir", "DIR", "Writable saves, separate from game assets.", (o,v) => o with { SaveDirectory = v }),
@@ -74,7 +77,7 @@ public static class PlayerCommandLine
     ];
     public static string Help => "LiveMaker.Player <Game.exe|directory> [options]\n" +
         string.Join('\n', Options.Select(o => $"  {o.Names} {o.Value}\n      {o.Description}")) +
-        "\n--help / -h: show help. --demo: media demonstration. Escape is delivered to the game.";
+        "\n" + LocalizationPlayerOptions.Shortcuts + "\n--help / -h: show help. --demo: media demonstration. Escape is delivered to the game.";
 
     public static GameOptions Parse(string[] args)
     {

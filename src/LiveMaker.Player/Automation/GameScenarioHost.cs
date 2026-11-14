@@ -10,11 +10,17 @@ public sealed class GameScenarioHost : IScenarioHost
     private GameFrame frame = null!;
     private Vector2 pointer;
     private int phase;
+    private PlayerInput pending = null!;
     public long Now => frame.Now;
     public void SetFrame(GameFrame value)
     {
         frame = value;
-        frame.Input.Apply(Mouse(pointer), Now);
+        pending = Mouse(pointer);
+    }
+    private void Apply(PlayerInput input) => pending = input;
+    public void FlushInput()
+    {
+        if (frame.InputRouter is { } router) router(pending); else frame.Input.Apply(pending, Now);
     }
     public void BeginStep() { phase = 0; }
     private PlayerInput Mouse(Vector2 point) => new(point, true, false, false, false, 0, [], [], [], "", "", 0);
@@ -45,7 +51,7 @@ public sealed class GameScenarioHost : IScenarioHost
         if (step.Action == "advance" && frame.Vm.Input.LeftDown)
         {
             pointer = new(frame.Vm.Input.MouseX, frame.Vm.Input.MouseY);
-            frame.Input.Apply(Mouse(pointer) with { LeftReleased = true }, Now);
+            Apply(Mouse(pointer) with { LeftReleased = true });
         }
         return true;
     }
@@ -62,6 +68,7 @@ public sealed class GameScenarioHost : IScenarioHost
     }
     public bool Perform(ScenarioStep step)
     {
+        if (frame.IsInputBlocked?.Invoke() == true && (step.Action is "text" or "drag" || step.Target is not null && step.Action is "click" or "move")) return false;
         switch (step.Action)
         {
             case "click": case "move":
@@ -74,10 +81,10 @@ public sealed class GameScenarioHost : IScenarioHost
                     }
                     else pointer = new(step.X!.Value, step.Y!.Value);
                     var input = Mouse(pointer);
-                    frame.Input.Apply(step.Action == "move" ? input : step.Button == "right" ? input with { RightPressed = true, RightDown = true } : input with { LeftPressed = true }, Now);
+                    Apply(step.Action == "move" ? input : step.Button == "right" ? input with { RightPressed = true, RightDown = true } : input with { LeftPressed = true });
                     phase++; return step.Action == "move";
                 }
-                frame.Input.Apply(step.Button == "right" ? Mouse(pointer) with { RightReleased = true } : Mouse(pointer) with { LeftReleased = true }, Now);
+                Apply(step.Button == "right" ? Mouse(pointer) with { RightReleased = true } : Mouse(pointer) with { LeftReleased = true });
                 return true;
             case "key":
                 ScenarioKeys.TryGet(step.Key!, out var keys);
@@ -88,10 +95,10 @@ public sealed class GameScenarioHost : IScenarioHost
                     keyboard = window.ApplyShortcuts(keyboard);
                     if (before != window.Fullscreen) frame.Vm.Expressions.Resolve("@FullScr")!.Set(window.Fullscreen);
                 }
-                frame.Input.Apply(keyboard, Now); return phase > 1;
+                Apply(keyboard); return phase > 1;
             case "text":
                 if (frame.Vm.FocusedControl?.Kind != SceneObjectKind.Edit) return false;
-                frame.Input.Apply(Mouse(pointer) with { Text = step.Text! }, Now); return true;
+                Apply(Mouse(pointer) with { Text = step.Text! }); return true;
             case "capture": Capture(step.Name!); return true;
             case "save":
                 if (!frame.Vm.SaveGame(step.Slot!.Value, step.Caption!)) throw new InvalidOperationException("Save was rejected.");
@@ -124,27 +131,39 @@ public sealed class GameScenarioHost : IScenarioHost
         if (phase == 0)
         {
             if (!TryPoint(hit, out pointer)) return false;
-            frame.Input.Apply(Mouse(pointer) with { LeftPressed = true }, Now); phase++; return false;
+            Apply(Mouse(pointer) with { LeftPressed = true }); phase++; return false;
         }
         if (phase == 1)
         {
             pointer = hit.Owner.Get(PropertyType.PR_ORIENTATION).AsInt() == 1
                 ? new(track.X + track.Width / 2, track.Y + hit.ThumbLength / 2 + (track.Height - hit.ThumbLength) * step.Fraction!.Value)
                 : new(track.X + hit.ThumbLength / 2 + (track.Width - hit.ThumbLength) * step.Fraction!.Value, track.Y + track.Height / 2);
-            frame.Input.Apply(Mouse(pointer), Now); phase++; return false;
+            Apply(Mouse(pointer)); phase++; return false;
         }
-        frame.Input.Apply(Mouse(pointer) with { LeftReleased = true }, Now); return true;
+        Apply(Mouse(pointer) with { LeftReleased = true }); return true;
     }
     public void Advance()
     {
+        if (frame.IsInputBlocked?.Invoke() == true) return;
         // Do not accidentally choose a branch while waiting for another condition.
         if (frame.Vm.Input.LeftDown || frame.Presenter.ConfirmTarget() is { MenuIndex: < 0 })
         {
-            frame.Input.AutoClick(); pointer = new(frame.Vm.Input.MouseX, frame.Vm.Input.MouseY);
+            frame.Input.AutoClick(); pointer = new(frame.Vm.Input.MouseX, frame.Vm.Input.MouseY); pending = Mouse(pointer);
         }
     }
     public void Capture(string name) => frame.CaptureName = name;
+    public static IReadOnlyList<ScenarioControl> CaptureControls(LmVm vm) => vm.Scene.DrawOrder().Where(o => o.MenuItems.Count > 0).Select(o =>
+        new ScenarioControl(o.Name, o.Control.Phase.ToString(), vm.IsInputAvailable(o), o.Control.ActiveIndex, o.Get(PropertyType.PR_SOURCE).AsString(),
+            o.MenuItems.Select((item, index) =>
+            {
+                var button = o.PreviewMenu is { } menu && index < menu.Buttons.Count ? menu.Buttons[index] : null;
+                string Relative(string source) => ControlVisual.Relative(o.Get(PropertyType.PR_SOURCE).AsString(), source);
+                return new ScenarioMenuItem(item.Name, item.Enabled, item.Visible, item.Selected, o.Control.ActiveIndex == index, item.Settled, item.Leaving,
+                    button is null ? "" : Relative(ControlVisual.ItemSource(button, item, o.Control.ActiveIndex == index)), item.Animation.Source, item.Animation.Frame,
+                    button is null ? "" : Relative(button.Source), button is null ? "" : Relative(button.DisabledImage));
+            }).ToArray())).ToArray();
     public ScenarioSnapshot Snapshot() => new(Now, frame.Vm.PageCount, frame.Vm.Location?.ToString() ?? "", VisibleText,
         frame.Presenter.Hits.Select(h => new ScenarioTarget(h.Owner.Name, h.Owner.Kind.ToString(), h.MenuIndex >= 0 ? h.Owner.MenuItems[h.MenuIndex].Name : "", h.MenuIndex,
-            frame.Vm.IsInputAvailable(h.Owner) && (h.MenuIndex < 0 || h.Owner.MenuItems[h.MenuIndex].Enabled), h.Bounds.X, h.Bounds.Y, h.Bounds.Width, h.Bounds.Height)).ToArray());
+            frame.Vm.IsInputAvailable(h.Owner) && (h.MenuIndex < 0 || h.Owner.MenuItems[h.MenuIndex].Enabled), h.Bounds.X, h.Bounds.Y, h.Bounds.Width, h.Bounds.Height)).ToArray())
+        { Controls = CaptureControls(frame.Vm) };
 }

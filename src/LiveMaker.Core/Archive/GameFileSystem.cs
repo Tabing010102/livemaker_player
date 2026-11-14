@@ -24,18 +24,12 @@ public sealed class GameFileSystem : IDisposable
     private Action<string, byte[]>? writeSave;
     private bool disposed;
 
-    private GameFileSystem(string directory, VfArchive? archive, string? language, string? saveDirectory)
+    private GameFileSystem(string directory, VfArchive? archive, string? language, string? saveDirectory, string? translationsDirectory)
     {
         GameDirectory = System.IO.Path.GetFullPath(directory);
         Archive = archive;
-        if (language != null)
-        {
-            if (language.Length == 0 || language is "." or ".." || language.IndexOfAny(['/', '\\', ':', '\0']) >= 0)
-            {
-                throw new ArgumentException("Language must be a single directory name.", nameof(language));
-            }
-            TranslationFilesDirectory = GamePath.GetContainedPath(GameDirectory, $"translations\\{language}\\files");
-        }
+        TranslationsDirectory = System.IO.Path.GetFullPath(translationsDirectory ?? System.IO.Path.Combine(GameDirectory, "translations"));
+        SetLanguage(language);
         SaveDirectory = saveDirectory == null ? null : System.IO.Path.GetFullPath(saveDirectory);
         if (SaveDirectory != null)
         {
@@ -51,20 +45,23 @@ public sealed class GameFileSystem : IDisposable
     }
 
     public string GameDirectory { get; }
-    public string? TranslationFilesDirectory { get; }
+    public string TranslationsDirectory { get; }
+    public string? Language { get; private set; }
+    public string? TranslationFilesDirectory { get; private set; }
+    public long TranslationRevision { get; private set; }
     public string? SaveDirectory { get; }
     public VfArchive? Archive { get; }
 
     /// <summary>Owns any opened archive. A directory with only loose files is also supported.</summary>
     public static GameFileSystem Open(string source, string? language = null, string? saveDirectory = null,
-        Encoding? encoding = null, long volumeSize = VfArchive.DefaultVolumeSize)
+        Encoding? encoding = null, long volumeSize = VfArchive.DefaultVolumeSize, string? translationsDirectory = null)
     {
         var isDirectory = Directory.Exists(source);
         var directory = isDirectory ? source : System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(source))!;
         var archive = isDirectory ? VfArchive.TryOpenDirectory(source, encoding, volumeSize) : VfArchive.Open(source, encoding, volumeSize);
         try
         {
-            return new GameFileSystem(directory, archive, language, saveDirectory);
+            return new GameFileSystem(directory, archive, language, saveDirectory, translationsDirectory);
         }
         catch
         {
@@ -74,6 +71,21 @@ public sealed class GameFileSystem : IDisposable
     }
 
     public bool Exists(string reference) => Resolve(reference) != null;
+
+    public string LanguageDirectory(string language)
+    {
+        if (string.IsNullOrWhiteSpace(language) || language is "." or ".." || language.IndexOfAny(['/', '\\', ':', '\0']) >= 0)
+            throw new ArgumentException("Language must be a single directory name.", nameof(language));
+        return GamePath.GetContainedPath(TranslationsDirectory, language);
+    }
+
+    /// <summary>Switches the read-only mount and discards generated overrides, including the previous name table.</summary>
+    public void SetLanguage(string? language)
+    {
+        var directory = language is null ? null : GamePath.GetContainedPath(LanguageDirectory(language), "files");
+        Language = language; TranslationFilesDirectory = directory;
+        translations.Clear(); TranslationRevision++;
+    }
 
     public void MountSaveResources(Func<string, byte[]?> read, Action<string, byte[]> write) { readSave = read; writeSave = write; }
     public void SetTranslationOverride(string reference, byte[] data) => translations[GamePath.Normalize(reference)] = data.ToArray();

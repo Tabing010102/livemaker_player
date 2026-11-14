@@ -9,6 +9,7 @@ public sealed record ScenarioDocument
     public string Name { get; set; } = "scenario";
     public long TimeoutMs { get; set; } = 600000;
     public long StepTimeoutMs { get; set; } = 20000;
+    public bool CapturePages { get; set; }
     public List<ScenarioStep> Steps { get; set; } = [];
     public static ScenarioDocument Load(string path) => Parse(File.ReadAllText(path));
     public static ScenarioDocument Parse(string json)
@@ -69,7 +70,13 @@ public sealed record ScenarioStep
     public int IntervalMs { get; set; } = 160;
 }
 public sealed record ScenarioTarget(string Component, string Kind, string Name, int Index, bool Enabled, float X, float Y, float Width, float Height);
-public sealed record ScenarioSnapshot(long TimeMs, long Pages, string Location, string Text, IReadOnlyList<ScenarioTarget> Targets);
+public sealed record ScenarioMenuItem(string Name, bool Enabled, bool Visible, bool Selected, bool Active, bool Settled, bool Leaving,
+    string Source, string AnimationSource, int AnimationFrame, string NormalSource, string DisabledSource);
+public sealed record ScenarioControl(string Name, string Phase, bool InputAvailable, int ActiveIndex, string Source, IReadOnlyList<ScenarioMenuItem> Items);
+public sealed record ScenarioSnapshot(long TimeMs, long Pages, string Location, string Text, IReadOnlyList<ScenarioTarget> Targets)
+{
+    public IReadOnlyList<ScenarioControl> Controls { get; init; } = [];
+}
 public sealed record ScenarioStepResult(int Index, string Action, string? Name, string Status, long TimeMs, string? Detail, ScenarioSnapshot? Snapshot);
 public sealed record ScenarioReport(string Name, string Status, long TimeMs, IReadOnlyList<ScenarioStepResult> Steps);
 
@@ -148,7 +155,8 @@ public static class ScenarioKeys
                 "ENTER" => 257, "ESCAPE" or "ESC" => 256, "SPACE" => 32, "TAB" => 258, "BACKSPACE" => 259,
                 "DELETE" => 261, "LEFT" => 263, "RIGHT" => 262, "UP" => 265, "DOWN" => 264,
                 "HOME" => 268, "END" => 269, "PAGEUP" => 266, "PAGEDOWN" => 267,
-                "CTRL" => 341, "SHIFT" => 340, "ALT" => 342, "F11" => 300,
+                "CTRL" => 341, "SHIFT" => 340, "ALT" => 342,
+                "F6" => 295, "F7" => 296, "F8" => 297, "F9" => 298, "F10" => 299, "F11" => 300,
                 "PLUS" => 61, "MINUS" => 45,
                 _ => part.Length == 1 && char.IsAsciiLetterOrDigit(part[0]) ? char.ToUpperInvariant(part[0]) : -1
             };

@@ -12,6 +12,7 @@ using LiveMaker.Player.Audio;
 using LiveMaker.Player.Automation;
 using LiveMaker.Player.Input;
 using LiveMaker.Player.Presentation;
+using LiveMaker.Player.Overlay;
 using Raylib_cs;
 
 namespace LiveMaker.Player;
@@ -26,8 +27,13 @@ public sealed class GameFrame(LmVm vm, ScenePresenter presenter, SceneInput inpu
     public string? CaptureName { get; set; }
     public bool Stop { get; set; }
     public PlayerWindow? Window { get; init; }
+    public Action<PlayerInput>? InputRouter { get; init; }
+    public Func<bool>? IsInputBlocked { get; init; }
 }
-public sealed record GameCapture(string Kind, string Path, long TimeMs, string Text, int TextElements, int TextPixels);
+public sealed record GameCapture(string Kind, string Path, long TimeMs, string Text, int TextElements, int TextPixels)
+{
+    public IReadOnlyList<ScenarioControl> Controls { get; init; } = [];
+}
 public sealed record GameRunResult(VmState State, long TimeMs, long Instructions, int Width, int Height, IReadOnlyList<GameCapture> Captures, IReadOnlyList<string> Selections, IReadOnlyList<string> Errors, IReadOnlyList<string> Missing)
 {
     public ScenarioReport? Scenario { get; init; }
@@ -38,6 +44,7 @@ public sealed record GameRunResult(VmState State, long TimeMs, long Instructions
     public int LoadedCursors { get; init; }
     public bool Fullscreen { get; init; }
     public float DpiScale { get; init; }
+    public IReadOnlyList<string> LocalizationChanges { get; init; } = [];
 }
 
 public static class GameApplication
@@ -69,18 +76,12 @@ public static class GameApplication
         long wallTimeout = options.WallTimeoutMs > 0 ? options.WallTimeoutMs : scenario is not null ? 120000 : 0;
         var encoding = new LmEncoding(options.Encoding);
         var saveDirectory = options.SaveDirectory ?? VmSaveStore.DefaultDirectory(options.Game);
-        using var files = GameFileSystem.Open(options.Game, options.Language, saveDirectory, encoding: encoding.GameEncoding);
+        using var files = GameFileSystem.Open(options.Game, options.Language, saveDirectory, encoding: encoding.GameEncoding, translationsDirectory: options.TranslationsDirectory);
         var project = VmProjectLoader.Load(files, encoding);
         var scripts = new VfsScriptSource(files, encoding);
-        TranslationPackage? language = null;
-        LocalizationReport? translationReport = null;
+        var translations = new TranslationSession(files, scripts, encoding);
+        translations.Select(options.Language);
         var warnings = new List<string>();
-        if (options.Language is not null)
-        {
-            language = TranslationPackage.Load(GamePath.GetContainedPath(files.GameDirectory, "translations/" + options.Language));
-            translationReport = RuntimeTranslation.Install(language, files, scripts, encoding);
-            warnings.AddRange(language.LoadReport.Diagnostics.Select(w => w.ToString()));
-        }
         int width = project?.Width ?? 800, height = project?.Height ?? 600;
         var initialSize = WindowSizing.Size(width, height, options.Scale);
         using var window = new PlayerWindow(width, height, options.Width > 0 ? options.Width : initialSize.Width, options.Height > 0 ? options.Height : initialSize.Height,
@@ -88,10 +89,12 @@ public static class GameApplication
         if (options.Width == 0 && options.Height == 0) window.SetScale(options.Scale);
         window.SetFullscreen(options.Fullscreen);
         bool pauseInactive = FocusPolicy.PauseOnInactive(options, files, encoding);
-        using var fonts = new FontProvider(SystemFontCatalog.ScanSystem(), language?.Manifest.Fonts);
+        var fontCatalog = SystemFontCatalog.ScanSystem();
+        using var fonts = new FontProvider(fontCatalog, translations.Package?.Manifest.Fonts);
         using var renderer = new PresentationRenderer(width, height, window.FramebufferWidth, window.FramebufferHeight, fonts);
         var media = new GameMediaCache(files, encoding.GameEncoding);
-        var text = new VmTextMeasurer(fonts, media, options.Font ?? language?.Manifest.Fonts.FirstOrDefault()) { OutputScale = renderer.Viewport.Scale };
+        media.ImageInvalidated = renderer.Invalidate;
+        var text = new VmTextMeasurer(fonts, media, options.Font ?? translations.Package?.Manifest.Fonts.FirstOrDefault()) { OutputScale = renderer.Viewport.Scale };
         var audio = new MixerAudioHost(new AudioMixer(), options.SoundFont, options.VirtualTime || options.NoAudio);
         using var output = audio.VirtualClock ? null : new RaylibAudioOutput(audio.Mixer);
         var capture = new RendererScreenCapture { Renderer = renderer };
@@ -101,18 +104,20 @@ public static class GameApplication
         vm.Start(project?.InitialScript.Text ?? "ゲームメイン.lsb");
         if (options.LoadSlot is { } slot && !vm.LoadGame(slot)) throw new InvalidDataException($"Save slot {slot} is unavailable.");
         vm.Expressions.Resolve("@FullScr")!.Set(window.Fullscreen);
+        if (options.LoadSlot is not null) translations.Reload(vm);
         var presenter = new ScenePresenter(vm, media, text, fonts); capture.Presenter = presenter;
         var input = new SceneInput(vm, presenter) { ReadClipboard = Raylib.GetClipboardText_, WriteClipboard = Raylib.SetClipboardText };
+        var localization = new LocalizationOverlay(translations, files, vm, fonts, text, fontCatalog, options.Font, options.LocalizationActions);
         media.Diagnostic = vm.ReportMissingResource;
-        var pages = new Queue<(VmTraceEntry Entry, PresentationList Scene)>();
+        var pages = new Queue<(VmTraceEntry Entry, PresentationList Scene, IReadOnlyList<ScenarioControl> Controls)>();
         var selections = new List<string>();
         vm.Diagnostics.Trace += entry =>
         {
             if (entry.Kind == "unimpl:resource") Console.Error.WriteLine($"Missing resource '{entry.Detail}' requested at {entry.Location}.");
             if (entry.Kind == "choice") selections.Add(entry.Detail);
-            if (scenario is not null || entry.Kind != "page" || vm.Scene.Find(entry.Sender ?? "") is not { } owner) return;
+            if (scenario is not null && scenarioDocument?.CapturePages != true || entry.Kind != "page" || vm.Scene.Find(entry.Sender ?? "") is not { } owner) return;
             var pageScene = presenter.Build(updateHits: false);
-            if (pageScene.Items.OfType<TextItem>().Any(t => ReferenceEquals(t.Layout, text.Layout(owner)) && t.Layout.RevealCount > 0)) pages.Enqueue((entry, pageScene));
+            if (pageScene.Items.OfType<TextItem>().Any(t => ReferenceEquals(t.Layout, text.Layout(owner)) && t.Layout.RevealCount > 0)) pages.Enqueue((entry, pageScene, GameScenarioHost.CaptureControls(vm)));
         };
         var captures = new List<GameCapture>();
         var clock = Stopwatch.StartNew(); long nextClick = options.AutoClickAfterMs; bool titleTaken = false, timedTaken = false; int pageCount = 0;
@@ -134,26 +139,35 @@ public static class GameApplication
             bool wasFullscreen = window.Fullscreen;
             actual = window.ApplyShortcuts(actual);
             if (wasFullscreen != window.Fullscreen) vm.Expressions.Resolve("@FullScr")!.Set(window.Fullscreen);
-            if (options.FrameDriver is null && scenario is null && !paused) input.Apply(actual, now);
-            var scripted = new GameFrame(vm, presenter, input, now) { Window = window };
+            if (scenario is null)
+            {
+                if (options.FrameDriver is null && !paused) localization.ApplyInput(input, actual, now);
+                else localization.Update(LocalizationOverlay.EmptyInput, now);
+            }
+            var scripted = new GameFrame(vm, presenter, input, now)
+            {
+                Window = window, InputRouter = snapshot => localization.ApplyInput(input, snapshot, now), IsInputBlocked = () => localization.BlocksGameInput
+            };
             lastFrame = scripted;
             if (scenarioHost is not null)
             {
                 scenarioHost.SetFrame(scripted);
                 if (limit) scenario!.Fail(scenarioHost, "Application timeout."); else scenario!.Update(scenarioHost);
+                scenarioHost.FlushInput();
                 scripted.Stop = scenario.Finished;
             }
             options.FrameDriver?.Invoke(scripted);
-            if (options.AutoClick && now >= nextClick) { input.AutoClick(); nextClick = now + options.ClickMs; }
+            if (localization.BlocksGameInput) input.Suspend();
+            if (options.AutoClick && !localization.BlocksGameInput && now >= nextClick) { input.AutoClick(); nextClick = now + options.ClickMs; }
             renderer.Resize(window.FramebufferWidth, window.FramebufferHeight); text.OutputScale = renderer.Viewport.Scale;
             if (!paused) vm.Update(now);
             window.SetFullscreen(vm.Expressions.Resolve("@FullScr")!.Value.AsBool());
-            var scene = presenter.Build();
-            string cursorSource = presenter.Hover?.Owner.Get(PropertyType.PR_CURSOR).AsString() ?? "";
+            var scene = localization.Compose(presenter.Build(), presenter);
+            string cursorSource = localization.BlocksGameInput ? "" : presenter.Hover?.Owner.Get(PropertyType.PR_CURSOR).AsString() ?? "";
             if (cursorSource.Length == 0) cursorSource = vm.Expressions.Resolve("@Cursor")!.Value.AsString();
             window.SetCursorSource(cursorSource, path => files.ReadAllBytes(path), warnings.Add);
-            if (presenter.EditCaret is { } caret) window.SetTextCaret(caret.Position, caret.Height);
-            window.SetTextInput(vm.FocusedControl);
+            if (!localization.BlocksGameInput && presenter.EditCaret is { } caret) window.SetTextCaret(caret.Position, caret.Height);
+            window.SetTextInput(localization.BlocksGameInput ? null : vm.FocusedControl);
             if (vm.Flip is { } flip && !ReferenceEquals(flip, lastFlip))
             {
                 var transition = new TransitionSettings((FlipEffect)flip.Wipe, flip.Reverse, flip.Parameter0, flip.Parameter1, flip.DifferenceOnly,
@@ -173,7 +187,7 @@ public static class GameApplication
             }
             while (pages.TryDequeue(out var page))
             {
-                pageCount++; Save("page", $"page-{pageCount:D3}.png", page.Entry.Detail, page.Scene);
+                pageCount++; Save("page", $"page-{pageCount:D3}.png", page.Entry.Detail, page.Scene, page.Controls);
             }
             while (captureTimes.TryPeek(out var captureTime) && now >= captureTime)
             { captureTimes.Dequeue(); Save("timeline", $"timeline-{captureTime:D6}.png", ""); }
@@ -183,7 +197,7 @@ public static class GameApplication
             if (scripted.Stop) break;
             if (ended || options.ExitAfterPages > 0 && pageCount >= options.ExitAfterPages) break;
 
-            void Save(string kind, string filename, string value, PresentationList? snapshot = null)
+            void Save(string kind, string filename, string value, PresentationList? snapshot = null, IReadOnlyList<ScenarioControl>? controls = null)
             {
                 string path = options.ScreenshotDirectory is null ? "" : Path.GetFullPath(Path.Combine(options.ScreenshotDirectory, filename));
                 var capturedScene = snapshot ?? scene;
@@ -197,7 +211,8 @@ public static class GameApplication
                     Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                     using var stream = File.Create(path); StandardImageCodec.WritePng(image, stream);
                 }
-                captures.Add(new(kind, path, now, value, capturedScene.Items.OfType<TextItem>().Sum(t => t.Layout.RevealCount), textPixels));
+                captures.Add(new(kind, path, now, value, capturedScene.Items.OfType<TextItem>().Sum(t => t.Layout.RevealCount), textPixels)
+                    { Controls = controls ?? GameScenarioHost.CaptureControls(vm) });
             }
         }
         if (scenario is { Finished: false } && lastFrame is not null)
@@ -207,12 +222,14 @@ public static class GameApplication
             Directory.CreateDirectory(options.ScreenshotDirectory!); renderer.SavePng(failurePath);
             captures.Add(new("script", failurePath, vm.Now, "", 0, 0));
         }
-        if (translationReport is not null) warnings.AddRange(translationReport.Diagnostics.Select(w => w.ToString()));
+        warnings.AddRange(localization.Warnings);
+        warnings.AddRange(translations.Report.Diagnostics.Select(w => w.ToString()));
         var result = new GameRunResult(vm.State, vm.Now, vm.InstructionCount, width, height, captures, selections, vm.Diagnostics.Errors.Select(e => e.Detail).ToArray(),
-            warnings.Concat(vm.Diagnostics.Unimplemented.Select(i => i.Kind + ":" + i.Name)).ToArray())
+            warnings.Concat(vm.Diagnostics.Unimplemented.Select(i => i.Kind + ":" + i.Name)).Distinct(StringComparer.Ordinal).ToArray())
         {
             Scenario = scenario?.Report(vm.Now), StartupMs = startupMs, WallMs = totalClock.Elapsed.TotalMilliseconds,
-            Title = window.Title, Cursor = window.CursorSource, LoadedCursors = window.LoadedCursors, Fullscreen = window.Fullscreen, DpiScale = window.Dpi.X
+            Title = window.Title, Cursor = window.CursorSource, LoadedCursors = window.LoadedCursors, Fullscreen = window.Fullscreen, DpiScale = window.Dpi.X,
+            LocalizationChanges = localization.Changes
         };
         if (options.Report is not null) PlayerReports.Write(options.Report, result);
         return result;
