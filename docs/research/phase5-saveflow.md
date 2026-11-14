@@ -67,6 +67,8 @@ IgnoreMouse 是多值 byte，保留原始整数，避免把 2/4 变成布尔 1�
 完整状态表与断言定义见 [`save.md`](../design/save.md#p5-saveflow恢复时序与流程矩阵)。
 两款游戏各六种状态、每种两条恢复路线；矩阵捕获用宿主检查点，实际 GameSave 则由 sample-story 的 UI 链覆盖。
 历史模式没有用户可用的保存入口，矩阵对此额外施加宿主保存/恢复压力；不把它计作游戏 UI 的承诺。
+宿主检查点不执行游戏的缩略图 SaveScreen/CopyFile，因此矩阵占用槽位缺缩略图仍按普通缺资源报告；
+没有借 `restored-transient-missing` 隐藏这类测试数据差异。实际 UI 第 8 槽另有完整截图写入链。
 
 证据均在工作区 `tmp/p5-saveflow/`：
 
@@ -77,6 +79,18 @@ IgnoreMouse 是多值 byte，保留原始整数，避免把 2/4 变成布尔 1�
 - `scenarios-matrix*/`：每步状态、保存预期、截图和每个新进程的报告；失败探索记录保留。
 
 1000 ms 是防止秒级退化的工程验收上限，不是声称测量过原版；墙钟与虚拟时钟分别报告。
+
+### 合并与检查记录
+
+- 合入最新 `main a1e55df`（P6-KIT），合并提交 `e0b4b4e`；没有实现 PushVar/PopVar，slot14 的既有空栈不属于本线问题。
+- 合并后 `dotnet build`：0 警告、0 错误，日志 `build-final.log`。
+- 合并后 `dotnet test --no-build`，三个资源变量、`LM_GPU_TESTS=1` 及指定 GeneralUser SoundFont：
+  **668 通过，0 跳过，0 失败**，3 分 51 秒，日志 `test-all-resources.log`。
+- 同命令，五个变量全部移除：**592 通过，76 跳过，0 失败**，7 秒，日志 `test-all-portable.log`。
+- `LM_TEST_OUTPUT` 均指向工作区 `tmp/p5-saveflow/tests-final/`。
+- UI 第 8 槽从确认 LOAD 到就绪截图：同进程及重启标题入口均为 512 ms；两条入口均无 `mem:screen.gal` 缺失说明。
+- 修复前 500/5000 ms 截图哈希相同（`23833A34…`，空地图）；修复后两图亦相同（`F40060AA…`，完整地图与指令菜单），
+  已逐图检查。直接 `--load-slot` 的临时图缺失仅记在 `resourceNotices`，首次时间 32 ms。
 
 ## 6. 统一真机验证包的最小实验
 
