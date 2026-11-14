@@ -88,6 +88,12 @@ public sealed class GameFileSystem : IDisposable
     }
 
     public void MountSaveResources(Func<string, byte[]?> read, Action<string, byte[]> write) { readSave = read; writeSave = write; }
+    internal Dictionary<string, byte[]> CaptureMemory() => memory.ToDictionary(p => p.Key, p => p.Value.ToArray(), StringComparer.OrdinalIgnoreCase);
+    internal void RestoreMemory(IReadOnlyDictionary<string, byte[]> snapshot)
+    {
+        memory.Clear();
+        foreach (var (name, bytes) in snapshot) memory[name] = bytes.ToArray();
+    }
     public void SetTranslationOverride(string reference, byte[] data) => translations[GamePath.Normalize(reference)] = data.ToArray();
 
     public ResolvedGameFile? Resolve(string reference)

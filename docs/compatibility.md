@@ -988,3 +988,33 @@
 - 播放器诊断策略：恢复缺失 mem 引用记 `restored-transient-missing`；仅精确匹配模板缩略图名且
   对应 GAMESAVEDATA 条目不存在时记 `empty-save-thumbnail`。二者进 `ResourceNotices`；普通请求、
   已占用槽位缺图及其它资源保留 Missing/读取异常。三条已知可选图层仍保留资源诊断，无路径改写。
+
+### COMP-ACC2-01：附录缺口的语义用例与缺失视频策略（2026-11-14）
+
+- 语义依据：手册 `calc.html` 的 Abs、AssignTemp、CompareText、CopyArray、CopyFile、CopyMem、CreateObject、DeleteArray、
+  DeleteStack、ExtractFile、FixStr、GetSelected、IndexOfMenu、Length、OpenUrl、Ord、SetCheck、SetVisible、SetWallPaper、Trim；
+  `text.html`、`interface.html`、`media.html` 和既有控制流/存档研究中的 CallHist、Cinema、Continue、GameLoad、GameSave、MenuClose、ScrollbarNew。
+- 验证：`AppendixAcceptanceTests` 有上述20函数、8指令各一个语义用例。字节计数与 FixStr 不完整双字节，临时别名写回，
+  数组复制/删除与 CopyMem 类型/大小约束，菜单原始索引/隐藏/选中，宿主参数，历史不重放，循环跳转及存档后续PC均走真实执行路径。
+  53指令和81编译函数加DBDirectGetStr另各有具体分派用例，断言无异常且不落入 `unimpl:cmd/func/event`。
+- Movie 范围：样例没有视频文件，其唯一指令位于未被样例文本事件使用的 PLAYMOVIE 分支。缺失源文件时保留资源诊断，
+  `PR_PLAYING=FALSE`，等待播放结束可立即继续；这是一项明确的播放器降级策略，不宣称已实现视频解码或确认原版缺文件行为。
+- 出处：上述本地官方手册（CP932解码）；样例全脚本静态普查；`tests/LiveMaker.Tests/Vm/AppendixAcceptanceTests.cs`。
+  可信等级：手册示例和既有存档/历史结论为确认；Movie 缺文件的继续执行为实现策略。
+- 最小实机实验（并入统一验证工具）：制作含 Movie 指向不存在 AVI 的小工程，随后等待 `PR_PLAYING` 结束并写标记；
+  记录创建后的对象存在性、PLAYING、结束事件和5秒后是否继续。区分原版报错/弹窗、立即结束、保持空组件三种结果。
+  本次未运行原版，此项不影响样例无视频文件的 Phase 4 指令分派验收。
+
+### COMP-ACC2-02：存读档指令的延迟提交边界（REL-01，2026-11-14）
+
+- 语义：GameSave/GameLoad只登记请求，在VM自然调度出口提交。无等待事件尾部先执行完，显式Wait则允许保存仍挂起的事件；
+  诊断指令预算耗尽不是原版的提交点。普通NotUpdate=0保存指令仍在下一行恢复。
+- 原因：样例保存第8槽的菜单事件在GameSave后更新标题数组。过早抓取保存事件PC36，读档时AfterLoad回调删除菜单，
+  回到该PC后从不存在sender取得空文本，拆分后的SS[7]越界。数组尺寸/参数/返回值序列化本身并未丢失。
+- 出处：官方 `file.html`；样例 `システムメニュー/セーブ.lsb` PC35–56；指定IDA会话的
+  `18FBCC → 请求字段`、`1B5323 → 18DAAC/18C5CC`、`1B5364 → 18DABC → 18DF44/18E000`。
+  更细定位见 `research/ida-landmarks.md` 的P4-ACC2条目。
+- 验证：5项合成边界用例覆盖事件尾部、截断预算、普通下一行、GameLoad持久副作用、显式等待事件的局部数组；
+  `sample-story`从真实输入完成第8槽保存→标题→读取→继续的38步，整套10场景均通过。可信等级：确认（手册、IDA及脚本闭环）。
+- 范围：修复影响此后保存的槽位。旧版本已经写入的错误事件中间态仍是错误快照，应在修复版重新保存；
+  没有根据特定游戏名或数组下标静默跳过旧存档指令。原版双向存档互通仍按统一实机计划验证。

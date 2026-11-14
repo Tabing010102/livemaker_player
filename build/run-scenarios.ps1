@@ -4,7 +4,8 @@ param(
     [string] $OfficialDirectory = $env:LM_OFFICIAL_DIR,
     [Parameter(Mandatory)] [string] $OutputDirectory,
     [string] $Filter = '*',
-    [int] $WallSeconds = 180
+    [int] $WallSeconds = 180,
+    [switch] $Coverage
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
@@ -26,6 +27,7 @@ $results = foreach ($scenario in Get-ChildItem (Join-Path $PSScriptRoot 'scenari
     foreach ($argument in @($game, '--scenario', $scenario.FullName, '--captures', $directory, '--report', (Join-Path $directory 'result.json'),
         '--log', (Join-Path $directory 'player.log'), '--save-dir', (Join-Path $directory ('saves-' + [guid]::NewGuid().ToString('N'))),
         '--timeout-ms', '600000', '--wall-timeout-ms', ($WallSeconds * 1000).ToString([Globalization.CultureInfo]::InvariantCulture))) { $start.ArgumentList.Add($argument) }
+    if ($Coverage) { $start.ArgumentList.Add('--coverage') }
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $process = [Diagnostics.Process]::Start($start)
     $timeout = !$process.WaitForExit(($WallSeconds + 15) * 1000)

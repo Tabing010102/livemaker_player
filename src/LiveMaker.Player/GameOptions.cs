@@ -34,6 +34,7 @@ public sealed record GameOptions(string Game)
     public int ExitAfterPages { get; init; }
     public string? Scenario { get; init; }
     public string? Report { get; init; }
+    public bool CollectCoverage { get; init; }
     public string? Log { get; init; }
     public string? PerfLog { get; init; }
     public int PerfIntervalMs { get; init; } = 5000;
@@ -87,6 +88,7 @@ public static class PlayerCommandLine
         new("--audio-cache-mb", "N", "PCM cache budget in MiB (default 128). Loaded voices are pinned.", (o,v) => o with { AudioBudgetBytes = checked(Long(v) * 1024 * 1024) }),
         new("--font-atlas-mb", "N", "Font atlas budget in MiB (default 32). Recycled between frames.", (o,v) => o with { FontAtlasBudgetBytes = checked(Long(v) * 1024 * 1024) }),
         new("--font-cache", "DIR", "Persistent font index directory (default save-dir/cache).", (o,v) => o with { FontCacheDirectory = v }),
+        new("--coverage", null, "Include execution coverage with full corpus denominators in the JSON result.", (o,_) => o with { CollectCoverage = true }),
         new("--log", "FILE", "UTF-8 application log; default in LocalAppData.", (o,v) => o with { Log = v })
     ];
     public static string Help => "LiveMaker.Player <Game.exe|directory> [options]\n" +

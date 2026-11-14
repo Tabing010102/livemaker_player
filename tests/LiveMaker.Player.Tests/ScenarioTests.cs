@@ -62,8 +62,8 @@ public sealed class ScenarioTests
         var old = PlayerCommandLine.Parse(["game", "--exit-ms", "80", "--frames", "12", "--capture-dir", "out", "--click-ms", "2"]);
         var current = PlayerCommandLine.Parse(["game", "--timeout-ms", "80", "--max-frames", "12", "--captures", "out", "--click-interval-ms", "2"]);
         Assert.Equal(old.ExitMs, current.ExitMs); Assert.Equal(old.Frames, current.Frames); Assert.Equal(old.ScreenshotDirectory, current.ScreenshotDirectory); Assert.Equal(old.ClickMs, current.ClickMs);
-        var scenario = PlayerCommandLine.Parse(["game", "--scenario", "flow.json", "--report", "report.json", "--captures", "out"]);
-        Assert.True(scenario.Hidden && scenario.VirtualTime && scenario.NoAudio);
+        var scenario = PlayerCommandLine.Parse(["game", "--scenario", "flow.json", "--report", "report.json", "--captures", "out", "--coverage"]);
+        Assert.True(scenario.Hidden && scenario.VirtualTime && scenario.NoAudio && scenario.CollectCoverage);
         Assert.Throws<ArgumentException>(() => PlayerCommandLine.Parse(["game", "--scenario", "flow.json"]));
         Assert.Throws<ArgumentOutOfRangeException>(() => PlayerCommandLine.Parse(["game", "--frame-ms", "0"]));
         Assert.True(ScenarioKeys.TryGet("Alt+Enter", out var keys)); Assert.Equal([342, 257], keys);

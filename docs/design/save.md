@@ -37,7 +37,10 @@ Flip的两个参数、Source和DifferenceOnly随现有FlipState保存。Brightne
 ## 时序与状态分区
 
 1. `AttachSaves` 在 `LoadProject` / `Start` 前加载 Status；已有 scope 3 项再次声明不执行初值。
-2. GameSave 指令先推进 PC，完成本指令后提交请求；保存的位置是下一条指令。
+2. GameSave 指令先推进 PC 并登记请求，**本轮调度自然返回后**才提交；普通让出的命令从下一条恢复。
+   活动事件继续执行无等待尾部，返回或显式Wait才形成保存边界；诊断指令预算截断不提交请求。
+   REL-01曾因逐指令立即提交，把保存菜单事件的尾部写入slot；读档回调删菜单后尾部访问空数组而崩溃。
+   修复和IDA时序见COMP-ACC2-02；新槽位无需跳过或伪造UI数组内容。
    `Page:标签` 通过现有 `Target` 解析为脚本路径和零基 PC 后写入槽位头，不把符号冒号塞给原生头。
 3. 槽位保存普通变量（含同名局部项、OwnerDepth、数组维度）、普通 DB、组件树、Cabinet、
    历史、当前帧/调用栈、参数、sender、返回值、分支状态、暂停条件及事件队列。

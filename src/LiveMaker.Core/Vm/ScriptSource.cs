@@ -14,6 +14,14 @@ public sealed class VfsScriptSource(GameFileSystem files, LmEncoding encoding) :
     public Func<string, LsbScript, LsbScript>? Transform { get; set; }
     public IReadOnlyDictionary<string, LsbScript> CachedScripts => cache;
     public void ClearCache() => cache.Clear();
+    public static IEnumerable<string> EnumeratePaths(GameFileSystem files)
+    {
+        var names = files.Archive?.Entries.Select(e => e.Name) ?? [];
+        names = names.Concat(Directory.EnumerateFiles(files.GameDirectory, "*", SearchOption.AllDirectories)
+            .Select(p => Path.GetRelativePath(files.GameDirectory, p)).Where(p => !p.StartsWith("translations" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)));
+        return names.Where(p => Path.GetExtension(p).Equals(".lsb", StringComparison.OrdinalIgnoreCase) || Path.GetExtension(p).Equals(".lsc", StringComparison.OrdinalIgnoreCase))
+            .Select(p => GamePath.ParseReference(p).Path).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal);
+    }
     public LsbScript Load(string path)
     {
         path = GamePath.ParseReference(path).Path;
