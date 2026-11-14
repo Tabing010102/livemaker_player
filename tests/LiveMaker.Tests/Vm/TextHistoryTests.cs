@@ -11,14 +11,7 @@ namespace LiveMaker.Tests.Vm;
 
 public sealed class TextHistoryTests
 {
-    internal static string Evidence()
-    {
-        var root = new DirectoryInfo(AppContext.BaseDirectory);
-        while (root is not null && !File.Exists(Path.Combine(root.FullName, "AGENTS.md"))) root = root.Parent;
-        var directory = Environment.GetEnvironmentVariable("LM_TEST_OUTPUT") is { Length: > 0 } output ? Path.Combine(output, "text-history")
-            : Path.Combine(root?.FullName ?? throw new InvalidOperationException("Workspace not found."), "tmp", "p4-text");
-        Directory.CreateDirectory(directory); return directory;
-    }
+    internal static string Evidence() => TestArtifacts.DirectoryFor("text-history");
     [Fact]
     public void OverflowPagesWaitForClearAndCommitReadOnlyWhenComplete()
     {

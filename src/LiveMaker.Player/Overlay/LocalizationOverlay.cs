@@ -6,6 +6,7 @@ using LiveMaker.Core.Localization;
 using LiveMaker.Core.Vm;
 using LiveMaker.Media.Text;
 using LiveMaker.Player.Presentation;
+using LiveMaker.Player.Input;
 using Raylib_cs;
 
 namespace LiveMaker.Player.Overlay;
@@ -28,8 +29,12 @@ public sealed class LocalizationOverlay
     private long nextPoll;
     private int row;
     private string status = "F6: localization / 本地化";
+    private readonly HashSet<int> swallowedKeys = [];
+    private bool blockedFrame;
     public bool Visible { get; private set; }
+    public bool BlocksGameInput => Visible || blockedFrame;
     public bool DebugLayout { get; private set; }
+    public static PlayerInput EmptyInput { get; } = new(Vector2.Zero, false, false, false, false, 0, [], [], [], "", "", 0);
     public List<string> Changes { get; } = [];
     public List<string> Warnings { get; } = [];
 
@@ -47,8 +52,8 @@ public sealed class LocalizationOverlay
 
     public PlayerInput Update(PlayerInput input, long now)
     {
-        while (actions.TryPeek(out var action) && now >= action.TimeMs) { actions.Dequeue(); Perform(action.Action, action.Value); }
         bool wasVisible = Visible;
+        while (actions.TryPeek(out var action) && now >= action.TimeMs) { actions.Dequeue(); Perform(action.Action, action.Value); }
         foreach (var key in input.PressedKeys)
         {
             switch ((KeyboardKey)key)
@@ -73,18 +78,28 @@ public sealed class LocalizationOverlay
             try { var current = Signature(); if (current != signature) Perform("reload"); }
             catch (IOException ex) { status = ex.Message; }
         }
-        bool blocked = Visible || wasVisible;
+        bool blocked = blockedFrame = Visible || wasVisible;
+        var previouslySwallowed = swallowedKeys.ToHashSet();
+        swallowedKeys.RemoveWhere(k => !input.DownKeys.Contains(k) && !input.PressedKeys.Contains(k));
+        if (blocked) swallowedKeys.UnionWith(input.DownKeys.Concat(input.PressedKeys));
         bool Reserved(int k) => k >= (int)KeyboardKey.F6 && k <= (int)KeyboardKey.F10;
+        bool GameKey(int k) => !Reserved(k) && !swallowedKeys.Contains(k) && !previouslySwallowed.Contains(k);
         return input with
         {
-            PressedKeys = blocked ? [] : input.PressedKeys.Where(k => !Reserved(k)).ToArray(),
-            ReleasedKeys = blocked ? [] : input.ReleasedKeys.Where(k => !Reserved(k)).ToArray(),
-            DownKeys = blocked ? [] : input.DownKeys.Where(k => !Reserved(k)).ToArray(),
+            PressedKeys = blocked ? [] : input.PressedKeys.Where(GameKey).ToArray(),
+            ReleasedKeys = blocked ? [] : input.ReleasedKeys.Where(GameKey).ToArray(),
+            DownKeys = blocked ? [] : input.DownKeys.Where(GameKey).ToArray(),
             MouseInside = !blocked && input.MouseInside, LeftPressed = !blocked && input.LeftPressed,
             LeftReleased = blocked || input.LeftReleased, RightPressed = !blocked && input.RightPressed,
             RightDown = !blocked && input.RightDown, RightReleased = !blocked && input.RightReleased,
             Wheel = blocked ? 0 : input.Wheel, Text = blocked ? "" : input.Text, Composition = blocked ? "" : input.Composition
         };
+    }
+
+    public void ApplyInput(SceneInput game, PlayerInput input, long now)
+    {
+        var filtered = Update(input, now);
+        if (BlocksGameInput) game.Suspend(); else game.Apply(filtered, now);
     }
 
     public void Perform(string action, string? value = null)

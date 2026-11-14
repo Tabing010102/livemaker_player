@@ -22,12 +22,12 @@ public sealed record GameOptions(string Game)
 {
     public string? Language { get; init; }
     public string? TranslationsDirectory { get; init; }
+    public string? Font { get; init; }
     public IReadOnlyList<LocalizationAction> LocalizationActions { get; init; } = [];
     public string? SaveDirectory { get; init; }
     public int? LoadSlot { get; init; }
     public string Encoding { get; init; } = "cp932";
     public string? SoundFont { get; init; } = Environment.GetEnvironmentVariable("LM_SOUNDFONT");
-    public string? Font { get; init; }
     public bool Hidden { get; init; }
     public bool NoAudio { get; init; }
     public bool VirtualTime { get; init; }
@@ -43,6 +43,17 @@ public sealed record GameOptions(string Game)
     public long? ScreenshotMs { get; init; }
     public IReadOnlyList<long> CaptureTimesMs { get; init; } = [];
     public int ExitAfterPages { get; init; }
+    public Action<GameFrame>? FrameDriver { get; init; }
+}
+/// <summary>Deterministic scripted input/capture hook. The application still owns the bounded window lifetime.</summary>
+public sealed class GameFrame(LmVm vm, ScenePresenter presenter, SceneInput input, long now)
+{
+    public LmVm Vm { get; } = vm;
+    public ScenePresenter Presenter { get; } = presenter;
+    public SceneInput Input { get; } = input;
+    public long Now { get; } = now;
+    public string? CaptureName { get; set; }
+    public bool Stop { get; set; }
 }
 public sealed record GameCapture(string Kind, string Path, long TimeMs, string Text, int TextElements, int TextPixels);
 public sealed record GameRunResult(VmState State, long TimeMs, long Instructions, int Width, int Height, IReadOnlyList<GameCapture> Captures, IReadOnlyList<string> Selections, IReadOnlyList<string> Errors, IReadOnlyList<string> Missing)
@@ -57,17 +68,16 @@ public static class GameApplication
         if (args.Length == 0 || args.Contains("--help", StringComparer.Ordinal))
         {
             Console.WriteLine("""
-                LiveMaker Player <Game.exe|directory> [--lang LANG] [--encoding cp932|gbk] [--font NAME]
+                LiveMaker Player <Game.exe|directory> [--encoding cp932|gbk]
                   [--soundfont file.sf2] [--no-audio] [--width N] [--height N] [--save-dir DIR]
                   [--hidden] [--virtual-time] [--frames N] [--exit-ms N] [--auto-click] [--click-ms N]
                   [--capture-dir DIR] [--screenshot-ms N] [--exit-after-pages N]
                   [--capture-times N,N,...] [--auto-click-after-ms N] [--load-slot N]
-                  [--translations DIR] [--l10n-actions FILE.json]
-                Localization: F6 menu, F7 language, F8 font, F9 reload, F10 layout bounds.
                 Captures: title.png at first menu, page-NNN.png at completed visible pages, time-N.png.
                 --virtual-time consumes decoded audio offline. Default timeout: 60000 ms; 0 disables it.
                 --demo uses the media demonstration options (--demo --help).
                 """);
+            Console.WriteLine(LocalizationPlayerOptions.Usage);
             return 0;
         }
         try
@@ -75,16 +85,15 @@ public static class GameApplication
             var options = new GameOptions(args[0]);
             for (int i = 1; i < args.Length; i++)
             {
+                if (LocalizationPlayerOptions.TryParse(args, ref i, options, out var localized)) { options = localized; continue; }
                 string Value() => ++i < args.Length ? args[i] : throw new ArgumentException("Missing option value.");
                 int Number() => int.Parse(Value(), CultureInfo.InvariantCulture);
                 options = args[i] switch
                 {
-                    "--lang" => options with { Language = Value() }, "--encoding" => options with { Encoding = Value() },
-                    "--translations" => options with { TranslationsDirectory = Value() },
-                    "--l10n-actions" => options with { LocalizationActions = JsonSerializer.Deserialize<List<LocalizationAction>>(File.ReadAllText(Value()), new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? [] },
+                    "--encoding" => options with { Encoding = Value() },
                     "--save-dir" => options with { SaveDirectory = Value() },
                     "--load-slot" => options with { LoadSlot = Number() },
-                    "--font" => options with { Font = Value() }, "--soundfont" => options with { SoundFont = Value() },
+                    "--soundfont" => options with { SoundFont = Value() },
                     "--hidden" => options with { Hidden = true }, "--no-audio" => options with { NoAudio = true },
                     "--virtual-time" => options with { VirtualTime = true }, "--auto-click" => options with { AutoClick = true },
                     "--frames" => options with { Frames = Number() }, "--exit-ms" => options with { ExitMs = Number() },
@@ -131,7 +140,7 @@ public static class GameApplication
         if (options.LoadSlot is { } slot && !vm.LoadGame(slot)) throw new InvalidDataException($"Save slot {slot} is unavailable.");
         if (options.LoadSlot is not null) translations.Reload(vm);
         var presenter = new ScenePresenter(vm, media, text, fonts); capture.Presenter = presenter;
-        var input = new SceneInput(vm, presenter);
+        var input = new SceneInput(vm, presenter) { ReadClipboard = Raylib.GetClipboardText_, WriteClipboard = Raylib.SetClipboardText };
         var localization = new LocalizationOverlay(translations, files, vm, fonts, text, fontCatalog, options.Font, options.LocalizationActions);
         media.Diagnostic = source => vm.ReportUnimplemented("resource", source);
         var pages = new Queue<(VmTraceEntry Entry, PresentationList Scene)>();
@@ -153,13 +162,18 @@ public static class GameApplication
         {
             long now = options.VirtualTime ? (long)frame * options.FrameMs : clock.ElapsedMilliseconds;
             if (options.ExitMs > 0 && now > options.ExitMs) break;
-            var actual = localization.Update(window.ReadInput(), now);
-            if (actual.PressedKeys.Contains((int)KeyboardKey.Escape)) break;
-            input.Apply(actual);
-            if (options.AutoClick && !localization.Visible && now >= nextClick) { input.AutoClick(); nextClick = now + options.ClickMs; }
+            var actual = window.ReadInput();
+            if (options.FrameDriver is null) localization.ApplyInput(input, actual, now);
+            else localization.Update(LocalizationOverlay.EmptyInput, now);
+            var scripted = new GameFrame(vm, presenter, input, now);
+            options.FrameDriver?.Invoke(scripted);
+            if (localization.BlocksGameInput) input.Suspend();
+            if (options.AutoClick && !localization.BlocksGameInput && now >= nextClick) { input.AutoClick(); nextClick = now + options.ClickMs; }
             renderer.Resize(window.FramebufferWidth, window.FramebufferHeight); text.OutputScale = renderer.Viewport.Scale;
             vm.Update(now);
             var scene = localization.Compose(presenter.Build(), presenter);
+            if (!localization.BlocksGameInput && presenter.EditCaret is { } caret) window.SetTextCaret(caret.Position, caret.Height);
+            window.SetTextInput(localization.BlocksGameInput ? null : vm.FocusedControl);
             if (vm.Flip is { } flip && !ReferenceEquals(flip, lastFlip))
             {
                 var effect = flip.Wipe switch { 1 => FlipEffect.Fade, 12 => FlipEffect.White, 13 => FlipEffect.Black, 14 => FlipEffect.Flash, _ => FlipEffect.None };
@@ -179,6 +193,8 @@ public static class GameApplication
             { captureTimes.Dequeue(); Save("timeline", $"timeline-{captureTime:D6}.png", ""); }
             if (!timedTaken && options.ScreenshotMs is { } when && now >= when)
             { Save("time", $"time-{when}.png", ""); timedTaken = true; if (options.ExitAfterPages == 0) break; }
+            if (scripted.CaptureName is { } captureName) Save("script", Path.GetFileName(captureName) + ".png", "");
+            if (scripted.Stop) break;
             if (options.ExitAfterPages > 0 && pageCount >= options.ExitAfterPages || vm.State is VmState.Faulted or VmState.Terminated or VmState.Completed) break;
 
             void Save(string kind, string filename, string value, PresentationList? snapshot = null)

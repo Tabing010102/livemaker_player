@@ -131,7 +131,8 @@ public sealed class CinemaIntegrationTests
         scripts.Add("idle.lsb", Script(idleExit));
         var vm = new LmVm(scripts) { Files = files }; vm.Start("main.lsb"); vm.Update(0);
         Assert.Equal(1, vm.GetProperty("menu", PropertyType.PR_COUNT).AsInt());
-        vm.SelectMenu("menu", 0); vm.Update(0); vm.Update(50);
+        Assert.True(vm.SelectMenu("menu", 0)); vm.Update(0); vm.Update(50);
+        Assert.Empty(vm.Diagnostics.Errors);
         Assert.Equal("click:", vm.Expressions.Evaluator.Evaluate("result").AsString());
         vm.Update(100); vm.Update(101);
         Assert.Equal("click:startdone", vm.Expressions.Evaluator.Evaluate("result").AsString());

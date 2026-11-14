@@ -53,5 +53,22 @@ public sealed class VmInput
     public HashSet<int> KeysDown { get; } = [];
     public HashSet<int> KeysClicked { get; } = [];
     public HashSet<int> KeysRepeated { get; } = [];
-    internal void ClearEdges() { LeftClick = false; RightClick = false; KeysClicked.Clear(); KeysRepeated.Clear(); }
+    public HashSet<int> KeysReleased { get; } = [];
+    public int RepeatDelayMs { get; set; } = 400;
+    public int RepeatIntervalMs { get; set; } = 50;
+    private readonly Dictionary<int, long> nextRepeat = [];
+    internal void UpdateRepeat(long now)
+    {
+        foreach (var key in nextRepeat.Keys.Where(k => !KeysDown.Contains(k)).ToArray()) { KeysReleased.Add(key); nextRepeat.Remove(key); }
+        foreach (var key in KeysClicked) KeysRepeated.Add(key);
+        foreach (var key in KeysDown)
+        {
+            if (!nextRepeat.TryGetValue(key, out long next) || KeysClicked.Contains(key))
+            { KeysClicked.Add(key); KeysRepeated.Add(key); nextRepeat[key] = now + Math.Max(1, RepeatDelayMs); }
+            else if (now >= next) { KeysRepeated.Add(key); nextRepeat[key] = now + Math.Max(1, RepeatIntervalMs); }
+        }
+    }
+    internal void ClearEdges() { LeftClick = false; RightClick = false; KeysClicked.Clear(); KeysRepeated.Clear(); KeysReleased.Clear(); }
+    /// <summary>Clears device state and repeat timers when a host overlay takes input ownership.</summary>
+    public void Reset() { ClearEdges(); KeysDown.Clear(); nextRepeat.Clear(); LeftDown = false; RightDown = false; }
 }

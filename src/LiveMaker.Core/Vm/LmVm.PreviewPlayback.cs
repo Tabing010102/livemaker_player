@@ -9,7 +9,7 @@ public sealed record PreviewSelection(int Index, string Source, IReadOnlyList<in
     public SceneCinema? Cinema => Animation?.Cinema;
     public long ElapsedMs { get; internal set; }
     internal long LastUpdate { get; set; }
-    internal bool Complete { get; set; }
+    public bool Complete { get; internal set; }
     public int FrameIndex
     {
         get
@@ -26,8 +26,7 @@ public sealed partial class LmVm
     private void StartPreviewSelection(SceneObject menu, int index)
     {
         var button = menu.PreviewMenu?.Buttons.ElementAtOrDefault(index);
-        string source = button?.SelectedImage ?? "";
-        if (source.Length == 0) source = button?.Source ?? "";
+        string source = button is null ? "" : ControlVisual.ItemSource(button, menu.MenuItems[index], menu.Control.ActiveIndex == index);
         source = source.Length == 0 ? "" : SceneCinema.ResolveResource(menu.Get(PropertyType.PR_SOURCE).AsString(), source);
         var bytes = source.Length == 0 || Files?.Exists(source) != true ? [] : Files.ReadAllBytes(source);
         if (bytes.AsSpan().StartsWith("LiveMotion"u8) || bytes.AsSpan().StartsWith("LiveCinema"u8))

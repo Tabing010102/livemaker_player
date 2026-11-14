@@ -415,3 +415,23 @@ uv run --with pylivemaker tool/prepare_test_resources.py
 - 已合并 P6-LSC，符号 GameSave 回调解析后写数值 PC；统一原生 BACKSURFACE 的 `\x01`，修复 Cabinet 的后台边界。
 - Q6 在 TSV 导入边界落地，语言包名字表在 DB 加载前内存注入，显式资源覆盖优先。
 - 设计、已覆盖状态及下一步见 [`design/save.md`](design/save.md)。本阶段实现与原计划的偏离需协调者审阅。
+
+## D-P4-UI-01：状态、身份和用户通知（2026-11-14）
+
+- 控件状态放在 Core 的 `SceneObject.Control`，Player 只生成与绘制相同几何的命中区、转交输入。
+  原始菜单索引不因隐藏/禁用而改变；活动项、PrevMenu selected、Menu checked 分开。
+- 程序 VALUE setter 不产生用户通知；拖动/按键经 `ChangeControlValue` 夹取、判变化后通知。
+  历史模块据此接 CallHist，避免程序同步滑块时形成递归反馈。
+- 数字控件的状态图片为横向拼接格，与 GAL 时间帧独立。按原图身份缓存裁片，使截图资源替换自动失效。
+- 单焦点、左右键独立捕获、虚拟时钟 repeat；400/50ms、Tab 顺序、祖先命中限制和拖出取消为明确的当前策略，
+  不冒充已完成原版动态对照。Escape 交回游戏，自动化依旧受退出时限约束。
+- Edit 的提交和组字分离；Unicode 字素编辑、只读复制、焦点 caret/IMM 适配全部经过 SceneInput。
+- 合入 P4-SAVEINT 后在版本 1 补充条目添加可选控件与返回数组字段，保留旧字段兼容；Cabinet 冻结专用时钟。
+  设备捕获、按住键和未提交组字不跨读档恢复。原生控件字段的完全互通仍沿用 save.md 的边界。
+- 合入 P4-CMINT 后复用 SceneCinema 的 LMT 状态播放及 PreviewSelection 的确认图完成链；保留 BACKSURFACE、
+  PrevMenu 计数和根 Wait 调度修正。控件补充仅为真实控件写入，避免非控件的无效时钟破坏 Cabinet 续行指纹。
+- 合入 P4-TEXT 后通过游戏已有的历史创建/通知/滚轮/返回脚本接通两套界面；隐藏窗口驱动只发送输入，
+  先实际推进到历史高度超过视口再操作滚动条，检验返回前后的正文/已读/历史身份。
+  保留脚本拥有的正文推进与原版 GlyphState 恢复。测试产物统一尊重 `LM_TEST_OUTPUT`。
+- 样例ロード路径揭示 @Result 必须能作为可写数组返回；最小修复及含挂起/存读档的合成回归同批提交。
+- API、语义边界、自动化入口见 [`design/controls.md`](design/controls.md)。

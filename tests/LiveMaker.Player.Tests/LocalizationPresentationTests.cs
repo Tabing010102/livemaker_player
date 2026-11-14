@@ -9,6 +9,7 @@ using LiveMaker.Core.Vm;
 using LiveMaker.Media;
 using LiveMaker.Media.Text;
 using LiveMaker.Player.Overlay;
+using LiveMaker.Player.Input;
 using LiveMaker.Player.Presentation;
 using Raylib_cs;
 
@@ -16,6 +17,43 @@ namespace LiveMaker.Player.Tests;
 
 public sealed class LocalizationPresentationTests
 {
+    [Fact]
+    public void OverlayCancelsCaptureSuppressesRepeatAndReturnsInputToTheSameEditFocus()
+    {
+        var systemFonts = SystemFontCatalog.ScanSystem(); if (!systemFonts.Faces.Any()) Assert.Skip("Requires a system font.");
+        using var fonts = new FontProvider(systemFonts);
+        using var files = GameFileSystem.Open(TestArtifacts.DirectoryFor("l10n-input-empty"));
+        var scripts = new MemoryScriptSource(); scripts.Add("main.lsb", new()); scripts.Add("notify.lsb", new());
+        using var vm = new LmVm(scripts); vm.Start("main.lsb");
+        var media = new GameMediaCache(files, LmEncoding.Cp932); var text = new VmTextMeasurer(fonts, media);
+        var presenter = new ScenePresenter(vm, media, text, fonts); var input = new SceneInput(vm, presenter);
+        var session = new TranslationSession(files, new(files, new()), new());
+        var overlay = new LocalizationOverlay(session, files, vm, fonts, text, systemFonts);
+        var edit = vm.Scene.Create("edit", SceneObjectKind.Edit);
+        vm.SetProperty(edit.Name, PropertyType.PR_HANDLEKEY, true); vm.SetProperty(edit.Name, PropertyType.PR_TEXT, "abcd");
+        vm.SetProperty(edit.Name, PropertyType.PR_WIDTH, 200); vm.SetProperty(edit.Name, PropertyType.PR_HEIGHT, 30);
+        vm.SetProperty(edit.Name, PropertyType.PR_ONKEYDOWN, "notify.lsb"); vm.SetProperty(edit.Name, PropertyType.PR_ONKEYUP, "notify.lsb");
+        vm.FocusControl(edit.Name); edit.Control.Edit.Select("abcd", 0, 0); presenter.Build();
+        var none = LocalizationOverlay.EmptyInput;
+        overlay.ApplyInput(input, none with { PressedKeys = [(int)KeyboardKey.Right], DownKeys = [(int)KeyboardKey.Right] }, 0); vm.Update(0);
+        Assert.Equal(1, edit.Control.Edit.Caret);
+        var dispatches = new List<VmTraceEntry>(); vm.Diagnostics.Trace += e => { if (e.Kind == "dispatch") dispatches.Add(e); };
+        overlay.ApplyInput(input, none with { PressedKeys = [(int)KeyboardKey.F6], DownKeys = [(int)KeyboardKey.Right], Text = "漏", Composition = "组字", CompositionCursor = 2 }, 10); vm.Update(10);
+        overlay.ApplyInput(input, none with { PressedKeys = [(int)KeyboardKey.Escape], DownKeys = [(int)KeyboardKey.Right] }, 1000); vm.Update(1000);
+        overlay.ApplyInput(input, none with { DownKeys = [(int)KeyboardKey.Right] }, 2000); vm.Update(2000);
+        overlay.ApplyInput(input, none with { ReleasedKeys = [(int)KeyboardKey.Right] }, 2010); vm.Update(2010);
+        Assert.Equal(1, edit.Control.Edit.Caret); Assert.Equal("abcd", edit.Get(PropertyType.PR_TEXT).AsString()); Assert.Empty(edit.Control.Edit.Composition);
+        Assert.Same(edit, vm.FocusedControl); Assert.Empty(dispatches);
+        overlay.ApplyInput(input, none with { PressedKeys = [(int)KeyboardKey.Right], DownKeys = [(int)KeyboardKey.Right] }, 2020); vm.Update(2020);
+        Assert.Equal(2, edit.Control.Edit.Caret);
+        overlay.ApplyInput(input, none with { Text = "中" }, 2030); vm.Update(2030); Assert.Equal("ab中cd", edit.Get(PropertyType.PR_TEXT).AsString());
+        presenter.Build();
+        overlay.ApplyInput(input, none with { MouseInside = true, Mouse = new(10, 10), LeftPressed = true }, 2040); vm.Update(2040);
+        Assert.NotNull(input.Captured);
+        dispatches.Clear(); overlay.ApplyInput(input, none with { PressedKeys = [(int)KeyboardKey.F6], Mouse = new(150, 10) }, 2050); vm.Update(2050);
+        Assert.Null(input.Captured); Assert.False(vm.Input.LeftDown); Assert.Empty(dispatches); Assert.Empty(vm.Diagnostics.Errors);
+    }
+
     [Fact]
     public void HiddenOverlaySwitchesCurrentPageFontAndWatchesJsonWithoutLeakingKeys()
     {

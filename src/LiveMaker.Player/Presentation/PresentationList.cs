@@ -14,7 +14,11 @@ public abstract record PresentationItem
     public float BrightnessOffset { get; init; }
 }
 public sealed record SolidItem(RectF Destination, TextColor Color) : PresentationItem;
-public sealed record SpriteItem(RgbaImage Image, RectF Destination, RectF? Source = null) : PresentationItem;
+public sealed record SpriteItem(RgbaImage Image, RectF Destination, RectF? Source = null) : PresentationItem
+{
+    public float Rotation { get; init; }
+    public Vector2 RotationOrigin { get; init; }
+}
 public sealed record TextItem(TextLayoutResult Layout, Vector2 Position, float RevealProgress = float.MaxValue) : PresentationItem
 {
     public IReadOnlyList<float>? Opacities { get; init; }

@@ -206,8 +206,7 @@ public sealed partial class LmVm
         r["Parameters"].Value = m.StringList(frame.Parameters.Values.Select(v => v.AsString()));
         if (frame.Wait is not null) r["CommandStateBytes"].Value = SaveDataCodec.Write(CaptureCommand(frame.Wait));
         r["ResultType"].Value = (byte)frame.Result.Type;
-        var result = new LmVariable(frame.Result.Type); result.Set(frame.Result);
-        r.Fields.Add(R("Result", m.Parameter(result)));
+        r.Fields.Add(R("Result", m.Parameter(frame.ResultValues)));
         return r;
     }
     private SaveRecord CaptureCommand(WaitState wait)
@@ -242,6 +241,11 @@ public sealed partial class LmVm
             if (detail is not null)
             {
                 frame.Result = detail.Result.Value();
+                if (detail.ResultItems is { } values)
+                {
+                    frame.ResultValues.Replace(values.Select(v => v.Value()));
+                    if (detail.ResultShape is { Length: > 1 } shape) frame.ResultValues.Resize(shape);
+                }
                 foreach (var branch in detail.Branches) frame.Branches.Add(branch.Key, branch.Value);
             }
             return frame;
@@ -322,12 +326,14 @@ public sealed partial class LmVm
         };
         if (status) return extra;
         extra.Frames = frames.Select(f => new SavedFrame(f.ResultVariable, SavedValue.From(f.Result), f.IsEvent, f.EventKey, new(f.Branches),
-            f.Wait is { } w ? new(w.Kind, w.Target, w.Deadline - Now, w.StopEvents) : null)).ToList();
+            f.Wait is { } w ? new(w.Kind, w.Target, w.Deadline - Now, w.StopEvents) : null,
+            f.ResultValues.IsArray ? f.ResultValues.Values.Select(SavedValue.From).ToArray() : null,
+            f.ResultValues.IsArray ? f.ResultValues.Dimensions.ToArray() : null)).ToList();
         extra.Objects = Scene.Objects.OrderBy(o => o.Order).Select(o => new SavedObject(o.Name, o.Parent, o.Order, o.Origin,
             o.Properties.ToDictionary(p => p.Key, p => SavedValue.From(p.Value)), o.TextPlayback?.Save(o.SuspendedAt ?? Now),
-            o.MenuItems.Select(i => new SavedMenuItem(i.Name, i.Group, i.Enabled, i.Visible, i.Selected, i.Checked)).ToArray(),
+            o.MenuItems.Select(i => new SavedMenuItem(i.Name, i.Group, i.Enabled, i.Visible, i.Selected, i.Checked, i.OriginalIndex, i.Settled, i.Leaving, SaveControlAnimation(i.Animation, o.SuspendedAt ?? Now))).ToArray(),
             o.Kind == SceneObjectKind.Timer ? o.NextTimerTick - (o.SuspendedAt ?? Now) : 0, Scene.InCabinet(o), o.MediaWasPlaying,
-            o.Kind == SceneObjectKind.Sound ? Audio.GetPlayback(o.Name) : null)
+            o.Kind == SceneObjectKind.Sound ? Audio.GetPlayback(o.Name) : null, SaveControl(o))
         {
             Cinema = CaptureCinema(o.Cinema),
             PreviewSelection = o.PreviewSelection is { } selection ? new(selection.Index, selection.ElapsedMs, selection.Complete, CaptureCinema(selection.Cinema)) : null

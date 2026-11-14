@@ -1,5 +1,6 @@
 using System.Text;
 using System.Security.Cryptography;
+using System.Runtime.CompilerServices;
 using LiveMaker.Core.Archive;
 using LiveMaker.Core.Formats.Gal;
 using LiveMaker.Core.Formats.Image;
@@ -19,8 +20,9 @@ public sealed class GameMediaCache(GameFileSystem files, Encoding encoding)
     private void CheckLanguage()
     {
         if (translationRevision == files.TranslationRevision) return;
-        images.Clear(); menus.Clear(); missing.Clear(); revisions.Clear(); translationRevision = files.TranslationRevision;
+        images.Clear(); menus.Clear(); missing.Clear(); revisions.Clear(); strips.Clear(); translationRevision = files.TranslationRevision;
     }
+    private readonly ConditionalWeakTable<RgbaImage, Dictionary<(int Count, int Index), RgbaImage>> strips = new();
     public Action<string>? Diagnostic { get; set; }
     public int DecodedImages { get; private set; }
     public RgbaImage? Image(string source, int index = 0)
@@ -55,6 +57,21 @@ public sealed class GameMediaCache(GameFileSystem files, Encoding encoding)
         var key = GamePath.ParseReference(source).Path;
         if (!menus.TryGetValue(key, out var menu)) menus[key] = menu = LpmReader.Read(files.ReadAllBytes(source), encoding);
         return menu;
+    }
+    /// <summary>Control states are equal horizontal cells in one image, independent of GAL animation frames.</summary>
+    public RgbaImage? StripImage(string source, int count, int index)
+    {
+        var image = Image(source);
+        if (image is null || count < 1 || image.Width < count) return null;
+        index = Math.Clamp(index, 0, count - 1);
+        var cells = strips.GetOrCreateValue(image);
+        if (!cells.TryGetValue((count, index), out var cell))
+        {
+            int width = image.Width / count; var pixels = new byte[checked(width * image.Height * 4)];
+            for (int row = 0; row < image.Height; row++) image.Pixels.AsSpan((row * image.Width + index * width) * 4, width * 4).CopyTo(pixels.AsSpan(row * width * 4));
+            cells[(count, index)] = cell = new(width, image.Height, pixels);
+        }
+        return cell;
     }
     public void Invalidate(string source) { images.Remove(GamePath.ParseReference(source).Path); menus.Remove(GamePath.ParseReference(source).Path); }
 }
