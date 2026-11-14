@@ -40,6 +40,7 @@ public sealed class VmOptions
     public DateTime CalendarEpoch { get; init; } = new(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
     public uint RandomSeed { get; init; } = 0x4c4d3301;
     public bool TraceInstructions { get; init; }
+    public bool CollectCoverage { get; init; }
 }
 
 public sealed class VmInput

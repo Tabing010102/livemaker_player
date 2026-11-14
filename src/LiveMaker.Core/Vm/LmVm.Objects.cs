@@ -212,7 +212,9 @@ public sealed partial class LmVm
         }
     }
     /// <summary>Headless convenience input. Real hosts may use hit testing and QueueObjectEvent directly.</summary>
-    public void AutoInput(int choice = 0)
+    public void AutoInput(int choice = 0) => AutoInputCore(_ => choice, null);
+    public void AutoInput(TraceChoiceStrategy strategy) => AutoInputCore(strategy.Peek, strategy.Accept);
+    private void AutoInputCore(Func<int, int> choose, Action? accepted)
     {
         Input.LeftDown = !Input.LeftDown;
         if (!Input.LeftDown) return;
@@ -221,7 +223,11 @@ public sealed partial class LmVm
             && !Scene.InCabinet(o)
             && (o.Kind == SceneObjectKind.Menu || o.Get(PropertyType.PR_HANDLEKEY).AsBool())
             && !o.Get(PropertyType.PR_PAUSED).AsBool() && o.MenuItems.Any(i => i.Enabled && i.Visible) && o.Get(PropertyType.PR_ONSELECT).AsString().Length != 0);
-        if (menu is not null) { SelectMenu(menu.Name, choice); return; }
+        if (menu is not null)
+        {
+            if (SelectMenu(menu.Name, choose(menu.MenuItems.Count(i => i.Enabled && i.Visible)))) accepted?.Invoke();
+            return;
+        }
         var message = Scene.Objects.LastOrDefault(o => o.TextPlayback is not null && !Scene.InCabinet(o));
         if (message is null) return;
         AdvanceText(message);

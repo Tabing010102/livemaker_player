@@ -13,22 +13,28 @@ public sealed class ExpressionEvaluator(IExpressionContext context)
 {
     private readonly Dictionary<string, LiveParser> textCache = new(StringComparer.Ordinal);
     private int recursionDepth;
+    public Action<CalcFunction, bool>? FunctionInvoked { get; set; }
+    public long TextCacheHits { get; private set; }
+    public long TextParseCount { get; private set; }
     public LmValue Evaluate(string source)
     {
         if (!textCache.TryGetValue(source, out var parser))
         {
             parser = ExpressionParser.Parse(source);
+            TextParseCount++;
             if (textCache.Count < 4096) textCache[source] = parser;
         }
-        return Evaluate(parser);
+        else TextCacheHits++;
+        return Evaluate(parser, true);
     }
-    public LmValue Evaluate(LiveParser parser)
+    public LmValue Evaluate(LiveParser parser) => Evaluate(parser, false);
+    private LmValue Evaluate(LiveParser parser, bool source)
     {
         if (++recursionDepth > 64) { recursionDepth--; throw new ExpressionEvaluationException("Calc recursion limit exceeded."); }
-        try { return EvaluateCore(parser); }
+        try { return EvaluateCore(parser, source); }
         finally { recursionDepth--; }
     }
-    private LmValue EvaluateCore(LiveParser parser)
+    private LmValue EvaluateCore(LiveParser parser, bool source)
     {
         var temporaries = new Dictionary<string, ValueReference>(StringComparer.OrdinalIgnoreCase);
         ValueReference? Resolve(string name) => temporaries.GetValueOrDefault(name) ?? context.Resolve(name);
@@ -49,6 +55,7 @@ public sealed class ExpressionEvaluator(IExpressionContext context)
                 continue;
             }
             var destination = Resolve(name);
+            if (operation.Operator == OperatorType.Function) FunctionInvoked?.Invoke(operation.Function ?? (CalcFunction)255, source);
             value = operation.Operator == OperatorType.Function
                 ? context.Invoke(operation.Function ?? (CalcFunction)255, arguments)
                 : Calculate(operation.Operator, arguments.Select(a => a.Value).ToArray(), destination?.Value.Type, context.Concat);
