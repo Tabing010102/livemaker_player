@@ -589,3 +589,27 @@ uv run --with pylivemaker tool/prepare_test_resources.py
   每阶段有独立报告、截图、stdout/stderr 和进程 watchdog。失败保留证据并阻止后续阶段。
 - 半页、完整页、选择、菜单、系统、历史使用宿主精确检查点；历史游戏 UI 不提供保存入口时标记“诊断”，
   实际脚本 GameSave 的提交/回调由 sample-story UI 流程单独覆盖。原版毫秒级和首帧输入由 SF-01–03 验证。
+
+## D-P6-MEDIA-01：有界渐进音频与可观察欠载
+
+- 默认播放从整曲 PCM 改为每 voice 24×4096 帧的窗口，长度来自头部/事件表，位置沿用混音器的整数消费时钟。
+- 同步只读首块；SoundFont 提前后台加载。回调只混合已发布 PCM，不阻塞、不解码、不分配；欠载输出静音并计数。
+- seek 在 worker 从头重建，优先保证已就绪 PCM 与离线基线逐样本相等；MIDI 合成历史与 NVorbis EOS 补零不依赖库的快速 seek 差异。
+  这是主线程延迟和随机 seek 首音延迟的取舍，不能据此宣称原生 MIDI 驱动无限循环混响相同。
+- PCM LRU 按动态 resident bytes 计费，活动窗口是可超预算的必要工作集；源数据/合成器内部状态另计。
+  测试和性能日志同时记录位置与欠载，见 `design/audio.md`、`design/performance.md`。
+
+## D-P6-MEDIA-02：可选外部进程媒体组件
+
+- 采用 `ffmpeg`/`ffprobe` 子进程，避免为首版视频引入庞大的原生 ABI 绑定与平台 codec 依赖。
+  ffprobe 提供时间线/原始尺寸；音频进入现有混音器，视频为 30fps RGBA，最多 3 帧预取，以音频消费位置为主时钟。
+- 默认包不带 ffmpeg；从显式环境变量、程序旁 `media/` 或 PATH 发现。不存在时零时长、停止、继续执行。
+- 验证组件为 BtbN LGPL v3 shared 构建，ZIP 81,670,087 字节、全量解压约 199.6 MB。源码仓库不加入二进制，产品不依赖生成测试媒体用的 MediaCoder 路径。
+  正式可选发布需固定构建及许可证资料，**不随包分发 GPL/nonfree ffmpeg 构建**；具体安装和限制见 `design/video.md`。
+- 首次外部进程启动和远 seek 可能有短暂欠载；记录而不隐藏。复杂 VFR/非零 A/V 流偏移和真实设备唇音同步留给 MEDIA-M2。
+
+## D-P6-MEDIA-03：`.lft` 静态证据实现
+
+- 按原生 loader 和注册 key 实现 LivePixelFont v100，匹配内部名、字号、粗体、斜体，复用现有 TextLayout 与纹理合成。
+- 原生解析结构有 IDA 证据，实际语料仍为空；本机 installer 静态解包也没有 `.lft`。
+  合成夹具只验证解析、边界与管线像素，灰阶值域/行方向/复杂基线标为待真实样本核对，详见 `formats/lft.md`。

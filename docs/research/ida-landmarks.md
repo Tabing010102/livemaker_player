@@ -577,3 +577,23 @@ pc37从不存在的sender读空PR_TEXT，pc38拆为空数组，pc39写SS[7]失�
 | `13A350` | PreviewMenu native 读取器，末尾三个 blob 经 VMT+1180/+1188/+1196 恢复 enabled/visible/selected |
 
 详细复现及统一实机实验见 `phase5-saveflow.md`。未把原版未测量的帧耗时当作实测结果。
+
+## P6-MEDIA：视频与 LivePixelFont
+
+仅打开协调者分配的 `tmp/ida_media/Game_runtime.exe` 与 `tmp/ida_media/live.dll`，
+会话 ID 为 `p6_media_runtime`、`p6_media_dll`。原 worker 空闲退出后在相同路径/ID 重新打开一次，
+已补注释并分别 `idb_save` 到上述路径对应的 `.i64`。未使用其它任务的数据库或运行原版。
+
+| 模块 / VA | 核实内容 |
+| --- | --- |
+| EXE `FA4A4` | LivePixelFont 读取器：14 字节 magic，随后读 308 字节；头 +4 为压缩目录长度，zlib 展开，按头 +88 的字形数读 u16 code + 16 字节 record |
+| EXE `FA708` | CP932 u16 key 的 65536 项索引；glyph record 的 width/height/bearingX/bearingY/advanceX/advanceY/offset；限定切片读入 8-bit DIB |
+| EXE `FA944` | 从字体头内部名（头 +12）、字号（头 +76）、样式（头 +80）构造注册 key |
+| EXE `FAAE4` | 汇编确定格式串 `%s_%d_%d_%d`，第三/四项为 style bit0 和 bit1；反编译漏掉 register 参数，不能只看伪代码 |
+| EXE `1B6B54` | 项目/VFS 与 loose `.lft` 枚举，调用 FA944 注册 |
+| DLL `10002070 → 10005AC0` | liveVidmanAdd，根据参数选择 `10005EF0` / `10007410` 两种实现 |
+| DLL `1003D5E4` / `1003D76C` | 两套视频 vtable；+32/+36 分别是 duration/position |
+| DLL `10006BB0` / `10006C30` | 第一种视频实现：IMediaSeeking GetTimeFormat 为 MEDIA_TIME 时，长度/位置除以 10000 |
+| DLL `10008110` / `10008190` | 第二种视频实现同样将 100ns 转毫秒；底层字段分别为 this+74 / this+139 的接口指针 |
+
+格式和基线证据分别见 `formats/lft.md`、`design/video.md`。无真实 `.lft`，所以没有把合成字形的灰阶/行方向验证提升为原版视觉兼容结论。

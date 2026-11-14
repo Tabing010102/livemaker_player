@@ -34,7 +34,8 @@ CPU/GPU/PCM 为 LRU，在完整帧提交后回收；原生 GPU 创建/销毁始�
 SoundFont 每个音频宿主只解析一次，每曲建立独立合成器，保持 MIDI 初始控制器状态。
 解码器内部数组转移所有权，公共 `AudioClip` 构造器继续复制调用者缓冲。
 
-本次采用任务允许的 MIDI 合成结果预算方案，未改分段合成或 OGG 实时流式。
+以下为 P5-PERF 当时的选择；P6-MEDIA 已用有界预取替代，见本文末尾和 [`audio.md`](audio.md)。
+P5-PERF 采用任务允许的 MIDI 合成结果预算方案，未改分段合成或 OGG 实时流式。
 NVorbis 支持分块读取，但现有混音器允许任意 seek/跨尾插值/多声音共享，音频回调约定不读文件、不解码、不分配；
 直接换成按需解码会把缺页等待移入回调，后台预取又需要尚未定义的欠载/seek 同步策略。
 因此本次保持整段波形与位置确定性，明确保留大曲同步合成卡顿；不以静音填充或改变播放时钟掩盖未就绪资源。
@@ -272,3 +273,29 @@ Native AOT 的额外对照为 `scenarios-aot/`、`scenario-aot-pixel-comparison.
 | PERF-M3：真正存储冷启动 | 用户重启机器后首开发布包，再关闭重开两次，保持字体/驱动/分辨率/SoundFont 相同，统一工具截取首个标题帧 | OS 创建进程到首标题的端到端时间，分段 startup 日志与截图；区分 bundle 解包、磁盘冷页、字体索引重建、游戏脚本固有等待 |
 
 本线没有运行原版、桌面自动化或手工 IME/设备实验；没有把三条 15 分钟路线外推为全游戏两小时上界证明。
+
+## 6. P6-MEDIA：移除整曲同步解码
+
+验收基准更新至 `main@7690093`（已合入 P5-SAVEFLOW）。WhileInit/WhileLoop 不再每轮让帧，
+同样的墙钟时间会经过不同内容，因此不把本轮页数、完整帧分布与 §3 的旧 Core 直接相减。
+所有新增证据位于工作区 `tmp/p6-media/`。
+
+Player 的主线程只解析时间线和最多 4096 帧的开头；其余 PCM 由独立 worker 保持播放位置前方约 2 秒的窗口。
+SoundFont 提前后台加载。音频时钟、整数重采样、fade、MIDI 首事件循环策略不变；缺页策略见 `audio.md`。
+性能日志的音频操作名为 `midi-open-prefix` / `audio-open-prefix`；音频缓存统计新增累计 `underrunFrames`，
+因此帧时间下降与静音欠载可以分别观测，不把“没有卡住主线程”当作“没有音频缺口”。
+
+复现命令：
+
+```powershell
+./build/perf-soak.ps1 -Player ./src/LiveMaker.Player/bin/Release/net10.0/LiveMaker.Player.exe `
+  -OutputDirectory D:/OpenSourceProjects/livemaker_player/tmp/p6-media/soak -Seconds 900 `
+  -SampleGame D:/OpenSourceProjects/livemaker_player/tmp/p6-media/resources/game/Game.exe `
+  -OfficialDirectory D:/OpenSourceProjects/livemaker_player/tmp/official `
+  -CheckpointDirectory D:/OpenSourceProjects/livemaker_player/tmp/p4-acc/random123-autoscrap-saves `
+  -SoundFont D:/OpenSourceProjects/livemaker_player/tmp/soundfonts/GeneralUser-GS-1.471.sf2
+```
+
+该脚本为三个隐藏 Player 各设 900 秒播放上限、930 秒墙钟上限和外部 watchdog。
+长跑期间本任务不构建、不运行测试。WAV 渐进接入与 worker seek 缓冲计费的末次补充不改变本轮样例使用的 OGG/MIDI 波形和预取算法。
+最终构建、双轮测试、12 场景与 trace 对照结果在验收记录中列出。

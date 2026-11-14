@@ -1021,7 +1021,8 @@
   数组复制/删除与 CopyMem 类型/大小约束，菜单原始索引/隐藏/选中，宿主参数，历史不重放，循环跳转及存档后续PC均走真实执行路径。
   53指令和81编译函数加DBDirectGetStr另各有具体分派用例，断言无异常且不落入 `unimpl:cmd/func/event`。
 - Movie 范围：样例没有视频文件，其唯一指令位于未被样例文本事件使用的 PLAYMOVIE 分支。缺失源文件时保留资源诊断，
-  `PR_PLAYING=FALSE`，等待播放结束可立即继续；这是一项明确的播放器降级策略，不宣称已实现视频解码或确认原版缺文件行为。
+  `PR_PLAYING=FALSE`，等待播放结束可立即继续；这是一项明确的播放器降级策略，不宣称确认原版缺文件行为。
+  P6-MEDIA 已加入可选视频解码，见 COMP-P6MEDIA 条目；本条仍描述缺失源/不可用后端的边界。
 - 出处：上述本地官方手册（CP932解码）；样例全脚本静态普查；`tests/LiveMaker.Tests/Vm/AppendixAcceptanceTests.cs`。
   可信等级：手册示例和既有存档/历史结论为确认；Movie 缺文件的继续执行为实现策略。
 - 最小实机实验（并入统一验证工具）：制作含 Movie 指向不存在 AVI 的小工程，随后等待 `PR_PLAYING` 结束并写标记；
@@ -1071,3 +1072,30 @@
   可信等级：**原版 getter、流与事件派发交叉确认**；合成无补充条目存档及官方原版槽 UI 操作验证。
 - 官方系统菜单取消后，`メッセージボックス/プレビューメニュー処理.lsc pc12` 明确禁用 SYSTEM，
   之后许可以 pc104–133 的脚本规则重新计算。场景应断言 SAVE/LOAD 可用及 SYSTEM 暂时禁用，不能强行将所有项设为启用。
+
+### COMP-P6MEDIA-01：视频单位、显示与完成事件
+
+- 来源：官方 `media.html` / `script.html` 的 Movie 属性；指定 `tmp/ida_media/live.dll` 两套视频 vtable。
+  `10008110/10008190` 和 `10006BB0/10006C30` 对 IMediaSeeking MEDIA_TIME 都除以 10000，确认本目标视频 COUNT/INDEX 为毫秒。
+- 手册确认父坐标、缩放、裁剪、原始尺寸、音量 0–1000、平衡 -10000–10000、DELAY 毫秒淡入；非循环保持末帧。
+  ONPLAYEND 仅在非 repeat、非 autoscrap 的完成时触发。PAUSED 禁止点击事件，ANIPAUSED 停媒体但保留交互。
+- OVERLAY 最前且不能 alpha/旋转/合成；当前以场景尾端不透明纹理模拟，不使用系统硬件 overlay。
+  全屏由脚本布局与窗口外壳决定，点击跳过由事件脚本决定，没有内置“任何点击都跳过”。
+- 可信等级：**单位为原生静态确认；属性为手册确认；硬件 overlay 模拟、30fps CFR 和欠载策略为实现选择**。
+  `VideoVmTests` 覆盖实际 Movie/MediaPlay/MovieStop、暂停、循环、结束事件；五格式隐藏窗口验证见 `design/video.md`。
+
+### COMP-P6MEDIA-02：流式时钟与欠载的证据边界
+
+- 来源：既有 COMP-INT-01、COMP-FX-04；live.dll 的 liveOggStrman/liveWmp 缓冲区与播放位置接口；独立离线 PCM 对照。
+- 解码进度不改变长度；混音器整数相位决定 INDEX。暂停停止位置及淡变，seek 不重置 fade，循环仍用已确认的 MIDI 首事件/显式 OGG RepeatPos。
+- 主线程最多解码首个 4096 帧，worker 有界前取；后台从头重建的已就绪 OGG/MIDI 波形与离线参考逐样本相同。
+- 欠载输出静音并推进时钟、记录帧数，属于播放器调度约定；尚未测量原版设备 underrun 时是停时钟、继续静音还是重复缓冲。
+  不把流式接口存在本身当作该行为的证明。实机最小实验 MEDIA-M1 见 `design/video.md`。
+
+### COMP-P6MEDIA-03：LivePixelFont 注册键与格式
+
+- 来源：指定 `tmp/ida_media/Game_runtime.exe` 的 `FA4A4`、`FA708`、`FA944`、`FAAE4`、`1B6B54`；livenyan 仅作为线索。
+- 原生扫描 `.lft`，读取 14 字节 magic + 308 字节头、zlib 目录及对齐 8-bit bitmap；字形键是 CP932 双字节值。
+  字体注册键由内部名、height、style bit0/bit1 构成，不能只按文件名或只按家族名匹配。
+- 可信等级：**结构/选择键有原生静态证据；灰阶和视觉定位未闭环**。没有找到真实样本；installer 已静态解包并确认无 `.lft`。
+  解析和隐藏窗口合成字形验证已实现，`formats/lft.md` 明示其边界；MEDIA-M3 待取得样本后做原版对照。
