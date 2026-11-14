@@ -47,8 +47,11 @@ public sealed class PerformanceLog : IDisposable
         writer = new(path, false, new System.Text.UTF8Encoding(false)) { AutoFlush = true };
     }
     public void Operation(MediaOperation value) => operations.Add(value);
-    public void Startup(string stage, double milliseconds) => Write(new("startup", clock.Elapsed.TotalMilliseconds)
-        { StagesMs = new() { [stage] = milliseconds } });
+    public void Startup(string stage, double milliseconds)
+    {
+        Write(new("startup", clock.Elapsed.TotalMilliseconds) { StagesMs = new() { [stage] = milliseconds }, Operations = operations.ToArray() });
+        operations.Clear();
+    }
     public void Frame(double milliseconds, long now, Dictionary<string, double> stages)
     {
         frames.Add(milliseconds);

@@ -17,8 +17,33 @@ internal sealed class RaylibTextRenderer(FontProvider fonts, TextureCache images
         public void Dispose() { if (Texture.Id != 0) { Raylib.UnloadTexture(Texture); Texture = default; } }
     }
     private readonly List<Atlas> atlases = [];
-    private long draws, uploads;
-    public CacheStatistics Statistics => new(atlases.Count(a => a.Texture.Id != 0), atlases.Sum(a => (long)a.Texture.Width * a.Texture.Height * 4), draws, uploads, 0);
+    private long draws, uploads, evictions, activeWorkingSet;
+    private bool resetPending, rebuilding;
+    public long BudgetBytes { get; set; } = 32L * 1024 * 1024;
+    public CacheStatistics Statistics => new(atlases.Count(a => a.Texture.Id != 0), atlases.Sum(a => (long)a.Texture.Width * a.Texture.Height * 4), draws, uploads, evictions, BudgetBytes, activeWorkingSet);
+    public void BeginFrame()
+    {
+        fonts.BeginFrame();
+        rebuilding = resetPending;
+        if (!resetPending) return;
+        evictions += Statistics.Entries;
+        fonts.ResetAtlases();
+        // PlatformAgnostic FontSystem.Reset drops atlas references but leaves GPU ownership to the adapter.
+        foreach (var atlas in atlases) atlas.Dispose();
+        atlases.Clear();
+        resetPending = false;
+    }
+    public void EndFrame()
+    {
+        fonts.TrimUnused();
+        var live = fonts.AtlasTextures.ToHashSet(ReferenceEqualityComparer.Instance);
+        foreach (var atlas in atlases)
+            if (atlas.Texture.Id != 0 && !live.Contains(atlas)) { atlas.Dispose(); evictions++; }
+        atlases.RemoveAll(a => a.Texture.Id == 0);
+        long bytes = Statistics.Bytes;
+        if (rebuilding) activeWorkingSet = bytes;
+        resetPending = bytes > Math.Max(BudgetBytes, activeWorkingSet);
+    }
     public ITexture2DManager TextureManager => this;
     public object CreateTexture(int width, int height)
     {

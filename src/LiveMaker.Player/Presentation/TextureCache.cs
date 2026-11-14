@@ -1,28 +1,35 @@
 using LiveMaker.Core.Imaging;
 using LiveMaker.Media.Diagnostics;
 using Raylib_cs;
+using System.Diagnostics;
 
 namespace LiveMaker.Player.Presentation;
 
-/// <summary>GL-thread owned. Images are immutable by contract until explicitly invalidated.</summary>
+/// <summary>GL-thread owned. Trim only after submitted batches, with every retained scene image pinned.</summary>
 public sealed class TextureCache : IDisposable
 {
-    private readonly Dictionary<RgbaImage, Texture2D> textures = new(ReferenceEqualityComparer.Instance);
-    private long hits, misses;
-    public CacheStatistics Statistics => new(textures.Count, textures.Keys.Sum(i => (long)i.Pixels.Length), hits, misses, 0);
+    public const long DefaultBudgetBytes = 256L * 1024 * 1024;
+    private readonly BudgetCache<RgbaImage, Texture2D> textures;
+    public TextureCache(long budgetBytes = DefaultBudgetBytes)
+    {
+        textures = new(budgetBytes, ReferenceEqualityComparer.Instance) { Removed = (_, texture) => Raylib.UnloadTexture(texture) };
+    }
+    public CacheStatistics Statistics => textures.Statistics;
+    public Action<MediaOperation>? Operation { get; set; }
+    public long BudgetBytes { get => textures.BudgetBytes; set => textures.BudgetBytes = value; }
     public Texture2D Get(RgbaImage image)
     {
-        if (!textures.TryGetValue(image, out var texture))
+        if (!textures.TryGet(image, out var texture))
         {
-            misses++;
-            texture = Upload(image);
-            textures.Add(image, texture);
+            long started = Stopwatch.GetTimestamp();
+            texture = Upload(image); textures.Set(image, texture, image.Pixels.LongLength);
+            Operation?.Invoke(new("texture-upload", $"{image.Width}x{image.Height}", Stopwatch.GetElapsedTime(started).TotalMilliseconds));
         }
-        else hits++;
         return texture;
     }
-    public void Invalidate(RgbaImage image) { if (textures.Remove(image, out var texture)) Raylib.UnloadTexture(texture); }
-    public void Dispose() { foreach (var texture in textures.Values) Raylib.UnloadTexture(texture); textures.Clear(); }
+    public void Trim(IReadOnlySet<RgbaImage> retained) => textures.Trim((image, _) => retained.Contains(image));
+    public void Invalidate(RgbaImage image) => textures.Remove(image);
+    public void Dispose() => textures.Clear();
 
     internal static unsafe Texture2D Upload(RgbaImage image)
     {

@@ -28,6 +28,27 @@ public sealed partial class PresentationRenderer : IDisposable
     public int OutputHeight => final.Texture.Height;
     public CacheStatistics TextureStatistics => textures.Statistics;
     public CacheStatistics FontAtlasStatistics => text.Statistics;
+    public CacheStatistics RenderTargetStatistics => new(3 + cinemaTargets.Count * 3, (3L + cinemaTargets.Count * 3L) * OutputWidth * OutputHeight * 8, 0, 0, 0);
+    public Action<MediaOperation>? Operation { get => textures.Operation; set => textures.Operation = value; }
+    public long FontAtlasBudgetBytes { get => text.BudgetBytes; set => text.BudgetBytes = value; }
+    public void BeginFrame() => text.BeginFrame();
+    public void EndFrame()
+    {
+        text.EndFrame();
+        while (cinemaTargets.Count > preparedCinema.Count)
+        {
+            var pair = cinemaTargets[^1];
+            Raylib.UnloadRenderTexture(pair.From); Raylib.UnloadRenderTexture(pair.To); Raylib.UnloadRenderTexture(pair.Result);
+            cinemaTargets.RemoveAt(cinemaTargets.Count - 1);
+        }
+    }
+    public long TextureBudgetBytes { get => textures.BudgetBytes; set => textures.BudgetBytes = value; }
+    public void TrimTextures(HashSet<RgbaImage> retained)
+    {
+        SceneResources.Images(scene, retained);
+        if (effect != FlipEffect.None && transitionSettings.Mask is { } mask) retained.Add(mask);
+        textures.Trim(retained);
+    }
 
     public PresentationRenderer(int logicalWidth, int logicalHeight, int outputWidth, int outputHeight, FontProvider fonts)
     {
