@@ -13,6 +13,7 @@ public sealed unsafe class RaylibAudioOutput : IDisposable
     private static readonly object Ownership = new();
     private AudioStream stream;
     private bool disposed;
+    private bool suspended;
     public static long CallbackFailures => Interlocked.Read(ref callbackFailures);
 
     public RaylibAudioOutput(AudioMixer mixer)
@@ -39,6 +40,13 @@ public sealed unsafe class RaylibAudioOutput : IDisposable
                 Raylib.CloseAudioDevice(); throw;
             }
         }
+    }
+
+    public void SetSuspended(bool value)
+    {
+        if (suspended == value) return;
+        suspended = value;
+        if (value) Raylib.PauseAudioStream(stream); else Raylib.ResumeAudioStream(stream);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

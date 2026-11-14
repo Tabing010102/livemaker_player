@@ -1,0 +1,18 @@
+{
+  "name": "mes-control-continue-original-save",
+  "steps": [
+    { "action": "click", "target": "続きから" },
+    { "action": "wait", "ms": 1200 },
+    { "action": "capture", "name": "load-menu" },
+    { "action": "click", "target": "ロードメニュー", "index": 0 },
+    { "action": "wait", "target": "ダイアログOK" },
+    { "action": "capture", "name": "load-confirm" },
+    { "action": "click", "target": "ダイアログOK" },
+    { "action": "wait", "component": "ロードメニュー", "visible": false },
+    { "action": "wait", "text": "無論" },
+    { "action": "capture", "name": "loaded" },
+    { "action": "advance", "ms": 4000 },
+    { "action": "assert", "component": "メッセージボックス" },
+    { "action": "capture", "name": "loaded-continued" }
+  ]
+}

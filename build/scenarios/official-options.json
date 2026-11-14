@@ -1,0 +1,12 @@
+{
+  "name": "mes-control-options",
+  "steps": [
+    { "action": "click", "target": "オプション" },
+    { "action": "wait", "target": "システムオプションメニュー" },
+    { "action": "capture", "name": "options" },
+    { "action": "key", "key": "Escape" },
+    { "action": "wait", "component": "システムオプションメニュー", "visible": false },
+    { "action": "wait", "target": "はじめから" },
+    { "action": "capture", "name": "title-return" }
+  ]
+}

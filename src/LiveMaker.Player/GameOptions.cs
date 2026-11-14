@@ -1,0 +1,107 @@
+using System.Globalization;
+using LiveMaker.Player.Overlay;
+
+namespace LiveMaker.Player;
+
+public sealed record GameOptions(string Game)
+{
+    public string? Language { get; init; }
+    public string? TranslationsDirectory { get; init; }
+    public IReadOnlyList<LocalizationAction> LocalizationActions { get; init; } = [];
+    public string? SaveDirectory { get; init; }
+    public int? LoadSlot { get; init; }
+    public string Encoding { get; init; } = "cp932";
+    public string? SoundFont { get; init; } = Environment.GetEnvironmentVariable("LM_SOUNDFONT");
+    public string? Font { get; init; }
+    public bool Hidden { get; init; }
+    public bool NoAudio { get; init; }
+    public bool VirtualTime { get; init; }
+    public bool AutoClick { get; init; }
+    public long AutoClickAfterMs { get; init; }
+    public int FrameMs { get; init; } = 16;
+    public int ClickMs { get; init; } = 160;
+    public long ExitMs { get; init; } = 60000;
+    public long WallTimeoutMs { get; init; }
+    public int Frames { get; init; } = int.MaxValue;
+    public int Width { get; init; }
+    public int Height { get; init; }
+    public double Scale { get; init; } = 1;
+    public bool Fullscreen { get; init; }
+    public string Inactive { get; init; } = "project";
+    public string? ScreenshotDirectory { get; init; }
+    public long? ScreenshotMs { get; init; }
+    public IReadOnlyList<long> CaptureTimesMs { get; init; } = [];
+    public int ExitAfterPages { get; init; }
+    public string? Scenario { get; init; }
+    public string? Report { get; init; }
+    public string? Log { get; init; }
+    public Action<GameFrame>? FrameDriver { get; init; }
+}
+
+/// <summary>One option registry, including legacy spellings. Localization options can be added here.</summary>
+public sealed record PlayerOption(string Names, string? Value, string Description, Func<GameOptions, string?, GameOptions> Apply);
+
+public static class PlayerCommandLine
+{
+    private static int Int(string? value) => int.Parse(value!, CultureInfo.InvariantCulture);
+    private static long Long(string? value) => long.Parse(value!, CultureInfo.InvariantCulture);
+    private static readonly PlayerOption[] Options =
+    [
+        .. LocalizationPlayerOptions.Definitions,
+        new("--encoding", "NAME", "Game encoding (default cp932).", (o,v) => o with { Encoding = v! }),
+        new("--soundfont", "FILE", "MIDI SoundFont (or LM_SOUNDFONT).", (o,v) => o with { SoundFont = v }),
+        new("--no-audio", null, "Offline audio clock, no device.", (o,_) => o with { NoAudio = true }),
+        new("--save-dir", "DIR", "Writable saves, separate from game assets.", (o,v) => o with { SaveDirectory = v }),
+        new("--load-slot", "N", "Load a zero-based save slot at startup.", (o,v) => o with { LoadSlot = Int(v) }),
+        new("--fullscreen", null, "Start borderless fullscreen (F11 / Alt+Enter).", (o,_) => o with { Fullscreen = true }),
+        new("--scale", "FACTOR", "Window scale: 0.5, 0.75, 1, 1.5, 2 (Ctrl +/-).", (o,v) => o with { Scale = double.Parse(v!, CultureInfo.InvariantCulture) }),
+        new("--width", "N", "Initial client width, overrides scale.", (o,v) => o with { Width = Int(v) }),
+        new("--height", "N", "Initial client height, overrides scale.", (o,v) => o with { Height = Int(v) }),
+        new("--inactive", "project|pause|continue", "Focus-loss policy (hidden automation continues).", (o,v) => o with { Inactive = v! }),
+        new("--hidden", null, "Create a hidden GPU window.", (o,_) => o with { Hidden = true }),
+        new("--virtual-time", null, "Advance a deterministic clock without waiting.", (o,_) => o with { VirtualTime = true }),
+        new("--frame-ms", "N", "Virtual milliseconds per frame (default 16).", (o,v) => o with { FrameMs = Int(v) }),
+        new("--timeout-ms|--exit-ms", "N", "Playback timeout (default 60000; 0 unlimited).", (o,v) => o with { ExitMs = Long(v) }),
+        new("--wall-timeout-ms", "N", "Real elapsed timeout (scenario default 120000).", (o,v) => o with { WallTimeoutMs = Long(v) }),
+        new("--max-frames|--frames", "N", "Maximum frames.", (o,v) => o with { Frames = Int(v) }),
+        new("--auto-click", null, "Automatically confirm menus/pages.", (o,_) => o with { AutoClick = true }),
+        new("--click-interval-ms|--click-ms", "N", "Automatic click interval (default 160).", (o,v) => o with { ClickMs = Int(v) }),
+        new("--auto-click-after-ms", "N", "Delay automatic input.", (o,v) => o with { AutoClickAfterMs = Long(v) }),
+        new("--captures|--capture-dir", "DIR", "Screenshot output directory.", (o,v) => o with { ScreenshotDirectory = v }),
+        new("--capture-at-ms|--capture-times", "N,N,...", "Capture each listed playback time.", (o,v) => o with { CaptureTimesMs = v!.Split(',').Select(Long).ToArray() }),
+        new("--screenshot-ms", "N", "Capture at time then exit (legacy shortcut).", (o,v) => o with { ScreenshotMs = Long(v) }),
+        new("--stop-after-pages|--exit-after-pages", "N", "Exit after N completed visible pages.", (o,v) => o with { ExitAfterPages = Int(v) }),
+        new("--scenario", "FILE", "Run bounded JSON scenario; implies hidden virtual mode.", (o,v) => o with { Scenario = v, Hidden = true, VirtualTime = true, NoAudio = true }),
+        new("--report", "FILE", "Write JSON result (scenario requires this).", (o,v) => o with { Report = v }),
+        new("--log", "FILE", "UTF-8 application log; default in LocalAppData.", (o,v) => o with { Log = v })
+    ];
+    public static string Help => "LiveMaker.Player <Game.exe|directory> [options]\n" +
+        string.Join('\n', Options.Select(o => $"  {o.Names} {o.Value}\n      {o.Description}")) +
+        "\n" + LocalizationPlayerOptions.Shortcuts + "\n--help / -h: show help. --demo: media demonstration. Escape is delivered to the game.";
+
+    public static GameOptions Parse(string[] args)
+    {
+        if (args.Length == 0 || args[0].StartsWith('-')) throw new ArgumentException("Expected a game path first.");
+        var options = new GameOptions(args[0]);
+        for (int i = 1; i < args.Length; i++)
+        {
+            var option = Options.FirstOrDefault(o => o.Names.Split('|').Contains(args[i], StringComparer.Ordinal))
+                ?? throw new ArgumentException($"Unknown option: {args[i]}");
+            string? value = option.Value is null ? null : ++i < args.Length ? args[i] : throw new ArgumentException($"Missing value for {option.Names}.");
+            options = option.Apply(options, value);
+        }
+        Validate(options);
+        return options;
+    }
+    public static void Validate(GameOptions o)
+    {
+        if (o.FrameMs <= 0 || o.ClickMs <= 0 || o.Frames <= 0 || o.ExitMs < 0 || o.ExitAfterPages < 0 || o.WallTimeoutMs < 0 ||
+            o.AutoClickAfterMs < 0 || o.Width < 0 || o.Height < 0 || o.ScreenshotMs < 0 || o.LoadSlot < 0 || o.CaptureTimesMs.Any(t => t < 0))
+            throw new ArgumentOutOfRangeException(nameof(o), "Times, counts and sizes must be nonnegative; frame/click intervals and frame count must be positive.");
+        if (!WindowSizing.Scales.Contains(o.Scale)) throw new ArgumentException("Unsupported --scale.");
+        if (o.Inactive is not ("project" or "pause" or "continue")) throw new ArgumentException("Invalid --inactive policy.");
+        if (o.Scenario is not null && (o.Report is null || o.ScreenshotDirectory is null))
+            throw new ArgumentException("--scenario requires --report and --captures.");
+        if (o.Scenario is not null && (o.AutoClick || o.FrameDriver is not null)) throw new ArgumentException("Scenario input cannot be combined with another input driver.");
+    }
+}
