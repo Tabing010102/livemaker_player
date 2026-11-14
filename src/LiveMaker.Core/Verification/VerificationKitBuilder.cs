@@ -49,6 +49,8 @@ public static partial class VerificationKitBuilder
         var ogg = archive.Entries.Single(e => Path.GetFileName(e.Name).Equals("DS-ba12o.ogg", StringComparison.OrdinalIgnoreCase));
         var cursor = archive.Entries.First(e => e.Name.EndsWith(".cur", StringComparison.OrdinalIgnoreCase));
         payload.Add("tail.ogg", archive.Read(ogg)); payload.Add("probe.cur", archive.Read(cursor));
+        foreach (var (name, sourceName) in new[] { ("listen-ds.mid", "DS-ba04.mid"), ("listen-deep.mid", "bgm_mysterious_fountain_in_Am.mid") })
+            payload.Add(name, archive.Read(archive.Entries.Single(e => Path.GetFileName(e.Name).Equals(sourceName, StringComparison.OrdinalIgnoreCase))));
         var install = source.ReadAllBytes("INSTALL.DAT");
         ValidateInstall(install); payload.Add("INSTALL.DAT", install);
         Directory.CreateDirectory(output);
@@ -66,6 +68,8 @@ public static partial class VerificationKitBuilder
                 {
                     "tail.ogg" => "LM_SAMPLE_GAME/Game.exe:" + ogg.Name,
                     "probe.cur" => "LM_SAMPLE_GAME/Game.exe:" + cursor.Name,
+                    "listen-ds.mid" => "LM_SAMPLE_GAME/Game.exe:DS-ba04.mid",
+                    "listen-deep.mid" => "LM_SAMPLE_GAME/Game.exe:bgm_mysterious_fountain_in_Am.mid",
                     "INSTALL.DAT" => "LM_SAMPLE_GAME/Game.exe:INSTALL.DAT (required startup metadata)",
                     "live.lpb" => "sample LPB header flags; synthetic settings and folder table",
                     _ => "synthetic verification source"

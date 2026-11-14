@@ -55,6 +55,13 @@ internal sealed partial class VerificationScripts
             for (int i = 0; i < 6; i++) s.Var("vk_modes_" + N(time) + "_" + N(i), 4, "IntToStr(Int(Exists(\"mode" + N(i) + "\"))) ++ \",\" ++ IntToStr(Int(GetProp(\"mode" + N(i) + "\",PR_PLAYING)))");
             if (time == 250) s.Save(34, "visual checkpoint 250ms", "visual-after.lsb");
         }
+        s.Stage("VIS-M2 REPEAT: GAL once/repeat (top); LMT once/repeat (bottom)");
+        for (int row = 0; row < 2; row++) for (int column = 0; column < 2; column++)
+            s.Object("Cinema", "repeat_probe" + N(row * 2 + column), ("PR_PARENT", Q("stage")),
+                ("PR_SOURCE", Q($"particle-{(row == 0 ? "gal" : "lmt")}-{(column == 0 ? "once" : "repeat")}.lcm")),
+                ("PR_LEFT", N(60 + column * 300)), ("PR_TOP", N(60 + row * 200)), ("PR_ZOOMX", "192"), ("PR_ZOOMY", "192"));
+        previous = 0;
+        foreach (int time in new[] { 250, 500, 1000, 3000 }) { s.Wait(time - previous); previous = time; Capture(s, "repeat-modes-" + N(time)); }
         // Keep slot 34 at the early checkpoint for the restart experiment.
         s.Add("Exit", ("Calc", "TRUE")); Put("particle-modes", s);
         var after = new Script(); after.Var("vk_visual_loaded", 1, "1");

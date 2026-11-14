@@ -67,7 +67,10 @@ public static class VerificationCatalog
         new("audio-stress", 39, "Audio seek and streaming", true, "换曲/中尾seek/暂停淡出与大图加载是否缺音？", "PERF-M2；MEDIA-M1", "OGG/MIDI各以20ms目标间隔记录INDEX/COUNT/PLAYING；大图2048平方。", "虚拟时钟不验证设备欠载；另由用户以真实时钟听两版。"),
         new("video", 40, "Video and compressed audio", false, "视频同步、overlay、暂停/末帧/点击/淡出是否一致？", "MEDIA-M2", "时间码与1Hz短音；MPEG/AVI/WMV普通与overlay；WMA/MP3声音。", "原版依赖本机解码器；MP3为扩展。缺素材时引导标记阻塞。"),
         new("host-functions", 41, "Dialogs IME URL wallpaper", false, "Unicode对话框、取消值、IME及宿主交互？", "FUNC-3", "三个对话框确认/取消，IME与Alert；打开example.com，临时合成壁纸。", "引导先备份壁纸，finally恢复；路径只选择套件内测试文件。"),
-        new("memo-restore", 42, "Restore Memo selection", false, "真人Memo的caret/滚动与事件是否恢复？", "VIS-M4", "导入visual-input/36的存档，保存500ms截图和slot42。", "原版是否持久化caret/滚动由截图确认；播放器companion保留这些字段。")
+        new("memo-restore", 42, "Restore Memo selection", false, "真人Memo的caret/滚动与事件是否恢复？", "VIS-M4", "导入visual-input/36的存档，保存500ms截图和slot42。", "原版是否持久化caret/滚动由截图确认；播放器companion保留这些字段。"),
+        new("midi-listen", 43, "MIDI bank listening", false, "系统gm.dls与原版mapper音色/响度/效果？", "MIDI-M1；design/audio.md", "DS-ba04和深层BGM各前10秒；显式CC91/93合成MIDI。", "固定设备/Windows音量；不自动录全系统音频。@MidiPort缺失时记录-999。"),
+        new("midi-state", 44, "MIDI sustained state", false, "暂停/循环是否重触发旧音、控制器是否延续？", "MIDI-M2", "program/CC7/11/64、RPN pitch range、bend；跨3秒长音；slot46保留3秒输入，slot44保存暂停/循环后观测。", "GM reset、尾音和滤波须真人听感；日志只证明位置。"),
+        new("midi-restore", 45, "Restore MIDI midpoint", false, "中点重启后长音与后续新音是否正确？", "MIDI-M2", "导入slot46，slot45记录6秒恢复序列。", "快速seek不重放旧音；区分乐谱空隙与欠载。")
     ];
 
     public static void WriteManifest(string path, VerificationManifest manifest) =>

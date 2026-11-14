@@ -30,6 +30,13 @@ public sealed class VerificationTests
         var motion = LmtReader.Read(VerificationCinemaWriter.Images(true, false), LmEncoding.Cp932);
         Assert.Equal(112, motion.Version); Assert.Equal(30, motion.DurationFrames);
         Assert.Equal("dot.gal", Assert.IsType<CinemaImage>(Assert.Single(motion.Tracks).Content).Source);
+        foreach (bool repeat in new[] { false, true })
+        {
+            var particles = LcmReader.Read(VerificationCinemaWriter.Particles(true, repeat));
+            var effect = Assert.IsType<CinemaEffect>(Assert.Single(particles.Tracks).Content);
+            Assert.Equal("particle.lmt", effect.Source);
+            Assert.Equal(repeat ? (byte)1 : (byte)0, Assert.Single(effect.Fields.Single(f => f.Name == "NativeF8").Bytes));
+        }
     }
 
     [Fact]
@@ -129,7 +136,7 @@ public sealed class VerificationTests
             using (var input = File.OpenRead(Path.Combine(sample, "Game.exe")))
             { var data = new byte[1_977_856]; input.ReadExactly(data); File.WriteAllBytes(prefix, data); }
             var manifest = VerificationKitBuilder.Build(new(kit, prefix, sample));
-            Assert.Equal(15, manifest.Experiments.Count(e => e.Automatic)); Assert.Equal(55, manifest.ExpectedScreenshots.Count);
+            Assert.Equal(15, manifest.Experiments.Count(e => e.Automatic)); Assert.Equal(59, manifest.ExpectedScreenshots.Count);
             Assert.Equal(2, manifest.FocusVariants.Count);
             var focus0 = File.ReadAllBytes(Path.Combine(kit, "focus-continue", "loose", "live.lpb"));
             var focus1 = File.ReadAllBytes(Path.Combine(kit, "focus-pause", "loose", "live.lpb"));
@@ -138,18 +145,29 @@ public sealed class VerificationTests
             Assert.Throws<IOException>(() => VerificationKitBuilder.Build(new(kit, prefix, sample)));
             var saves = Path.Combine(root, "saves");
             using var files = GameFileSystem.Open(Path.Combine(kit, "loose"), saveDirectory: saves);
+            var readOptions = new SaveReadOptions { ResolveCommand = (name, pc) =>
+            {
+                var commands = LsbScript.Read(files.ReadAllBytes(name), LmEncoding.Cp932).Commands;
+                if ((uint)pc >= commands.Count) return SaveCommandKind.None;
+                return commands[pc].Type switch
+                {
+                    CommandType.Wait => SaveCommandKind.Wait, CommandType.Flip => SaveCommandKind.Flip,
+                    CommandType.MovieStop => SaveCommandKind.MovieStop, CommandType.TextIns => SaveCommandKind.TextIns,
+                    _ => SaveCommandKind.None
+                };
+            } };
             using var vm = new LmVm(new VfsScriptSource(files, new())) { Files = files };
             vm.AttachSaves(new(new(), saves, files.GameDirectory)); vm.LoadProject(VmProjectLoader.Load(files, new())!); vm.Start("automatic.lsb");
             for (long now = 0; now <= 180000 && vm.State is not (VmState.Terminated or VmState.Faulted); now += 16) vm.Update(now);
             Assert.Empty(vm.Diagnostics.Errors); Assert.Equal(VmState.Terminated, vm.State);
-            var results = SaveDatFile.Read(Path.Combine(saves, "save.dat"));
+            var results = SaveDatFile.Read(Path.Combine(saves, "save.dat"), readOptions);
             Assert.Equal("COMPLETE " + VerificationCatalog.KitId, results.GetCaption(0));
             Assert.All(manifest.Experiments.Where(e => e.Automatic), e => Assert.NotEmpty(results.GetCaption(e.Slot)));
             Assert.True(vm.LoadGame(14));
             for (long now = vm.Now; now <= 360000 && vm.State is not (VmState.Terminated or VmState.Faulted); now += 16) vm.Update(now);
             Assert.Empty(vm.Diagnostics.Errors); Assert.Equal(VmState.Terminated, vm.State);
-            Assert.Equal("interop-load observed", SaveDatFile.Read(Path.Combine(saves, "save.dat")).GetCaption(24));
-            var callback = SaveDatFile.Read(Path.Combine(saves, "save.dat")).Entries.Single(e => e.Name == "GAMESAVEDATA24").Record!;
+            Assert.Equal("interop-load observed", SaveDatFile.Read(Path.Combine(saves, "save.dat"), readOptions).GetCaption(24));
+            var callback = SaveDatFile.Read(Path.Combine(saves, "save.dat"), readOptions).Entries.Single(e => e.Name == "GAMESAVEDATA24").Record!;
             int Observe(string name) => callback.Records("Variables").Single(v => v.Text("Name") == name).Record("Value").Records("Elements")[0].Get<int>("Value");
             Assert.Equal(99, Observe("vk_interop_before_pop")); Assert.Equal(41, Observe("vk_interop_after_pop")); Assert.Equal(73, Observe("vk_interop_db"));
         }

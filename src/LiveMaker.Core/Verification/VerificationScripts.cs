@@ -18,6 +18,7 @@ internal sealed partial class VerificationScripts
         Main(); Transitions(); Compositing(); Midi(); Ogg(); SaveState(); Effects(); Lpm(); Defaults(); Input(); Host();
         PauseFade(); RepeatSelection(); Focus(); Captions(); Transient(); MissingMovie();
         DbDelete(); NamedCinema(); ParticleModes(); VisualInput(); CabinetWait(); AudioStress(); Video(); HostFunctions();
+        MidiListening(); MidiState();
         var all = new Script(); all.Var("vk_done", 1, "0");
         foreach (var experiment in VerificationCatalog.Experiments.Where(e => e.Automatic)) all.Call(experiment.Id + ".lsb");
         all.Calc("vk_done = 1"); all.Title("DONE - zip the results directory (save.dat and captures).");
