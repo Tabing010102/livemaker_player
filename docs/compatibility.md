@@ -952,6 +952,28 @@
 - 验证：合成重名/数字后缀/父子/后续参数回归，样例逐指令轨迹与自然Player睁眼/闭眼截图。
   三条资源诊断仍保留且脸部恢复，不能用“归档确实缺三个路径”解释用户的无脸截图。
 
+### COMP-KIT-01：独立验证归档的启动条件与观测边界
+
+- 静态来源：指定 `p4_text` 会话，`CF3BC` 加载 `live.dll` 并要求 `liveVersion>=108`；`LiveLog.dll` 为可选。
+  无工程目录参数时 `18D060→18E7BC` 必须找到 `install.dat`，`79EC8` 读取 is108，实例+122的内嵌标志
+  配合已有VF归档绕过光盘搜索；样例该标志在文件偏移260，为1。生成器复制并校验此字段，不仅打包LPB/LSB。
+- `18D060` 读取 `live.lpb`、检查版本、载入Status并检查初始脚本存在；LPB Flag4（实例+53）触发额外媒体检查，套件清零。
+  保存位置沿用COMP-SAVE-04，截图沿用P4-S01的24bpp逻辑表/裏面重绘；不能证明转场显示混合帧。
+- 可信等级：上述目标二进制静态路径**确认**；生成EXE的原版实际启动和输出仍待用户执行。
+  `verification/Run-Native.ps1` 是用户操作入口，开发阶段只编译采集器并验证脚本语法。
+- 套件设计/操作见[`verification/README.md`](verification/README.md)。比较器检测缺槽/缺截图、变量/数组与RGB像素差；
+  自比较通过只证明结果通道与流程，不把程序化效果空画面、未实现PushVar等当作原生语义确认。
+
+### COMP-KIT-02：LPB Flag3 是 StopOnDeactive
+
+- 指定`p4_text`会话：`TProjectSettings_LoadLpb 18CAB4`在`18CBEF..18CBFD`对v113+读取字节到实例+52，旧版置0；
+  `18D060`把它复制到TProject+52。它正是当前LPB模型AudioFormats后的Flag3。
+- `1B40CC..1B4110`的方法表明确把`1B64F4`命名为ApplicationEventsDeactivate、`1B662C`命名为ApplicationEventsActivate。
+  Deactivate检查`*off_1C4DBC+52`，非零时停主计时器`26400`和各媒体；Activate重启`26410`，并以`timeGetTime`重置帧基准。
+- 可信等级：目标二进制的字段与停/启分支**确认**；真实设备、恢复不跳帧/声音同步仍由REL-M2对照。
+  格式层新增只读语义别名`StopOnDeactive`，保留Flag3原始字节；未改Player.FocusPolicy的LPB接入策略。
+- 验证套件生成focus-continue/focus-pause，LPB恰好一字节不同，全部脚本/素材相同，独立检查器也核对该约束。
+
 ### COMP-FIX-01：空表达式的匿名 PropMotion
 
 - 来源：官方 mes-control `CGモード/サムネイル準備.lsc` 38–39、52–53 行及回想同类脚本。

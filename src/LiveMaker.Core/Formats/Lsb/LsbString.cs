@@ -31,7 +31,8 @@ public sealed class LsbString
     public byte[] GetBytes() => IsUnmodified ? (byte[])originalBytes!.Clone() : Encoding.GetBytes(Text);
 
     internal byte[] GetBytes(BinaryWriter writer) => writer is LsbBinaryWriter { Unicode: true }
-        ? LsbExtendedFormat.Utf8.GetBytes(Text) : GetBytes();
+        ? LsbExtendedFormat.Utf8.GetBytes(Text) : writer is LsbBinaryWriter { LegacyEncoding: { } target } && target.CodePage != Encoding.CodePage
+            ? target.GetBytes(Text) : GetBytes();
 
     internal void Write(BinaryWriter writer)
     {

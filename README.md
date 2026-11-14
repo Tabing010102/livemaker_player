@@ -76,6 +76,15 @@ selects one language. `--l10n-actions` retains the localization module's timed
 language/font/reload/layout/menu JSON format. Scenario keyboard input goes through
 the same overlay filter as interactive input, including F6–F10.
 
+### Native-runtime verification kit
+
+`lmplayer build-verify-kit` builds a user-operated verification game and matching
+loose assets. `lmplayer verify-compare` compares saved observations and screenshots,
+including explicit external-frame pairs. Generation requires a local runtime stub
+and sample resources. The [verification guide](docs/verification/README.md) includes
+the automatic suite, native capture runner, save-interoperability procedure, and
+IME/DPI/audio checklist. Generated game resources are kept outside the repository.
+
 ## Build and test
 
 Install .NET SDK **10.0.404** or a compatible later .NET 10 feature band, then run

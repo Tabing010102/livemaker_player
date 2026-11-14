@@ -104,12 +104,16 @@ public sealed class LsbScript
 
     public byte[] Write() => Write(Format);
 
-    public byte[] Write(LsbFileFormat format)
+    public byte[] Write(LsbFileFormat format) => Write(format, null);
+
+    /// <summary>Explicitly transcodes source-compiled strings and TWdChar to a native game encoding.</summary>
+    public byte[] Write(LsbFileFormat format, Encoding? legacyEncoding)
     {
         if (!Enum.IsDefined(format)) throw new ArgumentOutOfRangeException(nameof(format));
         ValidateVersion(Version);
         using var stream = new MemoryStream();
-        using var writer = new LsbBinaryWriter(stream, format == LsbFileFormat.Utf8);
+        if (format == LsbFileFormat.Utf8 && legacyEncoding is not null) throw new ArgumentException("Legacy encoding applies only to native LSB output.", nameof(legacyEncoding));
+        using var writer = new LsbBinaryWriter(stream, format == LsbFileFormat.Utf8, legacyEncoding);
         if (writer.Unicode) writer.Write(LsbExtendedFormat.Magic);
         writer.Write(Version); writer.Write(Flags); writer.Write((uint)CommandParameterMasks.Count); writer.Write(ParameterStreamSize);
         foreach (var mask in CommandParameterMasks)
@@ -173,7 +177,7 @@ public sealed class LsbScript
                 var label = (LabelReference)value; label.Page.Write(w); w.Write(label.Label); break;
             case FieldKind.Expression: ((LiveParser)value).Write(w); break;
             case FieldKind.Text:
-                var bytes = ((TpWord)value).Write(w is LsbBinaryWriter { Unicode: true }); w.Write((uint)bytes.Length); w.Write(bytes); break;
+                var bytes = ((TpWord)value).Write(w is LsbBinaryWriter { Unicode: true }, (w as LsbBinaryWriter)?.LegacyEncoding); w.Write((uint)bytes.Length); w.Write(bytes); break;
             case FieldKind.Expressions:
             case FieldKind.Pair:
                 var list = (List<LiveParser>)value;

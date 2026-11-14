@@ -506,6 +506,37 @@ RepeatPos+2C直接写入只有1000339F清0、100029CC导出setter；10003E7A/100
 样例`イベント.lsb pc79/line87`在同名ImgNew的几何参数中GetProp(`__nm ++ "_2"`)，与该原生顺序闭环。
 最终像素证据和修复前后属性轨迹在`tmp/p4-fx/tests/sample-face/`、`tests/face-layer/`。
 
+## P6-KIT：验证游戏启动与结果通道（2026-11-14）
+
+仅使用指定会话 `p4_text` → `tmp/ida_save/Game_runtime.exe.i64`，未运行原版。
+
+| VA | 核实内容 |
+|---|---|
+| `CF3BC` | 正常加载live.dll、检查liveVersion≥108；/d3d分支可选择live200.dll；LiveLog.dll不存在不阻塞 |
+| `18D060` | 独立运行先检查安装元数据，读取live.lpb，版本比较、初始脚本存在性检查；LPB实例+53触发额外媒体检查 |
+| `18E7BC` | 必须能读install.dat；内嵌标志与已挂载归档同时存在时跳过光盘搜索；否则寻找game.dat/CD |
+| `79EC8` | install.dat解析：is108；版本103起读取实例+122的内嵌标志。样例297字节，偏移260值1，生成器校验 |
+| `197750` | 资源存在性检查：归档索引、主目录、附加搜索目录 |
+| `18718E..187202` | PushVar builtin155将全部参数转成变量名字字符串，再调用已命名TParamCollection_PushVariables |
+| `18720C..18721B` | PopVar builtin156无参数调用TParamCollection_PopVariables |
+
+结果通道复用既有 `18E6E8/CEF84/CEE28`（EXE目录或LocalAppData/标题/save.dat）、
+`185D49..185E38`（SaveScreen强制绘制逻辑表/裏面）地标；不把逻辑面截图当作转场混合中间帧。
+新增采集器只由用户运行；启动最小集合见COMP-KIT-01及验证README。
+
+### P6-KIT 追加：REL-M2 离焦字段
+
+| VA | 语义 |
+|---|---|
+| `18CBEF..18CBFD` | LPB版本113起把Flag3读到TProjectSettings+52，旧版置0 |
+| `18D060` | 初始化复制settings+52到project+52 |
+| `1B40CC..1B4110` | Delphi方法表中的ApplicationEventsDeactivate/Activate名称及函数指针 |
+| `1B64F4` | ApplicationEventsDeactivate：检查Project+52，停26400主计时器，暂停各媒体及场景 |
+| `1B662C` | ApplicationEventsActivate：同字段门控，重启26410，timeGetTime重设1C4A2C，恢复媒体 |
+
+因此Flag3即StopOnDeactive。生成器无需编辑器即可构造仅该字节0/1的两份完整游戏。
+原版动态结果仍由用户采集；本轮仅静态核实并保存指定数据库。
+
 ### P4-ACC2 / REL-01：存读档请求在调度返回后提交
 
 使用指定 `livemaker_runtime`，未新建会话。重新核对原有保存研究的边界，数据库已保存。
