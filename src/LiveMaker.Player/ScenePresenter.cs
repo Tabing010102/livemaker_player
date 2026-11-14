@@ -81,6 +81,8 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                 int alpha = Math.Clamp(N(PropertyType.PR_ALPHA), 0, 511);
                 float brightness = Math.Clamp(N(PropertyType.PR_BRIGHTNESS), 0, 255) / 255f;
                 var width = N(PropertyType.PR_WIDTH); var height = N(PropertyType.PR_HEIGHT);
+                if (obj.Kind is SceneObjectKind.Caption or SceneObjectKind.CgCaption)
+                { width = vm.GetProperty(obj.Name, PropertyType.PR_WIDTH).AsInt(); height = vm.GetProperty(obj.Name, PropertyType.PR_HEIGHT).AsInt(); }
                 var bounds = new RectF(position.X, position.Y, width, height);
                 RgbaImage? hitImage = null;
                 void Add(PresentationItem item) => items.Add(item with { Clip = Intersect(clip, item.Clip), Alpha = alpha, Brightness = brightness });
@@ -148,7 +150,33 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                     case SceneObjectKind.Slider: case SceneObjectKind.Scrollbar: case SceneObjectKind.Gauge:
                         DrawNumeric(obj, position, clip, Add, updateHits);
                         break;
-                    case SceneObjectKind.Message: case SceneObjectKind.Caption: case SceneObjectKind.CgCaption:
+                    case SceneObjectKind.CgCaption:
+                        var caption = CgCaptionLayout.Create(obj);
+                        var atlas = media.Image(source, N(PropertyType.PR_INDEX));
+                        if (atlas is not null && caption.GlyphWidth > 0 && caption.GlyphHeight > 0)
+                        {
+                            int columns = atlas.Width / caption.GlyphWidth;
+                            if (columns > 0)
+                                foreach (var cell in caption.Cells)
+                                {
+                                    int x = cell.Index % columns * caption.GlyphWidth, y = cell.Index / columns * caption.GlyphHeight;
+                                    if (y + caption.GlyphHeight > atlas.Height) continue;
+                                    Add(new SpriteItem(atlas, new(position.X + cell.X, position.Y + cell.Y, caption.GlyphWidth, caption.GlyphHeight),
+                                        new(x, y, caption.GlyphWidth, caption.GlyphHeight)));
+                                }
+                        }
+                        Hit(bounds);
+                        break;
+                    case SceneObjectKind.Caption:
+                        var captionText = text.Layout(obj);
+                        var captionTransform = Matrix3x2.CreateScale(zoom)
+                            * Matrix3x2.CreateRotation((float)obj.Get(PropertyType.PR_FLOATANGLE).AsFloat())
+                            * Matrix3x2.CreateTranslation(position + new Vector2(N(PropertyType.PR_OFFSETX), N(PropertyType.PR_OFFSETY)) * zoom);
+                        captionTransform = Matrix3x2.CreateTranslation(-N(PropertyType.PR_OFFSETX), -N(PropertyType.PR_OFFSETY)) * captionTransform;
+                        Add(new TextItem(captionText, Vector2.Zero) { Transform = captionTransform });
+                        Hit(new(position.X, position.Y, width * zoom.X, height * zoom.Y));
+                        break;
+                    case SceneObjectKind.Message:
                         var layout = text.Layout(obj);
                         var textClip = Intersect(clip, bounds with { Height = height > 0 ? height : vm.Height });
                         if (obj.TextPlayback is { DisplayOnly: true, ViewHeight: > 0 } view)

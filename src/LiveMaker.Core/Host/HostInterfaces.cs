@@ -9,7 +9,10 @@ public sealed record TextMeasureRequest(string Text, string FontName, int FontHe
 {
     public SceneObject? Owner { get; init; }
 }
-public readonly record struct TextMetrics(int CaretX, int CaretY, int LineHeight, int Height);
+public readonly record struct TextMetrics(int CaretX, int CaretY, int LineHeight, int Height)
+{
+    public int Width { get; init; }
+}
 public sealed record TextPageRequest(TpWord Text, IReadOnlyList<PlayedGlyph> Glyphs, SceneObject Owner, int Start, int End);
 public interface ITextMeasurer
 {
@@ -101,16 +104,16 @@ public sealed class HeadlessTextMeasurer : ITextMeasurer
     }
     public TextMetrics Measure(TextMeasureRequest request)
     {
-        var height = Math.Max(1, Math.Abs(request.FontHeight)); var x = 0; var y = 0;
+        var height = Math.Max(1, Math.Abs(request.FontHeight)); var x = 0; var y = 0; var maximumWidth = 0;
         foreach (var rune in request.Text.EnumerateRunes())
         {
             if (rune.Value == '\r') continue;
-            if (rune.Value == '\n') { x = 0; y += height + request.LineSpace; continue; }
+            if (rune.Value == '\n') { maximumWidth = Math.Max(maximumWidth, x); x = 0; y += height + request.LineSpace; continue; }
             var width = rune.IsAscii ? Math.Max(1, height / 2) : height;
-            if (request.Width > 0 && x > 0 && x + width > request.Width) { x = 0; y += height + request.LineSpace; }
+            if (request.Width > 0 && x > 0 && x + width > request.Width) { maximumWidth = Math.Max(maximumWidth, x); x = 0; y += height + request.LineSpace; }
             x += width;
         }
-        return new(x, y, height, y + height);
+        return new(x, y, height, request.Text.Length == 0 ? 0 : y + height) { Width = Math.Max(maximumWidth, x) };
     }
 }
 public sealed class HeadlessScreenCapture : IScreenCapture
