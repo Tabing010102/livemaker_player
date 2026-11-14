@@ -4,6 +4,7 @@ param(
     [string] $OfficialDirectory = $env:LM_OFFICIAL_DIR,
     [Parameter(Mandatory)] [string] $OutputDirectory,
     [string] $Filter = 'official-*',
+    [string] $RoutesDirectory = (Join-Path $PSScriptRoot 'routes'),
     [int] $WallSeconds = 300,
     [long] $Steps = 100000000
 )
@@ -12,7 +13,7 @@ $ErrorActionPreference = 'Stop'
 $Cli = [IO.Path]::GetFullPath($Cli)
 $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
 New-Item -ItemType Directory -Force $OutputDirectory | Out-Null
-$results = foreach ($route in Get-ChildItem (Join-Path $PSScriptRoot 'routes') -Filter "$Filter.json" | Sort-Object Name) {
+$results = foreach ($route in Get-ChildItem $RoutesDirectory -Filter "$Filter.json" | Sort-Object Name) {
     $game = if ($route.Name.StartsWith('sample-', [StringComparison]::Ordinal)) { $SampleGame } else { Join-Path $OfficialDirectory 'mes-control/runimage' }
     if (!$game -or !(Test-Path $game)) { throw "Missing resource environment variable for $($route.Name)." }
     $run = Join-Path $OutputDirectory ($route.BaseName + '-' + [guid]::NewGuid().ToString('N'))
@@ -28,11 +29,18 @@ $results = foreach ($route in Get-ChildItem (Join-Path $PSScriptRoot 'routes') -
     $required = switch ($route.BaseName) {
         'official-short' { @('00000048.lsb@39:5') }
         'official-long' { @('00000048.lsb@39:5', '00000048.lsb@43:55') }
+        'sample-normal' { @('000030CF.lsb@444:9') }
+        'sample-true' { @('000030CF.lsb@399:0') }
+        'sample-corrupt' { @('000030CF.lsb@594:0') }
+        'sample-sacrifice' { @('000030CF.lsb@646:0') }
         default { @() }
     }
     foreach ($page in $required) { if (!$report.Coverage.PageSegments.Executed.$page) { $passed = $false } }
     [ordered]@{ Route = $route.BaseName; Passed = $passed; ExitCode = $code; WallMs = $watch.ElapsedMilliseconds;
-        Instructions = $report.Instructions; VirtualTimeMs = $report.VirtualTimeMs; Pages = $report.Coverage.PageSegments.Covered;
+        Instructions = $report.Instructions; VirtualTimeMs = $report.VirtualTimeMs; UpdateSeconds = $report.ElapsedSeconds;
+        Pages = $report.Coverage.PageSegments.Covered; DisplayedPages = $report.DisplayedPages;
+        Errors = @($report.Errors).Count; Unimplemented = @($missing).Count;
+        FinalWatches = $report.Route.Events[-1].Watches;
         RequiredPages = @($required); Report = (Join-Path $run 'coverage.json') }
 }
 if (!$results) { throw 'No matching routes.' }
