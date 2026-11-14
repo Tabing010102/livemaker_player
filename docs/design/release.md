@@ -44,9 +44,9 @@ ReadyToRun 增加包体，以减少首次方法执行的 JIT 工作；保留可�
 `startupMs` 从进入 GameApplication 起算，不包含 OS 创建进程、CLR 启动及 bundle 首次解包。
 外部 `ProcessMs` 包含这些开销和整个三页流程，不能当作纯首帧启动时间。
 
-最终已合并 `main@d17f152`（P4-FX + P5-L10N），默认发布包大小为 **Player 37,798,601 字节**、
-**CLI 91,212,015 字节**，SHA-256 见 `tmp/p5-rel/publish/manifest.json`。
-干净目录两次首帧初始化分别 **1077.0 / 1346.3ms**，完整三页流程 **32.136 / 31.461s**，
+上一轮 `main@d17f152`（P4-FX + P5-L10N）的发布包大小为 Player 37,798,601 字节、
+CLI 91,212,015 字节，清单和 EXE 已保留在 `tmp/p5-rel/publish-smoke-d17f152/`。
+该轮干净目录两次首帧初始化分别 **1077.0 / 1346.3ms**，完整三页流程 **32.136 / 31.461s**，
 虚拟时间均为 23968ms，首句对话差分文字像素均为 2164。CLI help 进程耗时 251.6ms。
 提取缓存包含 1,905,152 字节的 `raylib.dll`。
 证据：`tmp/p5-rel/publish-smoke-d17f152/smoke.json`、`run-1/page-002.png`、`run-2/page-002.png`；
@@ -55,6 +55,15 @@ PE GUI 子系统、DPI manifest、无开发 PATH、错误路径日志均通过�
 初轮 dd4a70d 不启用 ReadyToRun 的同源对照也通过：首帧初始化 **1233.4 / 1329.6ms**，三页流程
 **30.922 / 31.377s**，CLI help 226.3ms；见 `tmp/p5-rel/no-r2r-smoke/smoke.json`。
 样本很少，不能把这些数值外推成通用性能比例。
+
+最终发布包包含 `main@84fce65`（追加 P4-ACC），代码合并提交为 `504caaa`：
+**Player 37,905,097 字节，CLI 91,654,383 字节**。产物仍位于 `tmp/p5-rel/publish/`，
+SHA-256 见该目录 `manifest.json`；Player 裁剪与 ReadyToRun 配置相同。
+最终干净目录两轮冒烟均通过：首帧初始化 **2387.0 / 1216.1ms**，完整三页流程 **32.271 / 31.848s**，
+虚拟时间均为 23968ms，首句差分文字像素均为 2164；CLI help 537.3ms。
+证据为 `tmp/p5-rel/publish-smoke-84fce65/smoke.json`，同目录含首句截图、错误路径日志及干净 EXE 副本。
+PE GUI 子系统、DPI manifest、反射命令发现与原生解包检查全部通过。首轮与自动化测试存在并行负载，
+这些时间是功能冒烟观测，不用于判断相对旧版本的启动性能变化。
 
 ## 2. 窗口外壳
 
@@ -171,7 +180,7 @@ GPU 每四个虚拟帧交换一次，截图强制渲染当前帧。场景每帧�
 
 ## 5. 两款工程验收
 
-场景文件位于 `build/scenarios/`，最终证据位于工作区 `tmp/p5-rel/scenarios/d17f152/<场景名>/`。
+场景文件位于 `build/scenarios/`，最终证据位于工作区 `tmp/p5-rel/scenarios/84fce65/<场景名>/`。
 手册/任务里的名称与 LPM 的命名项不完全一致：mes-control 的可点击名实际为「はじめから」、
 「続きから」、「シーン回想」，画面可显示「初めから」「つづきから」「回想モード」。场景以命名项为准。
 
@@ -195,29 +204,62 @@ GPU 每四个虚拟帧交换一次，截图强制渲染当前帧。场景每帧�
 样例 SAVE 会先出现「セーブメモ」输入框，保存后仍停留存档列表，需要右键返回；返回标题的确认是
 普通「タイトルに戻る」菜单，LOAD 确认才是「ダイアログOK」。CG 模式的命名菜单出现时缩略图准备
 仍可能运行，过早右键会被准备阶段消耗。因此脚本使用真实名字、状态后置断言和有限准备等待。
-早期脚本定位过程保留在 `tmp/p5-rel/scenarios/iterations/`，旧 dd4a70d 基线在 `scenarios/final/`；
-它们不计入上述 d17f152 最终结果。
+早期脚本定位过程保留在 `tmp/p5-rel/scenarios/iterations/`，旧 dd4a70d 基线在 `scenarios/final/`，
+上一轮 P4-FX + P5-L10N 基线在 `scenarios/d17f152/`；它们不计入上述 84fce65 最终结果。
+本轮合入 P4-ACC 后重新发布并重放全部 10 条场景，REL-01–07 的失败位置、几何和工具栏时序均复现。
+最终构建、两轮测试、发布清单、冒烟和场景报告的索引为 `tmp/p5-rel/validation-summary.json`。
 
 ### 构建与测试（合并后）
 
-基线为 `main@d17f152`，合并提交 `4a3615b`，在 `wt/p5-rel` 执行。`LM_TEST_OUTPUT`、`LM_EVIDENCE_DIR`、
+基线为 `main@84fce65`，合并提交 `504caaa`，在 `wt/p5-rel` 执行。`LM_TEST_OUTPUT`、`LM_EVIDENCE_DIR`、
 `TEMP/TMP` 都指向工作区 `tmp/p5-rel/` 的各轮子目录。
 
 | 命令/环境 | 结果 | 日志（`tmp/p5-rel/` 下） |
 | --- | --- | --- |
-| `dotnet build` | 0 警告、0 错误 | `build-l10n-final.log` |
-| 三资源变量 + `LM_GPU_TESTS=1` + 指定 GeneralUser-GS 1.471，`dotnet test --no-build` | 418 通过，0 失败，0 跳过；346.2 秒 | `test-all-l10n-final.log` |
-| 清除上述五个变量，`dotnet test --no-build` | 350 通过，68 跳过，0 失败；5.6 秒 | `test-no-resources-l10n-final.log` |
+| `dotnet build` | 0 警告、0 错误 | `build-84fce65.log` |
+| 三资源变量 + `LM_GPU_TESTS=1` + 指定 GeneralUser-GS 1.471，`dotnet test --no-build` | 430 通过，0 失败，0 跳过；362.0 秒 | `test-all-84fce65.log` |
+| 清除上述五个变量，`dotnet test --no-build` | 361 通过，69 跳过，0 失败；8.1 秒 | `test-no-resources-84fce65.log` |
+
+上一轮 d17f152 的 418/350 通过记录保留在 `*-l10n-final.log`；本轮新增 P4-ACC 的 12 项用例，
+其中 1 项受样例资源环境变量门控。测试期间曾并行发布/运行场景，墙钟耗时只用于本次执行记录。
 
 新增测试覆盖 JSON 默认值/错误字段、每步时钟、自动推进停止、失败/阻塞报告、拒绝读档、
 旧参数别名、暂停恢复时间线、LPR 失焦策略、DPI 缩放几何，以及隐藏 Windows 标题、全屏往返、
 CUR 成功/失败缓存和恢复。本地化合并后增加统一选项/动作 JSON、场景每帧只经过一次覆盖层过滤、
 F6/F10 不穿透游戏的回归。没有运行原版游戏、桌面自动化或手动修改游戏素材。
 
+复现时在本 worktree 设置资源环境变量后执行：
+
+```powershell
+$out = '../../tmp/p5-rel'
+$env:LM_SAMPLE_GAME = 'D:/OpenSourceProjects/livemaker_player/exapmle/G-RJ124341-Ver1.07'
+$env:LM_SAMPLE_EXTRACT = 'D:/OpenSourceProjects/livemaker_player/tmp/game_pylm'
+$env:LM_OFFICIAL_DIR = 'D:/OpenSourceProjects/livemaker_player/tmp/official'
+$env:LM_GPU_TESTS = '1'
+$env:LM_SOUNDFONT = 'D:/OpenSourceProjects/livemaker_player/tmp/soundfonts/GeneralUser-GS-1.471.sf2'
+$artifacts = [IO.Path]::GetFullPath("$out/replay-tests")
+New-Item -ItemType Directory -Force $artifacts | Out-Null
+$env:LM_TEST_OUTPUT = $artifacts
+$env:LM_EVIDENCE_DIR = $artifacts
+$env:TEMP = $artifacts
+$env:TMP = $artifacts
+$env:HTTP_PROXY = 'http://127.0.0.1:10808'
+$env:HTTPS_PROXY = $env:HTTP_PROXY
+dotnet build
+dotnet test --no-build
+./build/publish.ps1
+./build/smoke-publish.ps1 -PublishDirectory "$out/publish" -OutputDirectory "$out/replay-smoke" -Runs 2
+./build/run-scenarios.ps1 -Player "$out/publish/LiveMaker.Player/LiveMaker.Player.exe" -OutputDirectory "$out/scenarios/replay"
+```
+
+无资源轮次清除 `LM_SAMPLE_GAME`、`LM_SAMPLE_EXTRACT`、`LM_OFFICIAL_DIR`、`LM_GPU_TESTS`、
+`LM_SOUNDFONT` 后再次执行 `dotnet test --no-build`。场景整套退出码 1 对应报告中的真实失败，不能据此
+丢弃其余场景的结果；以 `suite.json` 和各自 `result.json` 核对。
+
 ## 6. 已知问题
 
 本任务只记录以下兼容性问题；没有为这些场景修改 VM、媒体效果或本地化逻辑。路径均相对于
-`tmp/p5-rel/scenarios/d17f152/`，完整状态和脚本位置见各目录 `result.json`。
+`tmp/p5-rel/scenarios/84fce65/`，完整状态和脚本位置见各目录 `result.json`。
 
 | 编号 / 优先级 | 场景、步骤与现象 | 证据 | 疑似区域 / 建议 |
 | --- | --- | --- | --- |
@@ -250,7 +292,10 @@ SKIP 保持禁用，符合未读状态。这里观察到的是状态切换，不
 按钮的可见文字。依据为实际截图、状态源/帧号，以及样例
 `メッセージボックス/プレビューメニュー処理.lsb` 第 147–175 行的 SetEnabled 条件（消息光标、
 文本停止、已读、选项和历史状态）。静态摘录在 `tmp/p5-rel/toolbar-sources.json`，汇总在
-`tmp/p5-rel/toolbar-state-summary.json`。该时序结论限于本播放器的这两页，不冒充原版帧级对照。
+`tmp/p5-rel/scenarios/84fce65/toolbar-state-summary.json`。该时序结论限于本播放器的这两页，不冒充原版帧级对照。
+最终 84fce65 与 d17f152 的 `page-003.png`、`next-page-boundary.png`、`hover-load.png`、
+`localization-panel.png`、`overlay-return.png` 的文件 SHA-256 全部一致；记录见同目录
+`toolbar-image-comparison.json`。旧汇总 `tmp/p5-rel/toolbar-state-summary.json` 对应 d17f152 轮次。
 
 发布边界：CLI 裁剪仍因反射发现失败而关闭；LPB 离焦设置映射未确认。实机 DPI、光标热点、真实 IME、
 音频设备及原版存档互通按第 2 节与相关模块文档交给统一用户验收包。

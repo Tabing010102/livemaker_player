@@ -6,9 +6,9 @@ text without a Japanese system locale, and support VNTT JSON translation
 catalogs and resource overrides.
 
 **Status:** working Windows x64 player, format/translation CLI, script VM,
-original save import, Cinema/Motion, text/history and controls. Phase 5 release
-and two-game scenario acceptance are in progress. Compatibility findings and
-reproducible scenario results are in [release.md](docs/design/release.md).
+original save import, Cinema/Motion, text/history and controls. Windows x64 release
+packaging and bounded two-game scenario automation are available. Compatibility
+findings and reproducible results are in [release.md](docs/design/release.md).
 
 ## Run and publish
 
