@@ -12,7 +12,9 @@ if ((Test-Path $Output) -and (Get-ChildItem -Force $Output)) { throw "Output mus
 New-Item -ItemType Directory -Force (Join-Path $Output 'captures') | Out-Null
 Add-Type -Path (Join-Path $PSScriptRoot 'NativeCapture.cs')
 Copy-Item (Join-Path $Kit 'kit-manifest.json') $Output
-Copy-Item (Join-Path $PSScriptRoot '../docs/verification/results-template.json') (Join-Path $Output 'results.json')
+$results = Get-Content (Join-Path $PSScriptRoot '../docs/verification/results-template.json') -Raw | ConvertFrom-Json -AsHashtable
+$results.kitId = (Get-Content (Join-Path $Kit 'kit-manifest.json') -Raw | ConvertFrom-Json).KitId
+$results | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 (Join-Path $Output 'results.json')
 $settings = @{ logicalWidth = 640; logicalHeight = 480; gameSource = 'loose' }
 if (Test-Path (Join-Path $Kit 'recording-settings.json')) {
     $settings = Get-Content (Join-Path $Kit 'recording-settings.json') -Raw | ConvertFrom-Json -AsHashtable
@@ -26,6 +28,7 @@ $quoted = $arguments | ForEach-Object { '"' + $_.ToString().Replace('"', '\"') +
 $game = Start-Process -FilePath ([IO.Path]::GetFullPath($Player)) -ArgumentList $quoted -PassThru
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $lastHash = ''
+$lastFrameFile = $null
 while (!$game.HasExited -and $clock.Elapsed.TotalSeconds -lt $Seconds + 15) {
     $game.Refresh()
     if ($game.MainWindowHandle -ne 0) {
@@ -34,13 +37,12 @@ while (!$game.HasExited -and $clock.Elapsed.TotalSeconds -lt $Seconds + 15) {
             $observation = [NativeCapture]::Observe($game.MainWindowHandle, $settings.logicalWidth, $settings.logicalHeight)
             $png = [NativeCapture]::CaptureWindow($game.MainWindowHandle)
             $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($png))
-            $name = $null
             if ($hash -ne $lastHash) {
-                $name = '{0:D8}.png' -f $time
-                [IO.File]::WriteAllBytes((Join-Path $Output "captures/$name"), $png)
+                $lastFrameFile = '{0:D8}.png' -f $time
+                [IO.File]::WriteAllBytes((Join-Path $Output "captures/$lastFrameFile"), $png)
                 $lastHash = $hash
             }
-            @{ elapsedMs = $time; file = $name; sha256 = $hash; observation = $observation } | ConvertTo-Json -Depth 5 -Compress | Add-Content -Encoding utf8 (Join-Path $Output 'frames.jsonl')
+            @{ elapsedMs = $time; file = $lastFrameFile; sha256 = $hash; observation = $observation } | ConvertTo-Json -Depth 5 -Compress | Add-Content -Encoding utf8 (Join-Path $Output 'frames.jsonl')
         } catch { @{ elapsedMs = $clock.ElapsedMilliseconds; error = $_.Exception.Message } | ConvertTo-Json -Compress | Add-Content -Encoding utf8 (Join-Path $Output 'frames.jsonl') }
     }
     Start-Sleep -Milliseconds 100

@@ -19,7 +19,9 @@ $native = Join-Path $runRoot ('native-' + [Guid]::NewGuid().ToString('N'))
 Copy-Item -Recurse (Join-Path $Kit 'native') $native
 New-Item -ItemType Directory (Join-Path $Output 'native') | Out-Null
 Copy-Item (Join-Path $Kit 'kit-manifest.json') $Output
-Copy-Item (Join-Path $PSScriptRoot '../docs/verification/results-template.json') (Join-Path $Output 'results.json')
+$results = Get-Content (Join-Path $PSScriptRoot '../docs/verification/results-template.json') -Raw | ConvertFrom-Json -AsHashtable
+$results.kitId = (Get-Content (Join-Path $Kit 'kit-manifest.json') -Raw | ConvertFrom-Json).KitId
+$results | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 (Join-Path $Output 'results.json')
 $settings = @{ logicalWidth = 640; logicalHeight = 480 }
 if (Test-Path (Join-Path $Kit 'recording-settings.json')) {
     $settings = Get-Content (Join-Path $Kit 'recording-settings.json') -Raw | ConvertFrom-Json -AsHashtable
