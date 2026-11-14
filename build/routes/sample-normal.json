@@ -8,7 +8,9 @@
     { "name": "聖性" }, { "name": "LV" }, { "name": "HP", "indices": [0] }, { "name": "MP", "indices": [0] }, { "name": "所持金" }, { "name": "結果" },
     { "name": "最大HP" }, { "name": "最大MP" }, { "name": "武力" }, { "name": "知性" }, { "name": "守護" }, { "name": "敵名前" }, { "name": "敵HP" }, { "name": "システム設定", "indices": [16] },
     { "name": "装備名", "indices": [0] }, { "name": "装備名", "indices": [4] }, { "name": "装備名", "indices": [11] },
-    { "name": "各種設定", "indices": [35] }, { "name": "各種設定", "indices": [36] }, { "name": "HP割合", "indices": [0] }, { "name": "LUK" }
+    { "name": "各種設定", "indices": [35] }, { "name": "各種設定", "indices": [36] }, { "name": "HP割合", "indices": [0] }, { "name": "LUK" },
+    { "name": "シーン回想A", "indices": [50] }, { "name": "シーン回想A", "indices": [51] },
+    { "name": "シーン回想A", "indices": [52] }, { "name": "シーン回想A", "indices": [53] }
   ],
   "steps": [
     { "id": "new-game", "select": "スタート" },

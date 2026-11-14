@@ -22,7 +22,10 @@ $routes = foreach ($path in $Reports) {
         Instructions = $report.Instructions; VirtualTimeMs = $report.VirtualTimeMs; UpdateSeconds = $report.ElapsedSeconds
         DisplayedPages = $report.DisplayedPages; NewPages = $report.NewPages
         UniquePages = $coverage.PageSegments.Covered; TotalPages = $coverage.PageSegments.Total
-        Scripts = $coverage.Scripts.Covered; Errors = @($report.Errors).Count; Unimplemented = @($report.Unimplemented).Count
+        Scripts = $coverage.Scripts.Covered; Errors = @($report.Errors).Count
+        Unimplemented = @($report.Unimplemented | Where-Object { $_.Kind -in @('cmd', 'func', 'event') }).Count
+        ResourceDiagnostics = @($report.Unimplemented | Where-Object { $_.Kind -eq 'resource' })
+        AllDiagnostics = @($report.Unimplemented)
         Checkpoints = @($report.Route.Events | Where-Object { $null -ne $_.Slot })
         FinalWatches = $report.Route.Events[-1].Watches
     }
@@ -33,4 +36,4 @@ $unions = foreach ($game in $groups.Keys | Sort-Object) {
         Scripts = $group.Scripts.Count; TotalScripts = $group.TotalScripts; PageKeys = @($group.Pages | Sort-Object) }
 }
 @{ Routes = @($routes); Unions = @($unions) } | ConvertTo-Json -Depth 30 | Set-Content $Output -Encoding utf8
-$unions | Select-Object Game, Pages, TotalPages, Scripts, TotalScripts
+$unions | ForEach-Object { [pscustomobject]$_ } | Select-Object Game, Pages, TotalPages, Scripts, TotalScripts

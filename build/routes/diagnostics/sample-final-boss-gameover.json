@@ -1,0 +1,12 @@
+{
+  "name": "sample-final-boss-gameover-continuation",
+  "stepTimeoutMs": 600000,
+  "watches": [
+    { "name": "シーン回想A", "indices": [54] }
+  ],
+  "steps": [
+    { "id": "give-up", "select": "あきらめる(ゲームオーバー)", "when": { "script": "00002FC3.lsb" } },
+    { "id": "gameover-unlocked", "action": "wait", "when": { "variables": [{ "name": "シーン回想A", "indices": [54], "min": 1 }] }, "slot": 30 },
+    { "id": "gameover-title", "action": "stop", "when": { "script": "00000001.lsb", "text": "スタート" }, "slot": 31 }
+  ]
+}
