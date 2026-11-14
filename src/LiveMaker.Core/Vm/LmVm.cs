@@ -147,7 +147,6 @@ public sealed partial class LmVm : IDisposable
                 if (command.Mute != 0) continue;
                 Coverage?.Command(Location, command.Type);
                 State = VmState.Running; Execute(frame, command);
-                if (CommitSaveRequest()) break;
                 if (State is VmState.Terminated or VmState.Faulted) break;
                 // Exit can pop an event before its end-of-script path. Drain the remaining
                 // events against this input snapshot before resuming the root wait.
@@ -160,6 +159,9 @@ public sealed partial class LmVm : IDisposable
                 if (instructionBudget is null || instructionBudget >= Options.InstructionsPerUpdate)
                     Diagnostics.Emit(new(Now, "suspected-loop", "Instruction budget exhausted without yielding.", Location));
             }
+            // Native save/load requests are committed after the scheduler returns, not inside
+            // an event command. A diagnostic instruction budget is not a natural yield point.
+            if (!InstructionBudgetExhausted && State != VmState.Faulted) CommitSaveRequest();
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or ExpressionEvaluationException or FormatException or ArithmeticException or InvalidOperationException or ArgumentException)
         {
