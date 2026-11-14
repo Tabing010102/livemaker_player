@@ -43,7 +43,7 @@ dotnet run --project src/LiveMaker.Player -- '<Game.exe 或目录>' `
   `GameOptions` 顶部集中保存对应四项。没有另开窗口或替换 HWND。
 - `LocalizationOverlay.ApplyInput` 在 `SceneInput.Apply` 之前处理 F6–F10。打开菜单时调用
   `SceneInput.Suspend`：取消左右键捕获、清除键盘 repeat 与输入边沿、清空未提交组字，不派发游戏释放/确认通知，
-  保留游戏焦点和编辑选择区。关闭后恢复原输入路径，菜单期间按住的键需先释放再交回游戏。
+  保留游戏焦点、编辑选择区和菜单活动项；清除悬停外观也不会产生 ONMAPOUT。关闭后恢复原输入路径，菜单期间按住的键需先释放再交回游戏。
 - 游戏 Tab、方向键、Enter/Space、Ctrl 编辑快捷键与 Escape 沿用 P4-UI；它们只在菜单打开期间由覆盖层消费。
   关闭菜单后 Escape 不退出 Player。覆盖层打开时 Win32 文本输入目标置空，关闭后重新设置游戏 Edit 的 caret/IME。
 - `GameOptions.FrameDriver` 启用时，覆盖层也不混入桌面输入；定时的本地化操作仍可与脚本驱动共用。
@@ -162,7 +162,7 @@ Cinema/Motion 的后续 VM/Player 集成、真实事件截图及边界见 [`cine
 
 ## P5-L10N 验证
 
-合并基线为 `main@b3a45d1`（P4-UI）。窗口输入沿用其捕获、焦点、重复键与 IME 路径；
+已先合并 `main@b3a45d1`（P4-UI），再合并 `main@dd4a70d`（P4-FX）。窗口输入沿用捕获、焦点、重复键与 IME 路径；
 本地化覆盖层增加独占期间的静默取消和关闭后的输入恢复回归。所有窗口均隐藏并受时间/帧上限约束。
 
 完整验收命令：
@@ -201,5 +201,17 @@ dotnet run --no-build --project src/LiveMaker.Player -- '../../exapmle/G-RJ12434
 等待指定原锚点完成，停住宿主输入，直接改外置 JSON，检测当前页变化再截图并退出。
 
 两组画面保留 P4-UI 已记录的三个角色资源路径诊断（见 [`controls.md`](controls.md)），
-它们在原文和译文下相同；本地化包本身无警告。构建及两轮测试日志为
+它们在原文和译文下相同；P4-FX 的同名组件修复已合入，最终重拍中主角脸部正常（见 [`effects.md`](effects.md)）。
+本地化包本身无警告。构建及两轮测试日志为
 `build-final.log`、`test-with-resources-final.log`、`test-without-resources-final.log`。
+
+最终结果（合并 `dd4a70d`，并补齐菜单活动项与静默悬停清理回归后）：
+
+| 检查 | 结果 |
+| --- | --- |
+| `dotnet build --no-restore` | 0 警告、0 错误 |
+| 三个资源变量 + `LM_GPU_TESTS=1` + 指定 SoundFont，`dotnet test --no-build` | 407 通过、0 失败、0 跳过（5 分 35 秒） |
+| 五个门控变量全部清除，`dotnet test --no-build` | 340 通过、0 失败、67 跳过（5 秒） |
+| 外置正常包 / 故障包 trace | 均退出 0；正常包无本地化警告；故障包准确产生三类拒绝诊断 |
+| 原文 / 中文隐藏 Player | 均退出 0，12 个完成页，标题与地图选项均执行 |
+| `verify_evidence.py`、`git diff --check` | 通过 |
