@@ -1,0 +1,12 @@
+{
+  "name": "mes-control-recollection-mode",
+  "steps": [
+    { "action": "click", "target": "シーン回想" },
+    { "action": "wait", "target": "シーン回想メニュー" },
+    { "action": "wait", "ms": 1200 },
+    { "action": "capture", "name": "recollection" },
+    { "action": "click", "x": 20, "y": 20, "button": "right" },
+    { "action": "wait", "target": "はじめから" },
+    { "action": "capture", "name": "title-return" }
+  ]
+}

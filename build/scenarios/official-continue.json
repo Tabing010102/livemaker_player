@@ -1,0 +1,11 @@
+{
+  "name": "mes-control-continue-original-save",
+  "steps": [
+    { "action": "click", "target": "続きから" },
+    { "action": "wait", "ms": 1200 },
+    { "action": "capture", "name": "load-menu" },
+    { "action": "click", "target": "ロードメニュー", "index": 0 },
+    { "action": "advance", "ms": 4000 },
+    { "action": "capture", "name": "loaded-continued" }
+  ]
+}

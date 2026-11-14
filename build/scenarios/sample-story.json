@@ -1,0 +1,33 @@
+{
+  "name": "sample-story-save-load",
+  "timeoutMs": 1800000,
+  "steps": [
+    { "action": "wait", "target": "スタート" },
+    { "action": "capture", "name": "title" },
+    { "action": "click", "target": "スタート" },
+    { "action": "advance", "text": "用意はよろしいですか", "timeoutMs": 60000 },
+    { "action": "wait", "ms": 1000 },
+    { "action": "assert", "text": "用意はよろしいですか" },
+    { "action": "capture", "name": "first-dialogue" },
+    { "action": "advance", "menu": true, "timeoutMs": 1500000 },
+    { "action": "capture", "name": "first-choice" },
+    { "action": "key", "key": "Enter" },
+    { "action": "advance", "ms": 3000 },
+    { "action": "click", "target": "セーブ処理" },
+    { "action": "wait", "target": "セーブメニュー" },
+    { "action": "capture", "name": "save-menu" },
+    { "action": "click", "target": "セーブメニュー", "index": 0 },
+    { "action": "wait", "ms": 1000 },
+    { "action": "capture", "name": "save-confirm" },
+    { "action": "click", "target": "メニュー" },
+    { "action": "click", "target": "タイトル", "prefix": true },
+    { "action": "key", "key": "Enter" },
+    { "action": "wait", "target": "ロード" },
+    { "action": "capture", "name": "title-return" },
+    { "action": "click", "target": "ロード" },
+    { "action": "click", "target": "ロードメニュー", "index": 0 },
+    { "action": "wait", "target": "セーブ処理" },
+    { "action": "advance", "ms": 3000 },
+    { "action": "capture", "name": "loaded-continued" }
+  ]
+}

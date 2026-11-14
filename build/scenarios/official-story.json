@@ -1,0 +1,15 @@
+{
+  "name": "mes-control-story-choice",
+  "steps": [
+    { "action": "wait", "target": "はじめから" },
+    { "action": "capture", "name": "title" },
+    { "action": "click", "target": "はじめから" },
+    { "action": "advance", "page": 3, "timeoutMs": 60000 },
+    { "action": "capture", "name": "dialogue" },
+    { "action": "advance", "target": "学校", "timeoutMs": 480000 },
+    { "action": "capture", "name": "choice" },
+    { "action": "click", "target": "学校" },
+    { "action": "advance", "ms": 3000 },
+    { "action": "capture", "name": "continued" }
+  ]
+}

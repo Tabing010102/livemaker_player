@@ -3,6 +3,7 @@ param(
     [switch] $NoReadyToRun
 )
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $root = Split-Path $PSScriptRoot -Parent
 if (!$OutputDirectory) {
     $workspace = $root
@@ -20,7 +21,7 @@ $env:HTTPS_PROXY = $env:HTTP_PROXY
 $results = foreach ($project in 'LiveMaker.Player','LiveMaker.Cli') {
     $destination = Join-Path $OutputDirectory $project
     $r2r = (!$NoReadyToRun).ToString().ToLowerInvariant()
-    & dotnet publish (Join-Path $root "src/$project/$project.csproj") -c Release -p:PublishProfile=win-x64 "-p:PublishReadyToRun=$r2r" -o $destination
+    & dotnet publish (Join-Path $root "src/$project/$project.csproj") -c Release -p:PublishProfile=win-x64 "-p:PublishReadyToRun=$r2r" -o $destination | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "Publish failed: $project" }
     Copy-Item (Join-Path $root 'LICENSE') $destination
     Get-ChildItem $destination -Filter '*.exe' | ForEach-Object {
