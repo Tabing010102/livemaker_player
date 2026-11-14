@@ -82,12 +82,17 @@ IgnoreMouse 是多值 byte，保留原始整数，避免把 2/4 变成布尔 1�
 
 ### 合并与检查记录
 
-- 合入最新 `main a1e55df`（P6-KIT），合并提交 `e0b4b4e`；没有实现 PushVar/PopVar，slot14 的既有空栈不属于本线问题。
-- 合并后 `dotnet build`：0 警告、0 错误，日志 `build-final.log`。
+- 先合入 `main a1e55df`（P6-KIT，`e0b4b4e`），再合入最终 `main b41bf60`（P5-PERF，`06cdd5c`）。
+  场景运行脚本的冲突保留真实重启流程与性能线显式虚拟超时：按阶段 timeoutMs，缺省 600000 ms。
+  没有实现 PushVar/PopVar，slot14 的既有空栈不属于本线问题；原生控件映射独立成文件以减少并行冲突。
+- 最终合并后 `dotnet build`：0 警告、0 错误，日志 `build-main-perf.log`。
 - 合并后 `dotnet test --no-build`，三个资源变量、`LM_GPU_TESTS=1` 及指定 GeneralUser SoundFont：
-  **668 通过，0 跳过，0 失败**，3 分 51 秒，日志 `test-all-resources.log`。
-- 同命令，五个变量全部移除：**592 通过，76 跳过，0 失败**，7 秒，日志 `test-all-portable.log`。
-- `LM_TEST_OUTPUT` 均指向工作区 `tmp/p5-saveflow/tests-final/`。
+  **677 通过，0 跳过，0 失败**，3 分 23 秒，日志 `test-main-perf-resources.log`。
+- 同命令，五个变量全部移除：**597 通过，80 跳过，0 失败**，3.4 秒，日志 `test-main-perf-portable.log`。
+- `LM_TEST_OUTPUT` 指向工作区 `tmp/p5-saveflow/tests-main-perf/`。
+- 最终合并后 `build/run-scenarios.ps1 -OutputDirectory <workspace>/tmp/p5-saveflow/scenarios-main-perf`：
+  **12/12 场景、25/25 进程阶段、400/400 步、97 个命名截图，0 watchdog 超时**；套件报告 `scenarios-main-perf/suite.json`。
+  两款游戏的六状态×两恢复方式共 24 个矩阵恢复格均通过；退出后本 worktree 的 Player 常驻进程数为 0。
 - UI 第 8 槽从确认 LOAD 到就绪截图：同进程及重启标题入口均为 512 ms；两条入口均无 `mem:screen.gal` 缺失说明。
 - 修复前 500/5000 ms 截图哈希相同（`23833A34…`，空地图）；修复后两图亦相同（`F40060AA…`，完整地图与指令菜单），
   已逐图检查。直接 `--load-slot` 的临时图缺失仅记在 `resourceNotices`，首次时间 32 ms。
