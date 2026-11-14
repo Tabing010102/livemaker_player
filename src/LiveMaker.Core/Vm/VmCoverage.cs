@@ -15,7 +15,11 @@ public sealed record CoverageHotspot(ScriptLocation Location, long Count);
 public sealed record VmCoverageReport(CoverageDimension Commands, CoverageDimension CompiledFunctions,
     CoverageDimension SourceFunctions, CoverageDimension TextEvents, CoverageDimension Scripts, CoverageDimension PageSegments,
     Dictionary<string, long> ObjectEvents, CoverageHotspot[] HotInstructions, CoverageHotspot[] WaitFrames,
-    long Updates, long TextCacheHits, long TextParses);
+    long Updates, long TextCacheHits, long TextParses)
+{
+    public Dictionary<string, string[]> MissingCommandSites { get; init; } = [];
+    public Dictionary<string, string[]> MissingFunctionSites { get; init; } = [];
+}
 
 /// <summary>Opt-in execution counters; observing a script never counts as executing it.</summary>
 public sealed class VmCoverage
@@ -65,10 +69,17 @@ public sealed class VmCoverage
             for (int pc = 0; pc < script.Commands.Count; pc++)
                 if (script.Commands[pc].Text is { } text)
                     foreach (var page in TextPageSegmenter.Split(text).Where(p => p.ShouldExport)) allPages[PageKey(path, pc, page.Index)] = 1;
-        return new(Dimension(survey.CommandCounts, commands), Dimension(survey.CompiledFunctions, compiled),
+        var result = new VmCoverageReport(Dimension(survey.CommandCounts, commands), Dimension(survey.CompiledFunctions, compiled),
             Dimension(survey.SourceFunctions, source), Dimension(allEvents, textEvents),
             Dimension(all.ToDictionary(s => Canonical(s.Path), s => (long)s.Script.Commands.Count, StringComparer.OrdinalIgnoreCase), scripts),
             Dimension(allPages, pages), Ordered(objectEvents), Hot(instructions), Hot(waits), Updates, textCacheHits, textParses);
+        var sites = all.SelectMany(s => s.Script.Commands.Select((c, pc) => (Command: c, Location: new ScriptLocation(s.Path, pc, c.LineNumber).ToString()))).ToArray();
+        return result with
+        {
+            MissingCommandSites = result.Commands.Missing.ToDictionary(n => n, n => sites.Where(s => s.Command.Type.ToString() == n).Select(s => s.Location).Distinct().Take(5).ToArray()),
+            MissingFunctionSites = result.CompiledFunctions.Missing.ToDictionary(n => n, n => sites.Where(s => s.Command.Expressions()
+                .Any(e => e.Operations.Any(o => o.Operator == OperatorType.Function && o.Function?.ToString() == n))).Select(s => s.Location).Distinct().Take(5).ToArray())
+        };
     }
     private static CoverageHotspot[] Hot(Dictionary<ScriptLocation, long> values) => values.OrderByDescending(p => p.Value)
         .ThenBy(p => p.Key.Script, StringComparer.Ordinal).ThenBy(p => p.Key.Instruction).Take(30).Select(p => new CoverageHotspot(p.Key, p.Value)).ToArray();

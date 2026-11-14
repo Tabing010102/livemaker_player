@@ -6,6 +6,8 @@ public sealed record ScriptLocation(string Script, int Instruction, uint Line)
 }
 public sealed record VmTraceEntry(long TimeMs, string Kind, string Detail, ScriptLocation? Location = null,
     string? Sender = null, int? Page = null);
+public sealed record VmFrameStatus(string Script, int NextInstruction, string? WaitKind, string? WaitTarget, long? Deadline, bool Event,
+    string? WaitExpression, string[] Parameters);
 public sealed class UnimplementedItem(string kind, string name, ScriptLocation? firstLocation)
 {
     public string Kind { get; } = kind;

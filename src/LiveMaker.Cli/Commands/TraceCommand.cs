@@ -15,7 +15,7 @@ public sealed class TraceCommand : ICliCommand
 {
     public string Name => "trace";
     public string Description => "Run a game headlessly with virtual time, automatic clicks and an implementation-gap summary.";
-    public string Usage => "lmplayer trace <game.exe|directory> [--steps N] [--time-ms N] [--frame-ms N] [--click-ms N] [--choice N] [--choice-mode fixed|rotate|random] [--seed N] [--fast] [--coverage FILE] [--stop-after-pages N] [--quiet-pages] [--show-text] [--events] [--instructions] [--instant-text] [--encoding NAME] [--lang LANG] [--save-dir DIR] [--save-at N] [--save-slot N] [--load-slot N] [--script PATH]";
+    public string Usage => "lmplayer trace <game.exe|directory> [--steps N] [--time-ms N] [--frame-ms N] [--click-ms N] [--choice N] [--choice-mode fixed|rotate|random] [--choice-prefix N,N,...] [--prefer-choice REGEX] [--seed N] [--fast] [--coverage FILE] [--stop-after-pages N] [--quiet-pages] [--show-text] [--events] [--instructions] [--instant-text] [--encoding NAME] [--lang LANG] [--save-dir DIR] [--save-at N] [--save-on-exit] [--save-slot N] [--load-slot N] [--script PATH]";
     public int Execute(CommandContext context, string[] arguments)
     {
         try
@@ -25,6 +25,10 @@ public sealed class TraceCommand : ICliCommand
             var frameMs = 16; var clickMs = 160; var choice = 0; var showText = false; var events = false; var instructions = false; var instant = false;
             string? coveragePath = null; bool fast = false, quietPages = false; long stopPages = long.MaxValue;
             var choiceMode = TraceChoiceMode.Fixed; uint seed = 0x4c4d3301;
+            int[]? choicePrefix = null;
+            string? preferChoice = null;
+            bool saveOnExit = false;
+            bool clickSpecified = false;
             for (var i = 0; i < arguments.Length; i++)
             {
                 string Next() => ++i < arguments.Length ? arguments[i] : throw new ArgumentException("Missing option value.");
@@ -33,10 +37,12 @@ public sealed class TraceCommand : ICliCommand
                     case "--steps": steps = Positive(Next()); break;
                     case "--time-ms": time = Positive(Next()); break;
                     case "--frame-ms": frameMs = checked((int)Positive(Next())); break;
-                    case "--click-ms": clickMs = checked((int)Positive(Next())); break;
+                    case "--click-ms": clickMs = checked((int)Positive(Next())); clickSpecified = true; break;
                     case "--choice": choice = int.Parse(Next(), CultureInfo.InvariantCulture); if (choice < 0) throw new ArgumentException("Choice must be zero or greater."); break;
                     case "--choice-mode": choiceMode = Enum.TryParse<TraceChoiceMode>(Next(), true, out var mode) && Enum.IsDefined(mode) ? mode : throw new ArgumentException("Choice mode must be fixed, rotate or random."); break;
                     case "--seed": seed = uint.Parse(Next(), CultureInfo.InvariantCulture); break;
+                    case "--choice-prefix": choicePrefix = Next().Split(',').Select(s => int.Parse(s, NumberStyles.None, CultureInfo.InvariantCulture)).ToArray(); break;
+                    case "--prefer-choice": preferChoice = Next(); break;
                     case "--coverage": coveragePath = Next(); break;
                     case "--fast": fast = true; instant = true; break;
                     case "--quiet-pages": quietPages = true; break;
@@ -50,6 +56,7 @@ public sealed class TraceCommand : ICliCommand
                     case "--save-dir": saveDirectory = Next(); break;
                     case "--script": startScript = Next(); break;
                     case "--save-at": saveAt = Positive(Next()); break;
+                    case "--save-on-exit": saveOnExit = true; break;
                     case "--save-slot": saveSlot = int.Parse(Next(), CultureInfo.InvariantCulture); break;
                     case "--load-slot": loadSlot = int.Parse(Next(), CultureInfo.InvariantCulture); break;
                     default:
@@ -58,6 +65,7 @@ public sealed class TraceCommand : ICliCommand
                 }
             }
             if (path is null) throw new ArgumentException("A game path is required.");
+            if (fast && !clickSpecified) clickMs = frameMs;
             if (saveSlot < 0 || loadSlot < 0) throw new ArgumentException("Slot numbers must be nonnegative.");
             saveDirectory ??= VmSaveStore.DefaultDirectory(path);
             using var files = GameFileSystem.Open(path, language, saveDirectory, encoding: encoding.GameEncoding);
@@ -90,12 +98,13 @@ public sealed class TraceCommand : ICliCommand
                 else if (entry.Kind is "exception" or "suspected-loop" or "choice" || events && entry.Kind is "dispatch" or "batch" || instructions && entry.Kind == "cmd")
                     context.Output.WriteLine($"[{entry.TimeMs}ms] {entry.Kind} {Operand.Escape(entry.Detail)} sender={entry.Sender} @ {entry.Location}");
             };
-            context.Output.WriteLine($"trace start={startScript ?? vm.Project?.InitialScript.Text ?? "ゲームメイン.lsb"} size={vm.Width}x{vm.Height} seed={vm.Options.RandomSeed} choice={choiceMode}:{choice} fast={fast}");
-            var strategy = new TraceChoiceStrategy(choiceMode, choice, seed);
+            context.Output.WriteLine($"trace start={startScript ?? vm.Project?.InitialScript.Text ?? "ゲームメイン.lsb"} size={vm.Width}x{vm.Height} seed={vm.Options.RandomSeed} choice={choiceMode}:{choice} fast={fast} frameMs={frameMs} clickMs={clickMs}");
+            var strategy = new TraceChoiceStrategy(choiceMode, choice, seed, choicePrefix, preferChoice);
             long nextClick = 0;
             var verifiedSave = false;
+            long initialPages = vm.PageCount;
             var watch = Stopwatch.StartNew();
-            for (long now = vm.Now; now <= time && vm.InstructionCount < steps && vm.PageCount < stopPages; now += frameMs)
+            for (long now = vm.Now; now <= time && vm.InstructionCount < steps && vm.PageCount - initialPages < stopPages; now += frameMs)
             {
                 if (fast) vm.Input.KeysDown.Add(17); // The novel system owns CTRL skip, including its unskippable waits.
                 if (now >= nextClick) { vm.AutoInput(strategy); nextClick = now + clickMs; }
@@ -118,8 +127,9 @@ public sealed class TraceCommand : ICliCommand
                 if (vm.State is VmState.Faulted or VmState.Terminated || vm.State == VmState.Completed && vm.PendingEventCount == 0) break;
             }
             watch.Stop();
+            if (saveOnExit && vm.State != VmState.Faulted) vm.SaveGame(saveSlot, "trace checkpoint");
             context.Output.WriteLine($"trace state={vm.State} steps={vm.InstructionCount} timeMs={vm.Now} pages={vm.PageCount} dispatches={dispatches} batches={batches} budgetHits={budgetHits} @ {vm.Location}");
-            context.Output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"performance elapsedSeconds={watch.Elapsed.TotalSeconds:F3} stepsPerSecond={vm.InstructionCount / watch.Elapsed.TotalSeconds:F0} pagesPerSecond={vm.PageCount / watch.Elapsed.TotalSeconds:F3}"));
+            context.Output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"performance elapsedSeconds={watch.Elapsed.TotalSeconds:F3} stepsPerSecond={vm.InstructionCount / watch.Elapsed.TotalSeconds:F0} newPages={vm.PageCount - initialPages} pagesPerSecond={(vm.PageCount - initialPages) / watch.Elapsed.TotalSeconds:F3}"));
             var corpus = ScriptPaths(files).Select(p => (Path: p, Script: scripts.Load(p))).ToArray();
             var coverage = vm.Coverage!.Report(corpus, vm.Expressions.Evaluator.TextCacheHits, vm.Expressions.Evaluator.TextParseCount);
             foreach (var (label, dimension) in new[] { ("commands", coverage.Commands), ("compiledFunctions", coverage.CompiledFunctions),
@@ -131,7 +141,14 @@ public sealed class TraceCommand : ICliCommand
             if (coveragePath is not null)
             {
                 var report = new TraceReport(vm.State.ToString(), vm.InstructionCount, vm.PageCount, vm.Now, watch.Elapsed.TotalSeconds,
-                    budgetHits, strategy.Accepted, vm.Location, coverage, vm.Diagnostics.Unimplemented.ToArray(), vm.Diagnostics.Errors.ToArray());
+                    budgetHits, strategy.Accepted, vm.Location, coverage, vm.Diagnostics.Unimplemented.ToArray(), vm.Diagnostics.Errors.ToArray(), vm.GetExecutionStack(),
+                    vm.Scene.Objects.Where(vm.IsInputAvailable).Select(o => new TraceObject(o.Name, o.Kind.ToString(), o.Get(PropertyType.PR_SOURCE).AsString(),
+                        o.Get(PropertyType.PR_TEXT).AsString(), o.MenuItems.Where(i => i.Enabled && i.Visible).Select(i => i.Name).ToArray())).ToArray())
+                {
+                    NewPages = vm.PageCount - initialPages,
+                    StopReason = vm.State is VmState.Faulted or VmState.Terminated or VmState.Completed ? vm.State.ToString()
+                        : vm.InstructionCount >= steps ? "instruction-limit" : vm.PageCount - initialPages >= stopPages ? "page-limit" : "virtual-time-limit"
+                };
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(coveragePath))!);
                 var json = new TraceJsonContext(new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
                 File.WriteAllText(coveragePath, JsonSerializer.Serialize(report, json.TraceReport));
@@ -163,6 +180,12 @@ public sealed class TraceCommand : ICliCommand
 }
 
 internal sealed record TraceReport(string State, long Instructions, long DisplayedPages, long VirtualTimeMs, double ElapsedSeconds,
-    long BudgetHits, long Choices, ScriptLocation? StopLocation, VmCoverageReport Coverage, UnimplementedItem[] Unimplemented, VmTraceEntry[] Errors);
+    long BudgetHits, long Choices, ScriptLocation? StopLocation, VmCoverageReport Coverage, UnimplementedItem[] Unimplemented, VmTraceEntry[] Errors,
+    VmFrameStatus[] Stack, TraceObject[] ActiveObjects)
+{
+    public long NewPages { get; init; }
+    public string StopReason { get; init; } = "";
+}
+internal sealed record TraceObject(string Name, string Kind, string Source, string Text, string[] Choices);
 [JsonSerializable(typeof(TraceReport))]
 internal partial class TraceJsonContext : JsonSerializerContext;

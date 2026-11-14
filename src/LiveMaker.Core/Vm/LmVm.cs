@@ -79,6 +79,10 @@ public sealed partial class LmVm : IDisposable
     public VmState State { get; private set; } = VmState.Ready;
     public ScriptLocation? Location { get; private set; }
     public bool InstructionBudgetExhausted { get; private set; }
+    public VmFrameStatus[] GetExecutionStack() => frames.Select(f => new VmFrameStatus(f.Path, f.Pc,
+        f.Wait?.Kind.ToString(), f.Wait?.Target, f.Wait?.Deadline, f.IsEvent,
+        f.Wait is not null && f.Pc > 0 && f.Script.Commands[f.Pc - 1].Arguments.GetValueOrDefault("Calc") is LiveParser condition ? condition.Render() : null,
+        f.Parameters.Values.Select(v => v.AsString()).ToArray())).ToArray();
     public void LoadProject(LpbProject project)
     {
         Project = project; Width = project.Width; Height = project.Height;
