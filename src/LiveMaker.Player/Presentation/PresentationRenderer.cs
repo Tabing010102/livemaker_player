@@ -28,7 +28,8 @@ public sealed partial class PresentationRenderer : IDisposable
     public int OutputHeight => final.Texture.Height;
     public CacheStatistics TextureStatistics => textures.Statistics;
     public CacheStatistics FontAtlasStatistics => text.Statistics;
-    public CacheStatistics RenderTargetStatistics => new(3 + cinemaTargets.Count * 3, (3L + cinemaTargets.Count * 3L) * OutputWidth * OutputHeight * 8, 0, 0, 0);
+    public CacheStatistics RenderTargetStatistics => new(3 + cinemaTargets.Count * 3 + waveTargets.Count,
+        (3L + cinemaTargets.Count * 3L + waveTargets.Count) * OutputWidth * OutputHeight * 8, 0, 0, 0);
     public Action<MediaOperation>? Operation { get => textures.Operation; set => textures.Operation = value; }
     public long FontAtlasBudgetBytes { get => text.BudgetBytes; set => text.BudgetBytes = value; }
     public void BeginFrame() => text.BeginFrame();
