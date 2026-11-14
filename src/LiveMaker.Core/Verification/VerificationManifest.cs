@@ -46,7 +46,7 @@ public static class VerificationCatalog
         new("repeat-selection", 26, "Repeat confirmation selection", false, "确认动画内重复选择是重入、排队还是丢弃？",
             "research/phase4-acceptance.md §7.1", "标题式双项PrevMenu、1秒确认GAL；记录ONSELECT开始/结束、ONPLAYEND、StackCount和相对tick；场景运行器在100/200/500ms附近重复点击。", "使用可重复的合成标题式菜单；原版真人点击记录实际间隔，不把近似操作时间写成精确100ms。"),
         new("focus", 27, "Focus loss (REL-M2)", false, "LPB StopOnDeactive=0/1如何改变声音、文字和运动的离焦时钟？",
-            "REL-M2；COMP-KIT-02", "生成focus-continue/focus-pause两份仅LPB Flag3一字节不同的游戏；有声/渐显/运动场景每100ms记录，失焦5秒再返回。", "新Player的project模式当前只读LPR；LPB映射发现交协调者接入，不能将该缺口当原版规则。"),
+            "REL-M2；COMP-KIT-02", "生成focus-continue/focus-pause两份仅LPB Flag3一字节不同的游戏；有声/渐显/运动场景每100ms记录，失焦5秒再返回。", "P6-FUNC已接入LPB Flag3；需以可见真实时钟验证project/pause/continue三种策略，隐藏虚拟时钟不能证明实际离焦行为。"),
         new("captions", 28, "Caption and atlas geometry", true, "匿名两轴运动、页码、TTF基线、字图边界、空白/未知/重复映射和尾空行如何处理？",
             "FIX-VIS-01/02/03；design/captions.md §4", "合成12x26字图与三种HA对齐，记录WIDTH/HEIGHT；缩略图从1到256的省略Name双轴运动，拍中间/终态和页码1/2。", "完整mes-control由--official-dir构建；真实样例状态栏用Prepare-SampleContext。生成的官方字节码经格式与Player验证，原版执行仍待用户。"),
         new("transient-save", 29, "Prepare transient save", true, "原生槽位保存临时背景引用但不保存mem像素时，冷/暖读档怎样呈现？",

@@ -577,3 +577,32 @@ pc37从不存在的sender读空PR_TEXT，pc38拆为空数组，pc39写SS[7]失�
 | `13A350` | PreviewMenu native 读取器，末尾三个 blob 经 VMT+1180/+1188/+1196 恢复 enabled/visible/selected |
 
 详细复现及统一实机实验见 `phase5-saveflow.md`。未把原版未测量的帧耗时当作实测结果。
+
+### P6-FUNC：完整函数与非图形指令
+
+使用指定 `p4_text`，目标仍是 `tmp/ida_save/Game_runtime.exe`，未打开新会话或运行原版。
+
+| VA | 核实语义 |
+|---|---|
+| `18791C / 187A30` | PushVar 名称查找、深拷贝类型/名称/值组；Pop 当前名称查找、异类型重建；不自动关联调用帧 |
+| `187225..1872DE` | DeleteStack 仅删除指定返回帧及该深度变量，再下调更深 owner depth |
+| `109E54` | DBAddField 的 STR 存储宽度为参数+1；INT/FLOAT/BOOL 为4/10/1 |
+| `10BCCC` | DBCreateTable 的已有表分支：激活；非 status 请求清结构/行，status 请求保留 |
+| `10A52C / 10A6A4 / 10A6E4` | 负 RecNo 取消选择；Next/Prior 失败不移动 |
+| `184639..18475D` | DBInsert 先追加再设置各实参，多余字段序号不撤销插入 |
+| `10BE5C / 10BF98` | Direct 首匹配行、按列访问，不改活动游标 |
+| `10C4FC / 10C5D4 / 10A0BC` | 整表复制、追加及结构相等判断 |
+| `10BA2C` | DB 排序只重排记录数组，保留 SelectedRow 序号 |
+| `10A76C` | 删除副作用正常；返回寄存器始终零，和手册冲突，待实机核对 |
+| `6F028 / 6FC0C` | CP932 HanToZen/ZenToHan；常量池 `6F9E0..6FC08` |
+| `188258 / 18A3B8 / 18A448 / 18A4D8` | Comment / IFDEF / IFNDEF / ENDIF 的 VMT；Execute+24h 分别 `18F0FC / 18A958`，只递增PC |
+| `195024` | Reset Execute：清场景、普通变量、普通DB、历史，然后 `18BF8C` 重置执行上下文 |
+| `18BF8C` | 清 Project+1Ch 返回栈、参数/sender/暂停状态，避免把 Reset 误实现为单纯 Jump |
+| `17EA8C / 10C694` | Reset 保留持久变量/表；数据库活动选择设为 -1 |
+| `194AA4 / 135CAC` | ClrRead 的执行及已读集合清理 |
+
+另外仅离线读取官方安装包中的较新 `LivePlayer.exe`（不是此 IDB）：
+`189CBF` 的分派表覆盖 0–170；169/170→`18A831/18A893`；`14CD0C` 确认 v113 轨道名称；
+`1C2D54` 是 101 项 COP 常量表。新 PE 的 SHA 与证据在 `functions.md` §6，
+`tmp/p6-func/new_runtime.py`、`cop-table.txt`、`cinema-*-getters.txt` 保存静态读取方法与输出。
+本轮为上述九个明确入口补充名称，并已对 `p4_text` 执行 `idb_save`，结果成功。
