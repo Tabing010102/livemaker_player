@@ -44,6 +44,7 @@ public sealed class FfmpegVideoHost(FfmpegBackend backend, MixerAudioHost audio)
     public void Update(long now) { }
     public VideoSize GetSize(string name) => tracks.TryGetValue(name, out var track) ? new(track.Asset.Info.Width, track.Asset.Info.Height) : default;
     public RgbaImage? GetFrame(string name) => tracks.TryGetValue(name, out var track) ? track.Frames?.Get(GetPlayback(name).PositionMs) : null;
+    public double GetFramePositionMs(string name) => tracks.TryGetValue(name, out var track) ? track.Frames?.PositionMs ?? -1 : -1;
     public void Dispose()
     {
         foreach (string name in tracks.Keys.ToArray()) Stop(name);
@@ -60,6 +61,7 @@ public sealed class FfmpegVideoHost(FfmpegBackend backend, MixerAudioHost audio)
         private long requested;
         private int disposed;
         private Frame? current;
+        public double PositionMs => current?.Index * (1000.0 / 30) ?? -1;
         public Task Completion { get; }
         public VideoFrames(FfmpegBackend backend, FfmpegAsset asset)
         {
@@ -94,7 +96,8 @@ public sealed class FfmpegVideoHost(FfmpegBackend backend, MixerAudioHost audio)
                     int read = pipe.Read(pixels);
                     if (read == 0) { cancellation.Token.WaitHandle.WaitOne(10); continue; }
                     if (read != pixels.Length) throw new InvalidDataException("Truncated video frame.");
-                    frames.Enqueue(new(next++, new(asset.Info.Width, asset.Info.Height, pixels)));
+                    if (next >= Volatile.Read(ref requested)) frames.Enqueue(new(next, new(asset.Info.Width, asset.Info.Height, pixels)));
+                    next++;
                 }
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or System.ComponentModel.Win32Exception or InvalidOperationException) { }

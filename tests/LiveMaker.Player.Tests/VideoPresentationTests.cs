@@ -93,8 +93,9 @@ public sealed class VideoPresentationTests
         var first = renderer.Capture();
         audio.Update(1000); var position = video.GetPlayback(movie.Name).PositionMs;
         Assert.Equal(1000, position);
-        var previous = video.GetFrame(movie.Name);
-        while (ReferenceEquals(previous, video.GetFrame(movie.Name)) && clock.ElapsedMilliseconds < 10000) Thread.Sleep(10);
+        while (video.GetFramePositionMs(movie.Name) < position - 34 && clock.ElapsedMilliseconds < 10000) { video.GetFrame(movie.Name); Thread.Sleep(10); }
+        Assert.InRange(position - video.GetFramePositionMs(movie.Name), 0, 34);
+        double framePosition = video.GetFramePositionMs(movie.Name);
         renderer.SetScene(presenter.Build()); renderer.Render(TimeSpan.FromSeconds(1));
         renderer.SavePng(Path.Combine(evidence, "one-second.png"));
         Assert.False(first.Pixels.SequenceEqual(renderer.Capture().Pixels));
@@ -103,6 +104,6 @@ public sealed class VideoPresentationTests
         vm.SetProperty(movie.Name, PropertyType.PR_ANIPAUSED, false); audio.Update(5500);
         Assert.False(vm.GetProperty(movie.Name, PropertyType.PR_PLAYING).AsBool());
         Assert.NotNull(video.GetFrame(movie.Name));
-        File.WriteAllText(Path.Combine(evidence, "positions.txt"), $"count_ms={video.GetPlayback(movie.Name).DurationMs:R}\nindex_at_1000={position:R}\nindex_at_end={video.GetPlayback(movie.Name).PositionMs:R}\nunderrun_frames={audio.Mixer.UnderrunFrames}\n");
+        File.WriteAllText(Path.Combine(evidence, "positions.txt"), $"count_ms={video.GetPlayback(movie.Name).DurationMs:R}\nindex_at_1000={position:R}\nvideo_at_1000={framePosition:R}\nindex_at_end={video.GetPlayback(movie.Name).PositionMs:R}\nunderrun_frames={audio.Mixer.UnderrunFrames}\n");
     }
 }

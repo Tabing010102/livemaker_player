@@ -339,7 +339,7 @@ public sealed partial class LmVm
             o.Properties.ToDictionary(p => p.Key, p => SavedValue.From(p.Value)), o.TextPlayback?.Save(o.SuspendedAt ?? Now),
             o.MenuItems.Select(i => new SavedMenuItem(i.Name, i.Group, i.Enabled, i.Visible, i.Selected, i.Checked, i.OriginalIndex, i.Settled, i.Leaving, SaveControlAnimation(i.Animation, o.SuspendedAt ?? Now))).ToArray(),
             o.Kind == SceneObjectKind.Timer ? o.NextTimerTick - (o.SuspendedAt ?? Now) : 0, Scene.InCabinet(o), o.MediaWasPlaying,
-            o.Kind == SceneObjectKind.Sound ? Audio.GetPlayback(o.Name) : null, SaveControl(o))
+            o.Kind is SceneObjectKind.Sound or SceneObjectKind.Movie ? MediaHost(o).GetPlayback(o.Name) : null, SaveControl(o))
         {
             Cinema = CaptureCinema(o.Cinema),
             PropertyMotion = CapturePropertyMotion(o.PropertyMotion),

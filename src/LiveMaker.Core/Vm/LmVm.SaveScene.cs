@@ -53,10 +53,10 @@ public sealed partial class LmVm
             {
                 m.Set(r, "Script", item.Get(PropertyType.PR_ONNOTIFY)); m.Set(r, "Interval", item.Get(PropertyType.PR_DELAY));
             }
-            if (item.Kind == SceneObjectKind.Sound)
+            if (item.Kind is SceneObjectKind.Sound or SceneObjectKind.Movie)
             {
-                m.Set(r, "Index", (int)Audio.GetPlayback(item.Name).PositionMs);
-                m.Set(r, "PlayState", Audio.GetPlayback(item.Name).Playing);
+                m.Set(r, "Index", (int)MediaHost(item).GetPlayback(item.Name).PositionMs);
+                m.Set(r, "PlayState", MediaHost(item).GetPlayback(item.Name).Playing);
             }
             if (item.Kind == SceneObjectKind.Cinema && item.Cinema is { } cinema) m.Set(r, "Index", (int)cinema.Frame);
             if (item.PropertyMotion is { } motion) CaptureNativePropertyMotion(r, item, motion);
@@ -149,11 +149,12 @@ public sealed partial class LmVm
                 item.SuspendedAt = detail.Suspended ? Now : null;
                 if (detail.Audio is { } audio)
                 {
-                    Audio.SetVolume(item.Name, item.Get(PropertyType.PR_VOLUME).AsFloat() / 1000, item.Get(PropertyType.PR_BALANCE).AsFloat() / 10000);
-                    Audio.SetRepeat(item.Name, item.Get(PropertyType.PR_REPEAT).AsBool(), audio.RepeatPositionMs);
-                    if (audio.Playing) Audio.Play(item.Name, item.Get(PropertyType.PR_REPEAT).AsBool(), Now);
-                    Audio.Seek(item.Name, audio.PositionMs, Now);
-                    Audio.SetPaused(item.Name, audio.Paused || detail.Suspended, Now);
+                    var host = MediaHost(item);
+                    host.SetVolume(item.Name, item.Get(PropertyType.PR_VOLUME).AsFloat() / 1000, item.Get(PropertyType.PR_BALANCE).AsFloat() / 10000);
+                    host.SetRepeat(item.Name, item.Get(PropertyType.PR_REPEAT).AsBool(), audio.RepeatPositionMs);
+                    if (audio.Playing || item.Kind == SceneObjectKind.Movie && audio.Paused) host.Play(item.Name, item.Get(PropertyType.PR_REPEAT).AsBool(), Now);
+                    host.Seek(item.Name, audio.PositionMs, Now);
+                    host.SetPaused(item.Name, audio.Paused || detail.Suspended, Now);
                 }
             }
             else
