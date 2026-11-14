@@ -627,6 +627,26 @@ pc37从不存在的sender读空PR_TEXT，pc38拆为空数组，pc39写SS[7]失�
 `tmp/p6-func/new_runtime.py`、`cop-table.txt`、`cinema-*-getters.txt` 保存静态读取方法与输出。
 本轮为上述九个明确入口补充名称，并已对 `p4_text` 执行 `idb_save`，结果成功。
 
+## P6-MIDI：音序器追溯与音色库（2026-11-14）
+
+仅复用 `p6_media_runtime`，输入 `tmp/ida_media/Game_runtime.exe`；地址沿用此 IDB 的基址 0 记法。
+
+| 地址 | 新名称 / 确认内容 |
+| --- | --- |
+| `D8290` | `MidiPlayer_SeekChaseNonNotes`；CC123，前向当前/后向0，跳 kind1/2，系统消息 kind8 延10ms |
+| `D7A78` | 按毫秒查前驱事件游标；不一定是请求时刻本身 |
+| `D8430` | `MidiPlayer_PauseAllNotesOff`；暂停音序后16通道CC123 |
+| `D84D8` | `MidiPlayer_EmitScaledController`；原始CC表+270h、scale表+2270h，整数乘除100 |
+| `D85D0` | `MidiPlayer_SetControllerScaleAllChannels`；给指定CC的16通道设置scale并重发 |
+| `D8C2C` / `1C3C88` | `MidiPlayer_SendGmReset`；`F0 7E 7F 09 01 F7` |
+| `19E1BC` | `MidiItem_PauseAndRememberPosition` |
+| `19E478` | `MidiItem_SetVolumeViaCc7`；内部volume/100+100后调用D85D0(CC7) |
+| `19E7E4` / `19E824` | `MidiManager_SelectPortName/Index`；manager+18h端口，0→mapper，换设备后seek |
+| `178F18` case45 / `178EAE` | 系统 `@MidiPort` 名称setter/getter链 |
+
+已为九个入口命名、关键四处注释，并成功 `idb_save` 到原 `Game_runtime.exe.i64`。
+未新开会话。语义和驱动残态边界见 COMP-MIDI-01～05，原版听感交统一实机包 MIDI-M1～3。
+
 ### P6-VISUAL：五种图形组件、热量扩散与残像
 
 只使用分配的`livemaker_runtime`（`tmp/Game_runtime.exe`）；以下明确入口已命名/注释，

@@ -14,7 +14,7 @@ findings and reproducible results are in [release.md](docs/design/release.md).
 
 ```powershell
 dotnet run --project src/LiveMaker.Player -- 'D:/Games/MyGame/Game.exe' `
-  --timeout-ms 0 --soundfont 'D:/Fonts/GeneralUser-GS.sf2'
+  --timeout-ms 0
 
 # Self-contained Windows x64 executables, including native libraries.
 ./build/publish.ps1 -OutputDirectory 'D:/Releases/lmplayer'
@@ -28,6 +28,31 @@ Windows GUI executable; application output/errors go to
 `%LOCALAPPDATA%/LiveMakerPlayer/logs/player.log`, or `--log FILE`.
 `lmplayer.exe help` lists the CLI's archive, image, script, trace and VNTT commands.
 Game resources and the optional MIDI SoundFont are supplied separately.
+
+### MIDI sound banks
+
+- **Windows default:** no audio option is needed. `--midi-bank auto` checks
+  `--soundfont FILE.sf2` / `LM_SOUNDFONT`, then `soundfonts/*.sf2` beside the Player,
+  the game's `soundfonts/*.sf2`, and SF2 files directly in the game directory, in that order.
+  Each directory is sorted by ordinal filename. Finally it reads the installed Windows
+  `System32/drivers/gm.dls`, converting it only in memory. `--midi-bank system` selects
+  that source directly, overriding an SF2 environment setting.
+- **Your own SF2:** pass `--soundfont 'D:/Fonts/GeneralUser-GS.sf2'`, set `LM_SOUNDFONT`,
+  or place an SF2 in the Player's `soundfonts` directory. `--midi-bank FILE.sf2` selects
+  exactly that file. Optional release packaging uses
+  `./build/publish.ps1 -SoundFont FILE.sf2 -SoundFontLicense LICENSE.txt -OutputDirectory DIR`.
+  Both the bank and its license go into `LiveMaker.Player/soundfonts/` and the manifest.
+- **Silent MIDI:** `--midi-bank none` disables MIDI synthesis while keeping its playback
+  clock and other audio active. If no usable bank is found, the same fallback is logged
+  once. `--no-audio` instead disables the output device for all formats.
+
+The selected source is recorded in `player.log`. Default releases contain no sound bank;
+Windows system files and converted system banks are never bundled or written to disk.
+DLS playback uses dry synthesis to approximate Microsoft GS Wavetable Synth; SF2 playback
+keeps MeltySynth's default effects. This is not waveform-identical emulation of the Windows
+MIDI driver. MIDI seeks restore controller/program/pitch state without replaying old notes,
+so a deep save can resume without synthesizing the entire skipped song.
+See [audio.md](docs/design/audio.md) for conversion limits and listening experiments.
 
 WAV/OGG/MIDI playback uses bounded background PCM prefetch. Optional video,
 WMA and MP3 playback uses independently installed `ffmpeg` and `ffprobe`:
@@ -51,7 +76,7 @@ The options below use milliseconds and zero-based save slots/menu indices.
 
 | Purpose | Options |
 | --- | --- |
-| Game resources | `--encoding cp932`, `--lang LANG`, `--translations DIR`, `--font NAME`, `--soundfont FILE`, `--no-audio` |
+| Game resources | `--encoding cp932`, `--lang LANG`, `--translations DIR`, `--font NAME`, `--soundfont FILE`, `--midi-bank auto\|system\|none\|FILE`, `--no-audio` |
 | Saves | `--save-dir DIR`, `--load-slot N` (keep saves outside the game directory) |
 | Window | `--fullscreen`, `--scale 0.5\|0.75\|1\|1.5\|2`, `--width N`, `--height N`, `--inactive project\|pause\|continue` |
 | Bounded execution | `--timeout-ms N` (default 60000, 0 disables), `--wall-timeout-ms N`, `--max-frames N` |

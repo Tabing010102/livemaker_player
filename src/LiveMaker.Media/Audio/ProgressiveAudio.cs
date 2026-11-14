@@ -8,6 +8,11 @@ public interface IPcmDecoder : IDisposable
     int Read(float[] samples, int offset, int count);
 }
 
+public interface ISeekablePcmDecoder : IPcmDecoder
+{
+    void Seek(long frame);
+}
+
 /// <summary>Header-derived timeline and a bounded, independently seekable PCM window per voice.</summary>
 public sealed class ProgressiveAudio
 {
@@ -15,6 +20,7 @@ public sealed class ProgressiveAudio
     public const int WindowBlocks = 24;
     private readonly Func<IPcmDecoder> open;
     private readonly float[]? prefix;
+    private readonly bool nativeSeek;
     private long residentBytes;
     public long PaddedFrames { get; internal set; }
     public long ResidentBytes => Interlocked.Read(ref residentBytes);
@@ -22,11 +28,11 @@ public sealed class ProgressiveAudio
     public int Channels { get; }
     public long FrameCount { get; }
 
-    public ProgressiveAudio(int sampleRate, int channels, long frames, Func<IPcmDecoder> open, bool warmStart = true)
+    public ProgressiveAudio(int sampleRate, int channels, long frames, Func<IPcmDecoder> open, bool warmStart = true, bool nativeSeek = false)
     {
         ArgumentNullException.ThrowIfNull(open);
         if (sampleRate is < 1 or > 384000 || channels is not (1 or 2) || frames < 0) throw new ArgumentOutOfRangeException(nameof(frames));
-        SampleRate = sampleRate; Channels = channels; FrameCount = frames; this.open = open;
+        SampleRate = sampleRate; Channels = channels; FrameCount = frames; this.open = open; this.nativeSeek = nativeSeek;
         if (warmStart && frames > 0)
         {
             using var decoder = open();
@@ -36,7 +42,7 @@ public sealed class ProgressiveAudio
         }
     }
 
-    public AudioClip ToClip(long loopStart = 0, long? loopEnd = null) => prefix is not null && FrameCount <= BlockFrames
+    public AudioClip ToClip(long loopStart = 0, long? loopEnd = null) => !nativeSeek && prefix is not null && FrameCount <= BlockFrames
         ? AudioClip.TakeOwnership(SampleRate, Channels, prefix, loopStart, loopEnd) : AudioClip.Progressive(this, loopStart, loopEnd);
     internal Cursor CreateCursor() => new(this);
     private static int ReadBlock(IPcmDecoder decoder, float[] samples)
@@ -56,7 +62,10 @@ public sealed class ProgressiveAudio
     internal sealed class Cursor : IDisposable
     {
         private readonly ProgressiveAudio source;
-        private readonly ConcurrentDictionary<long, float[]> pages = new();
+        private sealed record Page(float[] Samples, SeekRequest? Seek);
+        private sealed record SeekRequest(long Frame);
+        private readonly ConcurrentDictionary<long, Page> pages = new();
+        private SeekRequest? seekRequest;
         private readonly CancellationTokenSource cancellation = new();
         private readonly Task worker;
         private long requested, loopStart, loopEnd;
@@ -69,7 +78,7 @@ public sealed class ProgressiveAudio
         {
             this.source = source;
             loopEnd = source.FrameCount;
-            if (source.prefix is not null) pages[0] = source.prefix;
+            if (source.prefix is not null) pages[0] = new(source.prefix, null);
             worker = Task.Factory.StartNew(Run, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         }
 
@@ -79,27 +88,41 @@ public sealed class ProgressiveAudio
             Volatile.Write(ref loopStart, start); Volatile.Write(ref loopEnd, end);
             Volatile.Write(ref looping, repeat ? 1 : 0); Volatile.Write(ref requested, frame);
         }
+        public void Seek(long frame)
+        {
+            if (source.nativeSeek) Volatile.Write(ref seekRequest, new(frame));
+        }
         public bool TrySample(long frame, int channel, out float sample)
         {
-            if (pages.TryGetValue(frame / BlockFrames, out var page))
+            if (pages.TryGetValue(frame / BlockFrames, out var page) && ReferenceEquals(page.Seek, Volatile.Read(ref seekRequest)))
             {
                 int offset = checked((int)(frame % BlockFrames) * source.Channels + (source.Channels == 1 ? 0 : channel));
-                if (offset < page.Length) { sample = page[offset]; return true; }
+                if (offset < page.Samples.Length) { sample = page.Samples[offset]; return true; }
             }
             sample = 0; return false;
         }
-        public bool IsReady(long frame) => frame >= source.FrameCount || pages.ContainsKey(frame / BlockFrames);
+        public bool IsReady(long frame) => frame >= source.FrameCount || pages.TryGetValue(frame / BlockFrames, out var page) && ReferenceEquals(page.Seek, Volatile.Read(ref seekRequest));
 
         private void Run()
         {
             IPcmDecoder? decoder = null;
             long decoded = 0;
+            SeekRequest? activeSeek = null;
             var discard = new float[BlockFrames * source.Channels];
             Interlocked.Add(ref source.residentBytes, (long)discard.Length * sizeof(float));
             try
             {
                 while (!cancellation.IsCancellationRequested)
                 {
+                    var pendingSeek = Volatile.Read(ref seekRequest);
+                    if (!ReferenceEquals(activeSeek, pendingSeek))
+                    {
+                        activeSeek = pendingSeek;
+                        foreach (long old in pages.Keys) RemovePage(old);
+                        decoder ??= source.open();
+                        ((ISeekablePcmDecoder)decoder).Seek(activeSeek!.Frame);
+                        decoded = activeSeek.Frame;
+                    }
                     long target = Volatile.Read(ref requested), start = Volatile.Read(ref loopStart);
                     long end = Volatile.Read(ref looping) != 0 ? Volatile.Read(ref loopEnd) : source.FrameCount;
                     var wanted = new List<long>(WindowBlocks);
@@ -116,35 +139,38 @@ public sealed class ProgressiveAudio
                         wanted.Add(block);
                     }
                     foreach (long old in pages.Keys)
-                        if (!wanted.Contains(old) && pages.TryRemove(old, out var removed) && !ReferenceEquals(removed, source.prefix))
-                            Interlocked.Add(ref source.residentBytes, -(long)removed.Length * sizeof(float));
+                        if (!wanted.Contains(old)) RemovePage(old);
                     foreach (long index in wanted)
                     {
-                        if (cancellation.IsCancellationRequested || Volatile.Read(ref requested) / BlockFrames != target / BlockFrames) break;
+                        if (cancellation.IsCancellationRequested || !ReferenceEquals(activeSeek, Volatile.Read(ref seekRequest)) || Volatile.Read(ref requested) / BlockFrames != target / BlockFrames) break;
                         if (pages.ContainsKey(index)) continue;
-                        if (index == 0 && source.prefix is not null) { pages[0] = source.prefix; continue; }
+                        if (index == 0 && source.prefix is not null && activeSeek is null) { pages[0] = new(source.prefix, null); continue; }
                         long first = index * BlockFrames;
-                        if (decoder is null || decoded > first)
+                        bool partialSeekPage = activeSeek is not null && first <= activeSeek.Frame && activeSeek.Frame < first + BlockFrames && decoded == activeSeek.Frame;
+                        if (decoder is null || decoded > first && !partialSeekPage)
                         {
                             decoder?.Dispose(); decoder = source.open(); decoded = 0;
                         }
-                        // Replaying from the beginning preserves synth effects and decoder EOS alignment exactly.
+                        // Large gaps can chase MIDI state; forward-only codecs retain exact PCM reconstruction.
+                        if (decoded + BlockFrames < first && decoder is ISeekablePcmDecoder seekable)
+                        { seekable.Seek(first); decoded = first; }
                         while (decoded < first && !cancellation.IsCancellationRequested)
                         {
-                            if (Volatile.Read(ref requested) / BlockFrames != target / BlockFrames) break;
+                            if (!ReferenceEquals(activeSeek, Volatile.Read(ref seekRequest)) || Volatile.Read(ref requested) / BlockFrames != target / BlockFrames) break;
                             ReadBlock(decoder, discard); decoded += BlockFrames;
                         }
-                        if (decoded != first || cancellation.IsCancellationRequested) break;
+                        if (decoded != first && !partialSeekPage || cancellation.IsCancellationRequested) break;
                         var pcm = new float[checked((int)Math.Min(BlockFrames, source.FrameCount - first) * source.Channels)];
-                        int read = ReadBlock(decoder, pcm);
+                        int leading = partialSeekPage ? checked((int)(decoded - first) * source.Channels) : 0;
+                        int read = leading == 0 ? ReadBlock(decoder, pcm) : leading + decoder.Read(pcm, leading, pcm.Length - leading);
                         if (read < pcm.Length)
                         {
                             long missing = source.FrameCount - first - read / source.Channels;
                             source.PaddedFrames = Math.Max(source.PaddedFrames, missing);
                             if (missing > 8192) throw new InvalidDataException("PCM ends more than 8192 frames before its declared duration.");
                         }
-                        decoded += pcm.Length / source.Channels;
-                        pages[index] = pcm;
+                        decoded = first + pcm.Length / source.Channels;
+                        pages[index] = new(pcm, activeSeek);
                         Interlocked.Add(ref source.residentBytes, (long)pcm.Length * sizeof(float));
                     }
                     cancellation.Token.WaitHandle.WaitOne(5);
@@ -156,9 +182,14 @@ public sealed class ProgressiveAudio
                 decoder?.Dispose();
                 Interlocked.Add(ref source.residentBytes, -(long)discard.Length * sizeof(float));
                 foreach (var page in pages.Values)
-                    if (!ReferenceEquals(page, source.prefix)) Interlocked.Add(ref source.residentBytes, -(long)page.Length * sizeof(float));
+                    if (!ReferenceEquals(page.Samples, source.prefix)) Interlocked.Add(ref source.residentBytes, -(long)page.Samples.Length * sizeof(float));
                 pages.Clear();
             }
+        }
+        private void RemovePage(long index)
+        {
+            if (pages.TryRemove(index, out var page) && !ReferenceEquals(page.Samples, source.prefix))
+                Interlocked.Add(ref source.residentBytes, -(long)page.Samples.Length * sizeof(float));
         }
         public void Dispose()
         {
