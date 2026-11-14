@@ -199,12 +199,14 @@ public sealed class TpWord
 
     public byte[] Write() => Write(UnicodeCharacters);
 
-    public byte[] Write(bool unicodeCharacters)
+    public byte[] Write(bool unicodeCharacters) => Write(unicodeCharacters, null);
+
+    internal byte[] Write(bool unicodeCharacters, Encoding? legacyEncoding)
     {
         if (Version is < 0 or > 105) throw new InvalidDataException($"Unsupported TpWord version {Version}.");
         if (unicodeCharacters) ValidateUnicodeCharacters(Glyphs);
         using var stream = new MemoryStream();
-        using var writer = new LsbBinaryWriter(stream, unicodeCharacters);
+        using var writer = new LsbBinaryWriter(stream, unicodeCharacters, legacyEncoding);
         writer.Write("TpWord"u8);
         writer.Write(Encoding.ASCII.GetBytes(Version.ToString("D3", CultureInfo.InvariantCulture)));
         writer.Write((uint)Decorators.Count);
@@ -305,7 +307,7 @@ public sealed class TpWord
                 if (w is LsbBinaryWriter { Unicode: true }) w.Write((ushort)c.Character.Text[0]);
                 else
                 {
-                    var bytes = c.Character.GetBytes();
+                    var bytes = c.Character.GetBytes(w);
                     if (bytes.Length is < 1 or > 2) throw new InvalidDataException("A legacy TWdChar must encode to one or two bytes.");
                     w.Write(bytes.Length == 1 ? (ushort)bytes[0] : (ushort)((bytes[0] << 8) | bytes[1]));
                 }

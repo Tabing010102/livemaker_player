@@ -1,0 +1,66 @@
+using System.Numerics;
+using LiveMaker.Core.Formats.Lsb;
+using LiveMaker.Core.Formats.SaveDat;
+using LiveMaker.Core.Verification;
+using LiveMaker.Player.Input;
+
+namespace LiveMaker.Player.Tests;
+
+public sealed class VerificationInteractiveTests
+{
+    [Fact]
+    public void GeneratedInputAndHostProgramsRunThroughTheHiddenPlayer()
+    {
+        if (Environment.GetEnvironmentVariable("LM_GPU_TESTS") != "1") Assert.Skip("Set LM_GPU_TESTS=1.");
+        var sample = Environment.GetEnvironmentVariable("LM_SAMPLE_GAME");
+        if (string.IsNullOrEmpty(sample)) Assert.Skip("Set LM_SAMPLE_GAME.");
+        var evidence = TestArtifacts.DirectoryFor("verification-interactive-" + Guid.NewGuid().ToString("N"));
+        var kit = Path.GetFullPath(Path.Combine(sample, "..", "..", "tmp", "verify-kit", "interactive-" + Guid.NewGuid().ToString("N")));
+        var prefix = Path.Combine(evidence, "runtime-prefix.bin");
+        using (var input = File.OpenRead(Path.Combine(sample, "Game.exe")))
+        { var bytes = new byte[1_977_856]; input.ReadExactly(bytes); File.WriteAllBytes(prefix, bytes); }
+        try
+        {
+            VerificationKitBuilder.Build(new(kit, prefix, sample));
+            int phase = 0, step = 0; long next = 0, hostStarted = 0;
+            PlayerInput[] actions = [Mouse(80, 130, down: true), Mouse(400, 250), Mouse(400, 250, up: true),
+                Mouse(80, 130, down: true), Mouse(400, 250), Mouse(80, 130), Mouse(80, 130, up: true),
+                Mouse(240, 130, down: true), Mouse(240, 130, up: true), Mouse(460, 390, down: true), Mouse(460, 390, up: true)];
+            var saves = Path.Combine(evidence, "saves");
+            var result = GameApplication.Execute(new(Path.Combine(kit, "loose"))
+            {
+                Hidden = true, VirtualTime = true, NoAudio = true, ExitMs = 15000, SaveDirectory = saves,
+                ScreenshotDirectory = Path.Combine(evidence, "captures"),
+                FrameDriver = frame =>
+                {
+                    if (phase == 0 && frame.Vm.Scene.Find("menu") is not null)
+                    { Assert.True(frame.Vm.SelectMenu("menu", 9)); phase = 1; }
+                    else if (phase == 1 && frame.Vm.Scene.Find("A") is not null && frame.Now >= next && step < actions.Length)
+                    { frame.Input.Apply(actions[step++], frame.Now); next = frame.Now + 64; }
+                    else if (phase == 1 && frame.Vm.GetSaveCaption(18).Length > 0 && frame.Vm.Scene.Find("menu") is not null)
+                    { Assert.True(frame.Vm.SelectMenu("menu", 11)); phase = 2; }
+                    else if (phase == 2 && frame.Vm.Scene.Find("edit") is not null)
+                    {
+                        frame.Vm.FocusControl("edit"); frame.Input.Apply(Mouse(80, 150) with { Text = "中文检查", Composition = "pinyin", CompositionCursor = 2 }, frame.Now);
+                        Assert.Contains("中文检查", frame.Vm.Scene.Find("edit")!.Get(PropertyType.PR_TEXT).AsString(), StringComparison.Ordinal);
+                        frame.CaptureName = "host-synthetic-input"; frame.Vm.ActivateButton(frame.Vm.Scene.Find("fade")!); hostStarted = frame.Now; phase = 3;
+                    }
+                    else if (phase == 3 && frame.Now >= hostStarted + 2500)
+                    {
+                        Assert.Equal(500, frame.Vm.GetProperty("host_audio", PropertyType.PR_VOLUME).AsInt());
+                        frame.Vm.SaveGame(19, "host synthetic input"); phase = 4; frame.Stop = true;
+                    }
+                }
+            });
+            Assert.Empty(result.Errors); Assert.Equal(4, phase);
+            var save = SaveDatFile.Read(Path.Combine(saves, "save.dat"), new SaveReadOptions { ResolveCommand = (_, _) => SaveCommandKind.Wait });
+            Assert.Equal("input", save.GetCaption(18)); Assert.Equal("host synthetic input", save.GetCaption(19));
+            var observations = save.Entries.Single(e => e.Name == "GAMESAVEDATA18").Record!.Records("Variables");
+            var events = observations.Single(v => v.Text("Name") == "vk_input_events").Record("Value").Records("Elements")[0].Text("Value");
+            Assert.Contains("A:PR_ONLBTNDOWN", events, StringComparison.Ordinal); Assert.Contains("A:PR_ONLBTNUP", events, StringComparison.Ordinal);
+        }
+        finally { if (Directory.Exists(kit)) Directory.Delete(kit, true); File.Delete(prefix); }
+    }
+
+    private static PlayerInput Mouse(int x, int y, bool down = false, bool up = false) => new(new Vector2(x, y), true, down, up, false, 0, [], [], [], "", "", 0);
+}

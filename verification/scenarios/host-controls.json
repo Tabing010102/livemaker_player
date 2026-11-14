@@ -1,0 +1,15 @@
+{
+  "name": "kit-host-controls-synthetic-input",
+  "timeoutMs": 15000,
+  "steps": [
+    { "action": "click", "target": "IME DPI audio checklist" },
+    { "action": "click", "target": "edit" },
+    { "action": "text", "text": "中文输入测试" },
+    { "action": "capture", "name": "unicode-commit" },
+    { "action": "move", "target": "cursor" },
+    { "action": "click", "target": "fade" },
+    { "action": "wait", "ms": 2400 },
+    { "action": "assert", "component": "host_audio", "property": "PR_VOLUME", "value": "500" },
+    { "action": "capture", "name": "fade-restored" }
+  ]
+}

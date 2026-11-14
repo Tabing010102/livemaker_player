@@ -1,0 +1,10 @@
+{
+  "name": "kit-transient-warm-load",
+  "timeoutMs": 15000,
+  "steps": [
+    { "action": "click", "target": "Load transient slot 29" },
+    { "action": "click", "target": "Create NEW MENU mem then load" },
+    { "action": "wait", "slot": 30 },
+    { "action": "capture", "name": "transient-restored" }
+  ]
+}

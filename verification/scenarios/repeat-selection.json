@@ -1,0 +1,21 @@
+{
+  "name": "kit-repeat-selection",
+  "timeoutMs": 15000,
+  "stepTimeoutMs": 5000,
+  "steps": [
+    { "action": "click", "target": "Repeat confirmation selection" },
+    { "action": "wait", "target": "repeat_menu", "index": 0 },
+    { "action": "click", "x": 80, "y": 150 },
+    { "action": "wait", "ms": 48 },
+    { "action": "click", "x": 270, "y": 150 },
+    { "action": "wait", "ms": 48 },
+    { "action": "click", "x": 80, "y": 150 },
+    { "action": "wait", "ms": 256 },
+    { "action": "click", "x": 270, "y": 150 },
+    { "action": "capture", "name": "repeat-confirming" },
+    { "action": "wait", "ms": 3500 },
+    { "action": "click", "target": "repeat_finish" },
+    { "action": "wait", "slot": 26 },
+    { "action": "capture", "name": "repeat-complete" }
+  ]
+}

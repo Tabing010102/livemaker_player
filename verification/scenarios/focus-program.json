@@ -1,0 +1,11 @@
+{
+  "name": "kit-focus-program-log-channel",
+  "timeoutMs": 15000,
+  "steps": [
+    { "action": "wait", "target": "focus_finish" },
+    { "action": "wait", "ms": 3000 },
+    { "action": "capture", "name": "focus-moving" },
+    { "action": "click", "target": "focus_finish" },
+    { "action": "wait", "slot": 27, "caption": "focus" }
+  ]
+}
