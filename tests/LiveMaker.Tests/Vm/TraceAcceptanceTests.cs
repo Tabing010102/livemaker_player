@@ -59,6 +59,24 @@ public sealed class TraceAcceptanceTests
         Assert.Equal(5, chosen.Count);
     }
     [Fact]
+    public void IndexedVariablesRetainLvaluesAcrossResizeAndFrameRemoval()
+    {
+        var variables = new VariableStore();
+        variables.Declare("value", OperandType.Integer, VariableScope.Global, () => 1);
+        var global = variables.Resolve("VALUE")!;
+        variables.Depth = 1; variables.Declare("value", OperandType.Integer, VariableScope.Local, () => 2);
+        var local = variables.Resolve("value")!; local.Variable!.Resize(2); local.Set(3);
+        variables.Depth = 2; Assert.Equal(1, variables.Resolve("value")!.Value.AsInt());
+        variables.Declare("nested", OperandType.Integer, VariableScope.Local, () => 4);
+        variables.RemoveFrameDepth(1); variables.Depth = 1;
+        Assert.Equal(4, variables.Resolve("nested")!.Value.AsInt()); Assert.Equal(1, variables.Resolve("value")!.Value.AsInt());
+        global.Set(5); Assert.Equal(5, variables.Resolve("value")!.Value.AsInt());
+        variables.ReturnFrom(1); Assert.Null(variables.Resolve("nested"));
+        variables.Delete("value"); Assert.Null(variables.Resolve("value"));
+        variables.Declare("value", OperandType.Integer, VariableScope.Global, () => 6);
+        Assert.Equal(6, variables.Resolve("value")!.Value.AsInt()); Assert.Equal(5, global.Value.AsInt());
+    }
+    [Fact]
     public void SilentFadeClampsAtEndpointAndSuspendsWithPlayback()
     {
         byte[] data = new byte[58]; "OggS"u8.CopyTo(data); BinaryPrimitives.WriteInt64LittleEndian(data.AsSpan(6), 96000);

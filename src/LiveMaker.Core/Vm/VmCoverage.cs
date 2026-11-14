@@ -35,7 +35,7 @@ public sealed class VmCoverage
     public long Updates { get; internal set; }
     internal void Command(ScriptLocation location, CommandType type)
     {
-        Add(commands, CommandNames[type]); Add(scripts, Canonical(location.Script));
+        Add(commands, CommandNames[type]); Add(scripts, location.Script);
         instructions[location] = instructions.GetValueOrDefault(location) + 1;
     }
     internal void Function(CalcFunction function, bool fromSource) => Add(fromSource ? source : compiled, FunctionNames.GetValueOrDefault(function) ?? function.ToString());

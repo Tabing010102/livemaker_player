@@ -54,12 +54,14 @@ public static class ExpressionConstants
         ["VkmPAGEUP"] = 33, ["VkmPAGEDOWN"] = 34, ["VkmEND"] = 35, ["VkmHOME"] = 36,
         ["VkmLEFT"] = 37, ["VkmUP"] = 38, ["VkmRIGHT"] = 39, ["VkmDOWN"] = 40, ["VkmINSERT"] = 45, ["VkmDELETE"] = 46
     };
+    static ExpressionConstants()
+    {
+        for (int i = 0; i < NativeKinds.Length; i++) Values[NativeKinds[i]] = i;
+    }
     public static bool TryGet(string name, out LmValue value)
     {
         if (Values.TryGetValue(name, out value)) return true;
-        var kind = Array.FindIndex(NativeKinds, k => string.Equals(k, name, StringComparison.OrdinalIgnoreCase));
-        if (kind >= 0) { value = kind; return true; }
-        if (Enum.TryParse<PropertyType>(name, true, out var property) && name.StartsWith("PR_", StringComparison.OrdinalIgnoreCase)) { value = (int)property - 1; return true; }
+        if (name.StartsWith("PR_", StringComparison.OrdinalIgnoreCase) && Enum.TryParse<PropertyType>(name, true, out var property)) { value = (int)property - 1; return true; }
         if (name.StartsWith("Vkm", StringComparison.OrdinalIgnoreCase))
         {
             var key = name[3..].ToUpperInvariant();

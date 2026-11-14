@@ -133,14 +133,18 @@ public sealed partial class LmVm
     {
         StopCinemaSounds(item); item.Cinema = null;
         if (source.Length == 0 || source.StartsWith('$')) return;
-        if (Files?.Exists(source) != true)
+        var resolved = Files?.Resolve(source);
+        if (resolved is null)
         {
             if (item.Kind == SceneObjectKind.Sound) Audio.Stop(item.Name);
             else if (item.Kind == SceneObjectKind.PreviewMenu) { item.PreviewMenu = null; item.PreviewSelection = null; item.MenuItems.Clear(); }
             else ResetMissingImage(item);
             ReportMissingResource(source); return;
         }
-        var bytes = Files.ReadAllBytes(source);
+        bool mutable = source.StartsWith("mem:", StringComparison.OrdinalIgnoreCase) || source.StartsWith("save:", StringComparison.OrdinalIgnoreCase);
+        if (!mutable && imageSizes.TryGetValue(source, out var cachedSize) && item.Kind is not (SceneObjectKind.Sound or SceneObjectKind.PreviewMenu))
+        { SetImageSize(item, cachedSize); return; }
+        var bytes = Files!.ReadAllBytes(resolved);
         if (item.Kind == SceneObjectKind.Sound)
         {
             Audio.Load(item.Name, source, bytes, Now); return;
@@ -157,7 +161,7 @@ public sealed partial class LmVm
         {
             LoadCinema(item, source, bytes); return;
         }
-        if (source.StartsWith("mem:", StringComparison.OrdinalIgnoreCase) || source.StartsWith("save:", StringComparison.OrdinalIgnoreCase)) imageSizes.Remove(source);
+        if (mutable) imageSizes.Remove(source);
         if (!imageSizes.TryGetValue(source, out var size))
         {
             if (bytes.AsSpan().StartsWith("Gale"u8))
@@ -171,6 +175,10 @@ public sealed partial class LmVm
             else { ReportUnimplemented("media", source); return; }
             imageSizes[source] = size;
         }
+        SetImageSize(item, size);
+    }
+    private static void SetImageSize(SceneObject item, (int Width, int Height, int Count) size)
+    {
         item.Set(PropertyType.PR_ORIGWIDTH, size.Width); item.Set(PropertyType.PR_ORIGHEIGHT, size.Height);
         if (item.Kind is not (SceneObjectKind.Tile or SceneObjectKind.Slider or SceneObjectKind.Scrollbar or SceneObjectKind.Gauge))
         { item.Set(PropertyType.PR_WIDTH, size.Width); item.Set(PropertyType.PR_HEIGHT, size.Height); }
