@@ -18,6 +18,52 @@ namespace LiveMaker.Player.Tests;
 public sealed class LocalizationPresentationTests
 {
     [Fact]
+    public void HiddenSampleReloadsAnExternalCatalogOnTheCurrentDialoguePage()
+    {
+        if (Environment.GetEnvironmentVariable("LM_GPU_TESTS") != "1") Assert.Skip("Set LM_GPU_TESTS=1 for sample localization acceptance.");
+        string? game = Environment.GetEnvironmentVariable("LM_SAMPLE_GAME"); if (string.IsNullOrEmpty(game)) Assert.Skip("Set LM_SAMPLE_GAME for sample localization acceptance.");
+        string root = TestArtifacts.DirectoryFor("l10n-sample/" + Guid.NewGuid().ToString("N")), translations = Path.Combine(root, "translations"), language = Path.Combine(translations, "zh-test");
+        using var originals = GameFileSystem.Open(game);
+        const string scriptPath = "00000001.lsb";
+        var script = LsbScript.Read(originals.ReadAllBytes(scriptPath), LmEncoding.Cp932);
+        var catalog = ScriptLocalization.Export(script, scriptPath);
+        int entry = catalog.Metadata.Entries.FindIndex(a => a.NameKeys.Count > 0);
+        Assert.True(entry >= 0); int commandIndex = catalog.Metadata.Entries[entry].CommandIndex;
+        // The acceptance messages are synthetic; source game strings exist only in the gated output directory.
+        const string initial = "本地化验收：准备完成。", updated = "修改之后，当前页已经自动热重载。";
+        catalog.Entries[entry] = catalog.Entries[entry] with { Message = initial };
+        LocalizationJson.Write(Path.Combine(language, "manifest.json"), new TranslationManifest { Language = "zh-test", DisplayName = "合成中文验收", Fonts = ["Microsoft YaHei"] }, LocalizationJson.Context.TranslationManifest);
+        TranslationPackage.WriteCatalog(language, catalog);
+        int stage = 0; long changedAt = 0;
+        var result = GameApplication.Execute(new(game)
+        {
+            Language = "zh-test", TranslationsDirectory = translations, Hidden = true, VirtualTime = true, NoAudio = true,
+            ExitMs = 60000, Frames = 4000, ScreenshotDirectory = Path.Combine(root, "captures"), SaveDirectory = Path.Combine(root, "saves"),
+            FrameDriver = frame =>
+            {
+                var current = frame.Vm.Scene.Objects.Select(o => o.TextPlayback).FirstOrDefault(p => p is not null && p.Origin.Script == scriptPath && p.Origin.Instruction == commandIndex);
+                if (stage == 0)
+                {
+                    if (current is { AtPageBoundary: true } && current.VisibleText == initial)
+                    { frame.Input.Suspend(); frame.CaptureName = "translated-current"; stage = 1; changedAt = frame.Now; }
+                    else if (frame.Now % 160 == 0) frame.Input.AutoClick();
+                    return;
+                }
+                frame.Input.Suspend();
+                if (stage == 1 && frame.Now >= changedAt + 64)
+                { catalog.Entries[entry] = catalog.Entries[entry] with { Message = updated }; TranslationPackage.WriteCatalog(language, catalog); stage = 2; }
+                else if (stage == 2 && current?.VisibleText == updated) { frame.CaptureName = "hotreloaded-current"; stage = 3; }
+                else if (stage == 3) frame.Stop = true;
+            }
+        });
+        Assert.Equal(3, stage); Assert.Empty(result.Errors);
+        Assert.Contains(result.LocalizationChanges, c => c.Contains("reload=", StringComparison.Ordinal));
+        var captures = result.Captures.Where(c => c.Kind == "script").ToArray(); Assert.Equal(2, captures.Length);
+        Assert.All(captures, c => Assert.True(c.TextPixels > 100));
+        Assert.False(File.ReadAllBytes(captures[0].Path).SequenceEqual(File.ReadAllBytes(captures[1].Path)));
+    }
+
+    [Fact]
     public void OverlayCancelsCaptureSuppressesRepeatAndReturnsInputToTheSameEditFocus()
     {
         var systemFonts = SystemFontCatalog.ScanSystem(); if (!systemFonts.Faces.Any()) Assert.Skip("Requires a system font.");
