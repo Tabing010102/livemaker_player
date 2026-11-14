@@ -14,11 +14,13 @@ $Output=[IO.Path]::GetFullPath($Output)
 if((Test-Path $Output) -and (Get-ChildItem $Output -Force)){throw 'Output must be empty.'}
 $workspace=$repo
 while(!(Test-Path "$workspace/AGENTS.md")){ $workspace=Split-Path $workspace; if(!$workspace){throw 'Workspace root not found.'} }
-$scratch="$workspace/tmp/p6-kit3"
+$scratch="$workspace/tmp/p6-kit4"
 New-Item -ItemType Directory -Force $scratch | Out-Null
 $media="$scratch/generated-media"
+$logger="$scratch/native-log/LiveLog.dll"
+& "$PSScriptRoot/native-log/Build-LiveLog.ps1" -Output $logger | Out-Host
 & "$PSScriptRoot/Generate-KitMedia.ps1" -Ffmpeg $Ffmpeg -Output $media
-& dotnet "$repo/src/LiveMaker.Cli/bin/Debug/net10.0/lmplayer.dll" build-verify-kit $Output --runtime $Runtime --sample-game $SampleGame --official-dir $OfficialDirectory --modern-runtime $ModernRuntime --media-dir $media
+& dotnet "$repo/src/LiveMaker.Cli/bin/Debug/net10.0/lmplayer.dll" build-verify-kit $Output --runtime $Runtime --sample-game $SampleGame --official-dir $OfficialDirectory --modern-runtime $ModernRuntime --media-dir $media --native-log $logger
 if($LASTEXITCODE -ne 0){throw 'build-verify-kit failed.'}
 if(!$PublishDirectory){ $PublishDirectory="$scratch/publish"; & "$repo/build/publish.ps1" -OutputDirectory $PublishDirectory | Out-Host }
 New-Item -ItemType Directory -Force "$Output/bin","$Output/scripts/scenarios","$Output/media","$Output/测试文件/中文路径" | Out-Null
@@ -36,6 +38,12 @@ if(Test-Path $license){Copy-Item $license "$Output/media/LICENSE.txt"}
 Copy-Item "$media/generator-version.txt" "$Output/media/generator-version.txt"
 Set-Content "$Output/测试文件/中文路径/测试.txt" '中文路径读取测试：仅此测试文本。' -Encoding utf8BOM
 & "$PSScriptRoot/Prepare-SampleContext.ps1" -Output "$Output/sample-context" -SampleGame $SampleGame
+Copy-Item $logger "$Output/sample-context/native/LiveLog.dll"
+& "$Output/bin/LiveMaker.Cli/lmplayer.exe" native-command-map "$Output/sample-context/native/Verify.exe" "$Output/sample-context/native/command-map.json"
+if($LASTEXITCODE){throw 'Sample native command map failed.'}
+foreach($exe in Get-ChildItem $Output -Filter Verify.exe -Recurse){
+    if(!(Test-Path (Join-Path $exe.DirectoryName 'LiveLog.dll'))){throw "Missing native logger beside $($exe.FullName)"}
+}
 & "$PSScriptRoot/Prepare-PlayInputs.ps1" -Kit $Output -Repository $repo
 $extra=@(Get-Content "$PSScriptRoot/guide-midi.json" -Raw | ConvertFrom-Json -AsHashtable)
 $extra+=@(Get-Content "$Output/play-inputs/guide-play.json" -Raw | ConvertFrom-Json -AsHashtable)

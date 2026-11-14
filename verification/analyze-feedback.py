@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import re
 import zipfile
 from pathlib import Path, PurePosixPath
 
@@ -29,14 +30,26 @@ def analyze(path):
         state = read("progress.json")
         plan = read("guide-steps.json")
         manifest = read("kit-manifest.json")
-        if not state or not plan or not manifest:
+        session, probes = read('session.json'), read('summary.json')
+        focused = session is not None and session.get('schema') == 1 and isinstance(probes, list)
+        if focused:
+            plan = [{"id": p['id'], "title": p['title']} for p in probes]
+            expected = ['host.json', 'answer.json'] + (['player-report.json'] if session['dryRun'] else
+                       ['dbglog.txt', 'probe-livelog.txt', 'last-command.json', 'command-map.json'])
+            state = {'schema': 2, 'dryRun': session['dryRun'], 'steps': {p['id']: {
+                'directory': p['id'], 'status': p['status'], 'error': p.get('error'),
+                'answers': [{'question': p['question'], 'answer': p['answer']}],
+                'runs': [{'name': 'player-dryrun' if session['dryRun'] else 'native', 'path': '', 'expected': expected}]
+            } for p in probes}}
+            manifest = {'Experiments': []}
+        if not state or plan is None or not manifest:
             raise ValueError("Missing progress.json, guide-steps.json or kit-manifest.json")
         if state.get("schema") != 2:
             raise ValueError("Unsupported progress schema")
         summary = {"schema": 1, "zip": Path(path).name, "dryRun": state["dryRun"], "steps": [], "experiments": [], "missing": [], "integrityErrors": []}
         summary["lastGuideError"] = read("fatal-error.json")
         expected_hash = state.get("kitSha256", "").lower()
-        if hashlib.sha256(archive.read("kit-manifest.json")).hexdigest() != expected_hash:
+        if not focused and hashlib.sha256(archive.read("kit-manifest.json")).hexdigest() != expected_hash:
             summary["integrityErrors"].append("kit-manifest.json does not match progress")
         build_hash = state.get("buildInfoSha256")
         if build_hash and ("build-info.json" not in names or hashlib.sha256(archive.read("build-info.json")).hexdigest() != build_hash.lower()):
@@ -56,18 +69,37 @@ def analyze(path):
             prefix = record.get("directory", "")
             row = {"id": step["id"], "title": step["title"], "references": step.get("references", []),
                    "status": record.get("status", "not-run"), "startedUtc": record.get("startedUtc"), "endedUtc": record.get("endedUtc"),
-                   "reason": record.get("error", record.get("reason", "")), "answers": record.get("answers", []), "comparisons": [], "missing": [], "audio": [], "midiBanks": [], "logicalPages": []}
+                   "reason": record.get("error", record.get("reason", "")), "answers": record.get("answers", []), "comparisons": [], "missing": [], "audio": [], "midiBanks": [], "logicalPages": [], "nativeLogs": []}
             for run in record.get("runs", []):
+                run_prefix = '/'.join(part for part in (prefix, run['path']) if part)
+                native = read(f"{run_prefix}/last-command.json")
+                # Older recorders may only copy the raw CP932 log. Reconstruct the tail without executing code.
+                if native is None:
+                    log = next((f"{run_prefix}/{name}" for name in ("probe-livelog.txt", "dbglog.txt") if f"{run_prefix}/{name}" in names), None)
+                    if log:
+                        lines = archive.read(log).decode("cp932", errors="replace").splitlines()
+                        commands = [re.match(r"^[0-9a-fA-F]{8} : (?:<Event>)?(.+)\((\d+)\)$", line) for line in lines]
+                        commands = [match for match in commands if match]
+                        native = {"commandLines": len(commands), "lastRaw": commands[-1][0] if commands else None,
+                                  "finalSeen": "# LiveLogFinal" in lines, "commands": []}
+                        if commands:
+                            page, line = commands[-1][1].replace("/", "\\"), int(commands[-1][2])
+                            native.update(page=page, line=line)
+                            mapping = read(f"{run_prefix}/command-map.json", {}).get("scripts", {})
+                            entries = next((rows for name, rows in mapping.items() if name.replace("/", "\\").lower() == page.lower()), [])
+                            native["commands"] = [entry for entry in entries if entry["line"] == line]
+                if native is not None:
+                    row["nativeLogs"].append({"run": run["name"], **native})
                 for expected in run.get("expected", []):
-                    name = f"{prefix}/{run['path']}/{expected}"
+                    name = f"{run_prefix}/{expected}"
                     if name not in names:
                         row["missing"].append(name)
-                loopback = read(f"{prefix}/{run['path']}/loopback.json")
+                loopback = read(f"{run_prefix}/loopback.json")
                 if loopback:
                     row["audio"].append({"run": run["name"], "metrics": loopback})
-                    if "Frames" in loopback and f"{prefix}/{run['path']}/loopback.wav" not in names:
-                        row["missing"].append(f"{prefix}/{run['path']}/loopback.wav")
-                log_name = f"{prefix}/{run['path']}/player.log"
+                    if "Frames" in loopback and f"{run_prefix}/loopback.wav" not in names:
+                        row["missing"].append(f"{run_prefix}/loopback.wav")
+                log_name = f"{run_prefix}/player.log"
                 if log_name in names:
                     for line in archive.read(log_name).decode("utf-8-sig", errors="replace").splitlines():
                         if "MIDI bank:" in line:
@@ -118,13 +150,18 @@ def markdown(result):
     for row in result["experiments"]:
         text = "; ".join(f"{r['step']}: 槽完整={r['slotComplete']}, 变量差={r['variableDifferences']}" for r in row["comparisons"]) or "未收到此槽比较；检查步骤跳过/阻塞记录"
         lines.append(f"|{row['id']}/{row['slot']}|{text}|")
-    lines += ["", "## 用户回答与备注", "", "编码：1一致/正常，2略有差异，3明显不同/失败，4未观察；LFT语料题单列其原问题。"]
+    lines += ["", "## 用户回答与备注", "", "以每道原问题的选项为准；一般为1一致/正常、2略有差异、3明显不同/失败、4未观察。GAL尾提示等题另有编号含义。"]
     for row in result["steps"]:
         if not row["answers"]:
             continue
         lines += ["", f"### {row['title']}"]
         for answer in row["answers"]:
             lines.append(f"- {cell(answer['question'])}：**{cell(answer['answer'])}**；{cell(answer.get('note', ''))}")
+    lines += ["", "## 原生最后执行位置", "", "LiveLog在命令执行前记录；尾行是定位线索，不证明该命令成功，重复挂起的Wait也不会重复输出。"]
+    for row in result["steps"]:
+        for log in row["nativeLogs"]:
+            mapped = "; ".join(f"pc={c['index']} {c['type']}" for c in log.get("commands", [])) or "无命令映射"
+            lines.append(f"- {row['id']}/{log['run']}: `{cell(log.get('lastRaw'))}`；{cell(mapped)}；Final={log.get('finalSeen', False)}")
     lines += ["", "## 音频记录与实际MIDI音色库", ""]
     for row in result["steps"]:
         for bank in row["midiBanks"]:
@@ -138,7 +175,7 @@ def markdown(result):
             lines.append(f"- {row['id']}/{page['page']}: `{page['playerImage']}`；原版帧索引 `{page['nativeFrames']}`（待人工同页配对）。")
     lines += ["", "## 缺失/完整性", ""]
     if result.get("lastGuideError"):
-        lines.append("- 引导异常记录（可能已经重做）：" + cell(result["lastGuideError"].get("message")))
+        lines.append("- 引导异常记录（可能已经重做）：" + cell(result["lastGuideError"].get("message", result["lastGuideError"].get("error"))))
     lines += ["- " + name for name in result["missing"] + result["integrityErrors"]] or ["- 未发现清单内文件缺失或哈希变化。"]
     return "\n".join(lines) + "\n"
 

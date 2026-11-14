@@ -61,6 +61,43 @@ class FeedbackTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unsafe ZIP entry"):
             feedback.analyze(self.zip)
 
+    def test_native_cp932_tail_maps_source_line_to_all_matching_commands(self):
+        self.fixture()
+        with zipfile.ZipFile(self.zip, "a") as archive:
+            archive.writestr("steps/auto/1/player/probe-livelog.txt", "# LiveLogInit\r\n00000001 : テスト.lsb(9)\r\n# LiveLogFinal\r\n".encode("cp932"))
+            archive.writestr("steps/auto/1/player/command-map.json", json.dumps({"schema": 1, "scripts": {
+                "テスト.lsb": [{"line": 9, "index": 7, "type": "ImgNew"}, {"line": 10, "index": 8, "type": "Wait"}]}}))
+        result = feedback.analyze(self.zip)
+        log = result["steps"][0]["nativeLogs"][0]
+        self.assertEqual("テスト.lsb", log["page"])
+        self.assertEqual([{"line": 9, "index": 7, "type": "ImgNew"}], log["commands"])
+        self.assertTrue(log["finalSeen"])
+        self.assertIn("pc=7 ImgNew", feedback.markdown(result))
+
+    def test_predecoded_tail_is_used_when_original_log_is_unavailable(self):
+        self.fixture()
+        with zipfile.ZipFile(self.zip, "a") as archive:
+            archive.writestr("steps/auto/1/player/last-command.json", json.dumps({"lastRaw": "00000001 : p.lsb(0)",
+                "finalSeen": False, "commands": [{"line": 0, "index": 0, "type": "Terminate"}]}))
+        self.assertIn("pc=0 Terminate", feedback.markdown(feedback.analyze(self.zip)))
+
+    def test_focused_component_probe_preserves_question_and_native_tail(self):
+        with zipfile.ZipFile(self.zip, 'w') as archive:
+            archive.writestr('session.json', json.dumps({'schema': 1, 'dryRun': False}))
+            archive.writestr('summary.json', json.dumps([{'id': 'gal-full', 'title': 'GAL', 'status': 'recorded',
+                'question': '1 BEFORE / 2 AFTER OUR / 3 AFTER SAMPLE / 4 unsure', 'answer': '3'}]))
+            for name in ('host.json', 'answer.json', 'command-map.json'):
+                archive.writestr('gal-full/' + name, '{}')
+            for name in ('dbglog.txt', 'probe-livelog.txt'):
+                archive.writestr('gal-full/' + name, '00000001 : probe.lsb(9)\r\n# LiveLogFinal\r\n')
+            archive.writestr('gal-full/last-command.json', json.dumps({'lastRaw': '00000001 : probe.lsb(9)',
+                'finalSeen': True, 'commands': [{'index': 9, 'line': 9, 'type': 'Terminate'}]}))
+        result = feedback.analyze(self.zip)
+        self.assertFalse(result['missing'])
+        self.assertFalse(result['integrityErrors'])
+        self.assertIn('pc=9 Terminate', feedback.markdown(result))
+        self.assertIn('3 AFTER SAMPLE', feedback.markdown(result))
+
 
 if __name__ == "__main__":
     unittest.main()

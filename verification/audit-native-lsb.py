@@ -13,6 +13,8 @@ from livemaker.lsb.command import CommandType, LabelReference
 from livemaker.lsb.core import LiveParser, LiveParserArray, PropertyType
 from livemaker.lsb.lmscript import LMScript
 
+COMPONENTS = 'BoxNew ImgNew MesNew Timer Movie Cinema Caption Menu Button ParticleNew FireNew Sound EditNew MemoNew MapImgNew WaveNew TileNew SliderNew ScrollbarNew GaugeNew CGCaption PrevMenuNew SaveCabinet LoadCabinet'.split()
+
 
 def header(data):
     version, param_type, count, width = struct.unpack_from("<IBII", data)
@@ -39,7 +41,18 @@ def property_names(bits):
     return [PropertyType(bit + 1).name if bit + 1 <= max(PropertyType) else f"unknown-bit-{bit}" for bit in sorted(bits)]
 
 
-def inspect_archive(path, decoded):
+def canonical_rows(sample):
+    counts = {name: Counter() for name in COMPONENTS}
+    with LMArchive(sample) as archive:
+        for name in archive.namelist():
+            if name.lower().endswith('.lsb'):
+                _, rows = header(archive.read(name, skip_checksum=False))
+                for kind, histogram in counts.items():
+                    histogram[tuple(sorted(rows[int(CommandType[kind])]))] += 1
+    return {kind: set(histogram.most_common(1)[0][0]) for kind, histogram in counts.items()}
+
+
+def inspect_archive(path, decoded, canonical=None):
     counts, layouts, commands, masks, active = Counter(), Counter(), Counter(), defaultdict(set), defaultdict(set)
     scripts, anomalies, functions = {}, [], set()
     expression_count, empty_count = 0, 0
@@ -49,6 +62,12 @@ def inspect_archive(path, decoded):
                 continue
             data = archive.read(name, skip_checksum=False)
             info, rows = header(data)
+            if canonical is not None:
+                for kind, required in canonical.items():
+                    enabled = rows[int(CommandType[kind])] if int(CommandType[kind]) < len(rows) else set()
+                    if required - enabled:
+                        anomalies.append({'script': name, 'kind': 'partial-component-mask', 'command': kind,
+                                          'missing': property_names(required - enabled)})
             counts[info["paramType"]] += 1
             layouts[f"{info['version']}/{info['commandTypes']}x{info['maskWidth']}"] += 1
             digest = hashlib.sha256(data).hexdigest()
@@ -101,14 +120,20 @@ def inspect_archive(path, decoded):
 
 def audit(kit, sample):
     decoded = {}
+    canonical = canonical_rows(sample)
     reference, reference_masks, reference_active = inspect_archive(sample, decoded)
     archives = []
     aggregate_masks, aggregate_active = defaultdict(set), defaultdict(set)
     for path in sorted(kit.rglob("Verify.exe")):
         if path.parent.name.lower() != "native":
             continue
-        result, masks, active = inspect_archive(path, decoded)
+        # Explicit official tables and unmodified sample-context retain their own editor-version rows.
+        explicit = path.relative_to(kit).parts[0] in ('official-mes-control', 'sample-context')
+        result, masks, active = inspect_archive(path, decoded, None if explicit else canonical)
         result["path"] = path.relative_to(kit).as_posix()
+        result['componentPolicy'] = 'preserved explicit source/sample table' if explicit else 'all 24 complete canonical header rows (plus authored extensions)'
+        assert path.with_name('LiveLog.dll').is_file(), f'Missing LiveLog.dll: {path}'
+        assert path.with_name('command-map.json').is_file(), f'Missing command-map.json: {path}'
         assert 0 not in result["paramTypes"], f"ParamType zero: {path}"
         assert not result["anomalies"], f"Native linkage/result anomaly: {path}: {result['anomalies'][:3]}"
         archives.append(result)
@@ -126,7 +151,8 @@ def audit(kit, sample):
                             "beyondSampleRuntime171Properties": property_names({x for x in aggregate_active[kind] if x >= 171})})
     return {"sample": reference, "archives": archives, "archiveCount": len(archives),
             "scriptCopies": sum(a["scripts"] for a in archives), "uniqueDecodedScripts": len(decoded), "maskComparison": comparisons,
-            "interpretation": "Masks are per-page enabled-property sets, not fixed schemas. Extra properties versus the sample are observations, not automatic errors. Functions 169/170 require the modern named-cinema entry. No original executable was run."}
+            'canonical': {kind: property_names(bits) for kind, bits in canonical.items()},
+            "interpretation": "A missing native mask bit is a nil parser, not an empty expression/default. Synthetic v117 pages require the modal complete row from all sample headers for every component type; authored extensions remain. Explicit official tables and original LSBs retain their own versioned rows. Functions 169/170 require the modern named-cinema entry. No original executable was run."}
 
 
 def main():
@@ -138,7 +164,7 @@ def main():
     result = audit(args.kit, args.sample)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"{result['archiveCount']} native archives; {result['scriptCopies']} LSB copies; no ParamType zero")
+    print(f"{result['archiveCount']} native archives; {result['scriptCopies']} LSB copies; no ParamType zero or partial synthetic component rows; all diagnostics present")
 
 
 if __name__ == "__main__":

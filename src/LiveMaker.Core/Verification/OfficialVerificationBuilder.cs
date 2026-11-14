@@ -11,7 +11,7 @@ namespace LiveMaker.Core.Verification;
 /// <summary>Compiles the official mes-control source for native-runtime visual/save experiments.</summary>
 internal static class OfficialVerificationBuilder
 {
-    public static void Build(string root, string officialDirectory, string runtime, byte[] dll, byte[] install)
+    public static void Build(string root, string officialDirectory, string runtime, byte[] dll, byte[] install, byte[]? log = null)
     {
         var source = Path.Combine(officialDirectory, "mes-control", "runimage");
         var settings = LprProject.Read(File.ReadAllBytes(Path.Combine(source, "live.lpr")));
@@ -72,10 +72,13 @@ internal static class OfficialVerificationBuilder
             writer.Write();
         }
         File.WriteAllBytes(Path.Combine(root, "native", "live.dll"), dll);
+        NativeCommandMap.Write(Path.Combine(root, "native", "command-map.json"), files);
+        if (log is not null) File.WriteAllBytes(Path.Combine(root, "native", "LiveLog.dll"), log);
         Directory.CreateDirectory(Path.Combine(root, "native-input"));
         File.Copy(Path.Combine(source, "save.dat"), Path.Combine(root, "native-input", "save.dat"));
         var assets = files.Select(p => Asset(p.Key, p.Value, "LM_OFFICIAL_DIR/mes-control/runimage (LSC compiled and linked)")).ToList();
         assets.Add(Asset("native/live.dll", dll, "LM_SAMPLE_GAME/live.dll")); assets.Add(Asset("runtime-prefix", File.ReadAllBytes(runtime), "sample runtime prefix"));
+        if (log is not null) assets.Add(Asset("native/LiveLog.dll", log, "verification/native-log/LiveLog.c"));
         assets.Add(Asset("native-input/save.dat", File.ReadAllBytes(Path.Combine(source, "save.dat")), "official original slot v138"));
         VerificationCatalog.WriteManifest(Path.Combine(root, "kit-manifest.json"), new(1, "lm3-official-mes-control", [], assets, []));
         File.WriteAllText(Path.Combine(root, "recording-settings.json"), """

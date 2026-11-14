@@ -13,7 +13,7 @@ using LiveMaker.Core.Text;
 namespace LiveMaker.Core.Verification;
 
 public sealed record VerificationKitOptions(string OutputDirectory, string RuntimePath, string SampleGame, string? OfficialDirectory = null,
-    string? ModernRuntimePath = null, string? MediaDirectory = null);
+    string? ModernRuntimePath = null, string? MediaDirectory = null, string? NativeLogPath = null);
 
 public static partial class VerificationKitBuilder
 {
@@ -25,6 +25,7 @@ public static partial class VerificationKitBuilder
         if (runtime.Length != 1_977_856 || !runtime.AsSpan(0, 2).SequenceEqual("MZ"u8))
             throw new InvalidDataException("Expected the runtime-only 1,977,856-byte sample stub.");
         var dll = File.ReadAllBytes(Path.Combine(options.SampleGame, "live.dll"));
+        byte[]? log = options.NativeLogPath is null ? null : File.ReadAllBytes(options.NativeLogPath);
         using var source = GameFileSystem.Open(options.SampleGame);
         var template = LpbProject.Read(source.ReadAllBytes("live.lpb"), LmEncoding.Cp932);
         var scripts = new VerificationScripts(); scripts.Build();
@@ -78,6 +79,12 @@ public static partial class VerificationKitBuilder
             writer.Write();
         }
         File.WriteAllBytes(Path.Combine(native, "live.dll"), dll);
+        NativeCommandMap.Write(Path.Combine(native, "command-map.json"), payload);
+        if (log is not null)
+        {
+            File.WriteAllBytes(Path.Combine(native, "LiveLog.dll"), log);
+            assets.Add(Asset("native/LiveLog.dll", log, "verification/native-log/LiveLog.c (32-bit Delphi register ABI)"));
+        }
         assets.Add(Asset("native/live.dll", dll, "LM_SAMPLE_GAME/live.dll"));
         assets.Add(Asset("runtime-prefix", runtime, "runtime-only sample stub"));
         var manifest = new VerificationManifest(1, VerificationCatalog.KitId, VerificationCatalog.Experiments, assets, scripts.Screenshots);
@@ -99,7 +106,7 @@ public static partial class VerificationKitBuilder
         {
             var variantRoot = Path.Combine(output, variant.Directory);
             var variantFiles = new Dictionary<string, byte[]>(payload, StringComparer.Ordinal) { ["live.lpb"] = variant.StopOnDeactive == 0 ? focus0 : focus1 };
-            WriteVariant(variantRoot, variantFiles, options.RuntimePath, dll);
+            WriteVariant(variantRoot, variantFiles, options.RuntimePath, dll, log);
             var variantAssets = assets.Select(a => a.Path == "live.lpb" ? Asset("live.lpb", variantFiles["live.lpb"], "REL-M2: native Flag3 StopOnDeactive=" + variant.StopOnDeactive) : a).ToArray();
             VerificationCatalog.WriteManifest(Path.Combine(variantRoot, "kit-manifest.json"), manifest with { KitId = manifest.KitId + "-" + variant.Directory, Assets = variantAssets });
             File.WriteAllText(Path.Combine(variantRoot, "focus-variant.json"), System.Text.Json.JsonSerializer.Serialize(variant, VerificationJson.Readable.VerificationFocusVariant));
@@ -112,7 +119,7 @@ public static partial class VerificationKitBuilder
             var caseFiles = new Dictionary<string, byte[]>(payload, StringComparer.Ordinal)
             { ["live.lpb"] = Project("entry-" + id + ".lsb", template.Flag3).Write([new(Text(""), 0)]) };
             // Loose-only cases remain usable for a Player baseline when the optional modern stub is absent.
-            WriteVariant(Path.Combine(output, directory), caseFiles, prefix ?? options.RuntimePath, dll);
+            WriteVariant(Path.Combine(output, directory), caseFiles, prefix ?? options.RuntimePath, dll, log);
             if (prefix is null) File.Delete(Path.Combine(output, directory, "native", "Verify.exe"));
             var caseAssets = assets.Select(a => a.Path == "live.lpb" ? Asset("live.lpb", caseFiles["live.lpb"], "direct experiment entry")
                 : a.Path == "runtime-prefix" && prefix is not null ? Asset("runtime-prefix", File.ReadAllBytes(prefix), "explicit runtime stub") : a).ToArray();
@@ -122,11 +129,11 @@ public static partial class VerificationKitBuilder
         manifest = manifest with { FocusVariants = variants, EntryPoints = entries };
         VerificationCatalog.WriteManifest(Path.Combine(output, "kit-manifest.json"), manifest);
         if (options.OfficialDirectory is not null)
-            OfficialVerificationBuilder.Build(Path.Combine(output, "official-mes-control"), options.OfficialDirectory, options.RuntimePath, dll, install);
+            OfficialVerificationBuilder.Build(Path.Combine(output, "official-mes-control"), options.OfficialDirectory, options.RuntimePath, dll, install, log);
         return manifest;
     }
 
-    private static void WriteVariant(string root, Dictionary<string, byte[]> files, string runtime, byte[] dll)
+    private static void WriteVariant(string root, Dictionary<string, byte[]> files, string runtime, byte[] dll, byte[]? log)
     {
         Directory.CreateDirectory(Path.Combine(root, "native")); Directory.CreateDirectory(Path.Combine(root, "loose"));
         var exe = Path.Combine(root, "native", "Verify.exe");
@@ -140,6 +147,8 @@ public static partial class VerificationKitBuilder
             writer.Write();
         }
         File.WriteAllBytes(Path.Combine(root, "native", "live.dll"), dll);
+        NativeCommandMap.Write(Path.Combine(root, "native", "command-map.json"), files);
+        if (log is not null) File.WriteAllBytes(Path.Combine(root, "native", "LiveLog.dll"), log);
         using var archive = VfArchive.Open(exe);
         foreach (var entry in archive.Entries)
             if (!archive.Read(entry, verifyChecksum: true).AsSpan().SequenceEqual(files[entry.Name])) throw new InvalidDataException("Variant VF mismatch.");

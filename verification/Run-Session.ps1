@@ -5,6 +5,7 @@ param(
     [ValidateSet('Native','Player')][string]$Engine = 'Player',
     [string]$Case = '', [string]$ImportSave, [string]$Scenario,
     [ValidateRange(5,7260)][int]$Seconds = 120,
+    [ValidateRange(0,7260)][int]$WallTimeoutSeconds = 0,
     [ValidateRange(20,5000)][int]$IntervalMs = 100,
     [ValidateSet('project','pause','continue')][string]$Inactive = 'project',
     [string]$SoundFont, [string]$MidiBank = 'system', [string]$FontCache, [int]$LoadSlot = -1,
@@ -19,10 +20,12 @@ if ($ImportSave) { Copy-Item $ImportSave "$Output/saves/save.dat"; Copy-Item $Im
 $requestedEngine = $Engine
 if ($DryRun) { $Engine = 'Player' }
 if ($Automated -and ($Engine -ne 'Player' -or !$Scenario)) { throw 'Automated runs require a Player scenario.' }
-$wallSeconds=if($Automated){240}else{$Seconds+15}
+$wallSeconds=if($WallTimeoutSeconds){$WallTimeoutSeconds}elseif($Automated){240}else{$Seconds+15}
+$wallLimit=if($WallTimeoutSeconds){$wallTimeoutSeconds}else{$wallSeconds+5}
 $settings = @{ logicalWidth=640; logicalHeight=480; gameSource='loose' }
 if (Test-Path "$Game/recording-settings.json") { $settings = Get-Content "$Game/recording-settings.json" -Raw | ConvertFrom-Json -AsHashtable }
 if (!("NativeCapture" -as [type])) { Add-Type -Path "$PSScriptRoot/NativeCapture.cs" }
+. "$PSScriptRoot/NativeLog.ps1"
 $metadata = [ordered]@{ requestedEngine=$requestedEngine; actualEngine=$Engine; dryRun=[bool]$DryRun; automated=[bool]$Automated; case=$Case; startedUtc=[DateTime]::UtcNow.ToString('O'); seconds=$Seconds; intervalMs=$IntervalMs; inactive=$Inactive; watchdog=$false }
 $process = $null; $launcher = $null; $native = $null; $stdout = $null; $stderr = $null
 $recorder=$null
@@ -81,7 +84,10 @@ try {
         if ($ImportSave) { Copy-Item $ImportSave "$native/save.dat" }
         $exe = Join-Path $native 'Verify.exe'
         if (!(Test-Path $exe)) { throw '本实验缺少原版构建；请查看 kit-manifest.json 的 BlockedReason。' }
+        if(!(Test-Path "$native/LiveLog.dll")){throw '本实验缺少 LiveLog.dll，请使用包含原生日志诊断的新套件。'}
         $metadata.executableSha256=(Get-FileHash $exe).Hash
+        $metadata.loggerSha256=(Get-FileHash "$native/LiveLog.dll").Hash
+        $metadata.launchMethod='LEProc -run (per-app ja-JP)'
         # LEProc -run only uses the per-application profile beside the exe; without it LE opens LEGUI instead of the game.
         Set-Content -LiteralPath "$exe.le.config" -Encoding utf8 -Value @'
 <?xml version="1.0" encoding="utf-8"?>
@@ -101,7 +107,7 @@ try {
 '@
         # This is the only native launch path. DryRun changes Engine above, before any native launch.
         $launcher=Start-Process $LocaleEmulator -ArgumentList @('-run',('"'+$exe+'"')) -WorkingDirectory $native -PassThru
-        while ($clock.Elapsed.TotalSeconds -lt 30 -and !$process) {
+        while ($clock.Elapsed.TotalSeconds -lt [Math]::Min(30,$wallLimit) -and !$process) {
             $process=Get-Process -Name Verify -ErrorAction SilentlyContinue | Where-Object { $_.Path -and [string]::Equals([IO.Path]::GetFullPath($_.Path),$exe,[StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
             if (!$process) { Start-Sleep -Milliseconds 100 }
         }
@@ -110,7 +116,7 @@ try {
         try { $null=$process.Handle } catch { $metadata.handleError=$_.Exception.Message }
     }
     $lastHash=''; $lastFile=$null; $lastDialogHash=''; $lastDialogFile=$null
-    while (!$process.HasExited -and $clock.Elapsed.TotalSeconds -lt ($wallSeconds+5)) {
+    while (!$process.HasExited -and $clock.Elapsed.TotalSeconds -lt $wallLimit) {
         $process.Refresh()
         $window=if ($Engine -eq 'Native') { [NativeCapture]::GameWindow($process.Id) } else { $process.MainWindowHandle }
         if (!$DryRun -and $window -ne 0) {
@@ -149,6 +155,7 @@ try {
     if ($recorder) { $recorder.Dispose(); $recorder.Summary | ConvertTo-Json -Depth 6 | Set-Content "$Output/loopback.json" -Encoding utf8 }
     if ($stdout) { [IO.File]::WriteAllText("$Output/console.log", $stdout.GetAwaiter().GetResult()); [IO.File]::WriteAllText("$Output/stderr.log", $stderr.GetAwaiter().GetResult()) }
     if ($native -and (Test-Path "$native/save.dat")) { Copy-Item "$native/save.dat" "$Output/saves/save.dat" }
+    if ($native) { Save-NativeLogEvidence $native $Output }
     $metadata.endedUtc=[DateTime]::UtcNow.ToString('O'); $metadata.wallMs=$clock.ElapsedMilliseconds
     $metadata | ConvertTo-Json -Depth 8 | Set-Content "$Output/host.json" -Encoding utf8
     if ($process) { $process.Dispose() }; if ($launcher) { $launcher.Dispose() }

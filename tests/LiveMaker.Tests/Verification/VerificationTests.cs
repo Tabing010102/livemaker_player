@@ -28,20 +28,39 @@ public sealed class VerificationTests
             string prefix = Path.Combine(root, "runtime-prefix.bin"), kit = Path.Combine(root, "kit");
             using (var input = File.OpenRead(Path.Combine(sample, "Game.exe")))
             { var bytes = new byte[1_977_856]; input.ReadExactly(bytes); File.WriteAllBytes(prefix, bytes); }
-            // Archive structure only: provide the prefix for every case without launching any executable.
-            var manifest = VerificationKitBuilder.Build(new(kit, prefix, sample, official, ModernRuntimePath: prefix));
+            // Archive/diagnostic placement only. This fixture is never loaded as a DLL.
+            string logger = Path.Combine(root, "logger.dll"); byte[] loggerBytes = "synthetic diagnostic copy fixture"u8.ToArray();
+            File.WriteAllBytes(logger, loggerBytes);
+            var manifest = VerificationKitBuilder.Build(new(kit, prefix, sample, official, ModernRuntimePath: prefix, NativeLogPath: logger));
             var executables = Directory.GetFiles(kit, "Verify.exe", SearchOption.AllDirectories);
             Assert.Equal(manifest.EntryPoints.Count + manifest.FocusVariants.Count + 2, executables.Length);
             foreach (string executable in executables)
             {
+                Assert.Equal(loggerBytes, File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(executable)!, "LiveLog.dll")));
+                using var map = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(executable)!, "command-map.json")));
                 using var archive = VfArchive.Open(executable);
                 var scripts = archive.Entries.Where(e => e.Name.EndsWith(".lsb", StringComparison.OrdinalIgnoreCase)).ToArray();
                 Assert.NotEmpty(scripts);
                 foreach (var entry in scripts)
                 {
                     var bytes = archive.Read(entry, verifyChecksum: true);
+                    var mapped = map.RootElement.GetProperty("scripts").GetProperty(GamePath.Normalize(entry.Name));
+                    var decoded = LsbScript.Read(bytes, LmEncoding.Cp932);
+                    Assert.Equal(decoded.Commands.Count, mapped.GetArrayLength());
+                    foreach (var command in decoded.Commands)
+                    {
+                        Assert.Equal(command.LineNumber, mapped[command.Index].GetProperty("line").GetUInt32());
+                        Assert.Equal(command.Type.ToString(), mapped[command.Index].GetProperty("type").GetString());
+                    }
                     Assert.Equal(117U, System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(bytes));
                     Assert.True(bytes[4] is >= 1 and <= 4, $"{executable}:{entry.Name} has ParamType {bytes[4]}.");
+                    if (!executable.Contains("official-mes-control", StringComparison.Ordinal))
+                    {
+                        var script = decoded;
+                        foreach (var type in NativeComponentProperties.Commands)
+                            Assert.True(NativeComponentProperties.ForCommand(type).All(script.ComponentProperties(type).Contains),
+                                $"{executable}:{entry.Name} has a partial {type} mask.");
+                    }
                 }
             }
             foreach (string source in Directory.GetFiles(Path.Combine(kit, "loose"), "*.lsc"))
