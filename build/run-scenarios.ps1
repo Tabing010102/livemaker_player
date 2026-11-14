@@ -25,7 +25,7 @@ $results = foreach ($scenario in Get-ChildItem (Join-Path $PSScriptRoot 'scenari
     $start.Environment['TMP'] = $OutputDirectory
     foreach ($argument in @($game, '--scenario', $scenario.FullName, '--captures', $directory, '--report', (Join-Path $directory 'result.json'),
         '--log', (Join-Path $directory 'player.log'), '--save-dir', (Join-Path $directory ('saves-' + [guid]::NewGuid().ToString('N'))),
-        '--wall-timeout-ms', ($WallSeconds * 1000).ToString([Globalization.CultureInfo]::InvariantCulture))) { $start.ArgumentList.Add($argument) }
+        '--timeout-ms', '600000', '--wall-timeout-ms', ($WallSeconds * 1000).ToString([Globalization.CultureInfo]::InvariantCulture))) { $start.ArgumentList.Add($argument) }
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $process = [Diagnostics.Process]::Start($start)
     $timeout = !$process.WaitForExit(($WallSeconds + 15) * 1000)

@@ -45,3 +45,4 @@ $results = foreach ($run in $runs) {
 $results | ConvertTo-Json | Set-Content (Join-Path $OutputDirectory 'suite.json') -Encoding utf8
 $results
 if (@($results | Where-Object { $_.Watchdog -or $_.ExitCode -ne 0 }).Count) { exit 1 }
+exit 0
