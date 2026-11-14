@@ -60,7 +60,7 @@ dotnet run --no-build --project src/LiveMaker.Cli -- verify-compare `
 
 **完整性表示实验流程和观测文件到齐，不表示 VM 所有语义已兼容。**
 基线 `d17f152` 的已知缺项：`PushVar/PopVar`、`DBAddField/DBInsert/DBSetInt`、
-`ParticleNew/FireNew/MemoNew/WaveNew`；粒子/火焰 Cinema 呈现与拖影也尚未支持。
+`ParticleNew/FireNew/MemoNew/WaveNew`（读档回调另有 `DBGetInt`）；粒子/火焰 Cinema 呈现与拖影也尚未支持。
 这些探针保留给原版执行，新播放器会记录 `unimpl`；例如 slot14 的原生 PushVar 栈为空是缺口，不能解释为原版行为。
 
 ## 3. 用户运行原版
@@ -115,7 +115,7 @@ Compress-Archive -Path "$run\native\save.dat", "$run\captures", "$run\frames.jso
 | midi / 12 | 合成6秒文件：2/4秒两条CC111，0/2秒切音色，4秒改变CC7并开启CC64；16秒内按100ms目标间隔记录 PR_INDEX、PR_PLAYING 和实际 elapsed 数组。看循环回0/2/4秒；记录循环前后音色、音量、延音是否延续。 | COMP-FX-04、COMP-MEDIA-02 |
 | ogg / 13 | 样例带 LOOPSTART=658432 的 OGG，从 PR_COUNT−400ms seek，循环和非循环各采样2秒、50ms间隔。看是否跳到标签起点、末帧PR_INDEX/COUNT与实际采样时间。 | COMP-FX-04、design/audio.md |
 | save-state / 14 | 两层Call、两个同名scope2局部101/202，PushVar前41/后99，普通DB值73，100ms Timer及播放中的MIDI；在最深层GameSave。 | COMP-SAVE-01、COMP-SAVEINT-01 |
-| effects / 15 | 粒子、火焰、移动图像拖影；250/500/1000ms截图。原版图用于未来实现；随机图不能仅凭非零像素差认定失败。 | COMP-CMINT-03、COMP-CM-04 |
+| effects / 15 | 粒子采用20ms发射、Snow模式、1.5落下/2.0摆幅、随机X；火焰原始96×128、缩放384/256、Power80；移动图像拖影；250/500/1000ms截图。原版图用于未来实现；随机图不能仅凭非零像素差认定失败。 | COMP-CMINT-03、COMP-CM-04；官方graphic.html |
 | lpm / 16 | BGFile为整块洋红，按钮只有普通图；普通/选中/禁用各截图。观察BGFile是否运行期可见，空状态是否仍显示普通图。 | COMP-UI-01/02；P4-C08 |
 | defaults / 17 | 22种可视/媒体/计时组件只给Name，读18种属性，逐类存逗号序列。顺序见下一节。若原版拒绝某种无源组件，保留报错即可。 | research/phase4/components.md §9 |
 | input / 18 | 真人操作见下节；记录 ordinal、相对tick、sender、事件属性、ParamStr。 | COMP-UI-03 |
@@ -131,6 +131,13 @@ COUNT, INDEX, FONTHEIGHT, IGNOREMOUSE, CAPTUREMASK, PRIORITY, ZOOMX, ZOOMY, REWI
 IDA `185D49..185E38` 的 SaveScreen 是强制重绘表/裏逻辑面再 BitBlt；不能用它的“转场中截图”证明显示混合结果。
 因此脚本只截端点，中间帧交给外部采集器。脚本标题编号用于跨引擎配对；由于原版帧时钟和起点不同，
 **不要把两边相同启动毫秒直接当作相同转场进度**。中间帧需要按编号和端点时间选取，再做视觉评审。
+选定同尺寸的原版客户区PNG和播放器timeline PNG后，可生成单帧像素差：
+
+```powershell
+dotnet run --no-build --project src/LiveMaker.Cli -- verify-compare native-frame.png player-frame.png --images --output "$ws\tmp\p6-kit\paired-frame"
+```
+
+该模式不推断时序、不缩放；尺寸不同会明确报差异。
 
 PR_INDEX/COUNT能确认循环位置及计时，不能确认CC状态、混响或最后2048帧的实际PCM。
 OGG 已知 NVorbis 尾部少2048帧约46.4ms，需要用户回录声音才能判断静音填补是否可听；在结果表附录音路径即可。
@@ -159,7 +166,7 @@ pwsh -NoProfile -File verification/Run-Native.ps1 -Kit $kit `
 
 选择 **Load player slot 14**。套件保留输入副本 `imported-save.dat`。
 读档回调记录 `vk_interop_before_pop`（99）、`after_pop`（应41）、`db`（应73）、音频位置、等待前后的Timer计数，写slot24。
-`vk_interop_local` 在读档回调的新调用帧里读取，用来观察局部可见性，不预设它应等于202。
+`vk_interop_local_visible` 在读档回调的新调用帧里用VarExists检查局部可见性，不直接读取不可见变量。
 现有基线 PushVar/DB 函数缺失时，播放器生成文件不含完整探针状态；原版失败/差异须按这个前提解释。
 
 原版→播放器：复制原版 `save.dat` 到一个新的播放器存档目录，使用：

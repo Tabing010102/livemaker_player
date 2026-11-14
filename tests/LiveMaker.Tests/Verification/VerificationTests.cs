@@ -51,6 +51,9 @@ public sealed class VerificationTests
             Assert.True(changed.Complete); Assert.False(changed.Equal);
             Assert.Contains(changed.Differences, d => d.Delta == 3); Assert.Equal(1, Assert.Single(changed.Images).DifferentPixels);
             Assert.True(File.Exists(Path.Combine(root, "changed", "diff", "probe.png")));
+            var paired = VerificationComparer.CompareImageFiles(Path.Combine(root, "changed", "reference", "probe.png"),
+                Path.Combine(root, "changed", "player", "probe.png"), Path.Combine(root, "paired"));
+            Assert.False(paired.Equal); Assert.Equal(1, Assert.Single(paired.Images).MaximumChannelDelta);
             File.Delete(Path.Combine(b, "save.dat")); Write(b, 12, 80);
             Assert.True(VerificationComparer.Compare(a, b, kit, Path.Combine(root, "equal")).Equal);
         }
@@ -102,6 +105,10 @@ public sealed class VerificationTests
             var results = SaveDatFile.Read(Path.Combine(saves, "save.dat"));
             Assert.Equal("COMPLETE " + VerificationCatalog.KitId, results.GetCaption(0));
             Assert.All(manifest.Experiments.Where(e => e.Automatic), e => Assert.NotEmpty(results.GetCaption(e.Slot)));
+            Assert.True(vm.LoadGame(14));
+            for (long now = vm.Now; now <= 360000 && vm.State is not (VmState.Terminated or VmState.Faulted); now += 16) vm.Update(now);
+            Assert.Empty(vm.Diagnostics.Errors); Assert.Equal(VmState.Terminated, vm.State);
+            Assert.Equal("interop-load observed", SaveDatFile.Read(Path.Combine(saves, "save.dat")).GetCaption(24));
         }
         finally { if (Directory.Exists(kit)) Directory.Delete(kit, true); Directory.Delete(root, true); }
     }

@@ -19,6 +19,13 @@ def main():
     args = parser.parse_args()
     manifest = json.loads((args.kit / "kit-manifest.json").read_text(encoding="utf-8"))
     expected = {a["Path"]: a for a in manifest["Assets"]}
+    for name, asset in expected.items():
+        if name == "runtime-prefix":
+            with (args.kit / "native" / "Verify.exe").open("rb") as stream:
+                data = stream.read(asset["Bytes"])
+        else:
+            data = (args.kit / name if name.startswith("native/") else args.kit / "loose" / name).read_bytes()
+        assert len(data) == asset["Bytes"] and hashlib.sha256(data).hexdigest() == asset["Sha256"], name
     counts = {"entries": 0, "scripts": 0, "images": 0}
     with LMArchive(args.kit / "native" / "Verify.exe") as archive:
         for name in archive.namelist():

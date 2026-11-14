@@ -151,7 +151,7 @@ internal sealed class VerificationScripts
         two.Var("vk_save_state_done", 1, "1"); two.Save(14, "save-state", "after-load.lsb"); two.Calc("PopVar()"); two.Add("Exit", ("Calc", "TRUE")); Put("nested2", two);
         var after = new Script(); after.Calc("vk_save_loaded = 1"); after.Var("vk_interop_before_pop", 1, "vk_save_value");
         after.Calc("PopVar()"); after.Var("vk_interop_after_pop", 1, "vk_save_value"); after.Calc("PushVar(\"vk_save_value\")");
-        after.Var("vk_interop_local", 1, "vk_save_local"); after.Calc("DBSetActive(\"vk_table\")"); after.Var("vk_interop_db", 1, "DBGetInt(\"value\")");
+        after.Var("vk_interop_local_visible", 1, "Int(VarExists(\"vk_save_local\"))"); after.Calc("DBSetActive(\"vk_table\")"); after.Var("vk_interop_db", 1, "DBGetInt(\"value\")");
         after.Var("vk_interop_audio", 1, "GetProp(\"save_audio\", PR_INDEX)"); after.Var("vk_interop_ticks_before", 1, "vk_save_ticks"); after.Wait(300);
         after.Var("vk_interop_ticks_after", 1, "vk_save_ticks"); after.Save(24, "interop-load observed"); after.Add("Exit", ("Calc", "TRUE")); Put("after-load", after);
     }
@@ -160,8 +160,10 @@ internal sealed class VerificationScripts
     {
         var s = new Script(); s.Stage("EFFECTS: particle / fire / motion trails");
         s.Object("ParticleNew", "particles", ("PR_PARENT", Q("stage")), ("PR_SOURCE", Q("dot.gal")), ("PR_LEFT", "130"), ("PR_TOP", "200"),
-            ("PR_WIDTH", "200"), ("PR_HEIGHT", "250"), ("PR_COUNT", "40"), ("PR_POWER", "30"), ("PR_APPEARX", "100"), ("PR_APPEARY", "50"));
-        s.Object("FireNew", "fire", ("PR_PARENT", Q("stage")), ("PR_LEFT", "360"), ("PR_TOP", "100"), ("PR_WIDTH", "180"), ("PR_HEIGHT", "250"), ("PR_POWER", "80"));
+            ("PR_WIDTH", "200"), ("PR_HEIGHT", "250"), ("PR_DELAY", "20"), ("PR_PARTMOTION", "1"), ("PR_PARAM", "1.5"), ("PR_PARAM2", "2.0"),
+            ("PR_APPEARX", "Random(200)"), ("PR_APPEARY", "0"));
+        s.Object("FireNew", "fire", ("PR_PARENT", Q("stage")), ("PR_LEFT", "360"), ("PR_TOP", "100"),
+            ("PR_ORIGWIDTH", "96"), ("PR_ORIGHEIGHT", "128"), ("PR_ZOOMX", "384"), ("PR_ZOOMY", "384"), ("PR_POWER", "80"));
         s.Object("ImgNew", "trail", ("PR_PARENT", Q("stage")), ("PR_SOURCE", Q("dot.gal")), ("PR_LEFT", "30"), ("PR_TOP", "400"), ("PR_BLURSPAN", "8"), ("PR_BLURDELAY", "40"));
         s.Add("PropMotion", ("Name", Q("motion")), ("ObjName", Q("trail")), ("ObjProp", "PR_LEFT"), ("Value", "570"), ("Time", "1200"), ("MoveType", "0"), ("Paused", "FALSE"));
         s.Wait(250); Capture(s, "effects-0250"); s.Wait(250); Capture(s, "effects-0500"); s.Wait(500); Capture(s, "effects-1000");

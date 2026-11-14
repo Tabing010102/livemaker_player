@@ -59,33 +59,55 @@ public static class VerificationComparer
             if (!reference.Images.TryGetValue(key, out var a)) errors.Add("reference missing " + key);
             if (!player.Images.TryGetValue(key, out var b)) errors.Add("player missing " + key);
             if (a is null || b is null) continue;
-            if (a.Width != b.Width || a.Height != b.Height)
-            { differences.Add(new(key + "/size", $"{a.Width}x{a.Height}", $"{b.Width}x{b.Height}")); continue; }
-            var diff = new byte[a.Pixels.Length]; long count = 0; int max = 0;
-            for (int p = 0; p < diff.Length; p += 4)
-            {
-                bool changed = false;
-                // Native SaveScreen is 24bpp. Compare visible RGB rather than container alpha encodings.
-                for (int c = 0; c < 3; c++)
-                { int d = Math.Abs(a.Pixels[p + c] - b.Pixels[p + c]); max = Math.Max(max, d); diff[p + c] = (byte)d; changed |= d != 0; }
-                diff[p + 3] = 255; if (changed) count++;
-            }
-            var stem = Path.GetFileNameWithoutExtension(key[5..]); string? diffPath = null;
-            WriteImage(Path.Combine(output, "reference", stem + ".png"), a); WriteImage(Path.Combine(output, "player", stem + ".png"), b);
-            if (count != 0) { diffPath = "diff/" + stem + ".png"; WriteImage(Path.Combine(output, diffPath), new(a.Width, a.Height, diff)); }
-            images.Add(new(key, a.Width, a.Height, count, max, diffPath));
+            ComparePixels(key, Path.GetFileNameWithoutExtension(key[5..]), a, b, output, differences, images);
         }
         var result = new VerificationComparison(manifest.KitId, errors.Count == 0 && differences.Count == 0 && images.All(i => i.DifferentPixels == 0),
             errors.Count == 0, compared, differences, images, errors);
+        WriteReport(output, result); return result;
+    }
+
+    /// <summary>Compares a deliberately paired external frame without inferring timing or resizing pixels.</summary>
+    public static VerificationComparison CompareImageFiles(string reference, string player, string outputDirectory)
+    {
+        var output = Path.GetFullPath(outputDirectory); Directory.CreateDirectory(output);
+        var differences = new List<VerificationDifference>(); var images = new List<VerificationImageComparison>();
+        ComparePixels("paired-frame", "paired-frame", StandardImageCodec.Decode(File.ReadAllBytes(reference)),
+            StandardImageCodec.Decode(File.ReadAllBytes(player)), output, differences, images);
+        var result = new VerificationComparison("manual-frame-pair", differences.Count == 0 && images.All(i => i.DifferentPixels == 0), true, 0, differences, images, []);
+        WriteReport(output, result); return result;
+    }
+
+    private static void ComparePixels(string key, string stem, RgbaImage a, RgbaImage b, string output,
+        List<VerificationDifference> differences, List<VerificationImageComparison> images)
+    {
+        if (a.Width != b.Width || a.Height != b.Height)
+        { differences.Add(new(key + "/size", $"{a.Width}x{a.Height}", $"{b.Width}x{b.Height}")); return; }
+        var diff = new byte[a.Pixels.Length]; long count = 0; int max = 0;
+        for (int p = 0; p < diff.Length; p += 4)
+        {
+            bool changed = false;
+            // Native SaveScreen is 24bpp. Compare visible RGB rather than container alpha encodings.
+            for (int c = 0; c < 3; c++)
+            { int d = Math.Abs(a.Pixels[p + c] - b.Pixels[p + c]); max = Math.Max(max, d); diff[p + c] = (byte)d; changed |= d != 0; }
+            diff[p + 3] = 255; if (changed) count++;
+        }
+        string? diffPath = null;
+        WriteImage(Path.Combine(output, "reference", stem + ".png"), a); WriteImage(Path.Combine(output, "player", stem + ".png"), b);
+        if (count != 0) { diffPath = "diff/" + stem + ".png"; WriteImage(Path.Combine(output, diffPath), new(a.Width, a.Height, diff)); }
+        images.Add(new(key, a.Width, a.Height, count, max, diffPath));
+    }
+
+    private static void WriteReport(string output, VerificationComparison result)
+    {
         File.WriteAllText(Path.Combine(output, "report.json"), JsonSerializer.Serialize(result, VerificationJson.Readable.VerificationComparison));
-        var markdown = new StringBuilder($"# 实机验证比较\n\n套件：{manifest.KitId}\n\n结果：{(result.Equal ? "一致" : "有差异或未完成")}；完整性：{result.Complete}；比较值：{compared}。\n\n");
+        var markdown = new StringBuilder($"# 实机验证比较\n\n套件：{result.KitId}\n\n结果：{(result.Equal ? "一致" : "有差异或未完成")}；完整性：{result.Complete}；比较值：{result.ComparedValues}。\n\n");
         markdown.AppendLine("仅比较 vk_ 观测变量和脚本截图。转场中间帧、随机粒子、IME、设备听感另按清单审阅；非零差异不自动等同语义错误。\n");
-        foreach (var error in errors) markdown.AppendLine("- 缺失/错误：" + error);
+        foreach (var error in result.Errors) markdown.AppendLine("- 缺失/错误：" + error);
         markdown.AppendLine("\n## 变量差异\n\n|键|原版/参考|播放器|数值差|\n|---|---|---|---|");
-        foreach (var difference in differences) markdown.AppendLine(CultureInfo.InvariantCulture, $"|{Cell(difference.Key)}|{Cell(difference.Reference)}|{Cell(difference.Player)}|{difference.Delta?.ToString("R", CultureInfo.InvariantCulture)}|");
+        foreach (var difference in result.Differences) markdown.AppendLine(CultureInfo.InvariantCulture, $"|{Cell(difference.Key)}|{Cell(difference.Reference)}|{Cell(difference.Player)}|{difference.Delta?.ToString("R", CultureInfo.InvariantCulture)}|");
         markdown.AppendLine("\n## 截图\n\n|键|不同像素|最大通道差|差异图|\n|---|---:|---:|---|");
-        foreach (var image in images) markdown.AppendLine(CultureInfo.InvariantCulture, $"|{image.Key}|{image.DifferentPixels}|{image.MaximumChannelDelta}|{(image.DiffPath is null ? "" : "[PNG](" + image.DiffPath + ")")}|");
-        File.WriteAllText(Path.Combine(output, "report.md"), markdown.ToString()); return result;
+        foreach (var image in result.Images) markdown.AppendLine(CultureInfo.InvariantCulture, $"|{image.Key}|{image.DifferentPixels}|{image.MaximumChannelDelta}|{(image.DiffPath is null ? "" : "[PNG](" + image.DiffPath + ")")}|");
+        File.WriteAllText(Path.Combine(output, "report.md"), markdown.ToString());
     }
 
     private static string Cell(string value) => value.Replace("|", "\\|", StringComparison.Ordinal).Replace("\r", "", StringComparison.Ordinal).Replace("\n", "<br>", StringComparison.Ordinal);
