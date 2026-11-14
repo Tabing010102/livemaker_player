@@ -20,10 +20,15 @@ public sealed class GameMediaCache(GameFileSystem files, Encoding encoding)
     private void CheckLanguage()
     {
         if (translationRevision == files.TranslationRevision) return;
+        var released = new HashSet<RgbaImage>(ReferenceEqualityComparer.Instance);
+        foreach (var image in images.Values.SelectMany(frames => frames).Concat(strips.SelectMany(pair => pair.Value.Values)))
+            if (released.Add(image)) ImageInvalidated?.Invoke(image);
         images.Clear(); menus.Clear(); missing.Clear(); revisions.Clear(); strips.Clear(); translationRevision = files.TranslationRevision;
     }
     private readonly ConditionalWeakTable<RgbaImage, Dictionary<(int Count, int Index), RgbaImage>> strips = new();
     public Action<string>? Diagnostic { get; set; }
+    /// <summary>Allows a render-thread host to release uploaded textures before the language cache is replaced.</summary>
+    public Action<RgbaImage>? ImageInvalidated { get; set; }
     public int DecodedImages { get; private set; }
     public RgbaImage? Image(string source, int index = 0)
     {

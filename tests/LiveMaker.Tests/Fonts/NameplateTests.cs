@@ -1,10 +1,29 @@
 using LiveMaker.Core.Imaging;
+using LiveMaker.Core.Archive;
+using LiveMaker.Core.Formats.Image;
+using LiveMaker.Core.Text;
+using LiveMaker.Media;
 using LiveMaker.Media.Text;
 
 namespace LiveMaker.Tests.Fonts;
 
 public sealed class NameplateTests
 {
+    [Fact]
+    public void LanguageRevisionReleasesUploadedBaseImagesAndControlCells()
+    {
+        using var directory = new Localization.LocalizationTemporaryDirectory();
+        using var files = GameFileSystem.Open(directory.Path);
+        using var stream = new MemoryStream(); StandardImageCodec.WritePng(new(2, 1, [255, 0, 0, 255, 0, 255, 0, 255]), stream);
+        files.WriteAllBytes("mem:states.png", stream.ToArray());
+        var released = new List<RgbaImage>(); var cache = new GameMediaCache(files, LmEncoding.Cp932) { ImageInvalidated = released.Add };
+        var original = cache.Image("mem:states.png")!; var first = cache.StripImage("mem:states.png", 2, 0)!; var second = cache.StripImage("mem:states.png", 2, 1)!;
+        files.SetLanguage("zh"); var reloaded = cache.Image("mem:states.png")!;
+        Assert.Equal(3, released.Count); Assert.Contains(original, released); Assert.Contains(first, released); Assert.Contains(second, released);
+        Assert.NotSame(original, reloaded); Assert.Equal(original.Pixels, reloaded.Pixels);
+        cache.Image("mem:states.png"); Assert.Equal(3, released.Count);
+    }
+
     [Fact]
     public void CpuNameplatePreservesBorderAndFitsChineseTextInsideOriginalDimensions()
     {

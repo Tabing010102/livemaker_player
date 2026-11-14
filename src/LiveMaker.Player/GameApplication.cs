@@ -129,6 +129,7 @@ public static class GameApplication
         using var fonts = new FontProvider(fontCatalog, translations.Package?.Manifest.Fonts);
         using var renderer = new PresentationRenderer(width, height, window.FramebufferWidth, window.FramebufferHeight, fonts);
         var media = new GameMediaCache(files, encoding.GameEncoding);
+        media.ImageInvalidated = renderer.Invalidate;
         var text = new VmTextMeasurer(fonts, media, options.Font ?? translations.Package?.Manifest.Fonts.FirstOrDefault()) { OutputScale = renderer.Viewport.Scale };
         var audio = new MixerAudioHost(new AudioMixer(), options.SoundFont, options.VirtualTime || options.NoAudio);
         using var output = audio.VirtualClock ? null : new RaylibAudioOutput(audio.Mixer);
