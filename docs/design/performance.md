@@ -1,7 +1,8 @@
 # 长时间运行、缓存预算与启动性能（P5-PERF）
 
 日期：2026-11-14。性能对照基线 `main@fb3c369`；诊断基线 `71f7f52` 仅增加采样，不改变缓存策略，优化对照为 `2670f06`。
-最终已合并 `main@86cb698`（合并提交 `af31ff5`），保留 P4-ACC2 的 `--coverage` / `-Coverage` 和存读档修复。
+已合并 `main@86cb698`（`af31ff5`），保留 P4-ACC2 的 `--coverage` / `-Coverage` 和存读档修复；
+交付前再合并最新 `main@a1e55df`（`7f2306c`，P6-KIT），并重新完成构建、双轮测试、trace 与默认/AOT 十场景。
 本线没有自行修改 Core/VM、指令调度、音频位置算法或存档格式；相对于最新 main 的 Core 差异为空。
 证据统一位于工作区 `tmp/p5-perf/`，不含入库游戏资源。
 
@@ -246,6 +247,21 @@ Native AOT 的额外对照为 `scenarios-aot/`、`scenario-aot-pixel-comparison.
 
 用于最新 main trace 基线的 CLI 在本 worktree 临时恢复 main 的 Media 后构建，随后恢复分支并重建；
 未构建别人的 worktree。所有游戏/存档/发布包/日志均在工作区级别 tmp，未运行原版程序。
+
+### 交付复验（main a1e55df，含 P6-KIT）
+
+最终合并 `7f2306c` 后完整重跑，证据位于 `tmp/p5-perf/latest/`：
+
+- Debug/Release `dotnet build -m:1` 均 **0 警告、0 错误**（10.35s / 8.46s）。
+- 全资源＋GPU＋SoundFont：**673 通过、0 失败、0 跳过，336.658s**；清除五变量：**593 通过、80 跳过、0 失败，3.283s**。
+- 最新 main 与分支 trace 仍为 **24,921 行完全一致**，存读档指纹相同，见 `latest/trace-merged-comparison.json`。
+- 默认发布与 AOT 的 `-Coverage` 十场景均 **10/10**，无 watchdog；**45/45 PNG SHA-256 一致**，见 `latest/scenario-final-aot-pixels.json`。
+- 最新 Player 为 **38,720,408 字节**；AOT EXE **15,356,928 字节**＋raylib.dll **1,905,152 字节**，合计 **17,262,080 字节**。
+- 为让新合入的 kit 测试也把派生目录写在本任务证据根内，此轮 `LM_SAMPLE_GAME` 指向
+  `latest/resources/game/` 的原样副本；`LM_SAMPLE_EXTRACT`、`LM_OFFICIAL_DIR`、SoundFont 仍为原指定只读路径。
+  kit 测试仅构造包并运行隐藏 Player，没有启动生成的原版 EXE。
+
+上述补验没有重跑性能采样；§3–4 保留同一 Core 基线的受控前后对照，以免混入其它线的 VM 修改。
 
 ### 交给统一实机包的最小实验
 
