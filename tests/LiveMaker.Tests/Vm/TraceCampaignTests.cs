@@ -17,7 +17,7 @@ public sealed class TraceCampaignTests
         using var vm = new LmVm(source) { Files = files }; vm.AttachSaves(new(new()));
         vm.Expressions.Variables.Declare("status", OperandType.Integer, VariableScope.Status, () => 2);
         vm.Expressions.Variables.Declare("global", OperandType.Integer, VariableScope.Global, () => 3);
-        vm.Start("main.lsb"); vm.Update(16); files.WriteAllBytes("mem:test", [1, 2]); vm.SaveGame(0, "original");
+        vm.Start("main.lsb"); vm.Update(16); files.WriteAllBytes("mem:test", [1, 2]); vm.SaveGame(0, "original"); vm.SaveGame(int.MaxValue, "last valid slot");
         var checkpoint = vm.CaptureCheckpoint(); var expected = vm.GetSaveFingerprint();
         for (int i = 0; i < 2; i++)
         {
@@ -25,6 +25,7 @@ public sealed class TraceCampaignTests
             files.WriteAllBytes("mem:test", [9]); files.WriteAllBytes("mem:branch-only", [9]); vm.SaveGame(0, "modified"); vm.Update(vm.Now + 40);
             vm.RestoreCheckpoint(checkpoint);
             Assert.Equal(16, vm.Now); Assert.Equal(expected, vm.GetSaveFingerprint()); Assert.Equal("original", vm.GetSaveCaption(0));
+            Assert.Equal("last valid slot", vm.GetSaveCaption(int.MaxValue));
             Assert.Equal(2, vm.Expressions.Evaluator.Evaluate("status").AsInt()); Assert.Equal(3, vm.Expressions.Evaluator.Evaluate("global").AsInt());
             Assert.Equal(new byte[] { 1, 2 }, files.ReadAllBytes("mem:test")); Assert.False(files.Exists("mem:branch-only"));
         }

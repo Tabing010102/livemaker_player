@@ -7,6 +7,7 @@ public sealed class VmCheckpoint
 {
     internal Dictionary<string, byte[]> Entries { get; init; } = [];
     internal Dictionary<string, byte[]> Memory { get; init; } = [];
+    internal Dictionary<string, byte[]> ReservedEntries { get; init; } = [];
     internal long Time { get; init; }
     internal bool LeftDown { get; init; }
     internal string? SelectedMenu { get; init; }
@@ -24,6 +25,8 @@ public sealed partial class LmVm
         var isolated = new VmSaveStore(Expressions.Encoding);
         if (original is not null)
             foreach (var entry in original.File.Entries) isolated.File.Entries.Add(new() { Name = entry.Name, Data = entry.GetBytes() });
+        var reserved = new[] { VmSaveStore.SlotKey(int.MaxValue), VmSaveStore.ExtraKey(int.MaxValue) }
+            .Select(isolated.Find).OfType<SaveDatEntry>().ToDictionary(e => e.Name, e => e.GetBytes(), StringComparer.OrdinalIgnoreCase);
         Saves = isolated;
         try
         {
@@ -31,6 +34,7 @@ public sealed partial class LmVm
             return new()
             {
                 Entries = isolated.File.Entries.ToDictionary(e => e.Name, e => e.GetBytes(), StringComparer.OrdinalIgnoreCase),
+                ReservedEntries = reserved,
                 Memory = Files?.CaptureMemory() ?? [], Time = Now, LeftDown = Input.LeftDown,
                 SelectedMenu = autoSelectedMenu is { } selected && ReferenceEquals(Scene.Find(selected.Name), selected) ? selected.Name : null,
                 SelectedText = autoSelectedText, SelectedSource = autoSelectedSource,
@@ -46,11 +50,13 @@ public sealed partial class LmVm
         var store = new VmSaveStore(Expressions.Encoding);
         foreach (var (name, data) in checkpoint.Entries)
             store.File.Entries.Add(new() { Name = name, Data = data.ToArray(),
-                Record = name == "STATUSSAVEDATA" ? SaveDataCodec.ReadStatus(data, new() { Encoding = Expressions.Encoding.GameEncoding }) : null });
+                Record = name.Equals("STATUSSAVEDATA", StringComparison.OrdinalIgnoreCase) ? SaveDataCodec.ReadStatus(data, new() { Encoding = Expressions.Encoding.GameEncoding }) : null });
         Input.Reset(); Now = checkpoint.Time;
         Files?.RestoreMemory(checkpoint.Memory);
         AttachSaves(store); LoadGame(int.MaxValue);
-        store.File.Entries.RemoveAll(e => e.Name is "GAMESAVEDATA2147483647" or "LMPLAYER_VM_2147483647");
+        store.File.Entries.RemoveAll(e => e.Name.Equals(VmSaveStore.SlotKey(int.MaxValue), StringComparison.OrdinalIgnoreCase)
+            || e.Name.Equals(VmSaveStore.ExtraKey(int.MaxValue), StringComparison.OrdinalIgnoreCase));
+        foreach (var (name, bytes) in checkpoint.ReservedEntries) store.Put(name, bytes);
         Input.LeftDown = checkpoint.LeftDown;
         autoSelectedMenu = checkpoint.SelectedMenu is { } selected ? Scene.Find(selected) : null;
         autoSelectedText = checkpoint.SelectedText; autoSelectedSource = checkpoint.SelectedSource;
