@@ -36,7 +36,9 @@ public sealed partial class LmVm
             var host = MediaHost(item);
             host.SetVolume(name, item.Get(PropertyType.PR_VOLUME).AsFloat() / 1000, item.Get(PropertyType.PR_BALANCE).AsFloat() / 10000);
             host.Play(name, item.Get(PropertyType.PR_REPEAT).AsBool(), Now, Math.Max(0, item.Get(PropertyType.PR_DELAY).AsFloat()));
-            host.SetPaused(name, item.Get(PropertyType.PR_PAUSED).AsBool() || kind == SceneObjectKind.Movie && item.Get(PropertyType.PR_ANIPAUSED).AsBool(), Now); item.MediaWasPlaying = host.GetPlayback(name).Playing;
+            host.SetPaused(name, item.Get(PropertyType.PR_PAUSED).AsBool() || kind == SceneObjectKind.Movie && item.Get(PropertyType.PR_ANIPAUSED).AsBool(), Now);
+            var playback = host.GetPlayback(name);
+            item.MediaWasPlaying = playback.Playing || kind == SceneObjectKind.Movie && playback.Paused;
         }
         if (kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu)
         {

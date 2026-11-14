@@ -36,7 +36,8 @@ public sealed class ProgressiveAudio
         }
     }
 
-    public AudioClip ToClip(long loopStart = 0, long? loopEnd = null) => AudioClip.Progressive(this, loopStart, loopEnd);
+    public AudioClip ToClip(long loopStart = 0, long? loopEnd = null) => prefix is not null && FrameCount <= BlockFrames
+        ? AudioClip.TakeOwnership(SampleRate, Channels, prefix, loopStart, loopEnd) : AudioClip.Progressive(this, loopStart, loopEnd);
     internal Cursor CreateCursor() => new(this);
     private static int ReadBlock(IPcmDecoder decoder, float[] samples)
     {
@@ -94,6 +95,7 @@ public sealed class ProgressiveAudio
             IPcmDecoder? decoder = null;
             long decoded = 0;
             var discard = new float[BlockFrames * source.Channels];
+            Interlocked.Add(ref source.residentBytes, (long)discard.Length * sizeof(float));
             try
             {
                 while (!cancellation.IsCancellationRequested)
@@ -152,6 +154,7 @@ public sealed class ProgressiveAudio
             finally
             {
                 decoder?.Dispose();
+                Interlocked.Add(ref source.residentBytes, -(long)discard.Length * sizeof(float));
                 foreach (var page in pages.Values)
                     if (!ReferenceEquals(page, source.prefix)) Interlocked.Add(ref source.residentBytes, -(long)page.Length * sizeof(float));
                 pages.Clear();

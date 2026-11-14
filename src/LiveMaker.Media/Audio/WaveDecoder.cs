@@ -10,6 +10,23 @@ public static class WaveDecoder
 
     public static AudioClip Decode(ReadOnlySpan<byte> bytes, out WaveFormat format)
     {
+        var layout = Inspect(bytes); format = layout.Format;
+        var samples = new float[checked((int)(layout.Frames * format.Channels))];
+        int index = 0;
+        foreach (var chunk in layout.Chunks)
+            for (int p = chunk.Offset; p < chunk.Offset + chunk.Length; p += format.BitsPerSample / 8)
+                samples[index++] = Sample(bytes[p..], format);
+        return AudioClip.TakeOwnership(format.SampleRate, format.Channels, samples);
+    }
+
+    public static AudioClip Open(byte[] bytes)
+    {
+        var layout = Inspect(bytes);
+        return new ProgressiveAudio(layout.Format.SampleRate, layout.Format.Channels, layout.Frames, () => new WavePcm(bytes, layout)).ToClip();
+    }
+    private sealed record Layout(WaveFormat Format, (int Offset, int Length)[] Chunks, long Frames);
+    private static Layout Inspect(ReadOnlySpan<byte> bytes)
+    {
         if (bytes.Length < 12 || !bytes[..4].SequenceEqual("RIFF"u8) || !bytes.Slice(8, 4).SequenceEqual("WAVE"u8))
             throw new InvalidDataException("Expected RIFF WAVE.");
         long end = 8L + BinaryPrimitives.ReadUInt32LittleEndian(bytes[4..]);
@@ -39,29 +56,40 @@ public static class WaveDecoder
             throw new InvalidDataException("Invalid WAVE channel/sample layout.");
         if (!(code == 1 && bits is 8 or 16 or 24 or 32) && !(code == 3 && bits is 32 or 64))
             throw new NotSupportedException($"Unsupported WAVE encoding {code}, {bits} bits.");
-        format = new(code, channels, rate, bits);
-        int lengthInBytes = checked(dataChunks.Sum(c => c.Length));
         if (dataChunks.Any(c => c.Length % align != 0)) throw new InvalidDataException("Partial WAVE frame.");
-        var samples = new float[lengthInBytes / (bits / 8)];
-        int index = 0;
-        foreach (var chunk in dataChunks)
-            for (int p = chunk.Offset; p < chunk.Offset + chunk.Length; p += bits / 8)
+        return new(new(code, channels, rate, bits), dataChunks.ToArray(), dataChunks.Sum(c => (long)c.Length) / align);
+    }
+
+    private static float Sample(ReadOnlySpan<byte> b, WaveFormat format)
+    {
+        float sample = (format.Encoding, format.BitsPerSample) switch
+        {
+            (1, 8) => (b[0] - 128) / 128f,
+            (1, 16) => BinaryPrimitives.ReadInt16LittleEndian(b) / 32768f,
+            (1, 24) => ((b[0] << 8 | b[1] << 16 | b[2] << 24) >> 8) / 8388608f,
+            (1, 32) => BinaryPrimitives.ReadInt32LittleEndian(b) / 2147483648f,
+            (3, 32) => BinaryPrimitives.ReadSingleLittleEndian(b),
+            (3, 64) => (float)BinaryPrimitives.ReadDoubleLittleEndian(b),
+            _ => throw new InvalidDataException()
+        };
+        if (!float.IsFinite(sample)) throw new InvalidDataException("Nonfinite WAVE sample.");
+        return sample;
+    }
+    private sealed class WavePcm(byte[] bytes, Layout layout) : IPcmDecoder
+    {
+        private int chunk, offset;
+        public int Read(float[] samples, int start, int count)
+        {
+            int wrote = 0, size = layout.Format.BitsPerSample / 8;
+            while (wrote < count && chunk < layout.Chunks.Length)
             {
-                var b = bytes[p..];
-                float sample = (code, bits) switch
-                {
-                    (1, 8) => (b[0] - 128) / 128f,
-                    (1, 16) => BinaryPrimitives.ReadInt16LittleEndian(b) / 32768f,
-                    (1, 24) => ((b[0] << 8 | b[1] << 16 | b[2] << 24) >> 8) / 8388608f,
-                    (1, 32) => BinaryPrimitives.ReadInt32LittleEndian(b) / 2147483648f,
-                    (3, 32) => BinaryPrimitives.ReadSingleLittleEndian(b),
-                    (3, 64) => (float)BinaryPrimitives.ReadDoubleLittleEndian(b),
-                    _ => throw new InvalidDataException()
-                };
-                if (!float.IsFinite(sample)) throw new InvalidDataException("Nonfinite WAVE sample.");
-                samples[index++] = sample;
+                var current = layout.Chunks[chunk];
+                if (offset == current.Length) { offset = 0; chunk++; continue; }
+                samples[start + wrote++] = Sample(bytes.AsSpan(current.Offset + offset), layout.Format); offset += size;
             }
-        return AudioClip.TakeOwnership(rate, channels, samples);
+            return wrote;
+        }
+        public void Dispose() { }
     }
 
     private static int U16(ReadOnlySpan<byte> bytes, int p) => BinaryPrimitives.ReadUInt16LittleEndian(bytes[p..]);

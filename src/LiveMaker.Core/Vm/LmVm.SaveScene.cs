@@ -160,6 +160,7 @@ public sealed partial class LmVm
             else
             {
                 item.NextTimerTick = Now + item.Get(PropertyType.PR_DELAY).AsInt();
+                RestoreNativeMovie(item, r);
                 if (item.Kind == SceneObjectKind.Menu) item.MenuItems.AddRange(EventGlyph.SplitParameters(item.Get(PropertyType.PR_TEXT).AsString()).Select((n, index) => new MenuItem(n, originalIndex: index)));
                 if (item.Kind == SceneObjectKind.PreviewMenu) RestoreNativePreviewItems(item, r);
             }

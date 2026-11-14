@@ -31,6 +31,8 @@ public sealed class VideoVmTests
         Assert.Equal(16, vm.GetProperty("movie", PropertyType.PR_COMPOTYPE).AsInt());
         Assert.Equal(1000, vm.GetProperty("movie", PropertyType.PR_COUNT).AsInt()); Assert.Equal(160, vm.GetProperty("movie", PropertyType.PR_WIDTH).AsInt());
         vm.Update(300); Assert.Equal(300, vm.GetProperty("movie", PropertyType.PR_INDEX).AsInt());
+        vm.SaveGame(0, "movie checkpoint"); Assert.True(vm.LoadGame(0));
+        Assert.Equal(300, vm.GetProperty("movie", PropertyType.PR_INDEX).AsInt()); Assert.True(vm.GetProperty("movie", PropertyType.PR_PLAYING).AsBool());
         vm.SetProperty("movie", PropertyType.PR_ANIPAUSED, true); vm.Update(2000);
         Assert.Equal(300, vm.GetProperty("movie", PropertyType.PR_INDEX).AsInt()); Assert.Equal(0, vm.Expressions.Evaluator.Evaluate("ended").AsInt());
         vm.SetProperty("movie", PropertyType.PR_ANIPAUSED, false); vm.SetProperty("movie", PropertyType.PR_INDEX, 900); vm.Update(2100); vm.Update(2101);

@@ -66,7 +66,7 @@ public sealed class ProgressiveAudioTests
         a.Stop("a", TimeSpan.FromMilliseconds(30)); b.Stop("a", TimeSpan.FromMilliseconds(30));
         var expected = new float[4096]; var actual = new float[4096]; a.Render(expected); b.Render(actual); Assert.Equal(expected, actual);
         Assert.Equal(0, b.UnderrunFrames);
-        Assert.InRange(stream.PcmBytes, 1, (2 * ProgressiveAudio.WindowBlocks + 1L) * ProgressiveAudio.BlockFrames * 8);
+        Assert.InRange(stream.PcmBytes, 1, (2 * ProgressiveAudio.WindowBlocks + 3L) * ProgressiveAudio.BlockFrames * 8);
     }
 
     [Fact]

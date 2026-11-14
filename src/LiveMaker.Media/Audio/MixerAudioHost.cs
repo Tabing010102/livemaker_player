@@ -42,9 +42,11 @@ public sealed class MixerAudioHost(AudioMixer mixer, string? soundFont = null, b
         {
             long started = Stopwatch.GetTimestamp();
             bool midi = data.Span.StartsWith("MThd"u8);
-            clip = midi ? ProgressiveDecoders.Midi(data.ToArray(), () => loadedSoundFont.GetAwaiter().GetResult(), loadedSoundFont.IsCompletedSuccessfully)
+            clip = midi ? loadedSoundFont.IsCompletedSuccessfully && loadedSoundFont.Result is null
+                ? MidiDecoder.DecodeWithSoundFont(data.ToArray(), null, out _)
+                : ProgressiveDecoders.Midi(data.ToArray(), () => loadedSoundFont.GetAwaiter().GetResult(), loadedSoundFont.IsCompletedSuccessfully)
                 : data.Span.StartsWith("OggS"u8) ? ProgressiveDecoders.Ogg(data.ToArray())
-                : data.Span.StartsWith("RIFF"u8) && data.Length >= 12 && data.Span.Slice(8, 4).SequenceEqual("WAVE"u8) ? AudioDecoder.Decode(data.ToArray())
+                : data.Span.StartsWith("RIFF"u8) && data.Length >= 12 && data.Span.Slice(8, 4).SequenceEqual("WAVE"u8) ? WaveDecoder.Open(data.ToArray())
                 : external?.Prepare(data) is { } asset ? external.Audio(asset) : AudioClip.Silence(48000, 0);
             cache.Set(key, clip, clip.PcmBytes);
             Operation?.Invoke(new(midi ? "midi-open-prefix" : "audio-open-prefix", source, Stopwatch.GetElapsedTime(started).TotalMilliseconds));
