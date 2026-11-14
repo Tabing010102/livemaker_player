@@ -14,6 +14,7 @@ public sealed class HeadlessAudioHost : IAudioHost
         public bool Playing { get; set; }
         public bool Paused { get; set; }
         public bool Repeat { get; set; }
+        public double? FadeRemaining { get; set; }
     }
     private readonly Dictionary<string, Track> tracks = new(StringComparer.OrdinalIgnoreCase);
     public void Load(string name, string source, ReadOnlyMemory<byte> data, long now) => tracks[name] = new(AudioDuration.Read(data.Span), now, data.Span.StartsWith("MThd"u8));
@@ -21,6 +22,7 @@ public sealed class HeadlessAudioHost : IAudioHost
     {
         if (!tracks.TryGetValue(name, out var track)) return;
         track.Repeat = repeat; track.Playing = track.Duration.Milliseconds > 0; track.Paused = false; track.LastUpdate = now;
+        track.FadeRemaining = null;
     }
     public void Stop(string name) => tracks.Remove(name);
     public void SetPaused(string name, bool paused, long now)
@@ -32,6 +34,15 @@ public sealed class HeadlessAudioHost : IAudioHost
         if (tracks.TryGetValue(name, out var track)) { track.Position = Math.Clamp(positionMs, 0, track.Duration.Milliseconds); track.LastUpdate = now; }
     }
     public void SetVolume(string name, double volume, double balance) { }
+    public bool FadeOut(string name, double durationMs)
+    {
+        if (tracks.TryGetValue(name, out var track))
+        {
+            track.FadeRemaining = Math.Max(0, durationMs);
+            if (durationMs <= 0) track.Playing = false;
+        }
+        return true;
+    }
     public void SetRepeat(string name, bool repeat, double? positionMs = null)
     {
         if (!tracks.TryGetValue(name, out var track)) return;
@@ -46,7 +57,14 @@ public sealed class HeadlessAudioHost : IAudioHost
         if (now < track.LastUpdate) throw new ArgumentOutOfRangeException(nameof(now), "Audio time must be monotonic.");
         if (track.Playing && !track.Paused)
         {
-            track.Position += now - track.LastUpdate;
+            double elapsed = now - track.LastUpdate;
+            if (track.FadeRemaining is { } remaining)
+            {
+                elapsed = Math.Min(elapsed, remaining);
+                track.FadeRemaining = remaining - elapsed;
+                if (track.FadeRemaining <= 0) track.Playing = false;
+            }
+            track.Position += elapsed;
             if (track.Position >= track.Duration.Milliseconds)
             {
                 if (track.Repeat && track.Duration.Milliseconds > track.Duration.RepeatPositionMs)

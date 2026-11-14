@@ -449,6 +449,16 @@ uv run --with pylivemaker tool/prepare_test_resources.py
 - 样例ロード路径揭示 @Result 必须能作为可写数组返回；最小修复及含挂起/存读档的合成回归同批提交。
 - API、语义边界、自动化入口见 [`design/controls.md`](design/controls.md)。
 
+## D-P4-ACC-01：执行覆盖率与无头探索（2026-11-14）
+
+- 覆盖率为可选 VM 观察器；CLI trace 启用。静态分母复用 `GameSurvey.AnalyzeScripts`，只统计真正执行的指令/函数、实际派发的文本事件；加载脚本不计执行。
+- 源码求值与编译 IR 的函数调用分别计数；动态 Calc 新函数列为静态 survey 以外项。空 END 不算事件名，普通组件事件另列。
+- 页段以规范脚本路径、指令索引、显式 Page/Clear 段序号标识。完成布局页里出现至少一个原字符才记“显示过”；自动分页和重看增加次数、不增加唯一源页段覆盖。该指标不是整段字符全部显示率。
+- 固定、轮换、种子随机是输入策略，独立于脚本 Random 状态；拒绝选择不消费策略状态。前缀序列和优先正则可重复执行特定路线；它们不写剧情变量。
+- `--fast` 保持 CTRL、瞬显文字、默认每帧交替按下/释放；沿用游戏的快进许可和等待。不给 VM 改时钟语义，不绕过脚本 Wait/NotUpdate。
+- 自动选择每个菜单呈现只发一次，避免确认动画完成到脚本清理间隙重复选择。真实用户输入入口仍由控件管理。
+- 采样先定位资源路径查找为首要热点，随后减少重复解析/解压、改为按名目录枚举、索引变量及缓存左值。实时覆盖层仍每次重新检查，mem/save 资源仍重读。性能与验收边界见 [`research/phase4-acceptance.md`](research/phase4-acceptance.md)。
+
 ## D-P5-L10N-01：外置译文与不重放事件的会话切换（2026-11-14）
 
 - Player/trace 共用 GameFileSystem 的可配置译文根，默认仍为游戏目录的 translations；

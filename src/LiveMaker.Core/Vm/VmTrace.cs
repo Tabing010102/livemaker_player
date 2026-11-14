@@ -6,6 +6,8 @@ public sealed record ScriptLocation(string Script, int Instruction, uint Line)
 }
 public sealed record VmTraceEntry(long TimeMs, string Kind, string Detail, ScriptLocation? Location = null,
     string? Sender = null, int? Page = null);
+public sealed record VmFrameStatus(string Script, int NextInstruction, string? WaitKind, string? WaitTarget, long? Deadline, bool Event,
+    string? WaitExpression, string[] Parameters);
 public sealed class UnimplementedItem(string kind, string name, ScriptLocation? firstLocation)
 {
     public string Kind { get; } = kind;
@@ -40,6 +42,7 @@ public sealed class VmOptions
     public DateTime CalendarEpoch { get; init; } = new(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
     public uint RandomSeed { get; init; } = 0x4c4d3301;
     public bool TraceInstructions { get; init; }
+    public bool CollectCoverage { get; init; }
 }
 
 public sealed class VmInput

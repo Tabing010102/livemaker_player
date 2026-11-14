@@ -9,6 +9,15 @@ namespace LiveMaker.Core.Formats.Lsb.Survey;
 
 public static class GameSurvey
 {
+    /// <summary>Uses the same survey rules for already loaded binary or XML scripts, without scanning media.</summary>
+    public static SurveyReport AnalyzeScripts(IEnumerable<(string Path, LsbScript Script)> scripts)
+    {
+        var report = new SurveyReport(); var breaks = new List<int>(); var characters = new List<int>();
+        foreach (var (path, script) in scripts) AnalyzeScript(report, script, path, breaks, characters);
+        report.PageBreaksPerTextIns = DistributionSummary.From(breaks);
+        report.CharactersPerPage = DistributionSummary.From(characters);
+        return report;
+    }
     public static SurveyReport Run(ISurveyFileSource source, Encoding encoding, ISurveyFileSource? officialSource = null)
     {
         var report = new SurveyReport { Files = source.Files.Count, Archive = source.ArchiveInfo };

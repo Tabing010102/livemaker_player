@@ -110,8 +110,9 @@ Cabinet 按手册移动裏画面的指定/排除对象，加载回裏，空柜�
 | IScreenCapture | 返回 null，SaveScreen=false | 实宿主返回 RGBA，再由 GAL 编码器写 VFS |
 | ISystemHost | 一个显示模式、无存档标题、外部操作 false；只允许 mem→mem 复制 | 可替换为带独立 save 挂载的宿主 |
 
-MediaPlay 回到起点；MovieStop 的零延迟删除立即生效，延迟删除保持虚拟等待；真实淡出仍记
-`unimpl:audio fade-out`。MIDI无头/混音宿主均默认从原生首事件重复，CC111只作为显式扩展，见 [`audio.md`](audio.md)。
+MediaPlay 回到起点；MovieStop 的零延迟删除立即生效，延迟删除保持虚拟等待；无头淡出推进至结束后停止，暂停冻结淡出时钟。
+非循环声音的AUTOSCRAP结束即删除且不发ONPLAYEND，普通声音才保留并派发，见COMP-ACC-01。
+MIDI无头/混音宿主均默认从原生首事件重复，CC111只作为显式扩展，见 [`audio.md`](audio.md)。
 LCM/LMT已接入虚拟时钟、属性、完成事件和声音，详见 [`cinema.md`](cinema.md) §6；PropMotion独立更新、等待和保存见 [`effects.md`](effects.md)。
 声音属性单位与手册存在冲突，见 COMP-VM-09；不要仅因 Media 使用 TimeSpan 就把脚本值乘 10000。
 
@@ -128,6 +129,13 @@ dotnet run --project src/LiveMaker.Cli -- trace <Game.exe或目录> --steps 2000
   `--instructions` 输出指令；`--instant-text` 省去打字机延迟；`--encoding` 传入明确编码。
 - 未实现项按种类/名字聚合，保存次数和第一次位置；异常保留当前位置并使退出码为 1。
   正常到达预算返回 0，不等于游戏已经结束。
+
+P4-ACC新增：`--coverage FILE`写指令/两类函数/事件/脚本/源页段的JSON覆盖率与未覆盖来源，控制台有摘要。
+`--fast`保持CTRL并瞬显文字，未显式指定click-ms时每帧交替点击；脚本继续决定快进许可。
+`--choice-mode fixed|rotate|random`、`--seed`、`--choice-prefix N,N,...`和`--prefer-choice REGEX`控制确定性选择；
+`--save-on-exit`保存探索检查点，`--load-slot`可换策略分叉。`--stop-after-pages N`按本次新增布局页数停止，`--quiet-pages`只保留汇总。
+无头输入还会激活覆盖逻辑屏幕中心的新按钮；任意位置、拖动、编辑框/右键仍需场景自动化。
+完整口径、命令、性能、真实覆盖范围和未决项见[Phase 4验收](../research/phase4-acceptance.md)。
 
 ## 验证与保留问题
 

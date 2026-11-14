@@ -114,7 +114,9 @@ public sealed partial class LmVm
             case CommandType.MediaPlay:
                 var playTarget = Evaluate(command, "Target").AsString();
                 if (Scene.Find(playTarget) is { Cinema: not null } cinemaTarget) { RestartCinema(cinemaTarget); return; }
-                Audio.Seek(playTarget, 0, Now); Audio.Play(playTarget, Scene.Find(playTarget)?.Get(PropertyType.PR_REPEAT).AsBool() ?? false, Now); return;
+                Audio.Seek(playTarget, 0, Now); Audio.Play(playTarget, Scene.Find(playTarget)?.Get(PropertyType.PR_REPEAT).AsBool() ?? false, Now);
+                if (Scene.Find(playTarget) is { } playingSound) playingSound.MediaWasPlaying = Audio.GetPlayback(playTarget).Playing;
+                return;
             case CommandType.Flip:
                 BeginFlip(frame, command); return;
             case CommandType.PCReset:

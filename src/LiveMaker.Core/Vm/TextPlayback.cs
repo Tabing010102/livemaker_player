@@ -251,7 +251,8 @@ public sealed partial class TextPlayback
         };
         foreach (var glyph in state.Prepared) result.prepared.Add(RestoreGlyph(glyph));
         result.pages.AddRange(state.Pages);
-        result.localizedConsumedControls.UnionWith(state.LocalizedConsumedControls);
+        // .NET 10 source generation can assign null to an omitted init-only property in older supplements.
+        result.localizedConsumedControls.UnionWith(state.LocalizedConsumedControls ?? []);
         if (result.pages.Count == 0) throw new InvalidDataException("Saved text has no stable page ranges.");
         if ((uint)state.GlyphIndex > result.prepared.Count || (uint)state.PageIndex >= result.pages.Count)
             throw new InvalidDataException("Saved text cursor is outside the resolved text.");

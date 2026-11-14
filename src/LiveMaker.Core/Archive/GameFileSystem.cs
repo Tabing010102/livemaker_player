@@ -128,6 +128,13 @@ public sealed class GameFileSystem : IDisposable
     public byte[] ReadAllBytes(string reference)
     {
         var resolved = Resolve(reference) ?? throw new FileNotFoundException("Game resource not found.", reference);
+        return ReadAllBytes(resolved);
+    }
+
+    /// <summary>Reads a just-resolved resource without repeating the live-override lookup.</summary>
+    public byte[] ReadAllBytes(ResolvedGameFile resolved)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
         return resolved.Layer switch
         {
             GameFileLayer.Memory => memory[SplitPrefix(resolved.Path).Path].ToArray(),
@@ -237,7 +244,8 @@ public sealed class GameFileSystem : IDisposable
         foreach (var segment in normalized.Split('\\'))
         {
             var matches = Directory.Exists(current)
-                ? Directory.EnumerateFileSystemEntries(current)
+                ? Directory.EnumerateFileSystemEntries(current, segment, new EnumerationOptions
+                    { MatchType = MatchType.Simple, MatchCasing = MatchCasing.CaseInsensitive, AttributesToSkip = 0, IgnoreInaccessible = false })
                     .Where(path => string.Equals(System.IO.Path.GetFileName(path), segment, StringComparison.OrdinalIgnoreCase))
                     .Take(2).ToArray()
                 : [];
