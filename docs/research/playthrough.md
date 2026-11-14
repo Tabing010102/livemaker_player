@@ -26,14 +26,96 @@ $env:LM_OFFICIAL_DIR = "$ws\tmp\official"
 dotnet build --no-restore -m:1
 dotnet build -c Release --no-restore -m:1
 ./build/run-playthroughs.ps1 -OutputDirectory "$ws\tmp\p6-play\official-replay"
-./build/run-scenarios.ps1 -OutputDirectory "$ws\tmp\p6-play\window-replay" -Coverage `
-  -Cli './src/LiveMaker.Cli/bin/Release/net10.0/lmplayer.exe' -WallSeconds 600
+pwsh -NoProfile -File build/run-scenarios.ps1 -OutputDirectory "$ws\tmp\p6-play\window-replay"
 ```
 
 `run-playthroughs.ps1` 默认只选已验收的 `official-*`；每条路线独立创建保存目录，检查退出码、
 路线完成、结局页段、VM 异常及 cmd/func/event unimpl。`run-scenarios.ps1` 对带 `prepareRoute`
-的场景先正常重放生成存档，再启动隐藏 Player，每次显式设置虚拟时间和真实时间两种 timeout，
-外层另有进程 watchdog。
+的场景先准备检查点，再启动隐藏 Player；每次 Player 均显式设置虚拟/真实时间两种 timeout，
+外层另有进程 watchdog。正式通关统计使用完整 fresh 重放；场景缓存命中不会被算成一次新的 fresh 通关。
+
+### 1.1 场景套件的默认预算、并行准备与缓存
+
+协调者合并 `2502016` 后发现旧默认把 `-WallSeconds 180` 同时用于 Debug CLI 重放：负载下约
+13.9 万步/秒，普通结局 3,110 万步无法在 180 秒完成。放宽到 900 秒能通过，但仅四个样例结局
+就需 1,036 秒。后续将 CLI 准备与窗口阶段分开计时，并采用以下默认行为：
+
+1. 自动优先使用当前工作树的 Release CLI，条件是对应 EXE/DLL（包括 Core、Media 和依赖）均不旧于
+   Debug，且需要的运行配置存在；否则回退 Debug。显式 `-Cli` 总是优先。
+   增量构建可能保留较早且配置不同的 runtimeconfig JSON，其时间戳不决定代码新旧。
+2. 全部路线准备先执行，最多同时运行 2 个 CLI；单条准备默认 1,800 秒。准备完成后，Player 阶段
+   按场景顺序串行执行，每阶段仍默认 180 秒。CLI 与 Player 都有额外 15 秒的外层 watchdog。
+3. 准备阶段按内容哈希缓存；每个 Player 都使用输出目录中的独立存档副本，重启阶段只共享该副本。
+   Player 每次仍实际执行所有输入、断言和截图，不缓存场景通过结果。
+
+| 参数 | 默认值 | 作用 |
+|---|---|---|
+| `-OutputDirectory` | 必填 | 本次日志、截图、报告及独立存档目录，使用工作区 `tmp` 下的新目录 |
+| `-Player` | 当前工作树 Debug Player | 指定窗口执行器 |
+| `-Cli` | 自动选择 Release / Debug | 覆盖准备阶段执行器 |
+| `-SampleGame` | `LM_SAMPLE_GAME` | 样例 Game.exe 或其目录 |
+| `-OfficialDirectory` | `LM_OFFICIAL_DIR` | 含 `mes-control/runimage` 的目录 |
+| `-Filter` | `*` | 场景文件名通配符，不含 `.json`；默认全部 18 个 |
+| `-PrepareWallSeconds` | `1800` | 每条 CLI 重放的墙钟上限，与 Player 无关 |
+| `-PrepareConcurrency` | `2` | 准备阶段并发上限；内存较紧时可设为 1 |
+| `-WallSeconds` | `180` | 每个 Player 阶段的墙钟上限，虚拟时间取场景 JSON 的 `timeoutMs` |
+| `-CacheDirectory` | 工作区 `tmp/p6-play/scenario-cache-v1` | 默认由 git common directory 定位，位于工作树外 |
+| `-ForcePrepare` | 关闭 | 跳过缓存读取，重新重放并发布新的完整缓存代次 |
+| `-Coverage` | 关闭 | 为 Player 报告增加覆盖；准备阶段始终记录覆盖 |
+
+缓存键含：规范化路线 JSON（对象字段排序，数组顺序保留）、`prepareUntil`、固定 trace 参数、CLI
+完整输出目录的逐文件 SHA-256，以及游戏入口和整个游戏目录的逐文件 SHA-256。因此只改变
+`LiveMaker.Core.dll`、分卷、散文件覆盖或路线选择，也会失效；**不会只检查 apphost EXE 或时间戳**。
+游戏与 CLI 在每次套件运行时重新计算内容哈希；准备执行使用本次复制的路线快照，发布前再次核对输入。
+
+仅退出成功、路线完成、无 VM 异常/语义 unimpl 且存在 `save.dat` 的准备结果可发布。先写完整的独立
+代次目录，再原子切换 `manifest.json`；缓存读取核验全部产物的内容哈希。中断、缺文件、损坏的存档
+或 manifest 均视为未命中。强制重放失败会令本次场景失败，并保留原有成功缓存。缓存目录可整体删除后
+重建；旧代次保留以保证并行套件读取期间不会被替换，所有这些产物仅在 `tmp` 下。
+
+`suite.json` 保持场景结果数组；新增每场景 `Preparation`（生成/命中、缓存键、原报告来源）与
+`preparation.json`。`timing.json` 单独记录整套、准备和 Player 耗时、实际 CLI/哈希、预算、并发与命中数。
+命中的 `Preparation.WallMs=0` 表示未执行 CLI；验证和复制开销仍计入整套 `PreparationWallMs`。
+缓存中的原始重放报告保留其原始耗时，不能当成本次命中的执行耗时。本机整套预计冷缓存约 10–15 分钟、
+热缓存约 4–6 分钟，其他任务会影响墙钟；这与每阶段 timeout 上限不是同一指标。
+
+```powershell
+Get-Help ./build/run-scenarios.ps1 -Full
+# Default cold/hot runs use identical arguments and different evidence directories.
+pwsh -NoProfile -File build/run-scenarios.ps1 -OutputDirectory "$ws\tmp\p6-play\scenarios-cache-cold"
+pwsh -NoProfile -File build/run-scenarios.ps1 -OutputDirectory "$ws\tmp\p6-play\scenarios-cache-hot"
+# Force a new replay when investigating preparation behavior.
+./build/run-scenarios.ps1 -OutputDirectory "$ws\tmp\p6-play\scenarios-forced" -ForcePrepare
+```
+
+缓存回归检查由 `build/test-scenario-preparation.ps1 -OutputDirectory <新的 tmp 目录>` 执行：
+覆盖 DLL 内容变化但时间/长度相同、游戏覆盖/分卷/删除、JSON 顺序稳定性、路线快照变化、强制重放、
+损坏/中断缓存拒用、失败不覆盖成功结果和 Player 副本隔离，共 23 项通过。另用真实官方路线验证强制
+短预算失败：本次正确失败、未执行 Player、没有替换成功缓存。六条并行准备的检查点指令数/虚拟时间
+与原 fresh 报告完全一致，见 `parallel-preparation-comparison.json`。
+
+#### 默认命令的冷 / 热验收（2026-11-14）
+
+两次均只传 `-OutputDirectory`，使用 `pwsh -NoProfile -File build/run-scenarios.ps1`，未传 CLI、并发、
+缓存或时间预算覆盖参数。资源环境变量按上例设置，并提供 SoundFont 与外部媒体路径；冷缓存开始时默认
+缓存目录尚不存在，且与 GPU / SoundFont / 外部媒体全量测试并行执行。实际自动选择 Release CLI。
+
+| 执行 | 整套进程墙钟秒 | 准备阶段秒 | Player 阶段秒 | 缓存命中 / 新生成 | 结果 |
+|---|---:|---:|---:|---:|---|
+| 冷缓存 | 717.997 | 398.976 | 318.197 | 0 / 6 | 18/18，零 watchdog |
+| 热缓存 | 317.251 | 2.591 | 313.993 | 6 / 0 | 18/18，零 watchdog |
+
+整套墙钟包含启动新 PowerShell 的开销，阶段耗时来自脚本内 `timing.json`。相比本次冷缓存，热缓存整套
+耗时减少约 55.8%。协调者旧版仅四个样例结局就需 1,036 秒；本次冷缓存的全部 18 个场景已缩短至约
+12 分钟，热缓存约 5 分 17 秒。负载不同，不将这些墙钟差值解释成 VM 指令执行速度的固定提升。
+
+证据位于 `tmp/p6-play/`：`scenarios-cache-{cold,hot}/suite.json`、各自 `timing.json`、
+`scenarios-cache-{cold,hot}-wall.json`；缓存检查为 `preparation-checks-snapshots/checks.json`（23 项），
+强制失败检查为 `cache-forced-failure-check.json`。Debug / Release 构建均零警告、零错误，日志为
+`build-scenario-cache-{debug,release}.log`；全量测试 **939/939 通过、零跳过**，见 `test-scenario-cache.log`。
+该轮设置 `LM_SAMPLE_GAME`、`LM_OFFICIAL_DIR`、`LM_SAMPLE_EXTRACT`、`LM_GPU_TESTS=1`、`LM_SOUNDFONT`，
+以及 `LM_FFMPEG=tmp/p6-media/ffmpeg/ffmpeg-master-latest-win64-lgpl-shared/bin/ffmpeg.exe`、
+`LM_TEST_MEDIA=tmp/p6-media/media`（运行时均为工作区内绝对路径）。
 
 ## 2. 静态发现与结局条件
 
