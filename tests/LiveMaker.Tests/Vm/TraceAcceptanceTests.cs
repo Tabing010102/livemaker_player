@@ -89,6 +89,56 @@ public sealed class TraceAcceptanceTests
         audio.Play("s", true, 4000); audio.Update(4100); Assert.True(audio.GetPlayback("s").Playing);
         audio.FadeOut("s", 0); Assert.False(audio.GetPlayback("s").Playing); Assert.True(audio.FadeOut("missing", 500));
     }
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void CompletedSoundAutoscrapsWithoutPlayEndAndRepeatKeepsItAlive(bool autoscrap, bool repeat)
+    {
+        byte[] data = new byte[58]; "OggS"u8.CopyTo(data); BinaryPrimitives.WriteInt64LittleEndian(data.AsSpan(6), 4800);
+        data[26] = 1; data[27] = 30; "\x01vorbis"u8.CopyTo(data.AsSpan(28)); BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(40), 48000);
+        using var files = GameFileSystem.Open(TestResources.FixturePath("render")); files.WriteAllBytes("mem:s.ogg", data);
+        var sound = Command(CommandType.Sound);
+        foreach (var (property, expression) in new[] { (PropertyType.PR_NAME, "\"s\""), (PropertyType.PR_SOURCE, "\"mem:s.ogg\""),
+            (PropertyType.PR_AUTOSCRAP, autoscrap ? "TRUE" : "FALSE"), (PropertyType.PR_REPEAT, repeat ? "TRUE" : "FALSE"),
+            (PropertyType.PR_ONPLAYEND, "\"end.lsb\"") }) sound.Components.Add(new(property, ExpressionParser.Parse(expression)));
+        var scripts = new MemoryScriptSource(); scripts.Add("main.lsb", Script(sound, Wait("Exists(\"s\")", 1000)));
+        scripts.Add("end.lsb", Script(Calc("ended = ended + 1")));
+        using var vm = new LmVm(scripts) { Files = files };
+        vm.Expressions.Variables.Declare("ended", OperandType.Integer, VariableScope.Global, () => 0);
+        vm.Start("main.lsb"); vm.Update(0); vm.Update(200); vm.Update(201);
+        Assert.Empty(vm.Diagnostics.Errors);
+        Assert.Equal(autoscrap && !repeat, vm.Scene.Find("s") is null);
+        Assert.Equal(!autoscrap && !repeat ? 1 : 0, vm.Expressions.Variables.Resolve("ended")!.Value.AsInt());
+        if (autoscrap && !repeat) Assert.Equal(VmState.Completed, vm.State);
+    }
+    [Fact]
+    public void AutomaticChoiceDoesNotRepeatBeforeTheScriptRemovesItsMenu()
+    {
+        var scripts = new MemoryScriptSource(); scripts.Add("main.lsb", Script(Wait("TRUE", 1000)));
+        scripts.Add("choice.lsb", Script(Calc("selected = selected + 1")));
+        using var vm = new LmVm(scripts); vm.Expressions.Variables.Declare("selected", OperandType.Integer, VariableScope.Global, () => 0);
+        var menu = vm.Scene.Create("menu", SceneObjectKind.Menu);
+        vm.SetProperty(menu.Name, PropertyType.PR_TEXT, "first\r\nsecond"); vm.SetProperty(menu.Name, PropertyType.PR_ONSELECT, "choice.lsb");
+        var strategy = new TraceChoiceStrategy(TraceChoiceMode.Rotate); vm.Start("main.lsb");
+        for (int now = 0; now < 10; now++) { vm.AutoInput(strategy); vm.Update(now); }
+        Assert.Equal(1, strategy.Accepted); Assert.Equal(1, vm.Expressions.Variables.Resolve("selected")!.Value.AsInt());
+        vm.SetProperty(menu.Name, PropertyType.PR_TEXT, "new presentation"); vm.AutoInput(strategy); vm.Update(10);
+        Assert.Equal(2, strategy.Accepted);
+    }
+    [Fact]
+    public void AutomaticCenterButtonUsesPressReleaseAndNotify()
+    {
+        var scripts = new MemoryScriptSource(); scripts.Add("main.lsb", Script(Wait("TRUE", 1000)));
+        scripts.Add("notify.lsb", Script(Calc("clicked = TRUE")));
+        using var vm = new LmVm(scripts); vm.Expressions.Variables.Declare("clicked", OperandType.Boolean, VariableScope.Global, () => false);
+        var button = vm.Scene.Create("fullscreen", SceneObjectKind.Button);
+        vm.SetProperty(button.Name, PropertyType.PR_WIDTH, 800); vm.SetProperty(button.Name, PropertyType.PR_HEIGHT, 600);
+        vm.SetProperty(button.Name, PropertyType.PR_ONNOTIFY, "notify.lsb"); vm.Start("main.lsb");
+        vm.AutoInput(); vm.Update(0); Assert.False(vm.Expressions.Variables.Resolve("clicked")!.Value.AsBool());
+        vm.AutoInput(); vm.Update(16); Assert.True(vm.Expressions.Variables.Resolve("clicked")!.Value.AsBool());
+        Assert.False(button.Control.Pressed); Assert.Empty(vm.Diagnostics.Errors);
+    }
     [Fact]
     public void SampleBoundedExplorationCoversMoreThanTheLockedDoorLoop()
     {

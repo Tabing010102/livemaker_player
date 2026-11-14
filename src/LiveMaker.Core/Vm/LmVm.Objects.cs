@@ -1,3 +1,4 @@
+using LiveMaker.Core.Archive;
 using LiveMaker.Core.Expressions;
 using LiveMaker.Core.Formats.Gal;
 using LiveMaker.Core.Formats.Image;
@@ -11,6 +12,10 @@ public sealed partial class LmVm
 {
     private readonly Dictionary<string, (int Width, int Height, int Count)> imageSizes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, long> mediaStops = new(StringComparer.OrdinalIgnoreCase);
+    private SceneObject? autoSelectedMenu;
+    private string autoSelectedText = "";
+    private string autoSelectedSource = "";
+    private SceneObject? autoPressedButton;
     private void CreateObject(LsbCommand command, SceneObjectKind kind)
     {
         var nameExpression = command.Components.FirstOrDefault(c => c.Property == PropertyType.PR_NAME)?.Expression;
@@ -142,7 +147,7 @@ public sealed partial class LmVm
             ReportMissingResource(source); return;
         }
         bool mutable = source.StartsWith("mem:", StringComparison.OrdinalIgnoreCase) || source.StartsWith("save:", StringComparison.OrdinalIgnoreCase);
-        if (!mutable && imageSizes.TryGetValue(source, out var cachedSize) && item.Kind is not (SceneObjectKind.Sound or SceneObjectKind.PreviewMenu))
+        if (resolved.Layer == GameFileLayer.Archive && imageSizes.TryGetValue(source, out var cachedSize) && item.Kind is not (SceneObjectKind.Sound or SceneObjectKind.PreviewMenu))
         { SetImageSize(item, cachedSize); return; }
         var bytes = Files!.ReadAllBytes(resolved);
         if (item.Kind == SceneObjectKind.Sound)
@@ -207,7 +212,11 @@ public sealed partial class LmVm
                 else if (item.Kind == SceneObjectKind.Sound)
                 {
                     var playing = Audio.GetPlayback(item.Name).Playing;
-                    if (item.MediaWasPlaying && !playing) QueueObjectEvent(item, PropertyType.PR_ONPLAYEND);
+                    if (item.MediaWasPlaying && !playing && !item.Get(PropertyType.PR_REPEAT).AsBool())
+                    {
+                        if (item.Get(PropertyType.PR_AUTOSCRAP).AsBool()) { Scene.Delete(item.Name); continue; }
+                        QueueObjectEvent(item, PropertyType.PR_ONPLAYEND);
+                    }
                     item.MediaWasPlaying = playing;
                 }
                 if (item.TextPlayback is { } text)
@@ -221,24 +230,53 @@ public sealed partial class LmVm
     }
     /// <summary>Headless convenience input. Real hosts may use hit testing and QueueObjectEvent directly.</summary>
     public void AutoInput(int choice = 0) => AutoInputCore(_ => choice, null);
-    public void AutoInput(TraceChoiceStrategy strategy) => AutoInputCore(strategy.Peek, strategy.Accept);
-    private void AutoInputCore(Func<int, int> choose, Action? accepted)
+    public void AutoInput(TraceChoiceStrategy strategy) => AutoInputCore(strategy.Select, strategy.Accept);
+    private void AutoInputCore(Func<IReadOnlyList<MenuItem>, int> choose, Action? accepted)
     {
         Input.LeftDown = !Input.LeftDown;
-        if (!Input.LeftDown) return;
-        Input.LeftClick = true;
-        var menu = Scene.Objects.LastOrDefault(o => o.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu && Scene.InPrimary(o) && o.Get(PropertyType.PR_VISIBLE).AsBool()
-            && !Scene.InCabinet(o)
-            && (o.Kind == SceneObjectKind.Menu || o.Get(PropertyType.PR_HANDLEKEY).AsBool())
-            && !o.Get(PropertyType.PR_PAUSED).AsBool() && o.MenuItems.Any(i => i.Enabled && i.Visible) && o.Get(PropertyType.PR_ONSELECT).AsString().Length != 0);
-        if (menu is not null)
+        if (!Input.LeftDown)
         {
-            if (SelectMenu(menu.Name, choose(menu.MenuItems.Count(i => i.Enabled && i.Visible)))) accepted?.Invoke();
+            if (autoPressedButton is { } pressed)
+            {
+                ReleaseControl(pressed);
+                if (IsInputAvailable(pressed)) { QueueObjectEvent(pressed, PropertyType.PR_ONLBTNUP); ActivateButton(pressed); }
+                autoPressedButton = null;
+            }
             return;
         }
-        var message = Scene.Objects.LastOrDefault(o => o.TextPlayback is not null && !Scene.InCabinet(o));
+        Input.LeftClick = true;
+        var menu = Scene.Objects.Where(o => o.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu && Scene.InPrimary(o) && o.Get(PropertyType.PR_VISIBLE).AsBool()
+            && !Scene.InCabinet(o)
+            && (o.Kind == SceneObjectKind.Menu || o.Get(PropertyType.PR_HANDLEKEY).AsBool())
+            && !o.Get(PropertyType.PR_PAUSED).AsBool() && o.MenuItems.Any(i => i.Enabled && i.Visible) && o.Get(PropertyType.PR_ONSELECT).AsString().Length != 0).MaxBy(o => o.Order);
+        var button = Scene.Objects.Where(o => o.Kind == SceneObjectKind.Button && IsInputAvailable(o)
+            && (o.Get(PropertyType.PR_ONNOTIFY).AsString().Length > 0 || o.Get(PropertyType.PR_ONLBTNDOWN).AsString().Length > 0 || o.Get(PropertyType.PR_ONLBTNUP).AsString().Length > 0)
+            && ContainsCenter(o)).MaxBy(o => o.Order);
+        if (button is not null && (menu is null || button.Order > menu.Order))
+        {
+            Input.MouseX = Width / 2; Input.MouseY = Height / 2;
+            autoPressedButton = button; PressControl(button); QueueObjectEvent(button, PropertyType.PR_ONLBTNDOWN); return;
+        }
+        if (menu is not null)
+        {
+            // A completed selection animation can precede script cleanup by several frames.
+            // Automation sends one activation per menu presentation instead of double-clicking it.
+            var text = menu.Get(PropertyType.PR_TEXT).AsString(); var source = menu.Get(PropertyType.PR_SOURCE).AsString();
+            if (menu == autoSelectedMenu && text == autoSelectedText && source == autoSelectedSource) return;
+            if (SelectMenu(menu.Name, choose(menu.MenuItems.Where(i => i.Enabled && i.Visible).ToArray())))
+            { autoSelectedMenu = menu; autoSelectedText = text; autoSelectedSource = source; accepted?.Invoke(); }
+            return;
+        }
+        autoSelectedMenu = null;
+        var message = Scene.Objects.Where(o => o.TextPlayback is not null && !Scene.InCabinet(o)).MaxBy(o => o.Order);
         if (message is null) return;
         AdvanceText(message);
+        bool ContainsCenter(SceneObject item)
+        {
+            var (x, y) = Scene.Position(item);
+            return Width / 2 >= x && Height / 2 >= y && Width / 2 < x + item.Get(PropertyType.PR_WIDTH).AsInt()
+                && Height / 2 < y + item.Get(PropertyType.PR_HEIGHT).AsInt();
+        }
     }
     /// <summary>Shared mouse/keyboard activation, including the no-novel-system fallback.</summary>
     public void AdvanceText(SceneObject message)
