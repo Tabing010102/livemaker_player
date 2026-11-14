@@ -110,7 +110,7 @@ Compress-Archive -Path "$run\native\save.dat", "$run\captures", "$run\frames.jso
 
 | ID / 槽位 | 问题、操作和观测 | 对应条目 |
 |---|---|---|
-| transitions / 10 | 红绿棋盘只改中心矩形；空 MASKWHITE 的普通/反向差分、FADE 整屏/差分，再跑 16 个几何效果。屏幕编号 00–19；比较同编号 25/50/75% 的外部帧及 before/after GAL。 | COMP-FX-03；P4-F01/F02 |
+| transitions / 10 | 红绿棋盘只改中心矩形；00–03为空 MASKWHITE 的diff/reverse四组合，04–05为WHITE整屏/差分（均Param=0/0），再跑14个几何效果。屏幕编号00–19；比较同编号25/50/75%的外部帧及before/after GAL。WHITE保持反向/参数不变，单独改变diff以消除混杂。 | COMP-FX-03；P4-F01/F02 |
 | compositing / 11 | 第一排 alpha 255/256/257/383/510/511，底色 RGB(128,96,64)、源色(127,129,251)；第二排 brightness -255/-1/0/128/255/256；第三排 1px 棋盘缩放320/256、角度0/13/26/39。`vk_compositing_values` 保存 getter。 | COMP-MEDIA-03、COMP-CM-02、COMP-FX-02 |
 | midi / 12 | 合成6秒文件：2/4秒两条CC111，0/2秒切音色，4秒改变CC7并开启CC64；16秒内按100ms目标间隔记录 PR_INDEX、PR_PLAYING 和实际 elapsed 数组。看循环回0/2/4秒；记录循环前后音色、音量、延音是否延续。 | COMP-FX-04、COMP-MEDIA-02 |
 | ogg / 13 | 样例带 LOOPSTART=658432 的 OGG，从 PR_COUNT−400ms seek，循环和非循环各采样2秒、50ms间隔。看是否跳到标签起点、末帧PR_INDEX/COUNT与实际采样时间。 | COMP-FX-04、design/audio.md |

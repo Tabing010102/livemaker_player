@@ -61,8 +61,9 @@ internal sealed class VerificationScripts
     private void Transitions()
     {
         var s = new Script(); s.Stage("TRANSITIONS - external capture records blended frames"); s.Var("vk_transitions_count", 1, "0");
-        var cases = new List<(int Wipe, bool Diff, bool Reverse)> { (20, false, false), (20, true, true), (1, false, false), (1, true, false) };
-        cases.AddRange(new[] { 2, 3, 4, 5, 8, 11, 15, 16, 17, 22, 24, 28, 31, 34, 36, 38 }.Select(w => (w, false, false)));
+        var cases = new List<(int Wipe, bool Diff, bool Reverse)>
+        { (20, false, false), (20, true, false), (20, false, true), (20, true, true), (12, false, false), (12, true, false) };
+        cases.AddRange(new[] { 2, 3, 4, 5, 8, 11, 15, 16, 17, 22, 24, 28, 36, 38 }.Select(w => (w, false, false)));
         for (int i = 0; i < cases.Count; i++)
         {
             var (wipe, diff, reverse) = cases[i];
@@ -72,7 +73,7 @@ internal sealed class VerificationScripts
             s.Object("ImgNew", "new", ("PR_SOURCE", Q("new.gal")), ("PR_PARENT", "BACKSURFACE"), ("PR_TOP", "60"));
             s.Add("Flip", ("Wipe", N(wipe)), ("Time", "1200"), ("Reverse", reverse ? "TRUE" : "FALSE"), ("Act", "FL_OUT"),
                 ("Targets", new XElement("Item", Q("old"))), ("Delete", "TRUE"),
-                ("Param", new[] { new XElement("Item", "16"), new XElement("Item", "1") }),
+                ("Param", new[] { new XElement("Item", wipe is 12 or 20 ? "0" : "16"), new XElement("Item", wipe is 12 or 20 ? "0" : "1") }),
                 ("Source", Q("")), ("StopEvent", "TRUE"), ("DifferenceOnly", diff ? "TRUE" : "FALSE"));
             s.Wait(100); Capture(s, $"transition-{i:D2}-after"); s.Calc("vk_transitions_count = vk_transitions_count + 1");
         }

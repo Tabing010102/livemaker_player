@@ -16,7 +16,7 @@ public static class VerificationCatalog
     public static IReadOnlyList<VerificationExperiment> Experiments { get; } =
     [
         new("transitions", 10, "Transitions", true, "DifferenceOnly、空 MASKWHITE、几何转场的中间帧有何差异？",
-            "COMP-FX；research/phase4/transitions.md P4-F01/F02", "相同棋盘背景仅中心变化；整屏/差分、正反向及16种几何效果；外部采集器记录中间帧，save:记录端点。", "SaveScreen不等于转场混合帧；外部帧须按屏幕编号和相对进度配对，不能按启动绝对时间逐像素对齐。"),
+            "COMP-FX-03；research/phase4/transitions.md P4-F01/F02", "相同棋盘背景仅中心变化；空MASKWHITE的diff/reverse四组合，WHITE整屏/差分对照及14种几何效果；外部采集器记录中间帧，save:记录端点。", "SaveScreen不等于转场混合帧；外部帧须按屏幕编号和相对进度配对，不能按启动绝对时间逐像素对齐。"),
         new("compositing", 11, "Compositing", true, "加算256/257/383/510/511的舍入、亮度负数/0/128/255/256、旋转采样是什么？",
             "COMP-FX；design/effects.md、design/presentation.md", "固定色块及1px棋盘，记录getter并逐像素比较GAL。", "不包含字体区域的像素才适合跨机器严比较。"),
         new("midi", 12, "MIDI loop", true, "两个CC111标记选哪个循环点？循环后控制器状态是否延续？",
