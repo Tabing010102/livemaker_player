@@ -460,7 +460,10 @@ uv run --with pylivemaker tool/prepare_test_resources.py
   游戏逻辑尺寸不变。CUR 通过 VFS 内存读取和 Win32 客户区光标钩子加载，避免解包游戏文件。
 - 失焦策略读取已知 LPR StopOnDeactive，LPB 未命名字节不作猜测；可命令行覆盖。
   暂停冻结宿主时间并暂停 PCM 输出，隐藏/虚拟/脚本验收继续运行。
-- 所有 Player 参数集中在 `PlayerCommandLine` 注册表，保留旧拼写；语言线可按相同入口扩展。
+- 所有 Player 参数集中在 `PlayerCommandLine` 注册表，保留旧拼写；已纳入
+  `LocalizationPlayerOptions.Definitions`，语言模块仍拥有其四项定义。动作 JSON 使用源生成，保持裁剪可用。
+- 场景输入每帧经一次本地化输入过滤，F6–F10 保留给覆盖层，F11/Alt+Enter 用于全屏；
+  页完成截图保存同时刻的菜单状态，用于区分临时禁用图与稳定等待画面。
 - JSON 场景分调度器和 GameFrame 适配器：真实输入命中、分帧按下/释放、等待/断言、截图、检查点存读档，
   单步/整场景/真实时间/进程 watchdog 限制。失败和被阻塞步骤分别报告，场景成功不代表所有资源诊断为空。
 - 细节、脚本、产物数据与问题清单见 [`design/release.md`](design/release.md)。

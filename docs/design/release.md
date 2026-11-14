@@ -33,7 +33,7 @@ Player 为 `WinExe`，错误和结果写到 UTF-8 日志：默认
 它记录首轮/再次启动的进程耗时和 Player 的 `startupMs`（进入首帧，包含 VFS/字体/窗口初始化）、
 `wallMs`（整个游戏循环）以及原生解包文件。此验证仍使用系统 GPU 驱动和系统 CJK 字体。
 
-合并 `main@dd4a70d` 后的发布尺寸（字节；SHA-256 见产物 `manifest.json`）：
+初轮 `main@dd4a70d` 的 ReadyToRun 对照尺寸（字节）：
 
 | 配置 | Player（裁剪） | CLI（未裁剪） |
 | --- | ---: | ---: |
@@ -44,13 +44,15 @@ ReadyToRun 增加包体，以减少首次方法执行的 JIT 工作；保留可�
 `startupMs` 从进入 GameApplication 起算，不包含 OS 创建进程、CLR 启动及 bundle 首次解包。
 外部 `ProcessMs` 包含这些开销和整个三页流程，不能当作纯首帧启动时间。
 
-默认发布包的干净目录实测：两次首帧初始化分别 **1219.4 / 976.8ms**，完整三页流程
-**30.565 / 30.233s**，虚拟时间均为 23968ms，首句对话差分文字像素均为 2164。
-CLI help 进程耗时 244.2ms。提取缓存包含 1,905,152 字节的 `raylib.dll`。
-证据：`tmp/p5-rel/publish-smoke/smoke.json`、`run-1/page-002.png`、`run-2/page-002.png`；
+最终已合并 `main@d17f152`（P4-FX + P5-L10N），默认发布包大小为 **Player 37,798,601 字节**、
+**CLI 91,212,015 字节**，SHA-256 见 `tmp/p5-rel/publish/manifest.json`。
+干净目录两次首帧初始化分别 **1077.0 / 1346.3ms**，完整三页流程 **32.136 / 31.461s**，
+虚拟时间均为 23968ms，首句对话差分文字像素均为 2164。CLI help 进程耗时 251.6ms。
+提取缓存包含 1,905,152 字节的 `raylib.dll`。
+证据：`tmp/p5-rel/publish-smoke-d17f152/smoke.json`、`run-1/page-002.png`、`run-2/page-002.png`；
 PE GUI 子系统、DPI manifest、无开发 PATH、错误路径日志均通过。这是功能冒烟及两次观测，不是严格的冷启动基准。
 
-不启用 ReadyToRun 的同源对照也通过：首帧初始化 **1233.4 / 1329.6ms**，三页流程
+初轮 dd4a70d 不启用 ReadyToRun 的同源对照也通过：首帧初始化 **1233.4 / 1329.6ms**，三页流程
 **30.922 / 31.377s**，CLI help 226.3ms；见 `tmp/p5-rel/no-r2r-smoke/smoke.json`。
 样本很少，不能把这些数值外推成通用性能比例。
 
@@ -96,8 +98,12 @@ PE GUI 子系统、DPI manifest、无开发 PATH、错误路径日志均通过�
 
 ## 3. 集中的命令行注册表
 
-`GameOptions.cs / PlayerCommandLine` 是唯一选项表，名称、别名、说明和解析器放在同一条定义中。
-`GameApplication` 负责装配，不再内嵌参数 switch。后续语言/字体覆盖选项可在这张表增补。
+`GameOptions.cs / PlayerCommandLine` 汇总唯一选项表，名称、别名、说明和解析器放在同一条定义中。
+本地化定义仍由 `Overlay/LocalizationPlayerOptions.cs` 提供，通过共享的 `PlayerOption` 合入主表；
+其原 `TryParse` API 保留，并使用同一份定义。`GameApplication` 负责装配，不再内嵌参数 switch。
+`--lang`、`--translations`、`--font`、`--l10n-actions` 的解析、帮助和验证入口均可统一查到。
+本地化动作 JSON 改用源生成元数据，保留大小写不敏感及现有验证规则，避免发布裁剪依赖反射反序列化。
+F6–F10 继续由本地化覆盖层独占；全屏 F11 / Alt+Enter 与窗口缩放 Ctrl+Plus/Minus 不与其冲突。
 
 | 规范名称 | 向后兼容别名 | 说明 |
 | --- | --- | --- |
@@ -109,7 +115,7 @@ PE GUI 子系统、DPI manifest、无开发 PATH、错误路径日志均通过�
 | `--stop-after-pages` | `--exit-after-pages` | 可见页完成数上限 |
 
 `--screenshot-ms` 保留一次截图后退出的旧行为；`--auto-click-after-ms`、`--load-slot`、
-`--lang`、`--font`、`--encoding`、`--soundfont`、`--no-audio`、`--hidden`、`--virtual-time`、
+`--lang`、`--translations`、`--font`、`--l10n-actions`、`--encoding`、`--soundfont`、`--no-audio`、`--hidden`、`--virtual-time`、
 `--frame-ms`、`--width/--height`、`--save-dir` 均保留。完整表见 README 或 `--help --log help.txt`。
 新增 `--fullscreen`、`--scale`、`--inactive`、`--scenario`、`--report`、`--log`、`--wall-timeout-ms`。
 
@@ -139,7 +145,7 @@ PE GUI 子系统、DPI manifest、无开发 PATH、错误路径日志均通过�
 | action | 字段与行为 |
 | --- | --- |
 | `click` / `move` | `target` 为组件名或菜单项名；可 `prefix:true`、`index` 原始索引；或指定逻辑 `x/y`；click 的 `button` 为 left/right |
-| `key` | `key` 支持 Enter、Escape、Space、方向/Home/End/PageUp/PageDown、Tab、Backspace/Delete、F11、字母数字及 Ctrl/Shift/Alt 组合 |
+| `key` | `key` 支持 Enter、Escape、Space、方向/Home/End/PageUp/PageDown、Tab、Backspace/Delete、F6–F11、字母数字及 Ctrl/Shift/Alt 组合 |
 | `text` | `text` 向已聚焦 Edit 提交 Unicode 文本；通过 SceneInput，覆盖提交路径，非 IME 组字模拟 |
 | `wait` / `advance` | 可同时给 `ms`（此步相对时间）、`page`（全局页完成数）、`text`（可见文本包含）、`target`、`component`、`menu:true`（普通选择菜单）；条件全部满足后结束 |
 | `advance` | 等待期间每 `intervalMs`（默认 160）推进消息，不自动选择分支；达到条件即释放按键 |
@@ -153,20 +159,24 @@ wait/assert 还可指定 `slot` 检查非空存档标题，并用 `caption` 检�
 
 命名点击先等转场结束，查真实可用项并通过最上层命中测试；遮挡、透明 mask、禁用项不会被绕过。
 普通鼠标下/上、按键下/上分帧执行。运行器不修改 VM 语义，不用表达式注入来绕过游戏流程。
-截图场景默认不捕获每个完成页，避免长流程累计图像；GPU 每四个虚拟帧交换一次，截图强制渲染当前帧。
+截图场景默认不捕获每个完成页，避免长流程累计图像；`capturePages:true` 可额外保留页完成回调的原始快照。
+GPU 每四个虚拟帧交换一次，截图强制渲染当前帧。场景每帧先汇集输入，再通过本地化输入过滤器交给游戏；
+打开覆盖层时不会把点击/字符/按键穿透到游戏。报告保留 `localizationChanges`。
 
 报告包含每步 passed/failed/blocked、虚拟时间、脚本位置、文本、命中对象/菜单名/原始索引/几何、
-所有截图路径、VM 错误和未实现项。失败自动生成 `failure.png`；未到达的步骤不会计作通过。
+所有截图路径、VM 错误和未实现项。每张截图及每步还记录菜单 Enabled/Visible/Active/Settled、
+实际状态源、普通/禁用图源、动画源与帧号；页完成截图同时保存该回调时刻的控件快照。
+失败自动生成 `failure.png`；未到达的步骤不会计作通过。
 场景失败退出 1。输入 JSON 使用源生成、拒绝未知字段，DTO 使用 setter 保留未指定字段的默认值。
 
 ## 5. 两款工程验收
 
-场景文件位于 `build/scenarios/`，最终证据位于工作区 `tmp/p5-rel/scenarios/final/<场景名>/`。
+场景文件位于 `build/scenarios/`，最终证据位于工作区 `tmp/p5-rel/scenarios/d17f152/<场景名>/`。
 手册/任务里的名称与 LPM 的命名项不完全一致：mes-control 的可点击名实际为「はじめから」、
 「続きから」、「シーン回想」，画面可显示「初めから」「つづきから」「回想モード」。场景以命名项为准。
 
 最终使用上述裁剪 + ReadyToRun **发布 EXE** 执行，三个外部资源路径保持只读，SoundFont 为工作区
-`tmp/soundfonts/GeneralUser-GS-1.471.sf2`。`suite.json` 汇总 9 个场景：**8 通过、1 失败**，
+`tmp/soundfonts/GeneralUser-GS-1.471.sf2`。`suite.json` 汇总 10 个场景：**9 通过、1 失败**，
 无进程 watchdog 强制终止。场景通过只说明步骤条件通过，画面缺口仍列在下一节。
 
 | 场景文件 | 实际覆盖 | 结果与主要截图 |
@@ -180,31 +190,34 @@ wait/assert 还可指定 `slot` 检查非空存档标题，并用 `caption` 检�
 | `official-cg` | ＣＧモード → 等缩略图准备完成 → 右键返回标题 | 输入流程通过，缩略图异常；`cg-mode.png`、`title-return.png` |
 | `official-recollection` | シーン回想 → 回想列表 → 右键返回标题 | 输入流程通过，缩略图异常；`recollection.png`、`title-return.png` |
 | `official-options` | オプション → 实际选项菜单 → Escape → 菜单消失断言 → 标题 | 通过；`options.png`、`title-return.png` |
+| `sample-toolbar` | 页完成回调 → 稳定等待 → LOAD 悬停/离开 → 下一页重复 → F6 本地化面板 → F10 布局 → 返回 | 通过；14 张截图及逐项控件状态，详见 REL-07 |
 
 样例 SAVE 会先出现「セーブメモ」输入框，保存后仍停留存档列表，需要右键返回；返回标题的确认是
 普通「タイトルに戻る」菜单，LOAD 确认才是「ダイアログOK」。CG 模式的命名菜单出现时缩略图准备
 仍可能运行，过早右键会被准备阶段消耗。因此脚本使用真实名字、状态后置断言和有限准备等待。
-早期脚本定位过程保留在 `tmp/p5-rel/scenarios/iterations/`；它们不计入上述最终结果。
+早期脚本定位过程保留在 `tmp/p5-rel/scenarios/iterations/`，旧 dd4a70d 基线在 `scenarios/final/`；
+它们不计入上述 d17f152 最终结果。
 
 ### 构建与测试（合并后）
 
-基线为 `main@dd4a70d`，在 `wt/p5-rel` 执行。`LM_TEST_OUTPUT`、`LM_EVIDENCE_DIR`、
+基线为 `main@d17f152`，合并提交 `4a3615b`，在 `wt/p5-rel` 执行。`LM_TEST_OUTPUT`、`LM_EVIDENCE_DIR`、
 `TEMP/TMP` 都指向工作区 `tmp/p5-rel/` 的各轮子目录。
 
 | 命令/环境 | 结果 | 日志（`tmp/p5-rel/` 下） |
 | --- | --- | --- |
-| `dotnet build` | 0 警告、0 错误 | `build-final.log` |
-| 三资源变量 + `LM_GPU_TESTS=1` + 指定 GeneralUser-GS 1.471，`dotnet test --no-build` | 406 通过，0 失败，0 跳过；335.6 秒 | `test-all-final.log` |
-| 清除上述五个变量，`dotnet test --no-build` | 340 通过，66 跳过，0 失败；4.9 秒 | `test-no-resources-final.log` |
+| `dotnet build` | 0 警告、0 错误 | `build-l10n-final.log` |
+| 三资源变量 + `LM_GPU_TESTS=1` + 指定 GeneralUser-GS 1.471，`dotnet test --no-build` | 418 通过，0 失败，0 跳过；346.2 秒 | `test-all-l10n-final.log` |
+| 清除上述五个变量，`dotnet test --no-build` | 350 通过，68 跳过，0 失败；5.6 秒 | `test-no-resources-l10n-final.log` |
 
 新增测试覆盖 JSON 默认值/错误字段、每步时钟、自动推进停止、失败/阻塞报告、拒绝读档、
 旧参数别名、暂停恢复时间线、LPR 失焦策略、DPI 缩放几何，以及隐藏 Windows 标题、全屏往返、
-CUR 成功/失败缓存和恢复。没有运行原版游戏、桌面自动化或手动修改游戏素材。
+CUR 成功/失败缓存和恢复。本地化合并后增加统一选项/动作 JSON、场景每帧只经过一次覆盖层过滤、
+F6/F10 不穿透游戏的回归。没有运行原版游戏、桌面自动化或手动修改游戏素材。
 
 ## 6. 已知问题
 
 本任务只记录以下兼容性问题；没有为这些场景修改 VM、媒体效果或本地化逻辑。路径均相对于
-`tmp/p5-rel/scenarios/final/`，完整状态和脚本位置见各目录 `result.json`。
+`tmp/p5-rel/scenarios/d17f152/`，完整状态和脚本位置见各目录 `result.json`。
 
 | 编号 / 优先级 | 场景、步骤与现象 | 证据 | 疑似区域 / 建议 |
 | --- | --- | --- | --- |
@@ -214,6 +227,30 @@ CUR 成功/失败缓存和恢复。没有运行原版游戏、桌面自动化或
 | REL-04 / 画面 | CG 页码显示类似 `10 / 2`；样例地图 HP/MP/LUK 字图的基线/范围异常，MP 值在顶部之外，相关 Caption 高度约 104、MP top=-41 | `official-cg/cg-mode.png`、`sample-story/first-choice.png`、`sample-story/failure.png` | CgCaption 字图度量、原始图片字体裁片/组件几何；与普通 TTF 字体问题分开核对 |
 | REL-05 / 资源诊断 | 官方原版存档续行报告 `resource:mem:__workscr.gal`，随后能正常进入地点选择 | `official-continue/result.json`、`loaded-continued.png` | 原生存档里的临时截图/背景恢复资源；检查是否需要重建，不妨碍本次续行 |
 | REL-06 / 资源诊断 | 样例回想/主流程保留 `runimage\\グラフィック\\キャラ\\ダミー.gal`、`グラフィック\\キャラ\\コマンド\\0.gal`、`グラフィック\\キャラ\\立ち\\表情\\立ち【顔色】ダミー.gal`；浏览空存档槽时另有 `save:__savescr4/7/9.gal` | `sample-recollection/result.json`、`sample-story/result.json` | 前三条沿用 P4-FX 已证实的缺失可选层；脸部现已正常。后者发生于空槽/保存前预览，宜区分预期空缩略图与真实读取失败，不应粗暴改写资源路径 |
+| REL-07 / 已核实状态 | 样例页完成快照中工具栏全空白，随后恢复文字 | `sample-toolbar/page-003.png` → `next-page-boundary.png`、`hover-load.png`、`unhover.png`，详见下表 | 根因是脚本暂时禁用全部项，绘制 `小ボタン無効.gal`；稳定截图与页完成回调截图应分别解释 |
+
+### REL-07：工具栏多时刻核对
+
+`sample-toolbar.json` 启用 `capturePages`，保留与旧 `page-003.png` 同一时机的页完成快照；
+同时在等待、悬停、离开和下一页截图。报告内每张图的 `controls` 是其对应时刻的不可变状态。
+以下为虚拟毫秒，全部工具栏动画帧均为 **0**，菜单阶段一直是 **Open**：
+
+| 时刻/截图 | Enabled 项 | Active 项 / 状态图 |
+| --- | --- | --- |
+| 21872 `page-002.png` | 0/7 | 无；全部 `小ボタン無効.gal` |
+| 21920 `page-boundary.png` | 6/7 | 无；AUTO/SAVE/LOAD/SISTEM/LOG/CLOSE 已换回各自 B 图 |
+| 22976 `settled-outside.png` | 6/7 | 鼠标在逻辑 (0,0)，文字仍正常 |
+| 23232 `hover-load.png` | 6/7 | 仅 LOAD 切 `小ボタンロードA.gal` |
+| 23488 `unhover.png` | 6/7 | LOAD 回 `小ボタンロードB.gal` |
+| 25392 `page-003.png` | 0/7 | 无；全部禁用图，复现协调者给出的空白现象 |
+| 25424 `next-page-boundary.png` | 6/7 | 无悬停即恢复，距页完成快照 32ms |
+| 26464–27552 下一页稳定/悬停/离开 | 6/7 | 持续正常，悬停只改变 LOAD 的 A/B 图 |
+
+SKIP 保持禁用，符合未读状态。这里观察到的是状态切换，不是 GAL 动画逐帧补字；悬停没有决定其它
+按钮的可见文字。依据为实际截图、状态源/帧号，以及样例
+`メッセージボックス/プレビューメニュー処理.lsb` 第 147–175 行的 SetEnabled 条件（消息光标、
+文本停止、已读、选项和历史状态）。静态摘录在 `tmp/p5-rel/toolbar-sources.json`，汇总在
+`tmp/p5-rel/toolbar-state-summary.json`。该时序结论限于本播放器的这两页，不冒充原版帧级对照。
 
 发布边界：CLI 裁剪仍因反射发现失败而关闭；LPB 离焦设置映射未确认。实机 DPI、光标热点、真实 IME、
 音频设备及原版存档互通按第 2 节与相关模块文档交给统一用户验收包。

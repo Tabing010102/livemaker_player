@@ -29,6 +29,8 @@ Game resources and the optional MIDI SoundFont are supplied separately.
 
 F11 or Alt+Enter toggles borderless fullscreen. Ctrl+Plus/Minus changes the
 window scale (50%, 75%, 100%, 150%, 200%). Escape belongs to the game's own UI.
+F6 opens the localization panel; F7 cycles languages, F8 fonts, F9 reloads
+translations, and F10 toggles layout bounds. These keys are reserved by the overlay.
 The initial title comes from the project; logical coordinates and letterboxing
 are preserved when resizing. Windows uses a PerMonitorV2 DPI manifest.
 
@@ -39,13 +41,13 @@ The options below use milliseconds and zero-based save slots/menu indices.
 
 | Purpose | Options |
 | --- | --- |
-| Game resources | `--encoding cp932`, `--lang LANG`, `--font NAME`, `--soundfont FILE`, `--no-audio` |
+| Game resources | `--encoding cp932`, `--lang LANG`, `--translations DIR`, `--font NAME`, `--soundfont FILE`, `--no-audio` |
 | Saves | `--save-dir DIR`, `--load-slot N` (keep saves outside the game directory) |
 | Window | `--fullscreen`, `--scale 0.5\|0.75\|1\|1.5\|2`, `--width N`, `--height N`, `--inactive project\|pause\|continue` |
 | Bounded execution | `--timeout-ms N` (default 60000, 0 disables), `--wall-timeout-ms N`, `--max-frames N` |
 | Automation | `--hidden`, `--virtual-time`, `--frame-ms N`, `--auto-click`, `--click-interval-ms N`, `--auto-click-after-ms N` |
 | Captures | `--captures DIR`, `--capture-at-ms N,N,...`, `--stop-after-pages N`, `--screenshot-ms N` |
-| Scenario/report | `--scenario FILE`, `--report FILE`, `--log FILE` |
+| Scenario/report | `--scenario FILE`, `--l10n-actions FILE.json`, `--report FILE`, `--log FILE` |
 
 Legacy spellings remain supported: `--exit-ms`, `--frames`, `--click-ms`,
 `--capture-dir`, `--capture-times`, `--exit-after-pages`. `--screenshot-ms`
@@ -69,6 +71,10 @@ keyboard chords, Unicode text commits, waits, dialogue advancement, assertions,
 screenshots, slider drags and host save/load. See
 [build/scenarios](build/scenarios) and the [format reference](docs/design/release.md).
 Failed steps produce `failure.png`; remaining steps are reported as blocked.
+`--translations` selects the root containing language subdirectories; `--lang`
+selects one language. `--l10n-actions` retains the localization module's timed
+language/font/reload/layout/menu JSON format. Scenario keyboard input goes through
+the same overlay filter as interactive input, including F6–F10.
 
 ## Build and test
 
