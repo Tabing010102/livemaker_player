@@ -7,7 +7,7 @@ namespace LiveMaker.Core.Vm;
 /// <summary>Per-component timeline state. Resource timelines are immutable and may be shared.</summary>
 public sealed class SceneCinema
 {
-    internal SceneCinema(string source, CinemaTimeline timeline, long now)
+    public SceneCinema(string source, CinemaTimeline timeline, long now)
     {
         Source = source; Timeline = timeline; LastUpdate = now;
         if (timeline.Document.Signature == "LiveMotion") Motion = new(timeline);

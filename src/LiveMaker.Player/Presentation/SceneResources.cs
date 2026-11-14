@@ -49,6 +49,8 @@ public static class SceneResources
             switch (item)
             {
                 case SpriteItem sprite: images.Add(sprite.Image); break;
+                case ParticleBatchItem particles: foreach (var p in particles.Sprites) images.Add(p.Image); break;
+                case WaveItem wave: Images(wave.Children, images); break;
                 case TextItem text:
                     foreach (var inline in text.Layout.Elements.Select(e => e.Fragment).OfType<InlineImage>())
                     { images.Add(inline.Image); if (inline.HoverImage is { } hover) images.Add(hover); if (inline.DownImage is { } down) images.Add(down); }

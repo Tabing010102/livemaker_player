@@ -1,0 +1,122 @@
+using System.Globalization;
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using LiveMaker.Core.Cinema;
+using LiveMaker.Core.Formats.Lsb;
+using LiveMaker.Core.Imaging;
+using LiveMaker.Core.Vm;
+using LiveMaker.Media.Text;
+using LiveMaker.Player.Presentation;
+
+namespace LiveMaker.Player;
+
+public sealed partial class ScenePresenter
+{
+    private readonly ConditionalWeakTable<RgbaImage, Dictionary<MapRegion, RgbaImage>> mapMasks = new();
+    private readonly ConditionalWeakTable<CinemaTimeline, SceneCinema> particleCinemas = new();
+    private ParticleBatchItem ParticleBatch(ParticleSimulation particles, string source)
+    {
+        var sprites = new List<(ParticleSprite Sprite, int Priority)>(particles.Particles.Count);
+        foreach (var particle in particles.Particles)
+        {
+            var pose = particles.Pose(particle);
+            var image = media.Image(source, vm.VisualFrameIndex(source, pose.AgeMs));
+            if (image is null) continue;
+            sprites.Add((new(image, new((float)pose.X, (float)pose.Y, image.Width * (float)pose.Scale, image.Height * (float)pose.Scale), (float)pose.Rotation), pose.Priority));
+        }
+        return new(sprites.OrderBy(p => p.Priority).Select(p => p.Sprite).ToArray());
+    }
+    private void DrawParticles(List<PresentationItem> items, SceneObject obj, Vector2 origin, RectF? clip, int alpha, float brightness)
+    {
+        if (obj.Visual?.Particles is not { } particles) return;
+        string source = obj.Get(PropertyType.PR_SOURCE).AsString();
+        clip = Intersect(clip, new(origin.X, origin.Y, Math.Max(0, obj.Get(PropertyType.PR_WIDTH).AsInt()), Math.Max(0, obj.Get(PropertyType.PR_HEIGHT).AsInt())));
+        if (obj.Visual.ParticleMotionSource is { } motion)
+        {
+            var state = particleCinemas.GetValue(motion, _ => new(source, motion, vm.Now));
+            foreach (var particle in particles.Particles)
+            {
+                var p = particles.Pose(particle);
+                var evaluated = state.Motion!.EvaluateFrame(p.AgeMs * 60 / 1000,
+                    new((int)p.X, (int)p.Y), repeat: true);
+                if (evaluated.Element is { } element) AddElement(items, state, element, origin, clip);
+            }
+            return;
+        }
+        items.Add(ParticleBatch(particles, source) with { Transform = Matrix3x2.CreateTranslation(origin), Clip = clip, Alpha = alpha, Brightness = brightness });
+    }
+    private void DrawTrail(List<PresentationItem> items, SceneObject obj, Vector2 origin, RectF? clip, float brightness)
+    {
+        if (obj.Visual is not { Trail.Count: > 0 } visual) return;
+        int span = obj.Get(PropertyType.PR_BLURDELAY).AsInt(); if (span <= 0) return;
+        foreach (var sample in visual.Trail)
+        {
+            long age = visual.ElapsedMs - sample.AtMs;
+            if (age <= 0 || age > span) continue;
+            var image = media.Image(obj.Get(PropertyType.PR_SOURCE).AsString(), sample.Index); if (image is null) continue;
+            double opacity = (1 - age / (double)span) / 2;
+            long alpha = sample.Alpha > 255 ? 256 + (long)((sample.Alpha - 256) * opacity) : (long)(sample.Alpha * opacity);
+            Vector2 pivot = new(obj.Get(PropertyType.PR_OFFSETX).AsInt(), obj.Get(PropertyType.PR_OFFSETY).AsInt());
+            items.Add(new SpriteItem(image, new(origin.X + sample.X - pivot.X * (float)sample.ZoomX, origin.Y + sample.Y - pivot.Y * (float)sample.ZoomY,
+                image.Width * (float)sample.ZoomX, image.Height * (float)sample.ZoomY))
+            { Clip = clip, Alpha = alpha, Brightness = brightness, Rotation = (float)sample.Angle, RotationOrigin = pivot * new Vector2((float)sample.ZoomX, (float)sample.ZoomY) });
+        }
+    }
+    private void DrawMap(List<PresentationItem> items, SceneObject obj, Vector2 position, RectF? clip, int alpha, float brightness, bool updateHits)
+    {
+        var image = media.Image(obj.Get(PropertyType.PR_SOURCE).AsString(), obj.Get(PropertyType.PR_INDEX).AsInt());
+        if (image is null) return;
+        var bounds = new RectF(position.X, position.Y, image.Width, image.Height);
+        items.Add(new SpriteItem(image, bounds) { Clip = clip, Alpha = alpha, Brightness = brightness });
+        if (obj.ImageMap is not { } map) return;
+        int active = obj.Control.ActiveIndex;
+        if ((uint)active < map.Regions.Count && media.Image(obj.Get(PropertyType.PR_HOVERSOURCE).AsString(), obj.Get(PropertyType.PR_INDEX).AsInt()) is { } hover)
+        {
+            var region = map.Regions[active]; var masks = mapMasks.GetOrCreateValue(hover);
+            if (!masks.TryGetValue(region, out var masked))
+            {
+                var pixels = hover.Pixels.ToArray();
+                for (int y = 0; y < hover.Height; y++) for (int x = 0; x < hover.Width; x++)
+                    if (!region.Contains(x, y)) pixels[(y * hover.Width + x) * 4 + 3] = 0;
+                masks[region] = masked = new(hover.Width, hover.Height, pixels);
+            }
+            items.Add(new SpriteItem(masked, bounds) { Clip = clip, Alpha = alpha, Brightness = brightness });
+        }
+        if (updateHits && vm.IsInputAvailable(obj))
+        {
+            hits.Add(new(obj, bounds, clip));
+            for (int i = map.Regions.Count - 1; i >= 0; i--)
+                hits.Add(new(obj, bounds, clip, i) { MapRegion = map.Regions[i] });
+        }
+    }
+    private void DrawMemo(SceneObject obj, RectF bounds, RectF? clip, Action<PresentationItem> add, bool updateHits)
+    {
+        DrawBox(obj, bounds, add);
+        var state = obj.Control.Edit; string value = obj.Get(PropertyType.PR_TEXT).AsString(); state.Select(value, state.Anchor, state.Caret);
+        var style = text.Style(obj); bool focused = vm.FocusedControl == obj;
+        TextLayoutResult Layout(string s) => new TextLayout(fonts).Layout([new TextRun(s, style)], new(Math.Max(1, bounds.Width - 4), OutputScale: text.OutputScale));
+        var committed = Layout(value); var layout = Layout(value.Insert(state.Caret, focused ? state.Composition : ""));
+        int[] boundaries = StringInfo.ParseCombiningCharacters(value).Append(value.Length).ToArray();
+        int index = Array.FindIndex(boundaries, b => b == state.Caret);
+        Vector2 caret = committed.Carets[Math.Clamp(index, 0, committed.Carets.Count - 1)];
+        if (focused) state.ScrollY = Math.Max(0, Math.Clamp(state.ScrollY, caret.Y + style.Size - Math.Max(style.Size, bounds.Height - 4), caret.Y));
+        Vector2 origin = new(bounds.X + 2, bounds.Y + 2 - state.ScrollY);
+        var content = Intersect(clip, bounds);
+        if (focused && state.SelectionLength > 0)
+            for (int i = 0; i + 1 < boundaries.Length && i + 1 < committed.Carets.Count; i++)
+                if (boundaries[i] >= state.SelectionStart && boundaries[i] < state.SelectionStart + state.SelectionLength)
+                {
+                    var a = committed.Carets[i]; var b = committed.Carets[i + 1];
+                    add(new SolidItem(new(origin.X + a.X, origin.Y + a.Y, b.Y == a.Y ? Math.Max(1, b.X - a.X) : 3, style.Size), new(65, 100, 155)) { Clip = content });
+                }
+        add(new TextItem(layout, origin) { Clip = content });
+        if (focused)
+        {
+            var point = origin + caret;
+            if (vm.Now % 1000 < 500) add(new SolidItem(new(point.X, point.Y, 1, style.Size), style.Color) { Clip = content });
+            if (state.Composition.Length > 0) add(new SolidItem(new(point.X, point.Y + style.Size, SingleLine(state.Composition, style).Size.X, 1), style.Color) { Clip = content });
+            if (updateHits) EditCaret = (point, style.Size);
+        }
+        if (updateHits && vm.IsInputAvailable(obj)) hits.Add(new(obj, bounds, content, Text: committed, TextOrigin: origin));
+    }
+}

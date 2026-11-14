@@ -56,11 +56,12 @@ public sealed partial class LmVm
             while (frame < durations.Length - 1 && position >= durations[frame]) position -= durations[frame++];
             item.Set(PropertyType.PR_INDEX, frame);
         }
-        if (N(PropertyType.PR_BLURSPAN) > 0 && (v.Trail.Count == 0 || v.ElapsedMs - v.Trail[^1].AtMs >= Math.Max(1, N(PropertyType.PR_BLURDELAY))))
+        if (N(PropertyType.PR_BLURSPAN) > 0 && N(PropertyType.PR_BLURDELAY) > 0
+            && (v.Trail.Count == 0 || v.ElapsedMs - v.Trail[^1].AtMs >= N(PropertyType.PR_BLURSPAN)))
         {
             v.Trail.Add(new(v.ElapsedMs, N(PropertyType.PR_LEFT), N(PropertyType.PR_TOP), item.Get(PropertyType.PR_FLOATZOOMX).AsFloat(),
                 item.Get(PropertyType.PR_FLOATZOOMY).AsFloat(), item.Get(PropertyType.PR_FLOATANGLE).AsFloat(), N(PropertyType.PR_ALPHA), N(PropertyType.PR_INDEX)));
-            v.Trail.RemoveAll(s => v.ElapsedMs - s.AtMs > N(PropertyType.PR_BLURSPAN));
+            v.Trail.RemoveAll(s => v.ElapsedMs - s.AtMs >= N(PropertyType.PR_BLURDELAY));
             if (v.Trail.Count > 128) v.Trail.RemoveRange(0, v.Trail.Count - 128);
         }
     }
@@ -84,5 +85,12 @@ public sealed partial class LmVm
                 .Frames.Select(f => Math.Max(1, f.DelayMilliseconds)).ToArray();
         }
         controlFrameDurations[source] = durations; return durations;
+    }
+    public int VisualFrameIndex(string source, long elapsedMs)
+    {
+        var durations = VisualFrameDurations(source);
+        long time = Math.Max(0, elapsedMs) % Math.Max(1, durations.Sum(d => (long)d));
+        for (int i = 0; i < durations.Length; i++) { time -= durations[i]; if (time < 0) return i; }
+        return 0;
     }
 }

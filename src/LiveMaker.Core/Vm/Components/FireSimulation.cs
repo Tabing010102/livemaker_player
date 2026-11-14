@@ -11,6 +11,8 @@ public sealed class FireSimulation(uint seed)
     private byte[] heat = [], cooling = [];
     private int width, height, driftX, driftY;
     private long tick;
+    private int tablePower = -1;
+    private readonly byte[] diffusion = new byte[1024];
     public long ElapsedMs { get; private set; }
     public long Revision { get; private set; }
     public RgbaImage? Image { get; private set; }
@@ -21,8 +23,8 @@ public sealed class FireSimulation(uint seed)
         {
             width = w; height = h; heat = new byte[w * h]; cooling = new byte[w * h];
             Array.Fill(heat, (byte)16);
-            for (int i = 0; i < cooling.Length; i++) cooling[i] = (byte)EffectRandom.Integer(ref random, 8);
-            Image = new(w, h, new byte[w * h * 4]); tick = elapsedMs / 40;
+            for (int i = 0; i < cooling.Length; i++) cooling[i] = (byte)EffectRandom.Integer(ref random, 9);
+            Image = new(w, h, new byte[w * h * 4]); tick = ElapsedMs / 40;
             Render();
         }
         long target = elapsedMs / 40;
@@ -35,13 +37,19 @@ public sealed class FireSimulation(uint seed)
         driftY = (driftY + 1) % height;
         if ((driftY & 7) == 0) driftX = (driftX + 1) % width;
         Array.Fill(heat, (byte)254, (height - 4) * width, width * 4);
-        double divisor = 4.5 - power / 256.0;
+        if (tablePower != power)
+        {
+            tablePower = power;
+            double divisor = (128.0 - power) / 128 * 1.2825 + 4.2175;
+            for (int i = 0; i < diffusion.Length; i++)
+                diffusion[i] = (byte)Math.Clamp((int)Math.Round(i / (divisor - 0.05 * Math.Pow((1023 - i) / 1023.0, 3))), 0, 254);
+        }
         for (int y = 0; y < height - 2; y++)
             for (int x = 1; x < width - 1; x++)
             {
                 int i = y * width + x;
                 int sum = heat[i] + heat[i + width - 1] + heat[i + width + 1] + heat[i + 2 * width];
-                int value = (int)Math.Round(sum / divisor) - cooling[((y + driftY) % height) * width + (x + driftX) % width];
+                int value = diffusion[sum] - cooling[((y + 1 + driftY) % height) * width + (x + driftX) % width];
                 heat[i] = (byte)Math.Clamp(value, 16, 254);
             }
     }
@@ -50,14 +58,16 @@ public sealed class FireSimulation(uint seed)
         if (Image is null) return;
         for (int i = 0; i < heat.Length; i++)
         {
-            int v = Math.Max(0, heat[i] - 16), p = i * 4;
-            Image.Pixels[p] = (byte)Math.Min(255, v * 3);
-            Image.Pixels[p + 1] = (byte)Math.Clamp((v - 80) * 3, 0, 255);
-            Image.Pixels[p + 2] = (byte)Math.Clamp((v - 160) * 3, 0, 255);
-            Image.Pixels[p + 3] = v == 0 ? (byte)0 : (byte)255;
+            int v = heat[i], p = i * 4;
+            int a = Palette[Math.Min(7, v / 32)], b = Palette[Math.Min(8, v / 32 + 1)];
+            double t = v % 32 / 32.0;
+            for (int c = 0; c < 3; c++)
+            { int shift = (2 - c) * 8; Image.Pixels[p + c] = (byte)Math.Round(((a >> shift) & 255) * (1 - t) + ((b >> shift) & 255) * t); }
+            Image.Pixels[p + 3] = v <= 16 ? (byte)0 : (byte)255;
         }
         Revision++;
     }
+    private static readonly int[] Palette = [0, 0x662703, 0x923e04, 0xbe5506, 0xdf7509, 0xf39d0d, 0xffc037, 0xffd373, 0xffe6af];
     public SavedFire Capture() => new(width, height, ElapsedMs, tick, random, heat.ToArray(), cooling.ToArray(), driftX, driftY);
     public void Restore(SavedFire s)
     {

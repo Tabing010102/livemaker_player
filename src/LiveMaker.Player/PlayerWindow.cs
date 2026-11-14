@@ -106,7 +106,7 @@ public sealed class PlayerWindow : IDisposable
     }
     public void SetTextInput(SceneObject? focused)
     {
-        if (OperatingSystem.IsWindows()) textInput?.SetInputMode(focused?.Kind == SceneObjectKind.Edit ? focused.Name : null,
+        if (OperatingSystem.IsWindows()) textInput?.SetInputMode(focused?.Kind is SceneObjectKind.Edit or SceneObjectKind.Memo ? focused.Name : null,
             focused?.Get(PropertyType.PR_IMEMODE).AsInt() ?? 3, focused?.Get(PropertyType.PR_READONLY).AsBool() ?? true);
     }
     public void Dispose()

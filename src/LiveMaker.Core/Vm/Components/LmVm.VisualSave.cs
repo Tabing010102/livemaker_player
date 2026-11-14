@@ -19,7 +19,13 @@ public sealed partial class LmVm
     private void RestoreVisual(SceneObject item, SaveRecord native, SavedVisual? saved)
     {
         InitializeVisual(item);
-        if (item.Kind == SceneObjectKind.MapImage) LoadImageMap(item);
+        if (item.Kind == SceneObjectKind.MapImage)
+        {
+            var entries = item.MenuItems.ToArray(); int active = item.Control.ActiveIndex;
+            LoadImageMap(item);
+            if (entries.Length == item.MenuItems.Count) { item.MenuItems.Clear(); item.MenuItems.AddRange(entries); }
+            item.Control.ActiveIndex = active;
+        }
         if (saved is null)
         {
             if (item.Visual is { } visual && item.Kind == SceneObjectKind.Particle)

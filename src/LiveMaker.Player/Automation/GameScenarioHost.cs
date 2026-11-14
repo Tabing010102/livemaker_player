@@ -121,7 +121,7 @@ public sealed class GameScenarioHost : IScenarioHost
                 }
                 Apply(keyboard); return phase > 1;
             case "text":
-                if (frame.Vm.FocusedControl?.Kind != SceneObjectKind.Edit) return false;
+                if (frame.Vm.FocusedControl?.Kind is not (SceneObjectKind.Edit or SceneObjectKind.Memo)) return false;
                 Apply(Mouse(pointer) with { Text = step.Text! }); return true;
             case "capture": Capture(step.Name!); return true;
             case "save":

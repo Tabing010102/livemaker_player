@@ -46,7 +46,9 @@ public sealed class MotionSource(CinemaTimeline timeline)
             var p = element.Pose.Position;
             int x = parentOrigin.X, y = parentOrigin.Y;
             if (document.AnchorEnabled != 0) { x += anchorPosition.X - document.Anchor.X; y += anchorPosition.Y - document.Anchor.Y; }
-            element = element with { Priority = hostPriority, Pose = element.Pose with { Position = new(p.X + x, p.Y + y) } };
+            var trail = element.Pose.BlurSpan > 0 ? Timeline.EvaluateTrail(element.TrackIndex, Timeline.GetStartFrame(element.TrackIndex) + element.LocalFrame, element.Pose) : [];
+            element = element with { Priority = hostPriority, Pose = element.Pose with { Position = new(p.X + x, p.Y + y) },
+                Trail = trail.Select(t => t with { Priority = hostPriority, Pose = t.Pose with { Position = new(t.Pose.Position.X + x, t.Pose.Position.Y + y) } }).ToArray() };
         }
         return new(element, !repeat && elapsedFrame >= Timeline.DurationFrames, GetOwnedProperties(kind));
     }

@@ -260,8 +260,8 @@ public sealed class CinemaTimeline
 
     public IReadOnlyList<CinemaElement> EvaluateTrail(int index, long frame, CinemaPose pose)
     {
-        int span = Math.Clamp((int)Math.Ceiling(pose.BlurSpan * 60.0 / 1000), 0, 6000);
-        int delay = Math.Max(1, (int)Math.Round(pose.BlurDelay * 60.0 / 1000));
+        int span = Math.Clamp((int)Math.Ceiling(pose.BlurDelay * 60.0 / 1000), 0, 6000);
+        int delay = Math.Max(1, (int)Math.Round(pose.BlurSpan * 60.0 / 1000));
         var history = new List<CinemaElement>();
         for (int age = delay; age <= span && history.Count < 128; age += delay)
         {
@@ -270,7 +270,7 @@ public sealed class CinemaTimeline
                 if (IsActive(i, at))
                 {
                     var sample = ElementAt(i, at); long alpha = sample.Pose.Blend.NativeAlpha;
-                    double strength = 1 - age / (double)(span + delay);
+                    double strength = (1 - age / (double)(span + 1)) / 2;
                     alpha = alpha > 255 ? 256 + (long)((alpha - 256) * strength) : (long)(alpha * strength);
                     history.Add(sample with { Pose = sample.Pose with { Blend = new(alpha, alpha > 255 ? CinemaBlendMode.Additive : CinemaBlendMode.Alpha, alpha > 255 ? alpha - 256 : alpha), ExtensionValues = default } });
                     break;

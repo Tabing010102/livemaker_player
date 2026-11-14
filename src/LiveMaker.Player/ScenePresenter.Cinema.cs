@@ -53,8 +53,7 @@ public sealed partial class ScenePresenter
     private void AddElement(List<PresentationItem> items, SceneCinema cinema, CinemaElement element, Vector2 origin, RectF? inheritedClip)
     {
         var pose = element.Pose;
-        if (pose.BlurSpan > 0) Gap("motion-blur");
-        if (element.Content is CinemaProceduralState procedural) { Gap(procedural.Parameters.Kind.ToString()); return; }
+        foreach (var previous in element.Trail) AddElement(items, cinema, previous, origin, inheritedClip);
         var transform = Matrix3x2.CreateTranslation(-pose.Pivot.X, -pose.Pivot.Y)
             * Matrix3x2.CreateScale((float)pose.ScaleX, (float)pose.ScaleY)
             * Matrix3x2.CreateRotation((float)(pose.RotationDegrees * Math.PI / 180))
@@ -63,6 +62,16 @@ public sealed partial class ScenePresenter
         void Add(PresentationItem item) => items.Add(item with { Alpha = pose.Blend.NativeAlpha, Brightness = pose.NativeBrightness / 255f, Transform = transform, Clip = Intersect(clip, item.Clip) });
         switch (element.Content)
         {
+            case CinemaProceduralState procedural:
+                var simulation = cinema.Effects?.Get(element.RootTrackIndex);
+                if (simulation?.Fire is { Image: { } fireImage } fire)
+                    Add(new SpriteItem(fireImage, new(0, 0, fireImage.Width, fireImage.Height)) { TextureRevision = fire.Revision });
+                else if (simulation?.Particles is { } particles)
+                {
+                    string sourcePath = cinema.ResolveResource(procedural.Source);
+                    Add(ParticleBatch(particles, sourcePath));
+                }
+                break;
             case CinemaImageState image:
                 var pixels = media.Image(cinema.ResolveResource(image.Source), image.FrameIndex);
                 if (pixels is null) return;
