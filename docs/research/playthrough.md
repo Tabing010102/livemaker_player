@@ -2,7 +2,7 @@
 
 核实日期：2026-11-14。范围：样例 `G-RJ124341-Ver1.07/Game.exe`（LSB v117）与官方
 `mes-control/runimage`。执行器为本项目 CLI / 隐藏 Player。原版运行、反向存档互通和画面对照
-交给用户操作的实机套件；本文 §7 给出实验设计。
+交给用户操作的实机套件；本文 §7 给出实验设计。两款游戏共六条主结局路线均已完成 fresh 全程重放。
 
 ## 1. 可复现边界
 
@@ -23,9 +23,11 @@
 $ws = 'D:\OpenSourceProjects\livemaker_player'
 $env:LM_SAMPLE_GAME = "$ws\exapmle\G-RJ124341-Ver1.07\Game.exe"
 $env:LM_OFFICIAL_DIR = "$ws\tmp\official"
+dotnet build --no-restore -m:1
 dotnet build -c Release --no-restore -m:1
 ./build/run-playthroughs.ps1 -OutputDirectory "$ws\tmp\p6-play\official-replay"
-./build/run-scenarios.ps1 -OutputDirectory "$ws\tmp\p6-play\window-replay" -Coverage
+./build/run-scenarios.ps1 -OutputDirectory "$ws\tmp\p6-play\window-replay" -Coverage `
+  -Cli './src/LiveMaker.Cli/bin/Release/net10.0/lmplayer.exe' -WallSeconds 600
 ```
 
 `run-playthroughs.ps1` 默认只选已验收的 `official-*`；每条路线独立创建保存目录，检查退出码、
@@ -67,17 +69,20 @@ $cli = './src/LiveMaker.Cli/bin/Release/net10.0/lmplayer.exe'
 | 生贄结局 | 同一拒绝分支，リィン战失败 | PC659 `シーン回想A[53]>=10` |
 
 另有 `00002814.lsb` 中「ここで眠る(ゲームオーバー)」→PC687 重置，及
-`00002FC3.lsb` 最终 BOSS 战败后「神魔再誕」→PC820 重置。这些应作为额外 Game Over 分支记录，
-不能用它们代替四个主结局。完整游戏还有大量失败/支线场景；静态页段总数不等于结局数量。
+`00002FC3.lsb` 最终 BOSS 战败后调用 `0000395F.lsb`「神魔再誕」→PC820 重置。
+后者已用合法战败检查点续跑到标题：`sample-gameover-boss.json`，新增 41,240 指令、3,760ms、
+1.105s Update，`シーン回想A[54]=10`。诊断路线位于 `build/routes/diagnostics/`，不计入 fresh 主结局并集。
+冰眠分支只有静态入口证据，尚未满足监禁/诅咒相关前提并完整验证。大量其他失败/支线也未穷尽；
+本次“全部”指上表四个主结局与官方两个主结局，静态页段总数不等于结局数量。
 
 ## 3. 已取得的官方通关证据
 
-合并 P6-MEDIA 后的空白重放：`tmp/p6-play/official-merged/suite.json`。
+正式空白重放：`tmp/p6-play/official-final/suite.json`。
 
-| 路线 | 指令数 | 虚拟时间 ms | 进程墙钟 ms | 唯一页段 |
-|---|---:|---:|---:|---:|
-| official-short | 87,873 | 48,032 | 2,764 | 272/364 |
-| official-long（含第一周目） | 221,034 | 140,640 | 5,043 | 328/364 |
+| 路线 | 指令数 | 虚拟时间 ms | Update 秒 | 进程墙钟 ms | 显示次数 | 唯一页段 |
+|---|---:|---:|---:|---:|---:|---:|
+| official-short | 87,873 | 48,032 | 2.27 | 2,835 | 278 | 272/364 |
+| official-long（含第一周目） | 221,034 | 140,640 | 5.46 | 6,071 | 606 | 328/364 |
 
 每条路线均正常回到标题，零 VM 异常、零 unimpl。墙钟包含启动/报告；coverage 中的
 `ElapsedSeconds` 只计 VM 更新循环，两种耗时不可混用。
@@ -86,13 +91,13 @@ $cli = './src/LiveMaker.Cli/bin/Release/net10.0/lmplayer.exe'
 slot13 为第二周目解锁选项；slot20/21 为长结局首/末页；slot22 为片尾开始；slot23 为最终标题。
 
 隐藏窗口场景 `official-ending-short.json` / `official-ending-long.json` 从运行时生成的 slot10/20
-恢复，验证结局卡、片尾、回到标题和回想/CG 可用。P6-VISUAL 合并后重跑结果为 0 退出码、无 watchdog；
-截图在 `scenarios-visual/official-ending-{short,long}/`。长片尾含消息框隐藏的 `WAIT 0 CLICK`，
+恢复，验证结局卡、片尾、回到标题和回想/CG 可用。P6-MIDI 合并后重跑结果为 0 退出码、无 watchdog；
+截图在 `scenarios-final/official-ending-{short,long}/`。长片尾含消息框隐藏的 `WAIT 0 CLICK`，
 场景等待 `キャラ.PR_PLAYING=FALSE` 后发送 Enter，不能仅点击不可见消息框。
 
-## 4. 样例路线研究记录
+## 4. 样例完整通关与章节检查点
 
-研究路线为 `build/routes/sample-progress.json`，当前只作为研究入口。所有推进均由合法菜单操作完成：
+普通结局路线为 `build/routes/sample-normal.json`。所有推进均由合法菜单操作完成：
 初始神殿→聖域→世界→游戏设置 Very Easy→妖精の丘→港町ウェルストン（休息/魔女职业）→盗賊街道→
 聖都パラント→山脈地下南/中央/北→精霊神殿参道→内部。
 
@@ -103,13 +108,76 @@ slot13 为第二周目解锁选项；slot20/21 为长结局首/末页；slot22 �
 - 低 HP 时保留 MP 供 Recovery，不能每积累 3MP 就消耗在 Flame 上。
 - 南洞的返回路线必须经过节点 11，PC432 才使节点 12 可达。漏掉 11 会反复选择 10，
   只增加战斗与覆盖，不能说明剧情有进展。
-- `sample-35.json` 已到内部（本次 6,459,713 指令、328,400ms、959 新显示页），
-  这属于续跑数据，不是从开局累计的正式通关数据。
+- 早期 `sample-35.json`、`sample-54.json`、`sample-55.json` 等是研究续跑，分别用于定位内部、
+  最终 BOSS 与普通结局；它们的指令数和累计显示数不用于下表正式统计。
 
-`sample-54.json` 击败最终 BOSS 进入生命之火；`sample-55.json` 完成普通结局、周回菜单及返回标题。
-后段研究的关键改进是通过装备菜单装上精霊石、购买并装备长剑，以及买药草补给。
-这些是正常游戏操作，未更改脚本或变量。样例四结局的静态条件已确认；正式完成状态、单次 fresh
-数据与覆盖并集以最终验收表为准。
+### 四结局 fresh 验收
+
+证据目录依次为 `sample-{normal,true,corrupt,sacrifice}-final/`；每个 `suite.json` 指向完整
+`coverage.json`、路线事件和章节存档。四条均正常返回标题，零 VM 异常、零 cmd/func/event unimpl。
+
+| 结局 | 指令数 | 虚拟时间 ms | Update 秒 | 进程墙钟 ms | 显示次数 | 唯一页段 | 脚本 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 普通 | 31,100,442 | 1,596,416 | 114.355 | 116,093 | 5,320 | 2,000/9,279 | 117/261 |
+| 真 | 36,665,721 | 1,883,552 | 287.877 | 290,808 | 6,380 | 2,057/9,279 | 118/261 |
+| 堕落 | 44,499,694 | 2,265,504 | 162.694 | 164,597 | 7,046 | 2,082/9,279 | 117/261 |
+| 生贄 | 31,686,570 | 1,625,984 | 286.988 | 290,416 | 5,420 | 1,994/9,279 | 116/261 |
+
+真/生贄的墙钟是在多个研究任务并发时测得，不适合横向比较 VM 性能；虚拟时间与指令数可确定性复现。
+生贄最初验收误指定未走到的 PC646；按实际脚本路径更正为 `000030CF.lsb@773:21` 后重新核验原 fresh
+报告，保留 `ValidationNote`，没有篡改执行覆盖或重新标记失败剧情为成功。
+
+| 返回标题后的永久标志 | `[50]` 普通 | `[51]` 真 | `[52]` 堕落 | `[53]` 生贄 |
+|---|---:|---:|---:|---:|
+| 普通 fresh | 10 | 0 | 0 | 0 |
+| 真 fresh | 0 | 10 | 0 | 0 |
+| 堕落 fresh | 0 | 0 | 1 | 0 |
+| 生贄 fresh | 0 | 0 | 0 | 10 |
+
+标志都是 scope-3 `シーン回想A`。堕落脚本首次写 1，不能错误要求 10；回想脚本
+`0000345A.lsb PC138..153` 用 ≥1 显示相应结局条目。最终标题的剧情变量已重置，永久标志仍保留。
+最后分支检查点的实际聖性分别为普通 15、真 92、堕落 15、生贄 15，与选项门槛一致。
+
+通用前缀还包括拾取港町地图的钱袋、在神殿内部前回城购买长剑/小盾/靴子/药草。
+路线生成器 `build/new-sample-routes.ps1` 在相同前缀上添加可审阅的合法分支操作：
+真结局通过教会教育服务提高聖性，并在每日服务上限后住宿；生贄分支对リィン采用防御。
+堕落分支先购买开锁器和额外药草，在内部法师房间防御以习得 Ice Edge，再正常战胜法师取得第一瓶
+Elixir，调查教团房间取得第二瓶。リィン火焰免疫，冰技有效；MP<5 或 HP≤60% 时用 Elixir，
+其余用药草/恢复术补血。最终 BOSS 二阶段药草阈值为 95%，避免残血承受高伤害。
+研究曾暴露 HP 浮点百分比 90%～91% 的路线规则空档，以及在仍有 5MP 时过早使用 Elixir；
+修正的是玩家策略条件，没有修改 VM 战斗语义、变量或脚本。生成 JSON 与基础路线均只包含合法玩家输入。
+
+```powershell
+./build/new-sample-routes.ps1 -OutputDirectory "$ws\tmp\p6-play\routes"
+./build/run-playthroughs.ps1 -RoutesDirectory "$ws\tmp\p6-play\routes" -Filter 'sample-*' `
+  -OutputDirectory "$ws\tmp\p6-play\sample-replay" -WallSeconds 600
+```
+
+章节槽位：1/2 初始神殿/聖域；3 世界地图；4 妖精丘出口；5 港町旅店；6 盗賊街道；7 聖都入口；
+8/9 地下南/中央出口；14 北洞出口；15 神殿入口；16 最终聖域入口；17 回城整备；18 最终池；19 BOSS 入口；
+29 生命之火入口；20 最后结局对话；21 结局解锁；22 返回标题；真结局另有24（聖性≥90），
+堕落另有25（冰技）、26（第一瓶 Elixir）、27（第二瓶 Elixir）。
+菜单动作的槽位可能包含尚未结束的确认回调，恢复后仍可见原菜单；研究 `--route-after` 应以实际消费步骤为准。
+结局隐藏场景使用页段/变量等待检查点，避免把菜单动画中的表面状态当成已完成剧情。
+回想列表超过一屏，场景在 `【ストーリー/NPC】` 内发送两次 PageDown，再检查对应结局条目实际可见，
+并在全新进程复验。初次直接等待屏外条目超时属于场景输入不足；加入滚动后按同一检查点复核。
+复核前比较准备报告的 slot21 指令数/虚拟时间与 fresh 正式报告完全一致，原失败报告保留在
+`scenarios-final/sample-ending-*/`，最终窗口复核输出单独保存于 `scenarios-ending-acceptance/`。
+
+普通路线主要章节的累计检查点如下；所有槽位的时间、指令、栈和 watches 见 `formal-coverage.json`：
+
+| 槽 | 章节 | 累计指令 | 虚拟时间 ms |
+|---:|---|---:|---:|
+| 3 | 世界地图 | 710,891 | 43,984 |
+| 5 | 港町旅店 | 3,753,727 | 201,744 |
+| 7 | 聖都入口 | 4,630,692 | 247,568 |
+| 9 | 地下中央出口 | 6,600,954 | 348,528 |
+| 15 | 神殿内部入口 | 26,940,819 | 1,380,464 |
+| 17 | 回城整备 | 27,114,967 | 1,390,144 |
+| 19 | 最终 BOSS | 28,692,211 | 1,470,864 |
+| 20 | 最后分支 | 30,972,953 | 1,587,632 |
+| 21 | 结局解锁 | 31,011,804 | 1,589,968 |
+| 22 | 返回标题 | 31,100,442 | 1,596,416 |
 
 ## 5. 覆盖率与判定方法
 
@@ -118,11 +186,39 @@ slot13 为第二周目解锁选项；slot20/21 为长结局首/末页；slot22 �
 `DisplayedPages` 包括重复显示，研究续档也保留此前累计页数；使用 `NewPages` 计算本次新增显示。
 脚本、编译函数、文本函数和文本事件各自报告，不能用“未覆盖”冒充“未实现”。
 
+正式六条路线的汇总为 `formal-coverage.json`：官方并集 **328/364 页段、31/81 脚本**；
+样例并集 **2,203/9,279 页段、119/261 脚本**。覆盖并集只包括完整 fresh 报告，排除研究续档、
+Game Over 补测和回想重放。大量职业、失败、支线内容未覆盖；主结局通过不表示全内容覆盖。
+
+```powershell
+$reports = 'official-final','sample-normal-final','sample-true-final','sample-corrupt-final','sample-sacrifice-final' |
+  ForEach-Object { (Get-Content "$ws\tmp\p6-play\$_\suite.json" -Raw | ConvertFrom-Json).Report }
+./build/summarize-playthroughs.ps1 -Reports $reports -Output "$ws\tmp\p6-play\formal-coverage.json"
+```
+
+### 资源诊断
+
+官方零 unimpl；样例普通/真/生贄各有 7 种、堕落有 9 种 `unimpl:resource`，不能笼统写“零 unimpl”。
+它们是未能解析的资源请求，首次报告位置如下；每路线次数保留在汇总的 `ResourceDiagnostics`。
+命令/函数/事件 unimpl 与 VM 异常均为零；这些资源差异仍需 PLAY-M2 同页原版对照。
+
+| 资源请求（相对 VFS） | 首次脚本/PC |
+|---|---|
+| `runimage\グラフィック\キャラ\ダミー.gal` | `00000537/306` |
+| `グラフィック\キャラ\コマンド\0.gal` | `00000007/1044` |
+| `グラフィック\キャラ\コマンド\1.gal`（仅堕落） | `00000007/1044` |
+| `グラフィック\キャラ\コマンド\5.gal` | `00000007/1044` |
+| `グラフィック\キャラ\コマンド\6.gal`（仅堕落） | `00000007/1044` |
+| `グラフィック\キャラ\立ち\表情\立ち【顔色】ダミー.gal` | `00000537/301` |
+| `グラフィック\キャラ\立ち\拘束\立ち【男手】乳首.gal` | `000000FD/95` |
+| `グラフィック\キャラ\立ち\拘束\立ち【男手】口.gal` | `000000FD/95` |
+| `グラフィック\キャラ\前\拘束\前【男手】くぱあ.gal` | `000000FD/95` |
+
 基线的固定首项策略会停留在初始锁门循环；600 万指令属于执行一致性基线，并非通关证据。
 比较时必须保持 `--click-ms 50`、16ms 帧、固定种子及普通文本时序一致，不能与 `--fast` 混比。
 完整错误列表、停点/栈及资源通知保留在各份 coverage JSON。
 
-合并 P6-VISUAL 后以相同参数重跑，`baseline-comparison-normal.json` 的 11 项比较全部为 true：
+合并 P6-MIDI 后以相同参数重跑，`baseline-comparison-midi.json` 的 11 项比较全部为 true：
 6,000,000 指令、426,464ms、556 次显示、546 次选择、`00000BD1.lsb PC662` 停点以及完整覆盖、
 栈、异常/unimpl 均一致。不同 `--fast` 配置的探索输出单独保留，不参与一致性结论。
 
@@ -132,11 +228,19 @@ slot13 为第二周目解锁选项；slot20/21 为长结局首/末页；slot22 �
   只读数组观察、不求值注入、超时失败、无效动作/歧义配置拒绝。
 - JSON 配置使用可写属性，兼容 .NET 10 源生成反序列化的缺省值；未知字段拒绝，避免拼写错误静默降级。
 - `AutoInput` 对负选择返回“不操作”，使严格路线能拒绝菜单。此为自动输入 API 约定，未改变游戏指令语义。
-- `prepareRoute/prepareUntil` 是场景准备元数据，检查点通过正常重放生成，不随仓库分发。
-- 已合并 main 的 P6-MEDIA `26d2938` 与 P6-VISUAL `bc2cb7f`。合并后 Debug/Release build 均零警告、零错误。
-- P6-VISUAL 合并后：资源/GPU/SoundFont 全量 927 项中 914 通过、13 媒体门控跳过；
-  完全清除 `LM_*` 后 828 通过、99 资源门控跳过；两套均零失败。媒体变量 `LM_FFMPEG/LM_TEST_MEDIA` 未设置。
-- 既有 12 个场景加两个官方结局场景共 14/14 通过，证据 `scenarios-visual/suite.json`。
+- `prepareRoute/prepareUntil/prepareVariant` 是场景准备元数据，检查点通过正常重放生成，不随仓库分发。
+- 已合并 main 的 P6-MEDIA `26d2938`、P6-VISUAL `bc2cb7f`、P6-MIDI `aa53ed4`。
+  每次合并后 Debug/Release build 均零警告、零错误。
+- 媒体变量 `LM_FFMPEG/LM_TEST_MEDIA` 未设置，相关门控测试按约定跳过。
+- P6-MIDI 合并后全量 939 项：资源/GPU/SoundFont 为 926 通过、13 跳过；
+  清除全部 `LM_*` 后为 839 通过、100 跳过；两套零失败，最终日志为
+  `test-acceptance-{resources,no-resources}.log`。
+- 最终构建日志为 `build-final-debug.log`、`build-final-release-retry.log`，均零警告、零错误。
+  Release 首次收尾构建与在运行的 CLI 冲突，只有文件占用错误；CLI 退出后重建通过。
+- 隐藏窗口场景 **18/18 通过**，汇总 `scenarios-acceptance.json`；包括既有 12 场景、官方两结局、
+  样例四结局。样例每个场景均完成结局→标题→可见回想条目，再重启进程复验，共 8 个成功阶段。
+  最终样例窗口阶段用 `--no-audio` 静音，所有进程均显式设置双 timeout，并有外层 watchdog。
+- 未发现可证明的 VM 指令语义缺陷；本次修正均为路线、检查点准备和验收口径。
 
 ## 7. 交由用户的实机验证
 
