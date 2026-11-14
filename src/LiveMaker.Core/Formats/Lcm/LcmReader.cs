@@ -13,7 +13,7 @@ public static class LcmReader
         var r = new MediaReader(bytes, encoding);
         if (Encoding.ASCII.GetString(r.Take(10)) != signature) throw new InvalidDataException($"Not a {signature} file.");
         int version = MediaReader.Number(Encoding.ASCII.GetString(r.Take(3)));
-        if (version is < 100 or > 112) throw new NotSupportedException($"Unsupported {signature} version {version}.");
+        if (version is < 100 or > 113) throw new NotSupportedException($"Unsupported {signature} version {version}.");
         var doc = new CinemaDocument
         {
             Signature = signature, Version = version, Width = r.Int(), Height = r.Int(), BackgroundColor = r.Int(),
@@ -33,6 +33,7 @@ public static class LcmReader
                 AuthoredStart = r.Int(), Period = r.Int(), Parameter = r.Int(), Flag0 = r.Byte(), Flag1 = r.Byte(), Flag2 = r.Byte(),
             };
             if (track.Previous < -1 || track.Previous >= count) throw new InvalidDataException("Invalid cinema predecessor.");
+            if (version >= 113) track.Name = r.String();
             track.Content = ReadContent(r, version, track.Kind);
             track.ByteLength = r.Position - track.Offset;
             tracks.Add(track);

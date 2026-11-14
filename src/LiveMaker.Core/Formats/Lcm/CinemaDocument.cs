@@ -38,6 +38,8 @@ public sealed record CinemaEffect(CinemaTrackKind Kind, string? Source, IReadOnl
 
 public sealed class CinemaTrack
 {
+    public string Name { get; internal set; } = "";
+    internal CinemaTrack Clone() => (CinemaTrack)MemberwiseClone();
     public byte TypeByte { get; internal set; }
     public CinemaTrackKind Kind => (CinemaTrackKind)(TypeByte & 0x7F);
     public bool HighTypeFlag => (TypeByte & 0x80) != 0;
