@@ -37,8 +37,29 @@
     { "action": "click", "target": "ロードメニュー", "index": 7 },
     { "action": "click", "target": "ダイアログOK" },
     { "action": "wait", "component": "ロードメニュー", "visible": false },
-    { "action": "wait", "target": "セーブ" },
-    { "action": "advance", "ms": 3000 },
-    { "action": "capture", "name": "loaded-continued" }
+    { "action": "wait", "component": "選択メニュー", "inputAvailable": true, "targets": ["00", "アイテム", "スキル", "装備", "ステータス", "システム", "セーブ", "ロード"], "timeoutMs": 1000 },
+    { "action": "assert", "component": "選択メニュー_2", "visible": false, "minHistory": 1, "minRead": 1 },
+    { "action": "capture", "name": "loaded-ready" },
+    { "action": "click", "target": "システム" },
+    { "action": "wait", "target": "- タイトルに戻る -", "inputAvailable": true, "timeoutMs": 1000 },
+    { "action": "capture", "name": "loaded-operable" }
+  ],
+  "restarts": [
+    {
+      "name": "sample-story-restart-title-load",
+      "steps": [
+        { "action": "wait", "target": "スタート" },
+        { "action": "click", "target": "ロード" },
+        { "action": "click", "target": "ロードメニュー", "index": 7 },
+        { "action": "click", "target": "ダイアログOK" },
+        { "action": "wait", "component": "ロードメニュー", "visible": false },
+        { "action": "wait", "component": "選択メニュー", "inputAvailable": true, "targets": ["00", "アイテム", "スキル", "装備", "ステータス", "システム", "セーブ", "ロード"], "timeoutMs": 1000 },
+        { "action": "assert", "component": "選択メニュー_2", "visible": false, "minHistory": 1, "minRead": 1 },
+        { "action": "capture", "name": "restart-loaded-ready" },
+        { "action": "click", "target": "システム" },
+        { "action": "wait", "target": "- タイトルに戻る -", "inputAvailable": true, "timeoutMs": 1000 },
+        { "action": "capture", "name": "restart-loaded-operable" }
+      ]
+    }
   ]
 }

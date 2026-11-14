@@ -9,10 +9,21 @@
     { "action": "capture", "name": "load-confirm" },
     { "action": "click", "target": "ダイアログOK" },
     { "action": "wait", "component": "ロードメニュー", "visible": false },
-    { "action": "wait", "text": "無論" },
+    { "action": "wait", "text": "無論", "component": "メッセージボックス", "targets": ["セーブ", "ロード", "システム"], "minHistory": 1, "minRead": 1, "timeoutMs": 1000 },
     { "action": "capture", "name": "loaded" },
-    { "action": "advance", "ms": 4000 },
-    { "action": "assert", "component": "メッセージボックス" },
-    { "action": "capture", "name": "loaded-continued" }
+    { "action": "click", "target": "システム" },
+    { "action": "click", "target": "シナリオ回想" },
+    { "action": "wait", "component": "履歴用メッセージボックス", "timeoutMs": 2000 },
+    { "action": "capture", "name": "loaded-history" },
+    { "action": "key", "key": "Escape" },
+    { "action": "wait", "component": "履歴用メッセージボックス", "visible": false, "timeoutMs": 1000 },
+    { "action": "key", "key": "Escape" },
+    { "action": "wait", "component": "システムメニュー", "visible": false, "timeoutMs": 1000 },
+    { "action": "advance", "target": "学校", "timeoutMs": 10000 },
+    { "action": "assert", "targets": ["学校", "セーブ", "ロード"] },
+    { "action": "capture", "name": "loaded-choice" },
+    { "action": "click", "target": "学校" },
+    { "action": "wait", "component": "選択メニュー", "visible": false, "timeoutMs": 2000 },
+    { "action": "capture", "name": "loaded-operable" }
   ]
 }
