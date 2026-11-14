@@ -112,4 +112,18 @@ internal static class CinemaFixture
         fields.Add(new("NativeA4", 0, BitConverter.GetBytes(7)));
         return new(CinemaTrackKind.Fire, null, fields);
     }
+
+    internal static CinemaEffect Particle(string source = "dot.png")
+    {
+        var fields = new List<CinemaField>();
+        void Int(int offset, int value) => fields.Add(new($"Native{offset:X}", 0, BitConverter.GetBytes(value)));
+        fields.Add(new("Native90", 0, [1])); Int(140, 0);
+        for (int offset = 148; offset <= 192; offset += 4) Int(offset, offset is 148 or 152 ? 20 : offset is 180 or 188 ? 30 : 0);
+        fields.Add(new("NativeC4", 0, [0])); fields.Add(new("NativeC5", 0, [0]));
+        foreach (int offset in new[] { 200, 216, 232, 208, 224, 240 }) fields.Add(new($"Native{offset:X}", 0, BitConverter.GetBytes(offset is 200 or 208 ? 1.5 : 2.0)));
+        fields.AddRange(Fire().Fields.Where(f => int.Parse(f.Name.AsSpan(6), System.Globalization.NumberStyles.HexNumber,
+            System.Globalization.CultureInfo.InvariantCulture) < 128));
+        Int(128, 255); Int(132, 255); fields.Add(new("NativeF8", 0, [0]));
+        return new(CinemaTrackKind.Particle, source, fields);
+    }
 }
