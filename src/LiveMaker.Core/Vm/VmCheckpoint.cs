@@ -32,8 +32,9 @@ public sealed partial class LmVm
             {
                 Entries = isolated.File.Entries.ToDictionary(e => e.Name, e => e.GetBytes(), StringComparer.OrdinalIgnoreCase),
                 Memory = Files?.CaptureMemory() ?? [], Time = Now, LeftDown = Input.LeftDown,
-                SelectedMenu = autoSelectedMenu?.Name, SelectedText = autoSelectedText, SelectedSource = autoSelectedSource,
-                PressedButton = autoPressedButton?.Name
+                SelectedMenu = autoSelectedMenu is { } selected && ReferenceEquals(Scene.Find(selected.Name), selected) ? selected.Name : null,
+                SelectedText = autoSelectedText, SelectedSource = autoSelectedSource,
+                PressedButton = autoPressedButton is { } pressed && ReferenceEquals(Scene.Find(pressed.Name), pressed) ? pressed.Name : null
             };
         }
         finally { Saves = original; }

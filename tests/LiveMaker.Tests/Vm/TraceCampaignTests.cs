@@ -56,4 +56,16 @@ public sealed class TraceCampaignTests
         using var vm = new LmVm(source); vm.Expressions.Variables.Declare("v", OperandType.Integer, VariableScope.Global, () => 0);
         vm.Start("entry.lsc:target", ["7"]); vm.Update(0); Assert.Equal(7, vm.Expressions.Evaluator.Evaluate("v").AsInt()); Assert.Empty(vm.Diagnostics.Errors);
     }
+    [Fact]
+    public void CheckpointDoesNotApplyDeletedMenuActivationToItsSameNamedReplacement()
+    {
+        var source = new MemoryScriptSource(); source.Add("main.lsb", Script(Wait("TRUE", 1000))); source.Add("choice.lsb", Script());
+        using var vm = new LmVm(source); vm.Start("main.lsb"); vm.Update(0);
+        void Menu() { vm.Scene.Create("menu", SceneObjectKind.Menu); vm.SetProperty("menu", PropertyType.PR_TEXT, "first\r\nsecond"); vm.SetProperty("menu", PropertyType.PR_ONSELECT, "choice.lsb"); }
+        Menu(); vm.AutoInput(); vm.Update(1); vm.AutoInput(); vm.Update(2);
+        vm.Scene.Delete("menu"); Menu();
+        var checkpoint = vm.CaptureCheckpoint(); vm.RestoreCheckpoint(checkpoint);
+        var strategy = new TraceChoiceStrategy(index: 1); vm.AutoInput(strategy); vm.Update(3);
+        Assert.Equal(1, strategy.Accepted); Assert.Equal("second", vm.Expressions.Evaluator.Evaluate("@SelStr").AsString()); Assert.Empty(vm.Diagnostics.Errors);
+    }
 }
