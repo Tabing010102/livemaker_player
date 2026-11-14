@@ -22,6 +22,11 @@ $results = foreach ($scenario in Get-ChildItem (Join-Path $PSScriptRoot 'scenari
     $document = Get-Content $scenario.FullName -Raw -Encoding utf8 | ConvertFrom-Json
     if ($document.prepareRoute) {
         $route = [IO.Path]::GetFullPath((Join-Path $scenario.DirectoryName $document.prepareRoute))
+        if ($document.prepareVariant) {
+            $generated = Join-Path $directory 'routes'
+            & (Join-Path $PSScriptRoot 'new-sample-routes.ps1') -BaseRoute $route -OutputDirectory $generated
+            $route = Join-Path $generated ("sample-$($document.prepareVariant).json")
+        }
         $prepareArgs = @('trace', $game, '--fresh', '--route', $route, '--fast', '--quiet-pages', '--steps', '100000000',
             '--time-ms', '36000000', '--wall-seconds', $WallSeconds, '--save-dir', $saveDirectory, '--coverage', (Join-Path $directory 'prepare.json'))
         if ($document.prepareUntil) { $prepareArgs += @('--route-until', $document.prepareUntil) }

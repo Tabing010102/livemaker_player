@@ -17,6 +17,27 @@
     { "action": "capture", "name": "returned-title" },
     { "action": "click", "target": "シーン回想" },
     { "action": "wait", "target": "- タイトルに戻る -" },
+    { "action": "click", "target": "【ストーリー/NPC】" },
+    { "action": "wait", "text": "●エンディング―――ノーマル" },
+    { "action": "key", "key": "PageDown" },
+    { "action": "key", "key": "PageDown" },
+    { "action": "wait", "target": "●エンディング―――ノーマル" },
     { "action": "capture", "name": "unlocked-recollection" }
+  ],
+  "restarts": [
+    {
+      "name": "normal-unlock-after-restart",
+      "steps": [
+        { "action": "wait", "target": "スタート" },
+        { "action": "click", "target": "シーン回想" },
+        { "action": "wait", "target": "【ストーリー/NPC】" },
+        { "action": "click", "target": "【ストーリー/NPC】" },
+        { "action": "wait", "text": "●エンディング―――ノーマル" },
+        { "action": "key", "key": "PageDown" },
+        { "action": "key", "key": "PageDown" },
+        { "action": "wait", "target": "●エンディング―――ノーマル" },
+        { "action": "capture", "name": "persistent-ending-unlock" }
+      ]
+    }
   ]
 }

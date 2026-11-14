@@ -13,6 +13,7 @@ public sealed record ScenarioDocument
     /// <summary>The suite generates this checkpoint by replaying player operations before launching the renderer.</summary>
     public string? PrepareRoute { get; set; }
     public string? PrepareUntil { get; set; }
+    public string? PrepareVariant { get; set; }
     public List<ScenarioStep> Steps { get; set; } = [];
     /// <summary>The suite starts each phase in a fresh process, sharing this scenario's save directory.</summary>
     public List<ScenarioDocument> Restarts { get; set; } = [];
@@ -25,6 +26,8 @@ public sealed record ScenarioDocument
     public void Validate()
     {
         if (Version != 1 || TimeoutMs <= 0 || StepTimeoutMs <= 0 || Steps.Count == 0) throw new InvalidDataException("Scenario requires version 1, positive timeouts, and steps.");
+        if (PrepareVariant is not (null or "true" or "corrupt" or "sacrifice") || PrepareVariant is not null && PrepareRoute is null)
+            throw new InvalidDataException("Invalid prepared route variant.");
         foreach (var step in Steps)
         {
             if (step.TimeoutMs <= 0 || step.Ms < 0 || step.Page < 0 || step.Slot < 0 || step.SavedState < 0 || step.MinHistory < 0 || step.MinRead < 0 || step.Index < 0 || step.IntervalMs <= 0 || step.Fraction is < 0 or > 1 || step.TextFraction is < 0 or > 1)
