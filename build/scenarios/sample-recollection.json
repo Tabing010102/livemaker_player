@@ -1,0 +1,11 @@
+{
+  "name": "sample-scene-recollection",
+  "steps": [
+    { "action": "click", "target": "シーン回想" },
+    { "action": "wait", "target": "- タイトルに戻る -" },
+    { "action": "capture", "name": "scene-recollection" },
+    { "action": "click", "target": "- タイトルに戻る -" },
+    { "action": "wait", "target": "スタート" },
+    { "action": "capture", "name": "title-return" }
+  ]
+}

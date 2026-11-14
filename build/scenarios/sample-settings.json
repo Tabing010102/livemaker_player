@@ -1,0 +1,19 @@
+{
+  "name": "sample-system-settings",
+  "steps": [
+    { "action": "click", "target": "システム" },
+    { "action": "wait", "target": "テキスト設定" },
+    { "action": "capture", "name": "system" },
+    { "action": "click", "target": "テキスト設定" },
+    { "action": "click", "target": "通常テキスト速度", "prefix": true },
+    { "action": "wait", "target": "スライダーテキスト速度" },
+    { "action": "capture", "name": "settings-before" },
+    { "action": "drag", "target": "スライダーテキスト速度", "fraction": 0.6 },
+    { "action": "capture", "name": "settings-after" },
+    { "action": "click", "target": "スライダーテキスト速度", "button": "right" },
+    { "action": "click", "target": "キャンセル" },
+    { "action": "click", "target": "- キャンセル -" },
+    { "action": "wait", "target": "スタート" },
+    { "action": "capture", "name": "title-return" }
+  ]
+}
