@@ -15,6 +15,9 @@ public sealed record PlayerInput(Vector2 Mouse, bool MouseInside, bool LeftPress
 public sealed class PlayerWindow : IDisposable
 {
     private readonly Win32TextInput? textInput;
+    private readonly Win32Cursor? cursor;
+    private readonly HashSet<string> failedCursors = new(StringComparer.OrdinalIgnoreCase);
+    private double scale = 1;
     private bool disposed;
     public int LogicalWidth { get; }
     public int LogicalHeight { get; }
@@ -22,18 +25,54 @@ public sealed class PlayerWindow : IDisposable
     public int FramebufferHeight => Math.Max(1, Raylib.GetRenderHeight());
     public Viewport Viewport => Viewport.Fit(LogicalWidth, LogicalHeight, FramebufferWidth, FramebufferHeight);
     public bool ShouldClose => Raylib.WindowShouldClose();
+    public bool Focused => Raylib.IsWindowFocused();
+    public bool Fullscreen => Raylib.IsWindowState(ConfigFlags.BorderlessWindowMode);
+    public Vector2 Dpi => Raylib.GetWindowScaleDPI();
+    public string Title { get; }
+    public string CursorSource => OperatingSystem.IsWindows() ? cursor?.Source ?? "" : "";
+    public int LoadedCursors => OperatingSystem.IsWindows() ? cursor?.LoadedCount ?? 0 : 0;
     public unsafe nint Handle => (nint)Raylib.GetWindowHandle();
 
     public PlayerWindow(int logicalWidth, int logicalHeight, int width, int height, bool hidden = false, string title = "LiveMaker Player")
     {
         _ = Viewport.Fit(logicalWidth, logicalHeight, width, height);
         LogicalWidth = logicalWidth; LogicalHeight = logicalHeight;
-        Raylib.SetConfigFlags(ConfigFlags.ResizableWindow | (hidden ? ConfigFlags.HiddenWindow : 0));
+        Title = title;
+        Raylib.SetConfigFlags(ConfigFlags.ResizableWindow | ConfigFlags.HighDpiWindow | ConfigFlags.AlwaysRunWindow | (hidden ? ConfigFlags.HiddenWindow : 0));
         Raylib.InitWindow(width, height, title);
         if (!Raylib.IsWindowReady()) throw new InvalidOperationException("Window initialization failed.");
-        try { if (OperatingSystem.IsWindows()) textInput = new(Handle); }
-        catch { Raylib.CloseWindow(); throw; }
+        try { if (OperatingSystem.IsWindows()) { textInput = new(Handle); cursor = new(Handle); } }
+        catch { if (OperatingSystem.IsWindows()) textInput?.Dispose(); Raylib.CloseWindow(); throw; }
         Raylib.SetExitKey(KeyboardKey.Null);
+    }
+
+    public void SetFullscreen(bool enabled) { if (Fullscreen != enabled) Raylib.ToggleBorderlessWindowed(); }
+    public void SetScale(double value)
+    {
+        if (!WindowSizing.Scales.Contains(value)) throw new ArgumentOutOfRangeException(nameof(value));
+        scale = value; SetFullscreen(false);
+        var size = WindowSizing.Size(LogicalWidth, LogicalHeight, scale, Dpi.X);
+        Raylib.SetWindowSize(size.Width, size.Height);
+    }
+    public PlayerInput ApplyShortcuts(PlayerInput input)
+    {
+        bool alt = input.DownKeys.Any(k => k is 342 or 346), control = input.DownKeys.Any(k => k is 341 or 345);
+        int key = input.PressedKeys.FirstOrDefault(k => k == 300 || alt && k == 257 || control && k is 61 or 45);
+        if (key == 0) return input;
+        if (key is 300 or 257) SetFullscreen(!Fullscreen);
+        else
+        {
+            int index = Array.IndexOf(WindowSizing.Scales.ToArray(), scale);
+            SetScale(WindowSizing.Scales[Math.Clamp(index + (key == 61 ? 1 : -1), 0, WindowSizing.Scales.Count - 1)]);
+        }
+        return input with { PressedKeys = input.PressedKeys.Where(k => k != key).ToArray(), DownKeys = input.DownKeys.Where(k => k != key).ToArray(), Text = "" };
+    }
+    public void SetCursorSource(string source, Func<string, byte[]> read, Action<string> diagnostic)
+    {
+        if (!OperatingSystem.IsWindows() || cursor is null || failedCursors.Contains(source)) return;
+        try { cursor.Select(source, read); }
+        catch (Exception ex) when (ex is IOException or ArgumentException or System.ComponentModel.Win32Exception or OverflowException)
+        { failedCursors.Add(source); cursor.Select("", read); diagnostic($"cursor:{source}: {ex.Message}"); }
     }
 
     public PlayerInput ReadInput()
@@ -73,6 +112,7 @@ public sealed class PlayerWindow : IDisposable
     {
         if (disposed) return;
         disposed = true;
+        if (OperatingSystem.IsWindows()) cursor?.Dispose();
         if (OperatingSystem.IsWindows()) textInput?.Dispose();
         Raylib.CloseWindow();
     }

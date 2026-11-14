@@ -1,9 +1,7 @@
 using System.Diagnostics;
-using System.Globalization;
-using System.Text.Json;
 using LiveMaker.Core.Archive;
 using LiveMaker.Core.Formats.Image;
-using LiveMaker.Core.Formats.Lpb;
+using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Localization;
 using LiveMaker.Core.Text;
 using LiveMaker.Core.Vm;
@@ -11,37 +9,13 @@ using LiveMaker.Media;
 using LiveMaker.Media.Audio;
 using LiveMaker.Media.Text;
 using LiveMaker.Player.Audio;
+using LiveMaker.Player.Automation;
 using LiveMaker.Player.Input;
 using LiveMaker.Player.Presentation;
 using Raylib_cs;
 
 namespace LiveMaker.Player;
 
-public sealed record GameOptions(string Game)
-{
-    public string? Language { get; init; }
-    public string? SaveDirectory { get; init; }
-    public int? LoadSlot { get; init; }
-    public string Encoding { get; init; } = "cp932";
-    public string? SoundFont { get; init; } = Environment.GetEnvironmentVariable("LM_SOUNDFONT");
-    public string? Font { get; init; }
-    public bool Hidden { get; init; }
-    public bool NoAudio { get; init; }
-    public bool VirtualTime { get; init; }
-    public bool AutoClick { get; init; }
-    public long AutoClickAfterMs { get; init; }
-    public int FrameMs { get; init; } = 16;
-    public int ClickMs { get; init; } = 160;
-    public long ExitMs { get; init; } = 60000;
-    public int Frames { get; init; } = int.MaxValue;
-    public int Width { get; init; }
-    public int Height { get; init; }
-    public string? ScreenshotDirectory { get; init; }
-    public long? ScreenshotMs { get; init; }
-    public IReadOnlyList<long> CaptureTimesMs { get; init; } = [];
-    public int ExitAfterPages { get; init; }
-    public Action<GameFrame>? FrameDriver { get; init; }
-}
 /// <summary>Deterministic scripted input/capture hook. The application still owns the bounded window lifetime.</summary>
 public sealed class GameFrame(LmVm vm, ScenePresenter presenter, SceneInput input, long now)
 {
@@ -51,62 +25,48 @@ public sealed class GameFrame(LmVm vm, ScenePresenter presenter, SceneInput inpu
     public long Now { get; } = now;
     public string? CaptureName { get; set; }
     public bool Stop { get; set; }
+    public PlayerWindow? Window { get; init; }
 }
 public sealed record GameCapture(string Kind, string Path, long TimeMs, string Text, int TextElements, int TextPixels);
-public sealed record GameRunResult(VmState State, long TimeMs, long Instructions, int Width, int Height, IReadOnlyList<GameCapture> Captures, IReadOnlyList<string> Selections, IReadOnlyList<string> Errors, IReadOnlyList<string> Missing);
+public sealed record GameRunResult(VmState State, long TimeMs, long Instructions, int Width, int Height, IReadOnlyList<GameCapture> Captures, IReadOnlyList<string> Selections, IReadOnlyList<string> Errors, IReadOnlyList<string> Missing)
+{
+    public ScenarioReport? Scenario { get; init; }
+    public double StartupMs { get; init; }
+    public double WallMs { get; init; }
+    public string Title { get; init; } = "";
+    public string Cursor { get; init; } = "";
+    public int LoadedCursors { get; init; }
+    public bool Fullscreen { get; init; }
+    public float DpiScale { get; init; }
+}
 
 public static class GameApplication
 {
     public static int Run(string[] args)
     {
-        if (args.Length == 0 || args.Contains("--help", StringComparer.Ordinal))
+        if (args.Length == 0 || args.Any(a => a is "--help" or "-h"))
         {
-            Console.WriteLine("""
-                LiveMaker Player <Game.exe|directory> [--lang LANG] [--encoding cp932|gbk] [--font NAME]
-                  [--soundfont file.sf2] [--no-audio] [--width N] [--height N] [--save-dir DIR]
-                  [--hidden] [--virtual-time] [--frames N] [--exit-ms N] [--auto-click] [--click-ms N]
-                  [--capture-dir DIR] [--screenshot-ms N] [--exit-after-pages N]
-                  [--capture-times N,N,...] [--auto-click-after-ms N] [--load-slot N]
-                Captures: title.png at first menu, page-NNN.png at completed visible pages, time-N.png.
-                --virtual-time consumes decoded audio offline. Default timeout: 60000 ms; 0 disables it.
-                --demo uses the media demonstration options (--demo --help).
-                """);
+            Console.WriteLine(PlayerCommandLine.Help);
             return 0;
         }
         try
         {
-            var options = new GameOptions(args[0]);
-            for (int i = 1; i < args.Length; i++)
-            {
-                string Value() => ++i < args.Length ? args[i] : throw new ArgumentException("Missing option value.");
-                int Number() => int.Parse(Value(), CultureInfo.InvariantCulture);
-                options = args[i] switch
-                {
-                    "--lang" => options with { Language = Value() }, "--encoding" => options with { Encoding = Value() },
-                    "--save-dir" => options with { SaveDirectory = Value() },
-                    "--load-slot" => options with { LoadSlot = Number() },
-                    "--font" => options with { Font = Value() }, "--soundfont" => options with { SoundFont = Value() },
-                    "--hidden" => options with { Hidden = true }, "--no-audio" => options with { NoAudio = true },
-                    "--virtual-time" => options with { VirtualTime = true }, "--auto-click" => options with { AutoClick = true },
-                    "--frames" => options with { Frames = Number() }, "--exit-ms" => options with { ExitMs = Number() },
-                    "--frame-ms" => options with { FrameMs = Number() }, "--click-ms" => options with { ClickMs = Number() },
-                    "--auto-click-after-ms" => options with { AutoClickAfterMs = Number() },
-                    "--width" => options with { Width = Number() }, "--height" => options with { Height = Number() },
-                    "--capture-dir" => options with { ScreenshotDirectory = Value() }, "--screenshot-ms" => options with { ScreenshotMs = Number() },
-                    "--capture-times" => options with { CaptureTimesMs = Value().Split(',').Select(s => long.Parse(s, CultureInfo.InvariantCulture)).ToArray() },
-                    "--exit-after-pages" => options with { ExitAfterPages = Number() },
-                    _ => throw new ArgumentException($"Unknown option: {args[i]}")
-                };
-            }
+            var options = PlayerCommandLine.Parse(args);
             var result = Execute(options);
-            Console.WriteLine(JsonSerializer.Serialize(result, new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
-            return result.State == VmState.Faulted || options.ExitAfterPages > result.Captures.Count(c => c.Kind == "page") ? 1 : 0;
+            Console.WriteLine(PlayerReports.Serialize(result));
+            return result.State == VmState.Faulted || result.Scenario is { Status: not "passed" } || options.ExitAfterPages > result.Captures.Count(c => c.Kind == "page") ? 1 : 0;
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
     }
     public static GameRunResult Execute(GameOptions options)
     {
-        if (options.FrameMs <= 0 || options.ClickMs <= 0 || options.Frames <= 0 || options.ExitMs < 0 || options.ExitAfterPages < 0) throw new ArgumentOutOfRangeException(nameof(options));
+        PlayerCommandLine.Validate(options);
+        var totalClock = Stopwatch.StartNew();
+        var scenarioDocument = options.Scenario is null ? null : ScenarioDocument.Load(options.Scenario);
+        var scenario = scenarioDocument is null ? null : new ScenarioRunner(scenarioDocument);
+        var scenarioHost = scenario is null ? null : new GameScenarioHost();
+        long exitMs = scenarioDocument?.TimeoutMs ?? options.ExitMs;
+        long wallTimeout = options.WallTimeoutMs > 0 ? options.WallTimeoutMs : scenario is not null ? 120000 : 0;
         var encoding = new LmEncoding(options.Encoding);
         var saveDirectory = options.SaveDirectory ?? VmSaveStore.DefaultDirectory(options.Game);
         using var files = GameFileSystem.Open(options.Game, options.Language, saveDirectory, encoding: encoding.GameEncoding);
@@ -122,7 +82,12 @@ public static class GameApplication
             warnings.AddRange(language.LoadReport.Diagnostics.Select(w => w.ToString()));
         }
         int width = project?.Width ?? 800, height = project?.Height ?? 600;
-        using var window = new PlayerWindow(width, height, options.Width > 0 ? options.Width : width, options.Height > 0 ? options.Height : height, options.Hidden);
+        var initialSize = WindowSizing.Size(width, height, options.Scale);
+        using var window = new PlayerWindow(width, height, options.Width > 0 ? options.Width : initialSize.Width, options.Height > 0 ? options.Height : initialSize.Height,
+            options.Hidden, string.IsNullOrWhiteSpace(project?.ProjectName.Text) ? "LiveMaker Player" : project.ProjectName.Text);
+        if (options.Width == 0 && options.Height == 0) window.SetScale(options.Scale);
+        window.SetFullscreen(options.Fullscreen);
+        bool pauseInactive = FocusPolicy.PauseOnInactive(options, files, encoding);
         using var fonts = new FontProvider(SystemFontCatalog.ScanSystem(), language?.Manifest.Fonts);
         using var renderer = new PresentationRenderer(width, height, window.FramebufferWidth, window.FramebufferHeight, fonts);
         var media = new GameMediaCache(files, encoding.GameEncoding);
@@ -135,6 +100,7 @@ public static class GameApplication
         if (project is not null) vm.LoadProject(project);
         vm.Start(project?.InitialScript.Text ?? "ゲームメイン.lsb");
         if (options.LoadSlot is { } slot && !vm.LoadGame(slot)) throw new InvalidDataException($"Save slot {slot} is unavailable.");
+        vm.Expressions.Resolve("@FullScr")!.Set(window.Fullscreen);
         var presenter = new ScenePresenter(vm, media, text, fonts); capture.Presenter = presenter;
         var input = new SceneInput(vm, presenter) { ReadClipboard = Raylib.GetClipboardText_, WriteClipboard = Raylib.SetClipboardText };
         media.Diagnostic = source => vm.ReportUnimplemented("resource", source);
@@ -143,28 +109,48 @@ public static class GameApplication
         vm.Diagnostics.Trace += entry =>
         {
             if (entry.Kind == "choice") selections.Add(entry.Detail);
-            if (entry.Kind != "page" || vm.Scene.Find(entry.Sender ?? "") is not { } owner) return;
+            if (scenario is not null || entry.Kind != "page" || vm.Scene.Find(entry.Sender ?? "") is not { } owner) return;
             var pageScene = presenter.Build(updateHits: false);
             if (pageScene.Items.OfType<TextItem>().Any(t => ReferenceEquals(t.Layout, text.Layout(owner)) && t.Layout.RevealCount > 0)) pages.Enqueue((entry, pageScene));
         };
         var captures = new List<GameCapture>();
         var clock = Stopwatch.StartNew(); long nextClick = options.AutoClickAfterMs; bool titleTaken = false, timedTaken = false; int pageCount = 0;
+        var playbackClock = new PlaybackClock();
         var captureTimes = new Queue<long>(options.CaptureTimesMs.Order());
         FlipState? lastFlip = null;
         Raylib.SetTargetFPS(options.VirtualTime ? 0 : 60);
         renderer.Render(TimeSpan.Zero);
+        double startupMs = totalClock.Elapsed.TotalMilliseconds;
+        GameFrame? lastFrame = null;
         for (int frame = 0; frame < options.Frames && !window.ShouldClose; frame++)
         {
-            long now = options.VirtualTime ? (long)frame * options.FrameMs : clock.ElapsedMilliseconds;
-            if (options.ExitMs > 0 && now > options.ExitMs) break;
+            bool paused = pauseInactive && !window.Focused;
+            output?.SetSuspended(paused);
+            long now = options.VirtualTime ? (long)frame * options.FrameMs : playbackClock.Update(clock.ElapsedMilliseconds, paused);
+            bool limit = exitMs > 0 && now > exitMs || wallTimeout > 0 && totalClock.ElapsedMilliseconds >= wallTimeout;
+            if (limit && scenario is null) break;
             var actual = window.ReadInput();
-            if (options.FrameDriver is null) input.Apply(actual, now);
-            var scripted = new GameFrame(vm, presenter, input, now);
+            bool wasFullscreen = window.Fullscreen;
+            actual = window.ApplyShortcuts(actual);
+            if (wasFullscreen != window.Fullscreen) vm.Expressions.Resolve("@FullScr")!.Set(window.Fullscreen);
+            if (options.FrameDriver is null && scenario is null && !paused) input.Apply(actual, now);
+            var scripted = new GameFrame(vm, presenter, input, now) { Window = window };
+            lastFrame = scripted;
+            if (scenarioHost is not null)
+            {
+                scenarioHost.SetFrame(scripted);
+                if (limit) scenario!.Fail(scenarioHost, "Application timeout."); else scenario!.Update(scenarioHost);
+                scripted.Stop = scenario.Finished;
+            }
             options.FrameDriver?.Invoke(scripted);
             if (options.AutoClick && now >= nextClick) { input.AutoClick(); nextClick = now + options.ClickMs; }
             renderer.Resize(window.FramebufferWidth, window.FramebufferHeight); text.OutputScale = renderer.Viewport.Scale;
-            vm.Update(now);
+            if (!paused) vm.Update(now);
+            window.SetFullscreen(vm.Expressions.Resolve("@FullScr")!.Value.AsBool());
             var scene = presenter.Build();
+            string cursorSource = presenter.Hover?.Owner.Get(PropertyType.PR_CURSOR).AsString() ?? "";
+            if (cursorSource.Length == 0) cursorSource = vm.Expressions.Resolve("@Cursor")!.Value.AsString();
+            window.SetCursorSource(cursorSource, path => files.ReadAllBytes(path), warnings.Add);
             if (presenter.EditCaret is { } caret) window.SetTextCaret(caret.Position, caret.Height);
             window.SetTextInput(vm.FocusedControl);
             if (vm.Flip is { } flip && !ReferenceEquals(flip, lastFlip))
@@ -173,8 +159,13 @@ public static class GameApplication
                 renderer.TransitionTo(scene, effect, TimeSpan.FromMilliseconds(flip.DurationMs), TimeSpan.FromMilliseconds(flip.StartMs)); lastFlip = flip;
             }
             else renderer.SetScene(scene);
-            renderer.Render(TimeSpan.FromMilliseconds(now));
-            if (!titleTaken && presenter.ConfirmTarget() is { MenuIndex: >= 0 } && (vm.Flip?.Progress(now) ?? 1) >= 1)
+            bool ended = options.ExitAfterPages > 0 && pageCount >= options.ExitAfterPages || vm.State is VmState.Faulted or VmState.Terminated or VmState.Completed || frame + 1 == options.Frames;
+            if (ended && scenario is { Finished: false }) scenario.Fail(scenarioHost!, $"Player ended in {vm.State} before scenario completion.");
+            // Scripted runs can update without swapping every frame. Captures always render the current scene.
+            if (scenario is null || frame % 4 == 0 || scripted.CaptureName is not null || scripted.Stop ||
+                captureTimes.TryPeek(out var due) && now >= due || options.ScreenshotMs is { } shot && now >= shot)
+                renderer.Render(TimeSpan.FromMilliseconds(now));
+            if (scenario is null && !titleTaken && presenter.ConfirmTarget() is { MenuIndex: >= 0 } && (vm.Flip?.Progress(now) ?? 1) >= 1)
             {
                 Save("title", "title.png", ""); titleTaken = true;
             }
@@ -188,7 +179,7 @@ public static class GameApplication
             { Save("time", $"time-{when}.png", ""); timedTaken = true; if (options.ExitAfterPages == 0) break; }
             if (scripted.CaptureName is { } captureName) Save("script", Path.GetFileName(captureName) + ".png", "");
             if (scripted.Stop) break;
-            if (options.ExitAfterPages > 0 && pageCount >= options.ExitAfterPages || vm.State is VmState.Faulted or VmState.Terminated or VmState.Completed) break;
+            if (ended || options.ExitAfterPages > 0 && pageCount >= options.ExitAfterPages) break;
 
             void Save(string kind, string filename, string value, PresentationList? snapshot = null)
             {
@@ -207,8 +198,21 @@ public static class GameApplication
                 captures.Add(new(kind, path, now, value, capturedScene.Items.OfType<TextItem>().Sum(t => t.Layout.RevealCount), textPixels));
             }
         }
+        if (scenario is { Finished: false } && lastFrame is not null)
+        {
+            scenario.Fail(scenarioHost!, "Window closed before scenario completion.");
+            string failurePath = Path.Combine(options.ScreenshotDirectory!, "failure.png");
+            Directory.CreateDirectory(options.ScreenshotDirectory!); renderer.SavePng(failurePath);
+            captures.Add(new("script", failurePath, vm.Now, "", 0, 0));
+        }
         if (translationReport is not null) warnings.AddRange(translationReport.Diagnostics.Select(w => w.ToString()));
-        return new(vm.State, vm.Now, vm.InstructionCount, width, height, captures, selections, vm.Diagnostics.Errors.Select(e => e.Detail).ToArray(),
-            warnings.Concat(vm.Diagnostics.Unimplemented.Select(i => i.Kind + ":" + i.Name)).ToArray());
+        var result = new GameRunResult(vm.State, vm.Now, vm.InstructionCount, width, height, captures, selections, vm.Diagnostics.Errors.Select(e => e.Detail).ToArray(),
+            warnings.Concat(vm.Diagnostics.Unimplemented.Select(i => i.Kind + ":" + i.Name)).ToArray())
+        {
+            Scenario = scenario?.Report(vm.Now), StartupMs = startupMs, WallMs = totalClock.Elapsed.TotalMilliseconds,
+            Title = window.Title, Cursor = window.CursorSource, LoadedCursors = window.LoadedCursors, Fullscreen = window.Fullscreen, DpiScale = window.Dpi.X
+        };
+        if (options.Report is not null) PlayerReports.Write(options.Report, result);
+        return result;
     }
 }

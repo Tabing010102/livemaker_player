@@ -1,0 +1,149 @@
+using System.Numerics;
+using LiveMaker.Core.Formats.Lsb;
+using LiveMaker.Core.Vm;
+
+namespace LiveMaker.Player.Automation;
+
+/// <summary>Scenario actions pass through SceneInput; named clicks must pass the same topmost hit test as a pointer.</summary>
+public sealed class GameScenarioHost : IScenarioHost
+{
+    private GameFrame frame = null!;
+    private Vector2 pointer;
+    private int phase;
+    public long Now => frame.Now;
+    public void SetFrame(GameFrame value)
+    {
+        frame = value;
+        frame.Input.Apply(Mouse(pointer), Now);
+    }
+    public void BeginStep() { phase = 0; }
+    private PlayerInput Mouse(Vector2 point) => new(point, true, false, false, false, 0, [], [], [], "", "", 0);
+    private bool Stable => (frame.Vm.Flip?.Progress(Now) ?? 1) >= 1;
+    private static bool Named(string name, ScenarioStep step) => step.Prefix ? name.StartsWith(step.Target!, StringComparison.Ordinal) : name == step.Target;
+    private SceneHit? Find(ScenarioStep step) => frame.Presenter.Hits.LastOrDefault(h => frame.Vm.IsInputAvailable(h.Owner) &&
+        (step.Index is null || h.MenuIndex == step.Index) && (Named(h.Owner.Name, step) || h.MenuIndex >= 0 && Named(h.Owner.MenuItems[h.MenuIndex].Name, step)) &&
+        (h.MenuIndex < 0 || h.Owner.MenuItems[h.MenuIndex].Enabled));
+    private string VisibleText => string.Join('\n', frame.Vm.Scene.DrawOrder().Where(AncestorsVisible)
+        .Select(o => o.TextPlayback?.VisibleText ?? o.Get(PropertyType.PR_TEXT).AsString()).Where(t => t.Length > 0));
+    public bool Matches(ScenarioStep step, long elapsed)
+    {
+        if (step.Ms is { } ms && elapsed < ms || step.Page is { } page && frame.Vm.PageCount < page || step.Text is { } text && !VisibleText.Contains(text, StringComparison.Ordinal)) return false;
+        if (step.Target is not null && (!Stable || Find(step) is null)) return false;
+        if (step.Menu && (!Stable || !frame.Presenter.Hits.Any(h => h.MenuIndex >= 0 && h.Owner.Kind == SceneObjectKind.Menu && frame.Vm.IsInputAvailable(h.Owner)))) return false;
+        if (step.Component is { } name)
+        {
+            var item = frame.Vm.Scene.Find(name);
+            bool visible = item is not null && frame.Vm.Scene.DrawOrder().Contains(item) && AncestorsVisible(item);
+            if (visible != step.Visible) return false;
+            if (step.Property is { } property)
+            {
+                if (!Enum.TryParse<PropertyType>(property, out var id)) throw new InvalidDataException($"Unknown property {property}.");
+                if (item is null || item.Get(id).AsString() != step.Value) return false;
+            }
+        }
+        if (step.Action == "advance" && frame.Vm.Input.LeftDown)
+        {
+            pointer = new(frame.Vm.Input.MouseX, frame.Vm.Input.MouseY);
+            frame.Input.Apply(Mouse(pointer) with { LeftReleased = true }, Now);
+        }
+        return true;
+    }
+    private bool AncestorsVisible(SceneObject item)
+    {
+        var visited = new HashSet<SceneObject>();
+        while (visited.Add(item))
+        {
+            if (!item.Get(PropertyType.PR_VISIBLE).AsBool()) return false;
+            if (frame.Vm.Scene.Find(item.Parent) is not { } parent) return true;
+            item = parent;
+        }
+        return false;
+    }
+    public bool Perform(ScenarioStep step)
+    {
+        switch (step.Action)
+        {
+            case "click": case "move":
+                if (phase == 0)
+                {
+                    if (!Stable) return false;
+                    if (step.Target is not null)
+                    {
+                        if (Find(step) is not { } hit || !TryPoint(hit, out pointer, step.Button == "right" ? 2 : 1)) return false;
+                    }
+                    else pointer = new(step.X!.Value, step.Y!.Value);
+                    var input = Mouse(pointer);
+                    frame.Input.Apply(step.Action == "move" ? input : step.Button == "right" ? input with { RightPressed = true, RightDown = true } : input with { LeftPressed = true }, Now);
+                    phase++; return step.Action == "move";
+                }
+                frame.Input.Apply(step.Button == "right" ? Mouse(pointer) with { RightReleased = true } : Mouse(pointer) with { LeftReleased = true }, Now);
+                return true;
+            case "key":
+                ScenarioKeys.TryGet(step.Key!, out var keys);
+                var keyboard = phase++ == 0 ? Mouse(pointer) with { PressedKeys = keys, DownKeys = keys } : Mouse(pointer) with { ReleasedKeys = keys };
+                if (frame.Window is { } window)
+                {
+                    bool before = window.Fullscreen;
+                    keyboard = window.ApplyShortcuts(keyboard);
+                    if (before != window.Fullscreen) frame.Vm.Expressions.Resolve("@FullScr")!.Set(window.Fullscreen);
+                }
+                frame.Input.Apply(keyboard, Now); return phase > 1;
+            case "text":
+                if (frame.Vm.FocusedControl?.Kind != SceneObjectKind.Edit) return false;
+                frame.Input.Apply(Mouse(pointer) with { Text = step.Text! }, Now); return true;
+            case "capture": Capture(step.Name!); return true;
+            case "save":
+                if (!frame.Vm.SaveGame(step.Slot!.Value, step.Caption!)) throw new InvalidOperationException("Save was rejected.");
+                return true;
+            case "load":
+                if (!frame.Vm.LoadGame(step.Slot!.Value)) throw new InvalidOperationException("Save slot is unavailable.");
+                return true;
+            case "drag": return Drag(step);
+            default: throw new InvalidOperationException($"Unsupported action {step.Action}.");
+        }
+    }
+    private bool TryPoint(SceneHit hit, out Vector2 point, int button = 1)
+    {
+        point = new(hit.Bounds.X + hit.Bounds.Width / 2, hit.Bounds.Y + hit.Bounds.Height / 2);
+        if (Valid(point)) return true;
+        // Transparent centers are common on arrow/slider masks. Search the actual rendered pixels.
+        for (int y = 0; y < hit.Bounds.Height; y++)
+            for (int x = 0; x < hit.Bounds.Width; x++)
+            {
+                point = new(hit.Bounds.X + x + .5f, hit.Bounds.Y + y + .5f);
+                if (Valid(point)) return true;
+            }
+        return false;
+        bool Valid(Vector2 p) => frame.Presenter.HitTest(p, button) is { } actual && actual.Owner == hit.Owner && actual.MenuIndex == hit.MenuIndex && actual.Part == hit.Part;
+    }
+    private bool Drag(ScenarioStep step)
+    {
+        var hit = frame.Presenter.Hits.LastOrDefault(h => Named(h.Owner.Name, step) && h.Part == ControlPart.Thumb);
+        if (hit?.Track is not { } track) return false;
+        if (phase == 0)
+        {
+            if (!TryPoint(hit, out pointer)) return false;
+            frame.Input.Apply(Mouse(pointer) with { LeftPressed = true }, Now); phase++; return false;
+        }
+        if (phase == 1)
+        {
+            pointer = hit.Owner.Get(PropertyType.PR_ORIENTATION).AsInt() == 1
+                ? new(track.X + track.Width / 2, track.Y + hit.ThumbLength / 2 + (track.Height - hit.ThumbLength) * step.Fraction!.Value)
+                : new(track.X + hit.ThumbLength / 2 + (track.Width - hit.ThumbLength) * step.Fraction!.Value, track.Y + track.Height / 2);
+            frame.Input.Apply(Mouse(pointer), Now); phase++; return false;
+        }
+        frame.Input.Apply(Mouse(pointer) with { LeftReleased = true }, Now); return true;
+    }
+    public void Advance()
+    {
+        // Do not accidentally choose a branch while waiting for another condition.
+        if (frame.Vm.Input.LeftDown || frame.Presenter.ConfirmTarget() is { MenuIndex: < 0 })
+        {
+            frame.Input.AutoClick(); pointer = new(frame.Vm.Input.MouseX, frame.Vm.Input.MouseY);
+        }
+    }
+    public void Capture(string name) => frame.CaptureName = name;
+    public ScenarioSnapshot Snapshot() => new(Now, frame.Vm.PageCount, frame.Vm.Location?.ToString() ?? "", VisibleText,
+        frame.Presenter.Hits.Select(h => new ScenarioTarget(h.Owner.Name, h.Owner.Kind.ToString(), h.MenuIndex >= 0 ? h.Owner.MenuItems[h.MenuIndex].Name : "", h.MenuIndex,
+            frame.Vm.IsInputAvailable(h.Owner) && (h.MenuIndex < 0 || h.Owner.MenuItems[h.MenuIndex].Enabled), h.Bounds.X, h.Bounds.Y, h.Bounds.Width, h.Bounds.Height)).ToArray());
+}
