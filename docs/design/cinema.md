@@ -1,6 +1,6 @@
 # LiveCinema / LiveMotion 时间轴（P4-CM）
 
-日期：2026-11-14。实现：`LiveMaker.Core/Cinema/`。**Q3 的格式与普通组件动作播放语义已关闭**；P4-FX已接共用转场光栅，粒子/火焰模拟和拖影像素历史仍待补齐。
+日期：2026-11-14。实现：`LiveMaker.Core/Cinema/`。**Q3 的格式与普通组件动作播放语义已关闭**；P4-FX接共用转场光栅，P6-VISUAL已接粒子/火焰模拟与拖影，外观边界见 [particles.md](particles.md)。
 
 ## 1. API 与集成约定
 
@@ -21,8 +21,8 @@ var replacement = motion.EvaluateFrame(frame, capturedHostXY, parentOrigin,
 - 未提供元数据时仍能求值，图像返回第 0 帧且 `MetadataResolved=false`；元数据补齐后重新构造时间轴即可。解码失败应由资源层报告。
 - `CinemaElement` 带原始 `TrackIndex`、链根、**Priority**、双缓冲 Surface、局部帧、变换、Blend、Clip、拖影参数及类型化内容。按优先级升序、同优先级按文件顺序输出。
 - 图像包含 Source/FrameIndex/尺寸；文字保留 Text、字体名/大小/样式、颜色、TextMode 和抗锯齿参数；矩形输出宽高、颜色、边框；平铺另含范围、滚动和间隔。
-- 粒子/火焰输出原始类型化字段、当前帧、求值后的范围/裁剪及明确的 `UnimplementedReason`，不令求值失败。
-- `CinemaPose.BlurSpan/BlurDelay` 是求值后的拖影跨度/间隔，呈现器需要历史帧才能实现拖影。`ExtensionValues` 保留兼容别名。
+- 粒子/火焰输出类型化参数、当前帧、范围/裁剪；`CinemaEffects`按链根调用共用模拟。保留的`UnimplementedReason`兼容字段为空。
+- `CinemaPose.BlurSpan/BlurDelay` 是残像生成间隔/寿命（均为毫秒，P6-VISUAL补证）；`CinemaElement.Trail`给出旧pose和渐隐强度。`ExtensionValues`保留兼容别名。
 - LCM 图像变换没有独立亮度通道。Pose 的 `NativeBrightness=255` 表示本目标运行时图像默认不修改（`124F44`、`12500C`），不是呈现器的加性亮度参数；不能把宿主 PR_BRIGHTNESS 再乘到动作内容上。手册称 -255 黑/255 白，但此样例运行时 `125150` 实际夹到 0–255，255 跳过亮度处理；这是版本/实现差异，宿主属性适配时须单独处理。
 - 转场仅描述 Type/Source/参数、进度和两张 Surface；不是把每种效果伪装成淡入淡出。粒子、火焰、具体转场和拖影图像合成由呈现层实现。
 - `Document.BackgroundColor` 由 Cinema 宿主决定如何清屏；`-1` 是无背景色。动作不会自行填满文档画布。
@@ -162,7 +162,7 @@ dotnet test
    P4-FX使用与Flip共用的0–38号效果、FADE位移、灰度图平铺和Reverse；使用预乘中间层，避免透明图层二次变暗或泄漏背后的画面。
    几何公式为播放器策略，详见 [`effects.md`](effects.md)；未知编号记 `unimpl:cinema-render wipe:*` 并淡入。
    亮度统一0…255/255中性，普通Cinema可减光；Motion拥有亮度时不叠乘宿主属性，元素默认255。
-- 粒子、火焰跳过并按类别仅报告一次；拖影保留当前帧并报告 `motion-blur`。文字的 TextMode、FontParameter、抗锯齿特有规则
+- P6-VISUAL补齐粒子批量绘制、火焰纹理增量更新及拖影历史叠加；不再报告上述三类`cinema-render`缺口。文字的 TextMode、FontParameter、抗锯齿特有规则
   仍保留在模型，当前字体后端采用自身排版/抗锯齿，没有宣称与原版逐像素等价。
 
 ### 标题流程的必要补接

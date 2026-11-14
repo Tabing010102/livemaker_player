@@ -606,3 +606,31 @@ pc37从不存在的sender读空PR_TEXT，pc38拆为空数组，pc39写SS[7]失�
 `1C2D54` 是 101 项 COP 常量表。新 PE 的 SHA 与证据在 `functions.md` §6，
 `tmp/p6-func/new_runtime.py`、`cop-table.txt`、`cinema-*-getters.txt` 保存静态读取方法与输出。
 本轮为上述九个明确入口补充名称，并已对 `p4_text` 执行 `idb_save`，结果成功。
+
+### P6-VISUAL：五种图形组件、热量扩散与残像
+
+只使用分配的`livemaker_runtime`（`tmp/Game_runtime.exe`）；以下明确入口已命名/注释，
+`idb_save`成功写回`tmp/Game_runtime.exe.i64`，未打开新会话。
+
+| VA | 名称/核实用途 |
+|---|---|
+| `12CC4 / 12CDC` | Delphi_RandomInteger / Delphi_RandomReal；RandSeed在`1C6044` |
+| `12BA64` | TLiveParticle_EmitAndAdvance；保留三个Parser、2ms下限、每次随机坐标 |
+| `12BCA8` | 发射器DURATION到期→停止发射→空池销毁 |
+| `12BED0 / 12BED8` | INDEX读写预运行配置+114；首次更新消费，不是持续计时器 |
+| `12AA84 / 12AF90` | TLiveParticleImage_UpdateMotion / InitializeMotion；四运动模式 |
+| `129A58 / 129B5C` | Fire 40ms更新、冷却Random(9)和循环索引 |
+| `129CA8 / 129EF0` | TLiveFire_DiffuseHeat / BuildDiffusionTable；四邻域和1024项表 |
+| `1297F4`、`129868/129874/129FA0` | Power→扩散参数；TBYTE常量1.2825/4.2175/0.05 |
+| `1C4E60→1BBDCC` | 原生32位火焰调色表；当前实现只取锚点近似 |
+| `128558` | TLiveMapImage_LoadRegions；名字、shape、inclusive边界、WINDING |
+| `132470` | Memo创建VCL TMemo并接OnKey/焦点回调 |
+| `12A42C / 12A724` | Wave默认10/200/2000；TLiveWave_UpdateOffsets |
+| `124A24 / 121F9C / 1220A8` | TCustomImage_EmitTrailClone / 初始化半强度 / TTrailImage_FadeAndExpire |
+| `124E78 / 124F2C` | BLURSPAN=+10C生成间隔；BLURDELAY=+110存活时长，毫秒 |
+| `150048 / 150094 / 1500E0` | Fire缩放起X=128、起Y=136、终X=144；终Y=152 |
+| `14E3C8…14E69C` | 粒子轨延时、随机区间、发射位置及三实数参数getter，支持前驱继承 |
+| `12BF30 / 12A260 / 129474` | Particle / Fire / MapImg 原生保存流字段交叉 |
+
+Hex-Rays把若干80位常量误当double；`tmp/p6-visual/vmt.py`用于只读PE/VMT地址核对，
+手册转码及验收证据均在同一任务tmp目录。具体语义和未决外观见`design/particles.md`。
