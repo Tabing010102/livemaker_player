@@ -160,7 +160,8 @@ public sealed class ExtendedFunctionTests
     public void NamedCinemaChangesArePerInstanceAndSurvivePlayerSaveLoad()
     {
         using var fixture = new FunctionFixture(); var vm = fixture.Vm; var e = vm.Expressions.Evaluator;
-        vm.Scene.Create("second", SceneObjectKind.Cinema); vm.SetProperty("second", PropertyType.PR_SOURCE, "mem:named.lcm");
+        vm.Scene.Create("second", SceneObjectKind.Cinema); vm.SetProperty("second", PropertyType.PR_SOURCE, "named.lcm");
+        Assert.Same(vm.Scene.Find("cinema")!.Cinema!.Timeline, vm.Scene.Find("second")!.Cinema!.Timeline);
         e.Evaluate("SetCinemaProp(\"cinema\",\"chara\",COP_SOURCE,\"new.gal\")");
         e.Evaluate("SetCinemaProp(\"cinema\",\"chara\",COP_STARTX,53)"); e.Evaluate("SetCinemaProp(\"cinema\",\"chara\",COP_NAME,\"renamed\")");
         Assert.Equal("original.gal", e.Evaluate("GetCinemaProp(\"second\",\"chara\",COP_SOURCE)").AsString());
