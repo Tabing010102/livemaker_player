@@ -252,7 +252,7 @@ def check_smoke(kit):
     ids = {r['id'] for r in plan['runs']}
     assert len(ids) == len(plan['runs'])
     counts = {'smoke_runs': len(ids), 'default_estimate_seconds': 0, 'sweep_estimate_seconds': 0,
-              'save_commit_endpoints': [], 'polling_checkpoints': []}
+              'save_commit_endpoints': [], 'polling_checkpoints': [], 'expected_native_limits': []}
     for run in plan['runs']:
         folder = kit / run['game']
         with LMArchive(folder / 'Verify.exe') as archive:
@@ -268,7 +268,7 @@ def check_smoke(kit):
             if run['id'] == 'video-wmv-loose':
                 assert 'timecode.wmv' not in archive.namelist() and run['mediaStorage'] == 'loose-only'
                 packed = next(r for r in plan['runs'] if r['id'] == 'video-wmv')
-                assert not run['sweep'] and packed['sweep'] and run['ini'] == packed['ini'] == '[Video]\r\nUseWMP=0\r\n'
+                assert run['sweep'] and packed['sweep'] and run['ini'] == packed['ini'] == '[Video]\r\nUseWMP=0\r\n'
                 with LMArchive(kit / packed['game'] / 'Verify.exe') as control:
                     assert (folder / 'timecode.wmv').read_bytes() == control.read('timecode.wmv')
                     assert archive.read('smoke.lsb') == control.read('smoke.lsb'), 'WMV storage control changed script'
@@ -282,6 +282,16 @@ def check_smoke(kit):
                         xml = ET.fromstring(data.decode('cp932'))
                         assert int(xml.findtext('Version', '0')) >= 200, name
         mapping = json.loads((folder / 'command-map.json').read_text(encoding='utf-8'))['scripts']
+        if run.get('expectedNativeLimit'):
+            assert run['id'] in ('video-wmv', 'video-wmv-loose') and run['sweep'] and run['requireVideoPixels']
+            rule = run['nativeLimit']; point = rule['point']
+            assert rule['kind'] == 'stall' and rule['evidence'] and rule['id'] == 'sample-live-dll-directshow-wmv'
+            assert point == {'page': 'smoke.lsb', 'line': 0, 'type': 'Movie'}
+            assert any(c['line'] == 0 and c['type'] == 'Movie' for c in mapping['smoke.lsb'])
+            counts['expected_native_limits'].append(run['id'])
+        if run['id'] == 'video-wmp':
+            assert not run['sweep'] and not run.get('expectedNativeLimit') and not run['requireVideoPixels']
+            assert run['ini'] == '[Video]\r\nUseWMP=1\r\n'
         for field in ('end', 'closeAt', 'dialogAt', 'requiredLogPoint'):
             point = run.get(field)
             if point:
@@ -314,6 +324,7 @@ def check_smoke(kit):
             assert hashlib.sha256((kit / run['seed']).read_bytes()).hexdigest() == run['seedSha256'].lower()
         counts[('sweep' if run['sweep'] else 'default') + '_estimate_seconds'] += run['estimateSeconds']
     assert counts['default_estimate_seconds'] <= 300 and counts['sweep_estimate_seconds'] <= 240
+    assert set(counts['expected_native_limits']) == {'video-wmv', 'video-wmv-loose'}
     return counts
 
 

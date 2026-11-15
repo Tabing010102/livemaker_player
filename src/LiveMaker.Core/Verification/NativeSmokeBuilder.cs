@@ -119,6 +119,16 @@ public static class NativeSmokeBuilder
                 ["hits"] = 3, ["stableMs"] = 1200
             };
         }
+        void DirectShowWmvLimit(JsonObject r)
+        {
+            r["expectedNativeLimit"] = true;
+            r["nativeLimit"] = new JsonObject
+            {
+                ["id"] = "sample-live-dll-directshow-wmv", ["kind"] = "stall",
+                ["point"] = new JsonObject { ["page"] = "smoke.lsb", ["line"] = 0, ["type"] = "Movie" },
+                ["evidence"] = "ddf0164 native round3: archived None and loose WMV both stall at Movie; standalone I386 DirectShow completes. WMP is the native reference."
+            };
+        }
         string[] Captures(string page) => ExtractCaptures(Path.Combine(kit, "loose", page + ".lsc"));
         Add("automatic", "automatic", false, 108, 150, 12,
             VerificationCatalog.Experiments.Where(e => e.Automatic).Select(e => e.Slot).Append(0).ToArray(),
@@ -143,15 +153,16 @@ public static class NativeSmokeBuilder
         {
             string id = "video-" + format.Replace('.', '-');
             var r = Add(id, id, format == "wmv", 7, 14, 7, [40], ["save:smoke-video.gal"], change: files => Compile(files, "smoke.lsb", Video("timecode." + format)), endpoint: "smoke.lsb", entry: "smoke.lsb");
-            if (format == "wmv") { r["ini"] = "[Video]\r\nUseWMP=0\r\n"; r["mediaStorage"] = "archive-none"; }
+            if (format == "wmv") { r["ini"] = "[Video]\r\nUseWMP=0\r\n"; r["mediaStorage"] = "archive-none"; DirectShowWmvLimit(r); }
         }
-        var looseWmv = Add("video-wmv-loose", "video-wmv", false, 7, 14, 7, [40], ["save:smoke-video.gal"], change: files =>
+        var looseWmv = Add("video-wmv-loose", "video-wmv", true, 7, 14, 7, [40], ["save:smoke-video.gal"], change: files =>
         {
             Compile(files, "smoke.lsb", Video("timecode.wmv")); files.Remove("timecode.wmv");
         }, endpoint: "smoke.lsb", entry: "smoke.lsb");
         File.WriteAllBytes(Path.Combine(output, "games", "video-wmv-loose", "native", "timecode.wmv"), basic["timecode.wmv"]);
         looseWmv["ini"] = "[Video]\r\nUseWMP=0\r\n"; looseWmv["mediaStorage"] = "loose-only";
-        var wmp = Add("video-wmp", "video-wmp", true, 6, 14, 7, [40], ["save:smoke-video.gal"], change: files => Compile(files, "smoke.lsb", Video("timecode.wmv")), endpoint: "smoke.lsb", entry: "smoke.lsb");
+        DirectShowWmvLimit(looseWmv);
+        var wmp = Add("video-wmp", "video-wmp", false, 7, 14, 7, [40], ["save:smoke-video.gal"], change: files => Compile(files, "smoke.lsb", Video("timecode.wmv")), endpoint: "smoke.lsb", entry: "smoke.lsb");
         wmp["ini"] = "[Video]\r\nUseWMP=1\r\n";
         Add("video-overlay", "video-overlay", true, 6, 14, 7, [40], ["save:smoke-video.gal"], change: files => Compile(files, "smoke.lsb", Video("timecode.mpg", true)), endpoint: "smoke.lsb", entry: "smoke.lsb");
         Add("video-loose", "video-loose", true, 6, 14, 7, [40], ["save:smoke-video.gal"], change: files => Compile(files, "smoke.lsb", Video("timecode.mpg")), endpoint: "smoke.lsb", entry: "smoke.lsb");

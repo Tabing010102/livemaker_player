@@ -1,7 +1,8 @@
 # P6-NATIVE 无人值守原版冒烟
 
-本阶段交付可重建冒烟包。开发侧仅运行DryRun、I386替身及离线检查；原版由协调者运行。
-当前为第3轮，保留协调者`8aa5a7c`共享日志修复；调查与判读见[第3轮记录](../research/native-p6-round3.md)。
+本阶段交付可重建冒烟包。开发侧运行DryRun、I386替身、独立DirectShow诊断及离线检查；原版由协调者运行。
+当前为第4轮，保留协调者`8aa5a7c`共享日志修复和`dd5efe9`的BitBlt像素采样修复；
+调查与判读见[第4轮记录](../research/native-p6-round4.md)。
 
 ## 生成与运行
 
@@ -18,13 +19,14 @@ pwsh -NoProfile -File <pack>/Run-NativeSmoke.ps1 -Only memo-restore -DryRun
 默认样例归档来自旧kit的`sample-context/native/Verify.exe`，只读复制；官方源来自`tmp/official`。
 媒体按生成脚本/FFmpeg哈希缓存；中间编译包在`tmp/p6-native/build-时间/`供审计。
 包内含原版构建、LiveLog、command-map、生成用LSC/构建器源码和只做归档检查的CLI工具。
-`probe-notes.txt`说明标题稳定采样、cold/warm分支验收及WMV归档/散文件控制。
+`probe-notes.txt`说明标题稳定采样、cold/warm分支验收、WMP参考及WMV精确预期限制。
+`build/native-dshow/`提供独立诊断源码；它不是原版运行器，不会被冒烟脚本自动执行。
 协调者本机需PowerShell7、.NET10、Locale Emulator；不会启动Player游戏引擎。
 
 `-Only`接受逗号分隔列表并自动加入依赖；`-Sweep`选择其余实验，而非在默认集后再全部重复。
 DryRun验证计划、附件和依赖，仅输出`dry-run`，不启动任何子进程，也不以Player代跑。
 
-## 默认集：15项，预算212秒（实际耗时以summary为准）
+## 默认集：15项，预算212秒；上轮原版实测约206秒
 
 | id / 类别 | 预计秒 | 硬限 / 无新日志阈值（秒） | 必需产物/尾点 |
 |---|---:|---|---|
@@ -35,7 +37,7 @@ DryRun验证计划、附件和依赖，仅输出`dry-run`，不启动任何子�
 | transient-missing | 7 | 15 / 8 | slot31+movie-missing图；入口Terminate |
 | repeat-selection | 7 | 18 / 10 | PrevMenu显示，尝试A/B/Finish；slot26+入口Terminate |
 | video-mpg / video-avi / video-rgb-avi | 各7 | 14 / 7 | 归档None；slot40+原生GAL中的有效帧；smoke Terminate |
-| video-wmv-loose | 7 | 14 / 7 | WMV仅散放EXE旁，UseWMP=0；相同保存/有效帧要求 |
+| video-wmp | 7 | 14 / 7 | 已确认的WMV执行参考，UseWMP=1；slot40+GAL，视频帧另列统计 |
 | official-sample / official-modern | 各12 | 25 / 12 | 稳定菜单检查点后截图/采样、关闭确认、出口页Calc+exit0 |
 
 恢复页使用本轮automatic或visual-input原版存档；检查输入槽后才启动。
@@ -43,13 +45,13 @@ DryRun验证计划、附件和依赖，仅输出`dry-run`，不启动任何子�
 automatic保留原5000ms。独立检查覆盖24个实际保存终点。
 短程差异及源文件在构建器中明确可见，不改变原native存档字节或Player/VM读写语义。
 
-## Sweep：29项，预算212秒（实际耗时待原版）
+## Sweep：29项，预算213秒；上轮原版实测约247秒
 
 - 自动短项：input、named-cinema、MIDI listen/state/restore、focus两种项目设置。
   MIDI restore使用本轮state的slot46。focus用运行器自己的小窗口离焦5秒，切回后自动Finish。
-- 视频判别：WMP-WMV、MPG-overlay、MPG-loose，各约6秒。
-- `video-wmv`归档None+DirectShow对照移入Sweep，与默认loose项WMV/LSB内容一致，两者均显式UseWMP=0。
-  旧原生归档WMV仍停Movie；保留真实stopped分类，不能仅因它是对照就视作播放成功。
+- 视频判别：MPG-overlay、MPG-loose，各约6秒。
+- `video-wmv`归档None、`video-wmv-loose`仅散文件均留Sweep，各约7秒，两者WMV/LSB内容一致且显式UseWMP=0。
+  第3轮已确认两者均停Movie；它们声明精确预期限制，按下述规则归类，原始stopped观察保留。
 - 已确认正常显示的4个lpm-*控制项移至Sweep，每项约4秒。
 - 真人项：host、host-functions（只到第一个文件对话框）、menu-layout、sample-start、official-save。
   host/menu使用指定页Wait，host-functions使用已知对话框；样例/官方使用下述循环规则，
@@ -60,6 +62,7 @@ automatic保留原5000ms。独立检查覆盖24个实际保存终点。
 - audio-stress等自动页已包含在默认automatic；interop-load排除。
 
 四个临时TextIns/MesNew/显式背景判别项在第2轮获得原生确认后退役；完整标题两项继续回归。
+206/247秒来自`ddf0164`原版第3轮，不是第4轮预计实测；新包仍以各自summary为准。
 
 **运行期间请勿使用电脑。** 输入会将游戏置前台，使用客户区→屏幕坐标和SetCursorPos，至少120ms悬停后
 SendInput左键按下/保持至少100ms/抬起；每项finally恢复光标。`actions`记录实际时序。
@@ -88,14 +91,26 @@ LiveLog的进程句柄交接保留极短进程退出码。日志**执行前**写
 | crash | 原生非零退出；LE启动失败另注明launcher而非错误归因给Movie |
 | dialog | 非预期模态框；记录标题/正文/按钮和截图 |
 | timeout | 单项或全局截止 |
+| expected-limit | 仅命中manifest声明的原版限制；保留observedStatus和全部证据，不等同于播放成功 |
 
-transient额外检查cold/warm分支；默认视频及loose额外要求原生GAL包含有效帧。
+transient额外检查cold/warm分支；DirectShow合成视频完成时额外要求原生GAL包含有效帧。
 `logical/smoke-video.png`、`frames.json`来自`save:smoke-video.gal`，记录颜色/非黑像素统计和`frameVisible`。
 第2轮WMP原生GAL为1色/0非黑像素，overlay为9色/10非黑像素，视频表面未进入该截图；
 帧统计另列，它们的complete仍只是执行完成。WMV手册边界与对照判读见`probe-notes.txt`。
 
+**精确预期限制**仅由`video-wmv`和`video-wmv-loose`声明`expectedNativeLimit=true`，不是通用跳过开关：
+
+- 原始分类必须是`stopped`、尾点精确为`smoke.lsb(0)` Movie；无新日志达到7秒阈值，并因停滞强制结束。
+- exit0、已有窗口截图、所有预期后续产物仍缺失；无对话框、启动失败、缺输入及采集/尾读/清单等证据错误。
+- 命中才置`status=expected-limit`、`nativeLimitMatched=true`、`failure=false`，保留`observedStatus=stopped`及原reason。
+- 崩溃、弹框、持续日志造成的超时、提前自然退出、错尾点、Movie之后缺产物均不豁免。
+  如果环境改善并真正完成，仍记录`complete`，不会强行变成预期限制。
+- summary新增`completeCount`、`expectedWaitCount`、`expectedNativeLimitCount`、`failureCount`；
+  `expected-limit`和明确的真人等待不计失败，其它异常仍计入。`expectedNativeLimit`只表示声明，匹配次数以`nativeLimitMatched`为准。
+
 关闭时只接受manifest中该项目的精确ExitPrompt及Yes/OK按钮，其它弹窗仍判异常。
 官方在稳定菜单检查点后才保存`captures/title-ready.png`并采样，永久白屏仍拒绝。
+`dd5efe9`使用与截图相同的BitBlt+GetDIBits客户区像素采样，避免跨进程GetPixel误报；两种标题原版重跑均已确认。
 result记录`closeCheckpoint`、`visualSampleMs`、`visualSampleCapture`；完整背景、菜单和视频动态仍需审核PNG。
 `complete`是运行/产物验收，不是逐像素一致或所有设备行为的证明。
 
@@ -112,20 +127,24 @@ uv run --no-project --with pylivemaker python verification/audit-native-lsb.py <
 ```
 
 替身是`verification/native-log/SmokeStub.c`，独立I386程序，带零尺寸TApplication形态。
-覆盖28种分类/缺依赖/正常关闭/人机等待场景，持续FILE_APPEND_DATA日志、半行和退出补尾、
+覆盖35种分类/缺依赖/正常关闭/人机等待场景，持续FILE_APPEND_DATA日志、半行和退出补尾、
 循环/回调/分支正反例、白色过渡→彩色标题/永久白屏/非稳定菜单、模拟输入时序、
 极短崩溃句柄、闭stdin、全局截止、宿主死亡后的父子进程清理及上轮残留清理。
-证据`tmp/p6-native/round3/stub-final/self-test.json`。全资源测试1027通过、0跳过，包含新增Menu双行像素及命中回归。
+新增7种限制分类正反例：精确停滞、崩溃、弹框、忙循环、提前退出、错尾点、改善后完成。
+证据`tmp/p6-native/round4/stub-final/self-test.json`。本轮全资源测试1027通过、0跳过。
 最终提交及包身份在`build-info.json`；本轮未生成新的完整用户交付kit。
 
-第3轮验收证据（均位于`tmp/p6-native/round3/`）：
+第4轮验收证据（均位于`tmp/p6-native/round4/`）：
 
 - `build-candidate.log`：0 warnings / 0 errors。
 - `tests-resources.log`：1027/1027、0跳过；样例、官方、解包、GPU、SoundFont、FFmpeg及媒体全资源测试。
 - `check-candidate.json` / `audit-candidate.json`：35个实际归档、3855份LSB，44项计划；
   24个保存终点、11个观察型及2个关闭型轮询检查点。
-- `input-survey.json`：前后全部合成Menu参数、旧warm没有进入预热页、两种标题原生日志重放。
-- `log-index-replay.json`：19599条原生记录的类型序列相同，旧扫描13.58秒、索引含构建0.194秒。
+- `check-intermediate.json` / `audit-intermediate.json`：中间完整构建37归档/3861份LSB。
+- `directshow-summary.json` / `directshow-noindex-summary.json`：60+24项独立I386矩阵、WMV payload哈希及实际ASF头/索引。
+- `static/`、`directshow/asf-*.jsonl`、`le/results.json`：只读DLL建图分析、显式ASF Load及LE诊断程序对照。
 - `check-final.json` / `audit-final.json`及`dry-final-*.log`：最终SHA目录的独立审计和默认、Sweep、Only依赖演练。
 
-第2轮已确认输入、提交、两种完整标题及MPG/AVI/RGB-AVI画面；本轮等待稳定采样、真正cold/warm分支和散文件WMV的原版结果。
+第3轮已确认标题采样、真正cold/warm分支及两种DS WMV停滞；第4轮使用WMP作WMV执行参考。
+独立DirectShow矩阵84/84完成，证明本机通用32位解码、RGB24及索引变体可用；原版具体挂起调用仍未动态定位。
+最终包交由协调者再跑完整默认集和Sweep。

@@ -11,12 +11,12 @@ if($LASTEXITCODE){throw 'Synthetic stub compilation failed'}
 & dotnet "$Output/tools/lmplayer.dll" native-smoke fixture "$Output/fixture.dat"
 if($LASTEXITCODE){throw 'Synthetic artifact fixture failed'}
 $runs=@()
-foreach($mode in 'complete','stopped','missing','crash','fastcrash','dialog','idle','busy','wait','close','tree','partial','tail','pollwait','pollonce','pollburst','pollwrong','pollreset','actions','title','title-white','title-once'){
+foreach($mode in 'complete','stopped','missing','crash','fastcrash','dialog','idle','busy','wait','close','tree','partial','tail','pollwait','pollonce','pollburst','pollwrong','pollreset','actions','title','title-white','title-once','limit','limit-crash','limit-dialog','limit-busy','limit-exit'){
     $game="$Output/games/$mode";New-Item -ItemType Directory -Force $game|Out-Null
     Copy-Item "$Output/SmokeStub.exe","$Output/fixture.dat" $game
     'not loaded by synthetic stand-in'|Set-Content "$game/LiveLog.dll"
     "[stub]`r`nmode=$mode"|Set-Content "$game/mode.ini" -Encoding ascii
-    @{schema=1;scripts=@{'stub.lsb'=@(@{line=0;type='Calc'},@{line=1;type='PrevMenuNew'},@{line=2;type='Terminate'},@{line=3;type='Wait'},@{line=4;type='WhileInit'},@{line=4;type='While'},@{line=5;type='Wait'});'idle.lsb'=@(@{line=0;type='If'});'wrong.lsb'=@(@{line=0;type='While'})}}|ConvertTo-Json -Depth 8|Set-Content "$game/command-map.json"
+    @{schema=1;scripts=@{'stub.lsb'=@(@{line=0;type='Calc'},@{line=1;type='PrevMenuNew'},@{line=2;type='Terminate'},@{line=3;type='Wait'},@{line=4;type='WhileInit'},@{line=4;type='While'},@{line=5;type='Wait'},@{line=6;type='Movie'});'idle.lsb'=@(@{line=0;type='If'});'wrong.lsb'=@(@{line=0;type='While'})}}|ConvertTo-Json -Depth 8|Set-Content "$game/command-map.json"
     $run=@{id=$mode;game="games/$mode";sweep=$false;estimateSeconds=3;limitSeconds=12;stallSeconds=6;end=@{page='stub.lsb';line=2;type='Terminate'};slots=@('GAMESAVEDATA0');images=@('save:smoke.gal');actions=@();closePrompt='Exit synthetic smoke?'}
     if($mode -in 'wait','partial'){$run.observeOnly=$true;$run.observeAnyWait=$true;$run.end=$null;$run.slots=@();$run.images=@()}
     if($mode.StartsWith('poll')){
@@ -35,6 +35,14 @@ foreach($mode in 'complete','stopped','missing','crash','fastcrash','dialog','id
     if($mode -in 'tree','busy'){$run.limitSeconds=6;$run.stallSeconds=6}
     $runs+=@($run)
 }
+foreach($alias in @(@{id='limit-wrong';game='idle'},@{id='limit-improved';game='complete'})){
+    $runs+=@(@{id=$alias.id;game="games/$($alias.game)";sweep=$false;estimateSeconds=3;limitSeconds=6;stallSeconds=3;end=@{page='stub.lsb';line=2;type='Terminate'};slots=@('GAMESAVEDATA0');images=@('save:smoke.gal');actions=@()})
+}
+foreach($r in $runs|Where-Object {$_.id.StartsWith('limit')}){
+    $r.expectedNativeLimit=$true;$r.nativeLimit=@{id='synthetic-native-limit';kind='stall';point=@{page='stub.lsb';line=6;type='Movie'};evidence='Synthetic precise stall contract'}
+    $r.limitSeconds=6;$r.stallSeconds=3
+    if($r.id -eq 'limit-improved'){$r.limitSeconds=8;$r.stallSeconds=5}
+}
 $runs+=@(@{id='dependency';game='games/complete';sweep=$false;estimateSeconds=1;limitSeconds=5;stallSeconds=3;dependency='missing';inputSlots=@('GAMESAVEDATA0');end=@{page='stub.lsb';line=2;type='Terminate'};slots=@();images=@();actions=@()})
 $runs+=@(@{id='human-dialog';game='games/dialog';sweep=$false;estimateSeconds=3;limitSeconds=12;stallSeconds=6;observeOnly=$true;expectedDialog=$true;dialogAt=@{page='stub.lsb';line=0;type='Calc'};slots=@();images=@();actions=@()})
 foreach($required in @(@{id='callback-seen';line=0;type='Calc'},@{id='callback-missing';line=4;type='While'})){
@@ -50,12 +58,20 @@ function Run([string[]]$Arguments){
     foreach($a in @('-NoProfile','-File',"$Output/Run-NativeSmoke.ps1")+$Arguments){$si.ArgumentList.Add($a)}
     $p=[Diagnostics.Process]::Start($si);$p.StandardInput.Close();return $p
 }
-$p=Run @();try{if(!$p.WaitForExit(150000)){$p.Kill($true);throw 'Self-test host deadline'};if($p.ExitCode){throw 'Self-test runner failed'}}finally{$p.Dispose()}
+$p=Run @();try{if(!$p.WaitForExit(180000)){$p.Kill($true);throw 'Self-test host deadline'};if($p.ExitCode){throw 'Self-test runner failed'}}finally{$p.Dispose()}
 $summary=Get-ChildItem $Output -Directory -Filter results-*|Sort-Object Name|Select-Object -Last 1
 $result=Get-Content "$($summary.FullName)/summary.json" -Raw|ConvertFrom-Json
-$expected=@{complete='complete';stopped='stopped';missing='stopped';crash='crash';fastcrash='crash';dialog='dialog';idle='stopped';busy='timeout';wait='stopped';close='complete';tree='timeout';dependency='stopped';'human-dialog'='stopped';partial='stopped';tail='complete';pollwait='stopped';pollonce='timeout';pollburst='timeout';pollwrong='timeout';pollreset='stopped';actions='complete';'callback-seen'='complete';'callback-missing'='stopped';title='complete';'title-white'='stopped';'title-once'='timeout';'branch-correct'='complete';'branch-wrong'='stopped'}
+$expected=@{complete='complete';stopped='stopped';missing='stopped';crash='crash';fastcrash='crash';dialog='dialog';idle='stopped';busy='timeout';wait='stopped';close='complete';tree='timeout';dependency='stopped';'human-dialog'='stopped';partial='stopped';tail='complete';pollwait='stopped';pollonce='timeout';pollburst='timeout';pollwrong='timeout';pollreset='stopped';actions='complete';'callback-seen'='complete';'callback-missing'='stopped';title='complete';'title-white'='stopped';'title-once'='timeout';'branch-correct'='complete';'branch-wrong'='stopped';limit='expected-limit';'limit-crash'='crash';'limit-dialog'='dialog';'limit-busy'='timeout';'limit-exit'='stopped';'limit-wrong'='stopped';'limit-improved'='complete'}
 if($result.runs.Count -ne $expected.Count){throw 'Self-test run count differs'}
 foreach($r in $result.runs){if($r.status -ne $expected[$r.id]){throw "Classification $($r.id): $($r.status), expected $($expected[$r.id]); $($r.reason)"}}
+$limit=@($result.runs|Where-Object id -eq limit)[0]
+if(!$limit.nativeLimitMatched -or $limit.observedStatus -ne 'stopped' -or $limit.failure -or $result.expectedNativeLimitCount -ne 1){throw 'Expected native limit must preserve observation and not count as failure'}
+foreach($id in 'limit-crash','limit-dialog','limit-busy','limit-exit','limit-wrong'){
+    $r=@($result.runs|Where-Object id -eq $id)[0]
+    if($r.nativeLimitMatched -or !$r.failure){throw "Native limit masked a different failure: $id"}
+}
+$improved=@($result.runs|Where-Object id -eq limit-improved)[0]
+if($improved.nativeLimitMatched -or $improved.failure -or $improved.observedStatus -ne 'complete'){throw 'An improved native limit case must remain complete'}
 if(@($result.runs|Where-Object id -eq missing)[0].missing.Count -ne 2){throw 'Missing artifact check failed'}
 if(!@($result.runs|Where-Object id -eq wait)[0].expectedWait){throw 'Expected human checkpoint not distinguished'}
 if(!@($result.runs|Where-Object id -eq human-dialog)[0].expectedWait){throw 'Expected human dialog not distinguished'}
@@ -101,5 +117,5 @@ $global=Get-Content "$($latest.FullName)/summary.json" -Raw|ConvertFrom-Json
 if($global.runs[0].status -ne 'timeout'){throw 'Global deadline did not classify timeout'}
 if(!$stale.WaitForExit(3000)){$stale.Kill();throw 'Startup stale image cleanup failed'};$stale.Dispose()
 if([NativeSmokeHost]::ProcessesUnder("$Output/work").Count){throw 'Residual after stale/global test'}
-@{passed=$true;classifications=$expected;stdinClosed=$true;heldAppendLog=$true;partialLine=$true;exitTail=$true;pollingNegativeCases=$true;titleTransition=$true;nativeBranchChecks=$true;simulatedDeviceTiming=$true;jobHostDeath=$true;staleCleanup=$true;globalDeadline=$true;nativeExecuted=$false;fixtureSha256=(Get-FileHash "$Output/SmokeStub.exe").Hash;summary=$summary.FullName}|ConvertTo-Json -Depth 8|Set-Content "$Output/self-test.json"
+@{passed=$true;classifications=$expected;stdinClosed=$true;heldAppendLog=$true;partialLine=$true;exitTail=$true;pollingNegativeCases=$true;titleTransition=$true;nativeBranchChecks=$true;preciseNativeLimits=$true;simulatedDeviceTiming=$true;jobHostDeath=$true;staleCleanup=$true;globalDeadline=$true;nativeExecuted=$false;fixtureSha256=(Get-FileHash "$Output/SmokeStub.exe").Hash;summary=$summary.FullName}|ConvertTo-Json -Depth 8|Set-Content "$Output/self-test.json"
 Write-Host "Synthetic native runner tests passed: $Output"

@@ -15,9 +15,11 @@ $results=[Collections.Generic.List[object]]::new()
 $job=$null;$lock=$null
 function Json($Path,$Value){$Value|ConvertTo-Json -Depth 30|Set-Content "$Path.new" -Encoding utf8;Move-Item "$Path.new" $Path -Force}
 function Summary {
-    $summary=@{schema=1;dryRun=[bool]$DryRun;sweep=[bool]$Sweep;totalMs=$clock.ElapsedMilliseconds;globalSeconds=$GlobalSeconds;runs=@($results.ToArray())}
+    $summary=@{schema=1;dryRun=[bool]$DryRun;sweep=[bool]$Sweep;totalMs=$clock.ElapsedMilliseconds;globalSeconds=$GlobalSeconds;runs=@($results.ToArray());
+        completeCount=@($results|Where-Object status -eq complete).Count;expectedWaitCount=@($results|Where-Object expectedWait).Count;
+        expectedNativeLimitCount=@($results|Where-Object nativeLimitMatched).Count;failureCount=@($results|Where-Object failure).Count}
     Json "$out/summary.json" $summary
-    @("Native smoke: dryRun=$DryRun sweep=$Sweep total=$([math]::Round($clock.Elapsed.TotalSeconds,1))s",@($results|ForEach-Object {
+    @("Native smoke: dryRun=$DryRun sweep=$Sweep total=$([math]::Round($clock.Elapsed.TotalSeconds,1))s complete=$($summary.completeCount) expectedWait=$($summary.expectedWaitCount) expectedLimit=$($summary.expectedNativeLimitCount) failures=$($summary.failureCount)",@($results|ForEach-Object {
         "$($_.id): $($_.status) $([math]::Round($_.wallMs/1000,1))s exit=$($_.exitCode) tail=$($_.tail.page):$($_.tail.line) $($_.reason) missing=$($_.missing -join ',')"
     }))|Set-Content "$out/summary.txt" -Encoding utf8
 }
@@ -65,6 +67,7 @@ try {
         }
         if($r.limitSeconds -le 0 -or $r.stallSeconds -le 0 -or $r.stallSeconds -gt $r.limitSeconds){throw "Invalid deadlines: $($r.id)"}
         if(!$r.end -and !$r.observeOnly){throw "Missing endpoint: $($r.id)"}
+        if($r.expectedNativeLimit -and ($r.nativeLimit.kind -ne 'stall' -or !$r.nativeLimit.point -or !$r.nativeLimit.evidence)){throw "Missing precise native-limit contract: $($r.id)"}
     }
     if(!$DryRun){
         if(!(Test-Path $LocaleEmulator)){throw 'Locale Emulator not found.'}
@@ -76,7 +79,8 @@ try {
     foreach($r in $plan){
         $start=$clock.ElapsedMilliseconds;$dir="$out/$($r.id)";$native="$work/$($r.id)"
         New-Item -ItemType Directory -Force "$dir/captures","$dir/saves"|Out-Null
-        $result=[ordered]@{id=$r.id;status='stopped';reason='';wallMs=0;exitCode=$null;tail=$null;missing=@();missingInputs=@();dialogs=@();captures=@();launchFailures=@();actions=@();expectedEnd=$r.end;estimateSeconds=$r.estimateSeconds;expectedWait=$false;visualReview=$r.visualReview;requiredLogPointSeen=$false;forbiddenLogPageSeen=$false}
+        $result=[ordered]@{id=$r.id;status='stopped';reason='';wallMs=0;exitCode=$null;tail=$null;missing=@();missingInputs=@();dialogs=@();captures=@();launchFailures=@();actions=@();expectedEnd=$r.end;estimateSeconds=$r.estimateSeconds;expectedWait=$false;visualReview=$r.visualReview;requiredLogPointSeen=$false;forbiddenLogPageSeen=$false;
+            expectedNativeLimit=[bool]$r.expectedNativeLimit;nativeLimitMatched=$false;observedStatus=$null;stopKind='';failure=$false}
         $process=$null;$launcher=$null;$job=$null;$map=$null;$last=$null;$closed=$false;$closedAt=$null;$readyAt=$null;$forced=$false;$nativeHandle=0;$driver=$null
         try {
             if($DryRun){$result.status='dry-run';$result.reason='Plan and attachments validated; no processes started.';continue}
@@ -237,7 +241,7 @@ try {
                     }
                 }
                 if($closed -and $now-$closedAt -gt 5000){$result.reason='Close request did not exit';$forced=$true;break}
-                if(!$closed -and $last -and $now-$progressAt -ge $r.stallSeconds*1000){$result.reason='No new LiveLog lines before expected endpoint';$forced=$true;break}
+                if(!$closed -and $last -and $now-$progressAt -ge $r.stallSeconds*1000){$result.reason='No new LiveLog lines before expected endpoint';$result.stopKind='stall';$result.stalledMs=$now-$progressAt;$forced=$true;break}
                 Start-Sleep -Milliseconds 80
             }
         }catch{$result.reason=$_.Exception.Message;$result.status='stopped';$result.error=$_.ScriptStackTrace}
@@ -287,6 +291,18 @@ try {
                     else{$result.reason='Exit/capture evidence incomplete'}
                 }
             }
+            $result.observedStatus=$result.status
+            # Only the observed native signature is waived. Crashes, dialogs, launch failures,
+            # deadlines, wrong pages, missing inputs and incomplete post-Movie output remain failures.
+            if(!$DryRun -and $r.expectedNativeLimit -and $r.nativeLimit.kind -eq 'stall' -and $result.status -eq 'stopped' -and
+                $result.stopKind -eq 'stall' -and $result.stalledMs -ge $r.stallSeconds*1000 -and $forced -and
+                (Matches $last $r.nativeLimit.point) -and $result.exitCode -eq 0 -and !$result.error -and
+                !$result.inventoryError -and !$result.tailReadError -and !$result.launcherError -and !$result.inputCleanupError -and !$result.videoFrame.error -and
+                !$result.dialogs.Count -and !$result.launchFailures.Count -and !$result.missingInputs.Count -and $result.captures.Count -and
+                $result.missing.Count -eq (@($r.slots)+@($r.images)).Count){
+                $result.status='expected-limit';$result.nativeLimitMatched=$true;$result.nativeLimit=$r.nativeLimit
+            }
+            $result.failure=!$DryRun -and $result.status -notin 'complete','expected-limit' -and !$result.expectedWait
             $result.wallMs=$clock.ElapsedMilliseconds-$start
             $results.Add($result);Json "$dir/result.json" $result;Summary
             Write-Host ("[{0}/{1}] {2}: {3} ({4:N1}s) {5}" -f $results.Count,$plan.Count,$r.id,$result.status,($result.wallMs/1000),$result.reason)

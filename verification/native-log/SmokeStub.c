@@ -36,6 +36,7 @@ static void finish(int number) {
 static LRESULT CALLBACK Proc(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
     if(msg==WM_TIMER && !child){
         DWORD elapsed=GetTickCount()-started;
+        if(!strcmp(mode,"limit-busy")){line(6);return 0;}
         if(!strncmp(mode,"title",5)){
             /* An early menu visit is followed by a white transition on another page. */
             if(elapsed<2500)page_line("wrong.lsb",0);
@@ -57,6 +58,8 @@ static LRESULT CALLBACK Proc(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
             return 0;
         }
         if(!strcmp(mode,"actions") && elapsed<7200)return 0;
+        /* Leave room for the recorder's cold Win32/JIT path to obtain a real capture. */
+        if(!strcmp(mode,"complete") && elapsed<4000)return 0;
         if(elapsed<1500)return 0;
         KillTimer(w,1);
         if(!strcmp(mode,"complete")||!strcmp(mode,"actions")){CopyFileA("fixture.dat","save.dat",FALSE);finish(2);}
@@ -64,6 +67,9 @@ static LRESULT CALLBACK Proc(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
         else if(!strcmp(mode,"stopped"))finish(1);
         else if(!strcmp(mode,"missing"))finish(2);
         else if(!strcmp(mode,"crash"))ExitProcess(0xcfffffff);
+        else if(!strcmp(mode,"limit-crash"))ExitProcess(0xcfffffff);
+        else if(!strcmp(mode,"limit-exit"))finish(6);
+        else if(!strcmp(mode,"limit-dialog"))MessageBoxW(game,L"Unexpected WMV diagnostic error",L"Smoke stand-in",MB_OK|MB_ICONERROR);
         else if(!strcmp(mode,"dialog"))MessageBoxW(game,L"Synthetic unexpected decoder failure",L"Smoke stand-in",MB_OK|MB_ICONERROR);
         return 0;
     }
@@ -103,6 +109,7 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE previous,LPSTR command,int show)
     if(!child){
         if(!strcmp(mode,"close")||!strcmp(mode,"wait")||!strcmp(mode,"actions"))line(3);
         if(!strncmp(mode,"title",5))line(5);
+        if(!strncmp(mode,"limit",5))line(6);
         if(!strcmp(mode,"pollonce"))line(4);
         if(!strcmp(mode,"pollburst")){line(4);line(4);line(4);}
         SetTimer(game,1,100,NULL);

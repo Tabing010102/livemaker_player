@@ -1,5 +1,31 @@
 # 兼容性语义与证据记录
 
+<a id="comp-native-p6-r4"></a>
+### COMP-NATIVE-P6-R4：WMV原版专用集成路径限制与WMP参考（2026-11-16）
+
+- **原生确认**：`ddf0164`默认集约206秒、Sweep约247秒；真正cold/warm、输入、保存和MPG/AVI均通过。
+  归档None和EXE旁散文件的同一WMV、`UseWMP=0`均停在`smoke.lsb(0)` Movie，无弹框/崩溃、无后续存档帧；
+  同文件`UseWMP=1`执行完成。适用范围是此次样例runtime/live.dll及协调者本机，不能推广到所有WMV或所有DirectShow。
+- **标题采集确认**：协调者`dd5efe9`以截图同源的BitBlt+GetDIBits像素取代跨进程窗口DC的GetPixel；
+  两种官方完整标题重跑complete，非白样本8343/9512、exit0。该修复及`8aa5a7c`共享日志修复保留。
+- **离线排除文件/通用解码问题**：独立I386程序对原WMV、24个编码/音轨/GOP/ASF头及索引变体、
+  MPG/MPEG4-AVI/RGB-AVI做RenderFile、强制AsyncReader、强制RGB24/VideoInfo连接。
+  原文件SHA256与原版包payload一致；完整结果、过滤器CLSID和HRESULT见[第4轮记录](research/native-p6-round4.md)。
+  通用32位DirectShow及RGB24转换可用，离线成功不等于原版成功。
+- **静态确认**：样例`live.dll`的合成WMV路径显式创建WM ASF Reader，安装旧式`CKeyProvider/IObjectWithSite`，
+  `IFileSourceFilter.Load`后逐输出pin Render，并使用仅接受RGB24/24bit BI_RGB的自定义渲染器；
+  MPG/AVI等扩展名走自定义源。它不是简单RenderFile，也不是已确认使用标准SampleGrabber的实现。
+  未动态定位原版挂起的具体调用，不能断言KeyProvider或RGB24是根因。
+- **套件决定**：保留原WMV字节，默认以已获原生确认的`video-wmp`作执行参考。
+  `video-wmv`与`video-wmv-loose`留Sweep、声明精确预期限制；仅匹配Movie(0)静止、达到停滞阈值、
+  强制结束、exit0、有截图且所有后续产物仍缺失，同时无崩溃/弹框/启动或证据错误，才标`expected-limit`。
+  保留`observedStatus=stopped`与原始reason/尾行/缺产物；其它异常仍为失败，实际完成仍记complete。
+- **参考边界**：WMP原生GAL不包含视频表面，执行完成与可见画面分别记录。尚无任何新编码经原版确认成功，
+  不把离线编码变体包装成原版修复。Player的FFmpeg/VFS路径不继承这条专用DirectShow限制。
+
+证据根`tmp/p6-native/round4/`；原生证据仍在`tmp/native-smoke/ddf0164/`。
+下述第3轮“散文件/ASF源”假设已由本轮对照收敛，历史记录保留。
+
 <a id="comp-native-p6-r3"></a>
 ### COMP-NATIVE-P6-R3：原版第2轮确认与剩余采集修复（2026-11-15）
 

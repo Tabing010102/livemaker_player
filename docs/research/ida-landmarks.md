@@ -1,6 +1,6 @@
 # LiveMaker 3 样例运行时 IDA 地图
 
-核实日期：2026-11-15。整理自工作区 `tmp/notes/ida-landmarks.md`（P0-S3）。
+核实日期：2026-11-16。整理自工作区 `tmp/notes/ida-landmarks.md`（P0-S3）。
 Q1/Q13 的证据链见 [事件与表达式研究](ida-q1-q13.md)；兼容性结论见
 [`compatibility.md`](../compatibility.md)。本页保留定位信息，不把尚未分析的入口当作语义结论。
 
@@ -9,13 +9,37 @@ Q1/Q13 的证据链见 [事件与表达式研究](ida-q1-q13.md)；兼容性结�
 - 目标：工作区 `tmp/Game_runtime.exe`，样例 `Game.exe` 前 1,977,856 字节，32 位 x86 Delphi。
 - SHA-256：`6adbac5809bf3decb748de13f6b2f55764ca7641c42cbb735eeb2cfc1598ef79`。
 - IDB：`tmp/Game_runtime.exe.i64`；后缀不表示目标是 64 位。原研究会话名为 `livemaker_runtime`。
-- **除明确标记modern的第2轮小节外，本文地址均为该样例目标的 IDA VA，ImageBase = `0x10000`**，不是文件偏移，也不是常见的 `0x400000` 基址。
+- **除明确标记modern或DLL的小节外，本文地址均为该样例目标的 IDA VA，ImageBase = `0x10000`**，不是文件偏移，也不是常见的 `0x400000` 基址。
 - 初始分析得到 11,225 个函数；CODE `0x11000..0x1B9000`、DATA `0x1B9000..0x1C6000`、BSS `0x1C6000..0x1C9000`。
 - 下列函数名是研究者添加的描述性名称。Delphi register 调用约定使用 eax/edx/ecx；
   异常清理与寄存器参数容易被反编译器误判。`0x17A3B0`、`0x1812F0`、`0x193074`
   的反编译有缺失或栈警告，关键结论以汇编为准。
 
 ## 2. Delphi VMT / RTTI
+
+### P6-NATIVE第4轮：live.dll的WMV建图路径
+
+只读PE/Capstone分析，无新增IDA会话。目标`tmp/p6-native/source/live.dll`，I386、ImageBase=`0x10000000`，
+SHA256=`19167dc6cef4f5175eea41bf28bcd7b9d91541dcba3eb4032dd82234baf443d8`。
+以下均为DLL VA；复现脚本`verification/native-dshow/Inspect-LiveVideo.py`，输出`round4/static/`。
+
+| DLL VA | 核实内容 |
+|---|---|
+| `10002070 → 10005AC0` | liveVidmanAdd入口；合成视频与overlay分流 |
+| `10005D00` | 扩展名分类：mpg/mpeg/mpv/m1v/dat/avi/mov；WMV不在自定义源列表 |
+| `10006210 / 100063F1` | 合成视频建图，显式CoCreateInstance(FilterGraph, IGraphBuilder) |
+| `10006499 / 100064C0 → 100013C0` | 构造自定义视频渲染器，并加入graph |
+| `10006533 / 10006550` | WMV分支CoCreateInstance(CLSID_WMAsfReader)及AddFilter |
+| `1000655E → 100061C0` | 安装IObjectWithSite站点；站点对象含IServiceProvider |
+| `100065BF` | IFileSourceFilter.Load，后续`100060A0`枚举输出pin |
+| `10006144` | IGraphBuilder.Render(pin)，不是RenderFile |
+| `100016D0..1000172E` | 自定义renderer检查FORMAT_VideoInfo、MEDIATYPE_Video、RGB24、24bit/BI_RGB |
+| `10001775` | CreateDIBSection分配像素表面 |
+| `10001D50` | CKeyProvider::QueryService，服务GUID为IID_IWMReader；`10042540`有证书创建失败诊断字符串 |
+| `10012D1D / 1003DEF0` | 旧证书对象工厂；接口GUID为IWMAuthorizer（`d9b67d36-a9ad-4eb4-baef-db284ef5504c`） |
+
+原WMV的独立RenderFile、显式ASF Load及RGB24均完成；这些地址说明原版存在专用集成路径，
+并未定位此次原版挂起发生在哪个调用。[完整证据与置信边界](native-p6-round4.md)。
 
 ### P6-NATIVE第2轮：TpWord版本与原版流接口
 

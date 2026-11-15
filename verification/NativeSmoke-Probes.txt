@@ -1,4 +1,4 @@
-P6-NATIVE round 3: stable titles / visible choices / WMV storage control
+P6-NATIVE round 4: DirectShow WMV investigation / precise native limits / WMP reference
 
 official-sample / official-modern
   Full recompiled official entry. Original title line 8 contains six event glyphs:
@@ -10,6 +10,8 @@ official-sample / official-modern
   pages other than the menu and idle handler in between. Sample nonwhite pixels
   and save captures/title-ready.png immediately before requesting close.
   result.json records closeCheckpoint, visualSampleMs and visualSampleCapture.
+  Coordinator fix dd5efe9 samples the same BitBlt/GetDIBits pixels used by captures.
+  Round 3 rerun confirmed complete in both runtimes, nonwhite=8343/9512 and exit=0.
 
 transient-cold / transient-warm
   The original page omitted FONTCOLOR (black text on a black stage). Both rows
@@ -19,18 +21,39 @@ transient-cold / transient-warm
   A complete warm run MUST visit the final Calc in transient-warm.lsb (creation
   of the new mem background). A cold run MUST NOT visit transient-warm.lsb.
   Prior eefdf96 warm reached the endpoint but actually selected the cold row.
+  Round 3 ddf0164 confirmed the actual cold and warm branches both pass.
 
-video-wmv-loose (default) / video-wmv (Sweep)
+video-wmp (default); video-wmv-loose / video-wmv (Sweep)
   Identical WMV bytes and smoke.lsb; both explicitly set Video/UseWMP=0.
   Loose: timecode.wmv exists only beside Verify.exe, absent from its VF archive.
   Archive control: timecode.wmv is VF None (1), with no loose override.
-  The archived DirectShow case still stalled in round 2; the new loose control
-  tests whether the ASF source requires a real filename on this machine.
-  Do not treat that implementation hypothesis as confirmed until this comparison
-  runs natively. A loose failure may also implicate installed filters/codecs.
+  Round 3 confirmed both DirectShow cases stall at smoke.lsb(0) Movie, with no
+  dialogs, crash or native save frame. The same WMV completes through WMP.
+  Independent I386 tests cover the original plus WMV1/WMV2, silent/WMAv2, GOP1/50,
+  indexed/nonseekable/no-index variants, and MPG/AVI controls. RenderFile, forced
+  AsyncReader and mandatory RGB24/VideoInfo SampleGrabber all complete.
+  Pipe output still has an index in this FFmpeg; true index-free controls remove
+  only the tail Simple Index and patch file length, preserving encoded packets.
+  Static live.dll analysis found an explicit WM ASF Reader + old KeyProvider site
+  and custom RGB24 renderer, unlike its MPG/AVI source path. The precise hanging
+  call is not identified; do not blame RGB24, KeyProvider or all 32-bit DirectShow.
+  Default video-wmp is the confirmed native execution reference. Original WMV
+  bytes are retained; no new encoding has been proven to fix the original runtime.
   The manual offers optional movie archiving and the UseWMP=1 fallback; it does
   not state that every WMV must be loose. The Player uses FFmpeg on decoded bytes
   cached to a real temporary file and does not inherit the native stream path.
+
+Expected native limit contract
+  Only video-wmv and video-wmv-loose declare expectedNativeLimit=true. Match only
+  the Movie(0) stall signature: threshold reached, forced stop, exit=0, window
+  capture present, all required post-Movie artifacts absent, and no dialog,
+  launch/input/evidence error. Preserve observedStatus=stopped, reason and tail;
+  matched status=expected-limit, nativeLimitMatched=true, failure=false.
+  Crash, dialog, deadline, wrong tail, natural early exit and incomplete output
+  after Movie remain failures. A genuinely improved run remains complete.
+  summary.json/txt count complete, expected waits, matched limits and failures.
+  Default 15 / Sweep 29; previous native wall time ~206s / ~247s (not a prediction).
+  build/native-dshow contains the standalone diagnostic sources and reproduction.
 
 Source provenance
   build/NativeSmokeBuilder.cs is the exact generator. games/<id>/source/ contains
