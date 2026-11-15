@@ -87,7 +87,7 @@ try {
             $job=[NativeSmokeJob]::new()
             $oldHost=$env:LM_PROBE_HOST_PID
             try{$env:LM_PROBE_HOST_PID="$PID";$launcher=$job.Launch($LocaleEmulator,('-run "'+$exe+'"'),$native)}finally{$env:LM_PROBE_HOST_PID=$oldHost}
-            $progressAt=$clock.ElapsedMilliseconds;$captureAt=-1000;$lastSize=-1;$actions=@{};$seen=@{};$dialogs=@{};$pendingUp=$null
+            $progressAt=$clock.ElapsedMilliseconds;$captureAt=-1000;$lastSize=-1;$logRest=[byte[]]::new(0);$actions=@{};$seen=@{};$dialogs=@{};$pendingUp=$null
             while($true){
                 $now=$clock.ElapsedMilliseconds;$elapsed=$now-$start
                 if(!$nativeHandle -and (Test-Path "$native/probe-process.json")){
@@ -101,10 +101,29 @@ try {
                 }
                 $log="$native/dbglog.txt"
                 if(Test-Path $log){
-                    $size=(Get-Item $log).Length
-                    if($size -ne $lastSize){
-                        $lastSize=$size;$progressAt=$now
-                        $lines=[IO.File]::ReadAllLines($log,[Text.Encoding]::GetEncoding(932))
+                    # LiveLog keeps dbglog.txt open with FILE_APPEND_DATA, so readers must share write access.
+                    # Only appended bytes are decoded; an unfinished trailing line waits for the next poll.
+                    $lines=$null
+                    try{
+                        $fs=[IO.FileStream]::new($log,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+                        try{
+                            $size=$fs.Length
+                            if($size -gt $lastSize){
+                                $from=[Math]::Max(0,$lastSize);$null=$fs.Seek($from,[IO.SeekOrigin]::Begin)
+                                $chunk=[byte[]]::new($size-$from);$got=0
+                                while($got -lt $chunk.Length){$count=$fs.Read($chunk,$got,$chunk.Length-$got);if($count -le 0){break};$got+=$count}
+                                $lastSize=$from+$got;$progressAt=$now
+                                $buffer=[byte[]]::new($logRest.Length+$got)
+                                [Array]::Copy($logRest,0,$buffer,0,$logRest.Length);[Array]::Copy($chunk,0,$buffer,$logRest.Length,$got)
+                                $cut=[Array]::LastIndexOf($buffer,[byte]10)
+                                if($cut -ge 0){
+                                    $lines=[Text.Encoding]::GetEncoding(932).GetString($buffer,0,$cut+1) -split "`r?`n"
+                                    $logRest=[byte[]]::new($buffer.Length-$cut-1);[Array]::Copy($buffer,$cut+1,$logRest,0,$logRest.Length)
+                                }else{$logRest=$buffer}
+                            }
+                        }finally{$fs.Dispose()}
+                    }catch [IO.IOException]{$lines=$null}
+                    if($null -ne $lines){
                         foreach($line in $lines){
                             if($line -match '^[0-9A-Fa-f]{8} : (?:<Event>)?(.+)\((\d+)\)$'){
                                 $page=$Matches[1];$n=[int]$Matches[2];$rows=@($map[$page]|Where-Object {[int]$_.line -eq $n})
@@ -182,6 +201,19 @@ try {
                 if(Test-Path "$native/save.dat"){Copy-Item "$native/save.dat" "$dir/saves/save.dat" -Force}
                 if(Test-Path $native){Save-NativeLogEvidence $native $dir}
                 foreach($file in 'liveplay.log','error.log'){if(Test-Path "$native/$file"){Copy-Item "$native/$file" $dir}}
+                # The final command may be written after the last poll; take the tail from the complete log.
+                if($map -and (Test-Path "$native/dbglog.txt")){
+                    try{
+                        $fs=[IO.FileStream]::new("$native/dbglog.txt",[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+                        try{$tailLines=[IO.StreamReader]::new($fs,[Text.Encoding]::GetEncoding(932)).ReadToEnd() -split "`r?`n"}finally{$fs.Dispose()}
+                        for($k=$tailLines.Count-1;$k -ge 0;$k--){
+                            if($tailLines[$k] -match '^[0-9A-Fa-f]{8} : (?:<Event>)?(.+)\((\d+)\)$'){
+                                $page=$Matches[1];$n=[int]$Matches[2];$rows=@($map[$page]|Where-Object {[int]$_.line -eq $n})
+                                $last=@{page=$page;line=$n;type=($rows.type -join ',');raw=$tailLines[$k]};break
+                            }
+                        }
+                    }catch [IO.IOException]{$result.tailReadError=$_.Exception.Message}
+                }
                 $result.tail=$last
                 try{$inventory=Inventory "$dir/saves/save.dat";$result.missing=@(@($r.slots)+@($r.images)|Where-Object {$_ -notin $inventory})}catch{$result.missing=@(@($r.slots)+@($r.images));$result.inventoryError=$_.Exception.Message}
                 if(!$forced -and !$result.reason){
