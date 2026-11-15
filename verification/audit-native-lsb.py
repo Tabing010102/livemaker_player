@@ -96,6 +96,13 @@ def inspect_archive(path, decoded, canonical=None):
                 assert script.to_lsb() == data, f"Independent LSB roundtrip differs: {path}:{name}"
                 decoded[digest] = script
             script = decoded[digest]
+            for command in script.commands:
+                if command.type == CommandType.TextIns:
+                    text = command['Text']
+                    if text.version >= 104:
+                        assert all(0 <= g.condition < len(text.conditions) for g in text.body), f'Invalid native condition index: {path}:{name}'
+                    if text.version >= 105:
+                        assert all(0 <= g.link < len(text.links) for g in text.body if hasattr(g, 'link')), f'Invalid native link index: {path}:{name}'
             _component_audit.check_rows(script, f'{path}:{name}')
             if canonical is not None:
                 _component_audit.check_literal_root_overlaps(script, f'{path}:{name}', image_size)

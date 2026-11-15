@@ -68,7 +68,7 @@ public static partial class VerificationKitBuilder
             {
                 File.WriteAllBytes(Path.Combine(loose, name), bytes);
                 // Source is shipped beside the generated game, but the native archive needs only compiled scripts.
-                if (!name.EndsWith(".lsc", StringComparison.Ordinal)) writer.Add(name, bytes);
+                if (!name.EndsWith(".lsc", StringComparison.Ordinal)) writer.Add(name, bytes, NativeAssetStorage.ForPath(name));
                 assets.Add(Asset(name, bytes, name switch
                 {
                     "tail.ogg" => "LM_SAMPLE_GAME/Game.exe:" + ogg.Name,
@@ -146,7 +146,7 @@ public static partial class VerificationKitBuilder
             foreach (var (name, bytes) in files.OrderBy(p => p.Key, StringComparer.Ordinal))
             {
                 File.WriteAllBytes(Path.Combine(root, "loose", name), bytes);
-                if (!name.EndsWith(".lsc", StringComparison.Ordinal)) writer.Add(name, bytes);
+                if (!name.EndsWith(".lsc", StringComparison.Ordinal)) writer.Add(name, bytes, NativeAssetStorage.ForPath(name));
             }
             writer.Write();
         }

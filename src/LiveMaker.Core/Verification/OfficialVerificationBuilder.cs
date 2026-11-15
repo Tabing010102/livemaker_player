@@ -67,7 +67,7 @@ internal static class OfficialVerificationBuilder
             foreach (var (name, bytes) in files.OrderBy(p => p.Key, StringComparer.Ordinal))
             {
                 var output = GamePath.GetContainedPath(Path.Combine(root, "loose"), name); Directory.CreateDirectory(Path.GetDirectoryName(output)!);
-                File.WriteAllBytes(output, bytes); writer.Add(name, bytes);
+                File.WriteAllBytes(output, bytes); writer.Add(name, bytes, NativeAssetStorage.ForPath(name));
             }
             writer.Write();
         }

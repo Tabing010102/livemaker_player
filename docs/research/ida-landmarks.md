@@ -9,7 +9,7 @@ Q1/Q13 的证据链见 [事件与表达式研究](ida-q1-q13.md)；兼容性结�
 - 目标：工作区 `tmp/Game_runtime.exe`，样例 `Game.exe` 前 1,977,856 字节，32 位 x86 Delphi。
 - SHA-256：`6adbac5809bf3decb748de13f6b2f55764ca7641c42cbb735eeb2cfc1598ef79`。
 - IDB：`tmp/Game_runtime.exe.i64`；后缀不表示目标是 64 位。原研究会话名为 `livemaker_runtime`。
-- **本文全部地址均为该目标的 IDA VA，ImageBase = `0x10000`**，不是文件偏移，也不是常见的 `0x400000` 基址。
+- **除明确标记modern的第2轮小节外，本文地址均为该样例目标的 IDA VA，ImageBase = `0x10000`**，不是文件偏移，也不是常见的 `0x400000` 基址。
 - 初始分析得到 11,225 个函数；CODE `0x11000..0x1B9000`、DATA `0x1B9000..0x1C6000`、BSS `0x1C6000..0x1C9000`。
 - 下列函数名是研究者添加的描述性名称。Delphi register 调用约定使用 eax/edx/ecx；
   异常清理与寄存器参数容易被反编译器误判。`0x17A3B0`、`0x1812F0`、`0x193074`
@@ -17,9 +17,26 @@ Q1/Q13 的证据链见 [事件与表达式研究](ida-q1-q13.md)；兼容性结�
 
 ## 2. Delphi VMT / RTTI
 
+### P6-NATIVE第2轮：TpWord版本与原版流接口
+
+会话`p6-native-sample`复用上述样例目标；授权新增`p6-native-modern`，目标为
+`tmp/ida_native/LivePlayer.exe`（只读复制自tmp安装器副本），ImageBase=`10000`，
+SHA256=`7df9585a4ce06e5e311354fea20b8aec54bdba3a8654b5906e69c459691a183f`。
+汇编摘录`tmp/p6-native/round2/native-assembly.txt`；[论证和原生待确认项](native-p6-round2.md)。
+
+| 目标 / VA | 核实内容 |
+|---|---|
+| sample `1587E4 → 153248` | 装饰表后`158898`直接读glyph数量，整个读取器没有104/105表分支 |
+| modern `161D44` | `161DE7/161DEB`按104读条件表；`161E00/161E04`按105读链接表；之后才读glyph数 |
+| modern `16252C → 15C580` | Event加载先读条件索引，再读事件文本/END前缀 |
+| modern `15C5A5..15C5C2` | 读磁盘索引、加表基址偏移、调用`1588F8 → 20DEC`（TList.Get）；无`-1`哨兵分支 |
+| sample `198104 → 197268` | 流式文件入口；`19729D..1972A4`分流压缩方法2/3与其它方法 |
+| sample `1972ED / 197324` | 构造TScramble流（句柄/文件路径形式） |
+| sample `197370 / 1973A4` | 构造原始range/file流；该接口不解zlib，与完整entry解码接口不同 |
+
 ### P6-NATIVE：PrevMenu / Movie阻塞入口
 
-2026-11-15，仅主会话`p6-native-sample`（`tmp/Game_runtime.exe`）；没有第二会话。
+2026-11-15第1轮，仅主会话`p6-native-sample`（`tmp/Game_runtime.exe`）；当时没有第二会话。
 完整论证及原生待确认边界见[native-p6-blockers.md](native-p6-blockers.md)，离线汇编保存在`tmp/p6-native/native-assembly.txt`。
 下列说明为地标记录，未覆盖既有IDB命名。
 

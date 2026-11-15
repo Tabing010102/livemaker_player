@@ -1,0 +1,49 @@
+P6-NATIVE round 2: native title / message / video probes
+
+official-sample / official-modern
+  Full recompiled official entry. Original title line 8 contains six event glyphs:
+  MENUDISABLED, PLAYSND, CREATECG, WAITPLAY CLICK, CHANGECG, empty EVENT.
+  The compiler now emits TpWord102 for this content. A device click at (620,460),
+  1500ms after TextIns is observed, advances the CLICK wait. Capture the complete
+  title/background/menu before closing through the normal project exit page.
+
+official-textins-sample / official-textins-modern
+  Copy the exact compiled line-8 TpWord into a minimal MesNew / TextIns page.
+  The notify handler increments vk_events and paints an 80x80 indicator green
+  at (520,380). It deliberately records the events instead of executing the
+  project's picture/music commands. A real callback is required for complete.
+  Outputs: GAMESAVEDATA50, save:official-textins.gal, probe-notify.lsb LiveLog.
+  Examine vk_events in slot50 plus the green indicator and notify log.
+
+official-mes-transparency
+  Copy the official MesNew row (including its property mask) above a colored Box.
+  Override only name/parent, fixed rect (100,100,400,250), literal font name and
+  empty event handlers, so startup globals/handlers cannot affect the result.
+  A white rectangle indicates an opaque message surface; an uninterrupted colored
+  background indicates transparency. Screen captures retained for manual review.
+
+official-explicit-bg
+  In the complete official flow replace title TextIns lines 8 AND 25 with ImgNew
+  of the original title background GAL. Command count, line numbers and jump
+  indices remain identical; image properties follow the target page's mask.
+  Other title commands and the original message box remain. Compare the full
+  title flow against this resource/background control. Review PNGs manually.
+
+Source provenance
+  build/NativeSmokeBuilder.cs is the exact generator. games/<id>/source/ contains
+  generated LSC for ordinary variants. The two copied-binary smoke.lsb probes
+  intentionally have no pretend source LSC; their copy/override recipe is above
+  and in the generator. Full modified commands are in native/command-map.json;
+  independent audit checks every map row, mask, TpWord reference and jump target.
+  Four already-confirmed lpm-* controls now run in Sweep.
+
+Save / video
+  All active synthetic save endpoints wait >=1200ms before Terminate/Exit.
+  Streaming OGG/WAV/WMA/MP3/MPG/MPEG/WMV/ASF/AVI use VF None (1), not Zlib (0).
+  MIDI remains compressed (sample MID used EncryptedZlib); each video still runs
+  in its own process. video-loose preserves the loose MPG comparison.
+  logical/smoke-video.png and frames.json come from native save:smoke-video.gal.
+  frameVisible means >16 RGB colors and >1000 nonblack pixels in this timecode
+  fixture. This is a usable still-frame check, not proof of motion/audio sync.
+  WMP/overlay may use external surfaces: their frameVisible result is recorded
+  independently of execution completion and must be reviewed explicitly.

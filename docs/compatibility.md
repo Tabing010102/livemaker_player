@@ -5,14 +5,25 @@
 
 - **确认并修复**：官方LPB的exit_lsb错误保留`.lsc`，归档实际只有`.lsb`；现在init/exit均正规化并链接检查。
 - **确认并修复**：合成XML LPM错误使用二进制版本106。原版`10E180`的XML分支在`10E256`拒绝<200；
-  样例27个XML全为200，两个合成LPM已改200。automatic/repeat停止位置吻合，修复后完整执行待新冒烟。
-- **开放**：官方白屏停在Wait且使用二进制100/106，不是上述XML拒绝；资源路径审计及交叉探针见
-  [P6-NATIVE调查](research/native-p6-blockers.md)。不能把用户原生白屏归入已修复项。
-- **后端确认、崩溃未定论**：Movie默认DirectShow，`Video/UseWMP`可走WMP组件。MPG的`0xCFFFFFFF`尚无故障栈；
-  独立格式进程、无压缩RGB-AVI、overlay/loose/WMP探针待协调者确认。
+  样例27个XML全为200，两个合成LPM已改200。协调者`b46310e`冒烟中automatic完整完成（16槽/59图），
+  repeat及4个LPM控制均正常显示；official-sample出口确认exit0。
+- **确认编译错误，原生效果待第2轮**：普通文本/事件被统一写成TpWord105。样例`1587E4`只读装饰表后直接读glyph数，
+  将空条件表的0误当glyph数；官方标题6个背景/音乐事件因此全部跳过。新版`161D44`支持104/105，
+  但glyph条件`-1`会进入`15C580 → 1588F8 → TList.Get`的非法索引路径，与TextIns停留吻合。
+  编译器现在选最老无损布局102/103/104/105；104+补合法TRUE默认条件，105+补空链接并重映射引用。
+  两种完整标题、精确TextIns、显式背景和MesNew透明性探针见[第2轮调查](research/native-p6-round2.md)。
+- **确认流接口限制**：原版`198104 → 197268`返回range/file或TScramble流，未做zlib解压；
+  样例175个OGG是Encrypted(2)，46个MID是EncryptedZlib(3)。套件原先所有媒体Zlib(0)，现流媒体使用None(1)，
+  MIDI仍可压缩。此规则仅应用于原版构建层，通用VF writer默认不变；不能以普通归档读取能解压推断流接口也能。
+- **区分完成和有效视频帧**：旧原生GAL中散文件MPG有11044种颜色，归档AVI/RGB-AVI及WMP-WMV均纯黑；
+  旧exit0不构成画面证据。默认视频新增GAL帧检查，WMP/overlay单列统计（外部表面可能不可捕获）。
+  Movie默认DirectShow，`Video/UseWMP`可走WMP；仍依赖本机32位解码器。未压缩归档的实播效果待协调者确认。
+- **原版输入/保存**：窗口消息点击未被接受，运行器改用前台+真实光标定位+120ms悬停+SendInput按住至少100ms；
+  focus离焦5秒后切回。cabinet的GameSave与Terminate同刻度曾丢slot38，所有活跃合成保存终点留出至少1200ms。
+  这是原生参考采集规则，可靠性须由下一轮原版产物确认。
 - **开放Player问题**：`VM save supplement does not match the native slot`启动崩溃及COMP-MENU-AUTO-01继续延期，
   原版参考完整后统一处理。本轮不将exit0或LiveLogFinal独立作为成功标准。
-- 交付与判定：[native-smoke](verification/native-smoke.md)。IDA会话`p6-native-sample`，证据根`tmp/p6-native/`。
+- 交付与判定：[native-smoke](verification/native-smoke.md)。IDA会话`p6-native-sample`及`p6-native-modern`，证据根`tmp/p6-native/round2/`。
 
 <a id="comp-kit5-01"></a>
 ### COMP-KIT5-01：普通兄弟组件的名称字节排序（2026-11-15，静态及用户probe v3确认）

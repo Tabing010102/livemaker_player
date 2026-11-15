@@ -109,14 +109,6 @@ public static class NativeSmokeHost
     }
     public static void Close(IntPtr window) { PostMessage(window, 0x10, IntPtr.Zero, IntPtr.Zero); }
     public static void Press(long button) { PostMessage(new IntPtr(button), 0xF5, IntPtr.Zero, IntPtr.Zero); }
-    public static void Mouse(IntPtr window, int x, int y, bool down)
-    {
-        if (!GetClientRect(window, out Rect r)) return;
-        x = x * r.Right / 640; y = y * r.Bottom / 480;
-        var location = new IntPtr((y << 16) | (x & 0xffff));
-        PostMessage(window, 0x200, IntPtr.Zero, location);
-        PostMessage(window, down ? 0x201U : 0x202U, down ? new IntPtr(1) : IntPtr.Zero, location);
-    }
     // A conservative blank-title detector, not pixel-parity acceptance. The coordinator reviews the PNGs.
     public static int NonWhiteSamples(IntPtr window)
     {
@@ -148,5 +140,133 @@ public static class NativeSmokeHost
             process.Dispose();
         }
         return found.ToArray();
+    }
+}
+
+// Device input is used only by the coordinator. Stand-in tests simulate the state machine;
+// they do not move the desktop cursor or inject keyboard/mouse events.
+public sealed class NativeSmokeInput : IDisposable
+{
+    [StructLayout(LayoutKind.Sequential)] public struct Point { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] private struct MouseInput { public int X, Y; public uint Data, Flags, Time; public UIntPtr Extra; }
+    [StructLayout(LayoutKind.Sequential)] private struct KeyInput { public ushort Key, Scan; public uint Flags, Time; public UIntPtr Extra; }
+    [StructLayout(LayoutKind.Explicit)] private struct InputData { [FieldOffset(0)] public MouseInput Mouse; [FieldOffset(0)] public KeyInput Key; }
+    [StructLayout(LayoutKind.Sequential)] private struct Input { public uint Type; public InputData Data; }
+    [StructLayout(LayoutKind.Sequential)] private struct Message { public IntPtr Window; public uint Id; public UIntPtr W; public IntPtr L; public uint Time; public Point Point; public uint Private; }
+    [DllImport("user32.dll", SetLastError = true)] private static extern uint SendInput(uint count, Input[] inputs, int size);
+    [DllImport("user32.dll")] private static extern bool GetCursorPos(out Point point);
+    [DllImport("user32.dll", SetLastError = true)] private static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr window, ref Point point);
+    [DllImport("user32.dll")] private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint from, uint to, bool attach);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr window, int show);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern IntPtr CreateWindowEx(uint ex, string cls, string title, uint style, int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr parameter);
+    [DllImport("user32.dll")] private static extern bool DestroyWindow(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool PeekMessage(out Message message, IntPtr window, uint min, uint max, uint remove);
+    [DllImport("user32.dll")] private static extern bool TranslateMessage(ref Message message);
+    [DllImport("user32.dll")] private static extern IntPtr DispatchMessage(ref Message message);
+    private readonly bool simulated, saved;
+    private Point original;
+    private IntPtr focusWindow;
+    private bool down;
+    public static int InputSize { get { return Marshal.SizeOf<Input>(); } }
+    public NativeSmokeInput(bool simulate)
+    {
+        simulated = simulate;
+        if (InputSize != (IntPtr.Size == 8 ? 40 : 28)) throw new InvalidOperationException("Incorrect INPUT ABI");
+        if (!simulated)
+        {
+            IntPtr old = SetThreadDpiAwarenessContext(new IntPtr(-4));
+            try { saved = GetCursorPos(out original); if (!saved) throw new Win32Exception("Could not save cursor position"); }
+            finally { if (old != IntPtr.Zero) SetThreadDpiAwarenessContext(old); }
+        }
+    }
+    private static void Send(Input input)
+    { if (SendInput(1, new[] { input }, InputSize) != 1) throw new Win32Exception(Marshal.GetLastWin32Error(), "SendInput failed"); }
+    public void Focus(IntPtr window)
+    {
+        if (simulated) return;
+        ShowWindowAsync(window, 9);
+        SetForegroundWindow(window);
+        if (GetForegroundWindow() == window) return;
+        uint current = GetCurrentThreadId(), foreground = GetWindowThreadProcessId(GetForegroundWindow(), out _), target = GetWindowThreadProcessId(window, out _);
+        bool a = false, b = false;
+        try
+        {
+            if (foreground != 0 && foreground != current) a = AttachThreadInput(current, foreground, true);
+            if (target != current && target != foreground) b = AttachThreadInput(current, target, true);
+            BringWindowToTop(window); SetForegroundWindow(window);
+        }
+        finally { if (b) AttachThreadInput(current, target, false); if (a) AttachThreadInput(current, foreground, false); }
+        if (GetForegroundWindow() != window)
+        {
+            Send(new Input { Type = 1, Data = new InputData { Key = new KeyInput { Key = 0x12 } } });
+            Send(new Input { Type = 1, Data = new InputData { Key = new KeyInput { Key = 0x12, Flags = 2 } } });
+            SetForegroundWindow(window);
+        }
+        if (GetForegroundWindow() != window) throw new InvalidOperationException("Could not foreground the target window");
+    }
+    public Point Move(IntPtr window, int x, int y)
+    {
+        Focus(window);
+        if (simulated) return new Point { X = x, Y = y };
+        IntPtr old = SetThreadDpiAwarenessContext(new IntPtr(-4));
+        try
+        {
+            if (!GetClientRect(window, out Rect r) || r.Right <= 0 || r.Bottom <= 0) throw new InvalidOperationException("No client area for input");
+            var point = new Point { X = x * r.Right / 640, Y = y * r.Bottom / 480 };
+            if (!ClientToScreen(window, ref point) || !SetCursorPos(point.X, point.Y)) throw new Win32Exception();
+            return point;
+        }
+        finally { if (old != IntPtr.Zero) SetThreadDpiAwarenessContext(old); }
+    }
+    public void Down(IntPtr window)
+    {
+        if (!simulated)
+        {
+            if (GetForegroundWindow() != window) throw new InvalidOperationException("Target lost foreground before click");
+            Send(new Input { Data = new InputData { Mouse = new MouseInput { Flags = 2 } } });
+        }
+        down = true;
+    }
+    public void Up()
+    {
+        if (down && !simulated) Send(new Input { Data = new InputData { Mouse = new MouseInput { Flags = 4 } } });
+        down = false;
+    }
+    public void Away()
+    {
+        if (simulated) return;
+        focusWindow = CreateWindowEx(0, "STATIC", "Native smoke: 5 second focus reference", 0x10CF0000, 40, 40, 360, 100, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        if (focusWindow == IntPtr.Zero) throw new Win32Exception();
+        Focus(focusWindow);
+    }
+    public void Back(IntPtr window)
+    {
+        if (focusWindow != IntPtr.Zero) { DestroyWindow(focusWindow); focusWindow = IntPtr.Zero; }
+        Focus(window);
+    }
+    public void Pump()
+    { if (focusWindow != IntPtr.Zero) while (PeekMessage(out Message message, focusWindow, 0, 0, 1)) { TranslateMessage(ref message); DispatchMessage(ref message); } }
+    public void Dispose()
+    {
+        try { Up(); }
+        finally
+        {
+            if (focusWindow != IntPtr.Zero) { DestroyWindow(focusWindow); focusWindow = IntPtr.Zero; }
+            if (saved)
+            {
+                IntPtr old = SetThreadDpiAwarenessContext(new IntPtr(-4));
+                try { if (!SetCursorPos(original.X, original.Y)) throw new Win32Exception("Could not restore cursor position"); }
+                finally { if (old != IntPtr.Zero) SetThreadDpiAwarenessContext(old); }
+            }
+        }
     }
 }

@@ -12,6 +12,7 @@ from pathlib import Path
 from livemaker.archive import LMArchive
 from livemaker.lpb import LMProject
 from livemaker.lsb.lmscript import LMScript
+from livemaker.lsb.command import CommandType
 from PIL import Image
 import livemaker.GalImagePlugin  # Register the independent GAL decoder.
 _spec = importlib.util.spec_from_file_location('component_audit', Path(__file__).with_name('component-audit.py'))
@@ -32,6 +33,12 @@ def check_project_links(archive):
             assert page.lower().endswith('.lsb') and page.replace('/', '\\').lower() in names, f'{name}:{field} missing compiled page: {page}'
 
 
+def check_stream_storage(archive):
+    for name in archive.namelist():
+        if Path(name).suffix.lower() in ('.ogg', '.wav', '.wma', '.mp3', '.mpg', '.mpeg', '.wmv', '.asf', '.avi'):
+            assert int(archive.getinfo(name).compress_type) in (1, 2), f'Native streaming cannot consume zlib payload: {name}'
+
+
 def check(kit, decoded=None):
     if decoded is None:
         decoded = set()
@@ -48,6 +55,7 @@ def check(kit, decoded=None):
     counts = {"entries": 0, "scripts": 0, "images": 0}
     with LMArchive(kit / "native" / "Verify.exe") as archive:
         check_project_links(archive)
+        check_stream_storage(archive)
         sizes = {}
         def image_size(source):
             if source not in sizes:
@@ -226,6 +234,7 @@ def main():
         types = {}
         with LMArchive(path) as archive:
             check_project_links(archive)
+            check_stream_storage(archive)
             for name in archive.namelist():
                 if name.lower().endswith(".lsb"):
                     data = archive.read(name, skip_checksum=False)
@@ -241,11 +250,28 @@ def check_smoke(kit):
     plan = json.loads((kit / 'smoke-manifest.json').read_text(encoding='utf-8-sig'))
     ids = {r['id'] for r in plan['runs']}
     assert len(ids) == len(plan['runs'])
-    counts = {'smoke_runs': len(ids), 'default_estimate_seconds': 0, 'sweep_estimate_seconds': 0}
+    counts = {'smoke_runs': len(ids), 'default_estimate_seconds': 0, 'sweep_estimate_seconds': 0,
+              'save_commit_endpoints': [], 'polling_checkpoints': []}
     for run in plan['runs']:
         folder = kit / run['game']
         with LMArchive(folder / 'Verify.exe') as archive:
             check_project_links(archive)
+            check_stream_storage(archive)
+            endpoint = run.get('end')
+            if (run.get('slots') or run.get('images')) and endpoint and endpoint['type'] in ('Terminate', 'Exit'):
+                page = LMScript.from_file(io.BytesIO(archive.read(endpoint['page'])), call_name=endpoint['page'])
+                index = next(i for i, c in enumerate(page.commands) if c.LineNo == endpoint['line'] and c.type.name == endpoint['type'])
+                wait = page.commands[index - 1]
+                assert index > 0 and wait.type == CommandType.Wait and not wait.NotUpdate and int(str(wait['Time'])) >= 1200, f'Missing native save commit interval: {run["id"]}'
+                counts['save_commit_endpoints'].append(run['id'])
+            if run['id'].startswith('official-textins-'):
+                probe = LMScript.from_file(io.BytesIO(archive.read('smoke.lsb')), call_name='smoke.lsb')
+                title = LMScript.from_file(io.BytesIO(archive.read('0000006D.lsb')), call_name='0000006D.lsb')
+                actual = next(c['Text'] for c in probe.commands if c.type == CommandType.TextIns)
+                expected = next(c['Text'] for c in title.commands if c.LineNo == 8)
+                wire = actual._struct()
+                assert wire.build(actual) == wire.build(expected) and actual.version == 102 and len(actual.body) == 6
+                assert run.get('requiredLogPoint'), 'TextIns probe must require a real notify callback'
             for name in archive.namelist():
                 if name.lower().endswith('.lpm'):
                     data = archive.read(name)
@@ -253,17 +279,29 @@ def check_smoke(kit):
                         xml = ET.fromstring(data.decode('cp932'))
                         assert int(xml.findtext('Version', '0')) >= 200, name
         mapping = json.loads((folder / 'command-map.json').read_text(encoding='utf-8'))['scripts']
-        for field in ('end', 'closeAt', 'dialogAt'):
+        for field in ('end', 'closeAt', 'dialogAt', 'requiredLogPoint'):
             point = run.get(field)
             if point:
                 assert any(c['line'] == point['line'] and c['type'] == point['type'] for c in mapping[point['page']]), (run['id'], field)
+        checkpoint = run.get('observeCheckpoint')
+        if checkpoint:
+            point = checkpoint['point']
+            assert point['page'] in checkpoint['pages'] and len(checkpoint['pages']) == 2
+            assert checkpoint['hits'] >= 3 and checkpoint['stableMs'] >= 1200
+            assert point['line'] == (48 if point['type'] == 'While' else 71)
+            assert any(c['line'] == point['line'] and c['type'] == point['type'] for c in mapping[point['page']])
+            assert not run.get('observeAnyWait')
+            counts['polling_checkpoints'].append(run['id'])
+        if run.get('video'):
+            assert 'save:smoke-video.gal' in run['images']
+            assert run['requireVideoPixels'] == (run['id'] not in ('video-wmp', 'video-overlay'))
         assert run.get('end') or run.get('observeOnly'), run['id']
         assert 0 < run['stallSeconds'] <= run['limitSeconds']
         assert run.get('dependency') is None or run['dependency'] in ids
         if run.get('seed'):
             assert hashlib.sha256((kit / run['seed']).read_bytes()).hexdigest() == run['seedSha256'].lower()
         counts[('sweep' if run['sweep'] else 'default') + '_estimate_seconds'] += run['estimateSeconds']
-    assert counts['default_estimate_seconds'] <= 300 and counts['sweep_estimate_seconds'] <= 300
+    assert counts['default_estimate_seconds'] <= 300 and counts['sweep_estimate_seconds'] <= 210
     return counts
 
 

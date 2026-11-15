@@ -8,6 +8,8 @@ static HWND app, game;
 static char mode[80];
 static DWORD started;
 static int child;
+static HANDLE log_file=INVALID_HANDLE_VALUE;
+static int partial_stage;
 static void publish_process(void) {
     char receiver[32];HANDLE host,remote;FILE *f;
     if(!GetEnvironmentVariableA("LM_PROBE_HOST_PID",receiver,sizeof(receiver)))return;
@@ -17,21 +19,39 @@ static void publish_process(void) {
     }
     CloseHandle(host);
 }
-static void line(int number) {
-    FILE *f=fopen("dbglog.txt","ab");
-    if(f){fprintf(f,"%08lX : stub.lsb(%d)\r\n",(unsigned long)(GetTickCount()-started),number);fflush(f);fclose(f);}
+static void append(const char *text) {
+    DWORD written;
+    if(log_file!=INVALID_HANDLE_VALUE)WriteFile(log_file,text,(DWORD)strlen(text),&written,NULL);
 }
+static void page_line(const char *page,int number) {
+    char text[256];
+    snprintf(text,sizeof(text),"%08lX : %s(%d)\r\n",(unsigned long)(GetTickCount()-started),page,number);
+    append(text);
+}
+static void line(int number) { page_line("stub.lsb",number); }
 static void finish(int number) {
-    FILE *f;line(number);f=fopen("dbglog.txt","ab");if(f){fputs("# LiveLogFinal\r\n",f);fclose(f);}
+    line(number);append("# LiveLogFinal\r\n");
     DestroyWindow(game);DestroyWindow(app);
 }
 static LRESULT CALLBACK Proc(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
     if(msg==WM_TIMER && !child){
         DWORD elapsed=GetTickCount()-started;
         if(!strcmp(mode,"busy")){line(1);return 0;}
+        if(!strncmp(mode,"poll",4)){
+            if(strcmp(mode,"pollonce") && strcmp(mode,"pollburst"))line(4);
+            page_line(!strcmp(mode,"pollwrong") || (!strcmp(mode,"pollreset") && elapsed<1500) ? "wrong.lsb" : "idle.lsb",0);
+            return 0;
+        }
+        if(!strcmp(mode,"partial")){
+            if(elapsed>=500 && !partial_stage){append("00000020 : stub.lsb(");partial_stage=1;}
+            if(elapsed>=1100 && partial_stage==1){append("3)\r\n");partial_stage=2;}
+            return 0;
+        }
+        if(!strcmp(mode,"actions") && elapsed<7200)return 0;
         if(elapsed<1500)return 0;
         KillTimer(w,1);
-        if(!strcmp(mode,"complete")){CopyFileA("fixture.dat","save.dat",FALSE);finish(2);}
+        if(!strcmp(mode,"complete")||!strcmp(mode,"actions")){CopyFileA("fixture.dat","save.dat",FALSE);finish(2);}
+        else if(!strcmp(mode,"tail")){CopyFileA("fixture.dat","save.dat",FALSE);append("000005DD : stub.lsb(2)");ExitProcess(0);}
         else if(!strcmp(mode,"stopped"))finish(1);
         else if(!strcmp(mode,"missing"))finish(2);
         else if(!strcmp(mode,"crash"))ExitProcess(0xcfffffff);
@@ -54,13 +74,21 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE previous,LPSTR command,int show)
     child=strstr(command,"child")!=NULL;
     GetPrivateProfileStringA("stub","mode","complete",mode,sizeof(mode),".\\mode.ini");
     started=GetTickCount();
-    if(!child){f=fopen("stub-proof.txt","wb");if(f){fputs("SYNTHETIC I386 ONLY",f);fclose(f);}line(0);publish_process();if(!strcmp(mode,"fastcrash"))ExitProcess(0xcfffffff);}
+    if(!child){
+        /* Match LiveLog: one append-only handle remains open for the entire process. */
+        log_file=CreateFileA("dbglog.txt",FILE_APPEND_DATA,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,NULL,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
+        if(log_file==INVALID_HANDLE_VALUE)return 2;
+        f=fopen("stub-proof.txt","wb");if(f){fputs("SYNTHETIC I386 ONLY; FILE_APPEND_DATA; SHARE_RW_DELETE; HELD_UNTIL_EXIT",f);fclose(f);}
+        line(0);publish_process();if(!strcmp(mode,"fastcrash"))ExitProcess(0xcfffffff);
+    }
     memset(&wc,0,sizeof(wc));wc.lpfnWndProc=Proc;wc.hInstance=instance;wc.lpszClassName=L"TApplication";RegisterClassW(&wc);
     app=CreateWindowW(wc.lpszClassName,L"Smoke fixture application",WS_VISIBLE,0,0,0,0,NULL,NULL,instance,NULL);
     wc.lpszClassName=L"SmokeStandIn";RegisterClassW(&wc);AdjustWindowRect(&rect,WS_OVERLAPPEDWINDOW,FALSE);
     game=CreateWindowW(wc.lpszClassName,L"Synthetic native smoke fixture",WS_OVERLAPPEDWINDOW|WS_VISIBLE,80,80,rect.right-rect.left,rect.bottom-rect.top,app,NULL,instance,NULL);
     if(!child){
-        if(!strcmp(mode,"close")||!strcmp(mode,"wait"))line(3);
+        if(!strcmp(mode,"close")||!strcmp(mode,"wait")||!strcmp(mode,"actions"))line(3);
+        if(!strcmp(mode,"pollonce"))line(4);
+        if(!strcmp(mode,"pollburst")){line(4);line(4);line(4);}
         SetTimer(game,1,100,NULL);
         if(!strcmp(mode,"tree")){
             STARTUPINFOA si;PROCESS_INFORMATION pi;char cmd[2*MAX_PATH];
@@ -70,5 +98,6 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE previous,LPSTR command,int show)
         }
     }
     while(GetMessageW(&msg,NULL,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
+    if(log_file!=INVALID_HANDLE_VALUE)CloseHandle(log_file);
     return 0;
 }

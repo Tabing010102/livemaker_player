@@ -1,5 +1,8 @@
 # P6-NATIVE：原版阻塞调查（2026-11-15）
 
+本页保留第1轮调查。协调者已运行`b46310e`，automatic/LPB/LPM获得原生确认；
+后续TpWord、媒体流、设备输入和循环检查点修复及两个IDA会话见[第2轮记录](native-p6-round2.md)。
+
 证据根 `tmp/p6-native/`。用户原生结果为 `tmp/verify-kit/final-bed8622/results/`，
 27次尾行汇总 `tmp/coord/full-run-native-scan.txt`。本轮原版运行次数为0；执行验收使用自建I386替身。
 IDA仅一个会话：**`p6-native-sample`**，`tmp/Game_runtime.exe`，ImageBase=`10000`，

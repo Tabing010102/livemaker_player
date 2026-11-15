@@ -22,6 +22,7 @@ function Summary {
     }))|Set-Content "$out/summary.txt" -Encoding utf8
 }
 function Matches($Tail,$Point) { return $Point -and $Tail -and $Tail.page -eq $Point.page -and [int]$Tail.line -eq [int]$Point.line -and $Tail.type -eq $Point.type }
+function Checkpoint-Hit($Tail,$Point) { return $Point -and $Tail -and $Tail.page -eq $Point.page -and [int]$Tail.line -eq [int]$Point.line -and $Point.type -in ($Tail.type -split ',') }
 function Inventory($Save) {
     if(!(Test-Path $Save)){return @()}
     $inventory="$Save.inventory.json";$toolJob=$null;$toolProcess=$null
@@ -35,6 +36,16 @@ function Inventory($Save) {
 }
 function Stop-Work {
     foreach($p in [NativeSmokeHost]::ProcessesUnder($work)) {try {if(!$p.HasExited){$p.Kill($true);$p.WaitForExit(3000)|Out-Null}}finally{$p.Dispose()}}
+}
+function Video-Frame($Save,$Directory) {
+    if(!(Test-Path $Save)){return @{present=$false;frameVisible=$false}}
+    $toolJob=$null;$toolProcess=$null
+    try {
+        $toolJob=[NativeSmokeJob]::new()
+        $toolProcess=$toolJob.Launch((Get-Command dotnet -CommandType Application).Source,('"'+"$pack/tools/lmplayer.dll"+'" native-smoke frames "'+$Save+'" "'+$Directory+'"'),$pack)
+        if(!$toolProcess.WaitForExit(10000) -or $toolProcess.ExitCode){throw 'Native GAL inspection failed'}
+        return Get-Content "$Directory/frames.json" -Raw|ConvertFrom-Json -AsHashtable
+    } finally {if($toolJob){$toolJob.Dispose()};if($toolProcess){$toolProcess.Dispose()}}
 }
 try {
     $lock=[IO.File]::Open("$work/runner.lock",'OpenOrCreate','ReadWrite','None')
@@ -65,8 +76,8 @@ try {
     foreach($r in $plan){
         $start=$clock.ElapsedMilliseconds;$dir="$out/$($r.id)";$native="$work/$($r.id)"
         New-Item -ItemType Directory -Force "$dir/captures","$dir/saves"|Out-Null
-        $result=[ordered]@{id=$r.id;status='stopped';reason='';wallMs=0;exitCode=$null;tail=$null;missing=@();missingInputs=@();dialogs=@();captures=@();launchFailures=@();expectedEnd=$r.end;estimateSeconds=$r.estimateSeconds;expectedWait=$false;visualReview=$r.visualReview}
-        $process=$null;$launcher=$null;$job=$null;$map=$null;$last=$null;$closed=$false;$closedAt=$null;$readyAt=$null;$forced=$false;$nativeHandle=0
+        $result=[ordered]@{id=$r.id;status='stopped';reason='';wallMs=0;exitCode=$null;tail=$null;missing=@();missingInputs=@();dialogs=@();captures=@();launchFailures=@();actions=@();expectedEnd=$r.end;estimateSeconds=$r.estimateSeconds;expectedWait=$false;visualReview=$r.visualReview;requiredLogPointSeen=$false}
+        $process=$null;$launcher=$null;$job=$null;$map=$null;$last=$null;$closed=$false;$closedAt=$null;$readyAt=$null;$forced=$false;$nativeHandle=0;$driver=$null
         try {
             if($DryRun){$result.status='dry-run';$result.reason='Plan and attachments validated; no processes started.';continue}
             if($clock.Elapsed.TotalSeconds -ge $GlobalSeconds){$result.status='timeout';$result.reason='Global deadline before launch';continue}
@@ -87,7 +98,9 @@ try {
             $job=[NativeSmokeJob]::new()
             $oldHost=$env:LM_PROBE_HOST_PID
             try{$env:LM_PROBE_HOST_PID="$PID";$launcher=$job.Launch($LocaleEmulator,('-run "'+$exe+'"'),$native)}finally{$env:LM_PROBE_HOST_PID=$oldHost}
-            $progressAt=$clock.ElapsedMilliseconds;$captureAt=-1000;$lastSize=-1;$logRest=[byte[]]::new(0);$actions=@{};$seen=@{};$dialogs=@{};$pendingUp=$null
+            $progressAt=$clock.ElapsedMilliseconds;$captureAt=-1000;$lastSize=-1;$logRest=[byte[]]::new(0);$actions=@{};$seen=@{};$dialogs=@{};$pending=$null
+            $checkpointStart=$null;$checkpointHits=0;$checkpointLast=0
+            if($r.actions.Count){$driver=[NativeSmokeInput]::new([bool]$manifest.stub)}
             while($true){
                 $now=$clock.ElapsedMilliseconds;$elapsed=$now-$start
                 if(!$nativeHandle -and (Test-Path "$native/probe-process.json")){
@@ -130,6 +143,13 @@ try {
                                 $last=@{page=$page;line=$n;type=($rows.type -join ',');raw=$line}
                                 $key="$page|$($last.type)";if(!$seen.ContainsKey($key)){$seen[$key]=$now}
                                 if((Matches $last $r.closeAt) -and $null -eq $readyAt){$readyAt=$now}
+                                if(Checkpoint-Hit $last $r.requiredLogPoint){$result.requiredLogPointSeen=$true}
+                                if($r.observeCheckpoint){
+                                    if($page -notin $r.observeCheckpoint.pages){$checkpointStart=$null;$checkpointHits=0}
+                                    elseif(Checkpoint-Hit $last $r.observeCheckpoint.point){
+                                        if($null -eq $checkpointStart){$checkpointStart=$now};$checkpointHits++;$checkpointLast=$now
+                                    }
+                                }
                             }
                         }
                     }
@@ -173,11 +193,24 @@ try {
                     if($r.observeOnly -and $last.type -eq 'Wait' -and ($r.observeAnyWait -or $last.page -eq $r.observePage) -and $now-$progressAt -gt 1200){
                         $result.reason='Expected human-input checkpoint';$result.expectedWait=$true;$forced=$true;break
                     }
-                    if($pendingUp -and $now -ge $pendingUp.at){[NativeSmokeHost]::Mouse($window,$pendingUp.x,$pendingUp.y,$false);$pendingUp=$null}
+                    if($r.observeOnly -and $r.observeCheckpoint -and $checkpointHits -ge $r.observeCheckpoint.hits -and $null -ne $checkpointStart -and $checkpointLast-$checkpointStart -ge $r.observeCheckpoint.stableMs -and $now-$checkpointLast -le 1200 -and $result.captures.Count){
+                        $result.reason='Expected polling-input checkpoint';$result.expectedWait=$true;$result.checkpoint=@{hits=$checkpointHits;stableMs=$checkpointLast-$checkpointStart;startMs=$checkpointStart-$start;point=$r.observeCheckpoint.point};$forced=$true;break
+                    }
+                    if($driver){$driver.Pump()}
+                    if($pending -and $now -ge $pending.at){
+                        switch($pending.phase){
+                            'hover' {$driver.Down($window);$stamp=$clock.ElapsedMilliseconds;$pending.phase='down';$pending.at=$stamp+100;$pending.record.downMs=$stamp-$start}
+                            'down' {$driver.Up();$pending.record.upMs=$clock.ElapsedMilliseconds-$start;$pending=$null}
+                            'away' {$driver.Back($window);$pending.record.backMs=$clock.ElapsedMilliseconds-$start;$pending=$null}
+                        }
+                    }
                     for($i=0;$i -lt $r.actions.Count;$i++){
                         $a=$r.actions[$i];$key="$($a.page)|$($a.type)"
-                        if(!$actions.ContainsKey($i) -and $seen.ContainsKey($key) -and $now-$seen[$key] -ge $a.delayMs -and $window -ne 0 -and !$pendingUp){
-                            [NativeSmokeHost]::Mouse($window,$a.x,$a.y,$true);$pendingUp=@{at=$now+100;x=$a.x;y=$a.y};$actions[$i]=$true
+                        if(!$actions.ContainsKey($i) -and $seen.ContainsKey($key) -and $now-$seen[$key] -ge $a.delayMs -and $window -ne 0 -and !$pending){
+                            $record=@{kind=$a.kind;startMs=$now-$start;simulated=[bool]$manifest.stub}
+                            if($a.kind -eq 'focus-away'){$driver.Focus($window);$driver.Away();$stamp=$clock.ElapsedMilliseconds;$record.awayMs=$stamp-$start;$pending=@{phase='away';at=$stamp+$a.durationMs;record=$record}}
+                            else{$point=$driver.Move($window,$a.x,$a.y);$stamp=$clock.ElapsedMilliseconds;$record.moveMs=$stamp-$start;$record.screenX=$point.X;$record.screenY=$point.Y;$pending=@{phase='hover';at=$stamp+120;record=$record}}
+                            $result.actions+=@($record);$actions[$i]=$true
                         }
                     }
                     if(!$closed -and $null -ne $readyAt -and $now-$readyAt -ge 1000*[math]::Max(1,$r.minimumCaptureSeconds)){
@@ -191,6 +224,7 @@ try {
             }
         }catch{$result.reason=$_.Exception.Message;$result.status='stopped';$result.error=$_.ScriptStackTrace}
         finally {
+            if($driver){try{$driver.Dispose();$result.cursorRestored=$true}catch{$result.inputCleanupError=$_.Exception.Message}}
             if($job){$job.Dispose()}
             # Job termination is asynchronous; wait for the launcher before the next run.
             if($launcher){try{if(!$launcher.WaitForExit(3000)){$launcher.Kill($true);$launcher.WaitForExit(1000)|Out-Null};$result.launcherExitCode=$launcher.ExitCode}catch{$result.launcherError=$_.Exception.Message}}
@@ -206,20 +240,27 @@ try {
                     try{
                         $fs=[IO.FileStream]::new("$native/dbglog.txt",[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
                         try{$tailLines=[IO.StreamReader]::new($fs,[Text.Encoding]::GetEncoding(932)).ReadToEnd() -split "`r?`n"}finally{$fs.Dispose()}
+                        $finalTail=$false
                         for($k=$tailLines.Count-1;$k -ge 0;$k--){
                             if($tailLines[$k] -match '^[0-9A-Fa-f]{8} : (?:<Event>)?(.+)\((\d+)\)$'){
                                 $page=$Matches[1];$n=[int]$Matches[2];$rows=@($map[$page]|Where-Object {[int]$_.line -eq $n})
-                                $last=@{page=$page;line=$n;type=($rows.type -join ',');raw=$tailLines[$k]};break
+                                $tailPoint=@{page=$page;line=$n;type=($rows.type -join ',');raw=$tailLines[$k]}
+                                if(!$finalTail){$last=$tailPoint;$finalTail=$true}
+                                if(Checkpoint-Hit $tailPoint $r.requiredLogPoint){$result.requiredLogPointSeen=$true}
+                                if(!$r.requiredLogPoint -or $result.requiredLogPointSeen){break}
                             }
                         }
                     }catch [IO.IOException]{$result.tailReadError=$_.Exception.Message}
                 }
                 $result.tail=$last
                 try{$inventory=Inventory "$dir/saves/save.dat";$result.missing=@(@($r.slots)+@($r.images)|Where-Object {$_ -notin $inventory})}catch{$result.missing=@(@($r.slots)+@($r.images));$result.inventoryError=$_.Exception.Message}
+                if($r.video){try{$result.videoFrame=Video-Frame "$dir/saves/save.dat" "$dir/logical"}catch{$result.videoFrame=@{frameVisible=$false;error=$_.Exception.Message}}}
                 if(!$forced -and !$result.reason){
                     if($null -ne $result.exitCode -and $result.exitCode -ne 0){$result.status='crash';$result.reason='Nonzero native exit'}
                     elseif(!(Matches $last $r.end)){$result.reason='Exited before expected last command'}
                     elseif($result.missing.Count){$result.reason='Endpoint reached but required native artifacts missing'}
+                    elseif($r.requiredLogPoint -and !$result.requiredLogPointSeen){$result.reason='Required native event callback was not observed'}
+                    elseif($r.requireVideoPixels -and !$result.videoFrame.frameVisible){$result.reason='Native save:smoke-video.gal has no usable video frame'}
                     elseif($r.visualReview -and $result.Contains('nonWhiteSamples') -and $result.nonWhiteSamples -lt 400){$result.reason='Title is blank/mostly white; visual reference rejected'}
                     elseif($result.exitCode -eq 0 -and !$result.missingInputs.Count -and $result.captures.Count){$result.status='complete'}
                     else{$result.reason='Exit/capture evidence incomplete'}

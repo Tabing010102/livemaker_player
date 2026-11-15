@@ -46,6 +46,8 @@ public sealed class VerificationTests
                 foreach (var lpm in archive.Entries.Where(e => e.Name is "probe.lpm" or "repeat.lpm"))
                     Assert.Equal(200, LiveMaker.Core.Formats.Lpm.LpmReader.Read(archive.Read(lpm)).Version);
                 var scripts = archive.Entries.Where(e => e.Name.EndsWith(".lsb", StringComparison.OrdinalIgnoreCase)).ToArray();
+                Assert.All(archive.Entries.Where(e => Path.GetExtension(e.Name).ToLowerInvariant() is ".ogg" or ".wav"),
+                    e => Assert.Equal(VfCompressionMethod.None, e.CompressionMethod));
                 Assert.NotEmpty(scripts);
                 foreach (var entry in scripts)
                 {
