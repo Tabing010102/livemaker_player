@@ -105,6 +105,7 @@ def inspect_archive(path, decoded, canonical=None):
                         assert all(0 <= g.link < len(text.links) for g in text.body if hasattr(g, 'link')), f'Invalid native link index: {path}:{name}'
             _component_audit.check_rows(script, f'{path}:{name}')
             if canonical is not None:
+                _component_audit.check_authored_menus(script, f'{path}:{name}')
                 _component_audit.check_literal_root_overlaps(script, f'{path}:{name}', image_size)
             if command_map is not None:
                 expected_map = [{'line': int(command.LineNo), 'index': index, 'type': command.type.name} for index, command in enumerate(script.commands)]

@@ -16,6 +16,30 @@ def check_rows(script, name):
         assert not extra, f'{name}: {kind} outside observed editor rows: {extra}'
 
 
+def check_authored_menus(script, name):
+    # Synthetic pages use a black stage. Unlike the intentionally empty defaults probe,
+    # actual choices need explicit contrasting normal and hover text colors.
+    for command in script.commands:
+        if command.type != CommandType.Menu:
+            continue
+        flags = script.command_params[int(command.type)]
+        parsers = {PropertyType(i + 1).name: p for i, p in
+                   zip((i for i, flag in enumerate(flags) if flag), command['components'])}
+        text = parsers.get('PR_TEXT')
+        if text is None or not text.entries:
+            continue
+        def constant(prop, default=None):
+            p = parsers.get(prop)
+            if p is None or not p.entries:
+                return default
+            assert len(p.entries) == 1 and len(p.entries[0].operands) == 1, f'{name}: nonliteral menu style {prop}'
+            return p.entries[0].operands[0].value
+        foreground = constant('PR_FONTCOLOR')
+        hover = constant('PR_FONTHOVERCOLOR')
+        assert foreground is not None and foreground != constant('PR_COLOR', 0), f'{name}: invisible normal Menu text'
+        assert hover is not None and hover != constant('PR_HOVERCOLOR', 0), f'{name}: invisible hover Menu text'
+
+
 def check_literal_root_overlaps(script, name, image_size=None):
     # Conservative authoring guard, not a native renderer: literal rectangles/GAL bounds
     # and text extents catch full-screen root occluders. Dynamic expressions, branches,

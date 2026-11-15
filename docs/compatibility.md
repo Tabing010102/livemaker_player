@@ -1,5 +1,30 @@
 # 兼容性语义与证据记录
 
+<a id="comp-native-p6-r3"></a>
+### COMP-NATIVE-P6-R3：原版第2轮确认与剩余采集修复（2026-11-15）
+
+- **原生确认**：`eefdf96`默认集231秒、Sweep308秒。设备点击、focus离焦5秒、slot38/memo恢复、
+  归档None的MPG/AVI/RGB-AVI画面、两种官方完整标题及11项轮询识别均成功。
+  标题的stopped是采样落在白色过渡期：第5秒后的PNG已有背景、logo和6个菜单项，关窗均exit0。
+- **标题采集修复**：到菜单第71行、仅在选择页/idle页内至少3次命中且稳定≥1200ms后，
+  才保存`title-ready.png`、取非白样本并关窗；不能仅凭第一次访问Wait后的固定延时采样。
+- **Menu写出错误**：transient漏写FONTCOLOR，缺省黑字落在黑底。现在显式写普通/悬停对比色、字体、边距和行距，
+  采用短标签，点击移至行内。旧“warm complete”日志其实未进入预热页；新warm强制要求该分支，cold禁止该分支。
+  其它合成Menu已审计：main有白色正文，补明确悬停色；defaults的空Menu专用于测缺省属性。
+- **WMV局部限制仍需判别**：相同WMV在归档None+DirectShow仍停Movie，在WMP下完成。
+  默认项改为仅散文件WMV+显式UseWMP=0，归档WMV移Sweep对照，payload和LSB一致。
+  “本机DirectShow ASF源要求真实文件”目前是待验证假设，不能推广为原版一律禁止归档WMV。
+- **手册边界**：`ref/livenyan/docs/livenovel/option8.html`及安装器`help/Novel/option8.html`
+  提供“ムービーファイルをアーカイブ化”选项（勾选才放归档）；同页规定WMV/WMA需要WindowsMediaPlayer。
+  `menu_scenario.html`明确默认DirectShow及`[Video]UseWMP=1`回退；查阅处未规定WMV必须散放。
+- **Player无需对应格式限制**：`FfmpegBackend.Prepare`接收VFS解压后的bytes，写入真实临时`.media`文件再交给
+  FFprobe/FFmpeg，不走原版自定义DirectShow流源。无需要求Player用户将WMV散放，或复制原版后端限制。
+- **WMP/overlay截图边界**：原版WMP GAL为1色/0非黑像素，overlay为9色/10非黑像素；这两种模式的
+  视频表面没有进入本次原生SaveScreen。保留窗口截图供目视，不能用黑GAL否定播放，也不能用exit0证明画面。
+
+证据与实验判读：[第3轮记录](research/native-p6-round3.md)，证据根`tmp/p6-native/round3/`。
+以下保留前两轮发现；第2轮标为待验的标题/点击/提交/MPG与AVI现已获得上述原生确认。
+
 <a id="comp-native-p6"></a>
 ### COMP-NATIVE-P6：原版参考优先与套件输入修复（2026-11-15）
 

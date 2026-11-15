@@ -1,41 +1,43 @@
-P6-NATIVE round 2: native title / message / video probes
+P6-NATIVE round 3: stable titles / visible choices / WMV storage control
 
 official-sample / official-modern
   Full recompiled official entry. Original title line 8 contains six event glyphs:
   MENUDISABLED, PLAYSND, CREATECG, WAITPLAY CLICK, CHANGECG, empty EVENT.
   The compiler now emits TpWord102 for this content. A device click at (620,460),
-  1500ms after TextIns is observed, advances the CLICK wait. Capture the complete
-  title/background/menu before closing through the normal project exit page.
+  1500ms after TextIns is observed, advances the CLICK wait. The coordinator has
+  confirmed both runtimes display the full title, logo and six menu choices.
+  Close only after the title menu line 71 has >=3 hits spanning >=1200ms, with no
+  pages other than the menu and idle handler in between. Sample nonwhite pixels
+  and save captures/title-ready.png immediately before requesting close.
+  result.json records closeCheckpoint, visualSampleMs and visualSampleCapture.
 
-official-textins-sample / official-textins-modern
-  Copy the exact compiled line-8 TpWord into a minimal MesNew / TextIns page.
-  The notify handler increments vk_events and paints an 80x80 indicator green
-  at (520,380). It deliberately records the events instead of executing the
-  project's picture/music commands. A real callback is required for complete.
-  Outputs: GAMESAVEDATA50, save:official-textins.gal, probe-notify.lsb LiveLog.
-  Examine vk_events in slot50 plus the green indicator and notify log.
+transient-cold / transient-warm
+  The original page omitted FONTCOLOR (black text on a black stage). Both rows
+  now have explicit white normal/yellow hover text, contrasting backgrounds,
+  Arial 24, 12px margins and 16px line spacing. Labels: Cold load / Warm load.
+  Clicks: cold (110,128), warm (110,164). Player pixel/hit tests cover both rows.
+  A complete warm run MUST visit the final Calc in transient-warm.lsb (creation
+  of the new mem background). A cold run MUST NOT visit transient-warm.lsb.
+  Prior eefdf96 warm reached the endpoint but actually selected the cold row.
 
-official-mes-transparency
-  Copy the official MesNew row (including its property mask) above a colored Box.
-  Override only name/parent, fixed rect (100,100,400,250), literal font name and
-  empty event handlers, so startup globals/handlers cannot affect the result.
-  A white rectangle indicates an opaque message surface; an uninterrupted colored
-  background indicates transparency. Screen captures retained for manual review.
-
-official-explicit-bg
-  In the complete official flow replace title TextIns lines 8 AND 25 with ImgNew
-  of the original title background GAL. Command count, line numbers and jump
-  indices remain identical; image properties follow the target page's mask.
-  Other title commands and the original message box remain. Compare the full
-  title flow against this resource/background control. Review PNGs manually.
+video-wmv-loose (default) / video-wmv (Sweep)
+  Identical WMV bytes and smoke.lsb; both explicitly set Video/UseWMP=0.
+  Loose: timecode.wmv exists only beside Verify.exe, absent from its VF archive.
+  Archive control: timecode.wmv is VF None (1), with no loose override.
+  The archived DirectShow case still stalled in round 2; the new loose control
+  tests whether the ASF source requires a real filename on this machine.
+  Do not treat that implementation hypothesis as confirmed until this comparison
+  runs natively. A loose failure may also implicate installed filters/codecs.
+  The manual offers optional movie archiving and the UseWMP=1 fallback; it does
+  not state that every WMV must be loose. The Player uses FFmpeg on decoded bytes
+  cached to a real temporary file and does not inherit the native stream path.
 
 Source provenance
   build/NativeSmokeBuilder.cs is the exact generator. games/<id>/source/ contains
-  generated LSC for ordinary variants. The two copied-binary smoke.lsb probes
-  intentionally have no pretend source LSC; their copy/override recipe is above
-  and in the generator. Full modified commands are in native/command-map.json;
+  generated LSC for short variants. Full commands are in native/command-map.json;
   independent audit checks every map row, mask, TpWord reference and jump target.
-  Four already-confirmed lpm-* controls now run in Sweep.
+  The four temporary TextIns/message/background discriminators are retired after
+  native confirmation. Both full title flows and four Sweep lpm-* controls remain.
 
 Save / video
   All active synthetic save endpoints wait >=1200ms before Terminate/Exit.
@@ -45,5 +47,7 @@ Save / video
   logical/smoke-video.png and frames.json come from native save:smoke-video.gal.
   frameVisible means >16 RGB colors and >1000 nonblack pixels in this timecode
   fixture. This is a usable still-frame check, not proof of motion/audio sync.
-  WMP/overlay may use external surfaces: their frameVisible result is recorded
-  independently of execution completion and must be reviewed explicitly.
+  Round 2 WMP had one color/zero nonblack pixels; overlay had nine colors/ten
+  nonblack pixels. Their video surface is not represented in this native GAL.
+  Their frameVisible result is recorded separately from execution completion;
+  retain the window captures for visual review rather than concluding no playback.

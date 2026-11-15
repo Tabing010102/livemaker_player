@@ -11,12 +11,12 @@ if($LASTEXITCODE){throw 'Synthetic stub compilation failed'}
 & dotnet "$Output/tools/lmplayer.dll" native-smoke fixture "$Output/fixture.dat"
 if($LASTEXITCODE){throw 'Synthetic artifact fixture failed'}
 $runs=@()
-foreach($mode in 'complete','stopped','missing','crash','fastcrash','dialog','idle','busy','wait','close','tree','partial','tail','pollwait','pollonce','pollburst','pollwrong','pollreset','actions'){
+foreach($mode in 'complete','stopped','missing','crash','fastcrash','dialog','idle','busy','wait','close','tree','partial','tail','pollwait','pollonce','pollburst','pollwrong','pollreset','actions','title','title-white','title-once'){
     $game="$Output/games/$mode";New-Item -ItemType Directory -Force $game|Out-Null
     Copy-Item "$Output/SmokeStub.exe","$Output/fixture.dat" $game
     'not loaded by synthetic stand-in'|Set-Content "$game/LiveLog.dll"
     "[stub]`r`nmode=$mode"|Set-Content "$game/mode.ini" -Encoding ascii
-    @{schema=1;scripts=@{'stub.lsb'=@(@{line=0;type='Calc'},@{line=1;type='PrevMenuNew'},@{line=2;type='Terminate'},@{line=3;type='Wait'},@{line=4;type='WhileInit'},@{line=4;type='While'});'idle.lsb'=@(@{line=0;type='If'});'wrong.lsb'=@(@{line=0;type='While'})}}|ConvertTo-Json -Depth 8|Set-Content "$game/command-map.json"
+    @{schema=1;scripts=@{'stub.lsb'=@(@{line=0;type='Calc'},@{line=1;type='PrevMenuNew'},@{line=2;type='Terminate'},@{line=3;type='Wait'},@{line=4;type='WhileInit'},@{line=4;type='While'},@{line=5;type='Wait'});'idle.lsb'=@(@{line=0;type='If'});'wrong.lsb'=@(@{line=0;type='While'})}}|ConvertTo-Json -Depth 8|Set-Content "$game/command-map.json"
     $run=@{id=$mode;game="games/$mode";sweep=$false;estimateSeconds=3;limitSeconds=12;stallSeconds=6;end=@{page='stub.lsb';line=2;type='Terminate'};slots=@('GAMESAVEDATA0');images=@('save:smoke.gal');actions=@();closePrompt='Exit synthetic smoke?'}
     if($mode -in 'wait','partial'){$run.observeOnly=$true;$run.observeAnyWait=$true;$run.end=$null;$run.slots=@();$run.images=@()}
     if($mode.StartsWith('poll')){
@@ -27,6 +27,10 @@ foreach($mode in 'complete','stopped','missing','crash','fastcrash','dialog','id
         $run.stallSeconds=9
         $run.actions=@(@{kind='focus-away';page='stub.lsb';type='Wait';delayMs=0;durationMs=5000},@{kind='click';page='stub.lsb';type='Wait';delayMs=5200;x=120;y=100})
     }
+    if($mode.StartsWith('title')){
+        $run.closeAt=@{page='stub.lsb';line=5;type='Wait'};$run.visualReview='Title transition fixture';$run.limitSeconds=7;$run.stallSeconds=6
+        $run.closeCheckpoint=@{point=$run.closeAt;pages=@('stub.lsb','idle.lsb');hits=3;stableMs=1200}
+    }
     if($mode -eq 'close'){$run.closeAt=@{page='stub.lsb';line=3;type='Wait'}}
     if($mode -in 'tree','busy'){$run.limitSeconds=6;$run.stallSeconds=6}
     $runs+=@($run)
@@ -35,6 +39,9 @@ $runs+=@(@{id='dependency';game='games/complete';sweep=$false;estimateSeconds=1;
 $runs+=@(@{id='human-dialog';game='games/dialog';sweep=$false;estimateSeconds=3;limitSeconds=12;stallSeconds=6;observeOnly=$true;expectedDialog=$true;dialogAt=@{page='stub.lsb';line=0;type='Calc'};slots=@();images=@();actions=@()})
 foreach($required in @(@{id='callback-seen';line=0;type='Calc'},@{id='callback-missing';line=4;type='While'})){
     $runs+=@(@{id=$required.id;game='games/complete';sweep=$false;estimateSeconds=2;limitSeconds=8;stallSeconds=5;end=@{page='stub.lsb';line=2;type='Terminate'};slots=@();images=@();actions=@();requiredLogPoint=@{page='stub.lsb';line=$required.line;type=$required.type}})
+}
+foreach($branch in @(@{id='branch-correct';page='wrong.lsb'},@{id='branch-wrong';page='stub.lsb'})){
+    $runs+=@(@{id=$branch.id;game='games/complete';sweep=$false;estimateSeconds=2;limitSeconds=8;stallSeconds=5;end=@{page='stub.lsb';line=2;type='Terminate'};slots=@();images=@();actions=@();forbiddenLogPage=$branch.page})
 }
 @{schema=1;stub=$true;runs=$runs}|ConvertTo-Json -Depth 15|Set-Content "$Output/smoke-manifest.json" -Encoding utf8
 # Close stdin and run through the exact coordinator entry/Locale Emulator path.
@@ -46,7 +53,7 @@ function Run([string[]]$Arguments){
 $p=Run @();try{if(!$p.WaitForExit(150000)){$p.Kill($true);throw 'Self-test host deadline'};if($p.ExitCode){throw 'Self-test runner failed'}}finally{$p.Dispose()}
 $summary=Get-ChildItem $Output -Directory -Filter results-*|Sort-Object Name|Select-Object -Last 1
 $result=Get-Content "$($summary.FullName)/summary.json" -Raw|ConvertFrom-Json
-$expected=@{complete='complete';stopped='stopped';missing='stopped';crash='crash';fastcrash='crash';dialog='dialog';idle='stopped';busy='timeout';wait='stopped';close='complete';tree='timeout';dependency='stopped';'human-dialog'='stopped';partial='stopped';tail='complete';pollwait='stopped';pollonce='timeout';pollburst='timeout';pollwrong='timeout';pollreset='stopped';actions='complete';'callback-seen'='complete';'callback-missing'='stopped'}
+$expected=@{complete='complete';stopped='stopped';missing='stopped';crash='crash';fastcrash='crash';dialog='dialog';idle='stopped';busy='timeout';wait='stopped';close='complete';tree='timeout';dependency='stopped';'human-dialog'='stopped';partial='stopped';tail='complete';pollwait='stopped';pollonce='timeout';pollburst='timeout';pollwrong='timeout';pollreset='stopped';actions='complete';'callback-seen'='complete';'callback-missing'='stopped';title='complete';'title-white'='stopped';'title-once'='timeout';'branch-correct'='complete';'branch-wrong'='stopped'}
 if($result.runs.Count -ne $expected.Count){throw 'Self-test run count differs'}
 foreach($r in $result.runs){if($r.status -ne $expected[$r.id]){throw "Classification $($r.id): $($r.status), expected $($expected[$r.id]); $($r.reason)"}}
 if(@($result.runs|Where-Object id -eq missing)[0].missing.Count -ne 2){throw 'Missing artifact check failed'}
@@ -62,6 +69,13 @@ foreach($id in 'pollonce','pollburst','pollwrong'){if(@($result.runs|Where-Objec
 if(@($result.runs|Where-Object id -eq partial)[0].tail.line -ne 3){throw 'Partial live line was not reassembled'}
 if(@($result.runs|Where-Object id -eq tail)[0].tail.line -ne 2){throw 'Unterminated exit tail was not reread'}
 if(!@($result.runs|Where-Object id -eq callback-seen)[0].requiredLogPointSeen -or @($result.runs|Where-Object id -eq callback-missing)[0].requiredLogPointSeen){throw 'Required native callback classification failed'}
+foreach($id in 'title','title-white'){
+    $r=@($result.runs|Where-Object id -eq $id)[0]
+    if($r.visualSampleMs -lt 3500 -or $r.closeCheckpoint.stableMs -lt 1200 -or !$r.visualSampleCapture -or !(Test-Path $r.visualSampleCapture)){throw "Premature/missing stable title sample: $id"}
+}
+if(@($result.runs|Where-Object id -eq title-white)[0].nonWhiteSamples -ne 0){throw 'Persistent white title was not rejected'}
+if(@($result.runs|Where-Object id -eq title-once)[0].visualSampleCapture){throw 'Unstable title was sampled'}
+if(@($result.runs|Where-Object id -eq branch-correct)[0].forbiddenLogPageSeen -or !@($result.runs|Where-Object id -eq branch-wrong)[0].forbiddenLogPageSeen){throw 'Native branch classification failed'}
 if(@($result.runs|Where-Object id -eq pollreset)[0].checkpoint.startMs -lt 1400){throw 'Leaving allowed pages did not reset the checkpoint'}
 $inputRun=@($result.runs|Where-Object id -eq actions)[0];$away=$inputRun.actions[0];$click=$inputRun.actions[1]
 if($inputRun.actions.Count -ne 2 -or !$away.simulated -or !$click.simulated -or !$inputRun.cursorRestored){throw 'Simulated input/cleanup incomplete'}
@@ -87,5 +101,5 @@ $global=Get-Content "$($latest.FullName)/summary.json" -Raw|ConvertFrom-Json
 if($global.runs[0].status -ne 'timeout'){throw 'Global deadline did not classify timeout'}
 if(!$stale.WaitForExit(3000)){$stale.Kill();throw 'Startup stale image cleanup failed'};$stale.Dispose()
 if([NativeSmokeHost]::ProcessesUnder("$Output/work").Count){throw 'Residual after stale/global test'}
-@{passed=$true;classifications=$expected;stdinClosed=$true;heldAppendLog=$true;partialLine=$true;exitTail=$true;pollingNegativeCases=$true;simulatedDeviceTiming=$true;jobHostDeath=$true;staleCleanup=$true;globalDeadline=$true;nativeExecuted=$false;fixtureSha256=(Get-FileHash "$Output/SmokeStub.exe").Hash;summary=$summary.FullName}|ConvertTo-Json -Depth 8|Set-Content "$Output/self-test.json"
+@{passed=$true;classifications=$expected;stdinClosed=$true;heldAppendLog=$true;partialLine=$true;exitTail=$true;pollingNegativeCases=$true;titleTransition=$true;nativeBranchChecks=$true;simulatedDeviceTiming=$true;jobHostDeath=$true;staleCleanup=$true;globalDeadline=$true;nativeExecuted=$false;fixtureSha256=(Get-FileHash "$Output/SmokeStub.exe").Hash;summary=$summary.FullName}|ConvertTo-Json -Depth 8|Set-Content "$Output/self-test.json"
 Write-Host "Synthetic native runner tests passed: $Output"

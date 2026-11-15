@@ -82,8 +82,7 @@ public static class NativeSmokeBuilder
             File.Copy(Path.Combine(kit, "native", "live.dll"), Path.Combine(native, "live.dll"));
             File.Copy(Path.Combine(kit, "native", "LiveLog.dll"), Path.Combine(native, "LiveLog.dll"));
             NativeCommandMap.Write(Path.Combine(native, "command-map.json"), files);
-            // Build-time variants are auditable outside the native archive. Copied binary edits are
-            // documented in probe-notes.txt and NativeSmokeBuilder.cs rather than passed off as LSC.
+            // Keep the short-process source beside the native archive for independent auditing.
             foreach (var (name, bytes) in files.Where(p => p.Key.EndsWith(".lsc", StringComparison.OrdinalIgnoreCase)))
             {
                 string path = Path.Combine(directory, "source", name);
@@ -102,23 +101,18 @@ public static class NativeSmokeBuilder
                 ["end"] = files.ContainsKey(end) && LsbScript.Read(files[end], LmEncoding.Cp932).Commands.Any(c => c.Type == CommandType.Terminate) ? Point(files, end, CommandType.Terminate) : null,
                 ["actions"] = new JsonArray(), ["closePrompt"] = LpbProject.Read(files["live.lpb"], LmEncoding.Cp932).ExitPrompt.Text
             };
-            if (id.StartsWith("official-textins-", StringComparison.Ordinal))
-            {
-                r["requiredLogPoint"] = Point(files, "probe-notify.lsb", CommandType.SetProp);
-                r["probe"] = "Exact title line 8 TpWord; notify increments vk_events and paints the indicator green. Inspect slot50 and save:official-textins.gal.";
-            }
             runs.Add(r); return r;
         }
         void Click(JsonObject r, string page, int delay, int x, int y)
         {
             ((JsonArray)r["actions"]!).Add(new JsonObject { ["page"] = page, ["type"] = "Wait", ["delayMs"] = delay, ["kind"] = "click", ["x"] = x, ["y"] = y });
         }
-        void PollingCheckpoint(JsonObject r, bool isSample)
+        void PollingCheckpoint(JsonObject r, bool isSample, string field = "observeCheckpoint")
         {
             string page = isSample ? "ノベルシステム\\選択メニュー\\■選択実行.lsb" : "ノベルシステム\\プレビューメニュー\\■選択実行.lsb";
             var point = Point(isSample ? original : official, page, isSample ? CommandType.While : CommandType.Wait, false);
             if ((uint)point["line"]! != (isSample ? 48U : 71U)) throw new InvalidDataException("Polling checkpoint source changed: " + page);
-            r["observeCheckpoint"] = new JsonObject
+            r[field] = new JsonObject
             {
                 ["point"] = point,
                 ["pages"] = Array([page, "ノベルシステム\\メッセージボックス\\アイドル時.lsb"]),
@@ -138,7 +132,9 @@ public static class NativeSmokeBuilder
         {
             var r = Add(warm ? "transient-warm" : "transient-cold", "transient-load", false, 6, 18, 8, [30], Captures("transient-after"), "automatic", [29],
                 files => EndCallback(files, "transient-after.lsb"), "transient-after.lsb");
-            Click(r, "transient-load.lsb", 800, 110, warm ? 125 : 100);
+            Click(r, "transient-load.lsb", 800, 110, warm ? 164 : 128);
+            if (warm) r["requiredLogPoint"] = Point(basic, "transient-warm.lsb", CommandType.Calc);
+            else r["forbiddenLogPage"] = "transient-warm.lsb";
         }
         Add("transient-missing", "movie-missing", false, 7, 15, 8, [31], Captures("movie-missing"));
         var repeat = Add("repeat-selection", "repeat-selection", false, 7, 18, 10, [26]);
@@ -146,8 +142,15 @@ public static class NativeSmokeBuilder
         foreach (string format in new[] { "mpg", "avi", "wmv", "rgb.avi" })
         {
             string id = "video-" + format.Replace('.', '-');
-            Add(id, id, false, 7, 14, 7, [40], ["save:smoke-video.gal"], change: files => Compile(files, "smoke.lsb", Video("timecode." + format)), endpoint: "smoke.lsb", entry: "smoke.lsb");
+            var r = Add(id, id, format == "wmv", 7, 14, 7, [40], ["save:smoke-video.gal"], change: files => Compile(files, "smoke.lsb", Video("timecode." + format)), endpoint: "smoke.lsb", entry: "smoke.lsb");
+            if (format == "wmv") { r["ini"] = "[Video]\r\nUseWMP=0\r\n"; r["mediaStorage"] = "archive-none"; }
         }
+        var looseWmv = Add("video-wmv-loose", "video-wmv", false, 7, 14, 7, [40], ["save:smoke-video.gal"], change: files =>
+        {
+            Compile(files, "smoke.lsb", Video("timecode.wmv")); files.Remove("timecode.wmv");
+        }, endpoint: "smoke.lsb", entry: "smoke.lsb");
+        File.WriteAllBytes(Path.Combine(output, "games", "video-wmv-loose", "native", "timecode.wmv"), basic["timecode.wmv"]);
+        looseWmv["ini"] = "[Video]\r\nUseWMP=0\r\n"; looseWmv["mediaStorage"] = "loose-only";
         var wmp = Add("video-wmp", "video-wmp", true, 6, 14, 7, [40], ["save:smoke-video.gal"], change: files => Compile(files, "smoke.lsb", Video("timecode.wmv")), endpoint: "smoke.lsb", entry: "smoke.lsb");
         wmp["ini"] = "[Video]\r\nUseWMP=1\r\n";
         Add("video-overlay", "video-overlay", true, 6, 14, 7, [40], ["save:smoke-video.gal"], change: files => Compile(files, "smoke.lsb", Video("timecode.mpg", true)), endpoint: "smoke.lsb", entry: "smoke.lsb");
@@ -158,69 +161,10 @@ public static class NativeSmokeBuilder
             var r = Add(id, "", false, 12, 25, 12, [], prefix: exe, basis: official);
             r["end"] = Point(official, "ノベルシステム\\■終了時.lsb", CommandType.Calc);
             r["closeAt"] = Point(official, "ノベルシステム\\プレビューメニュー\\■選択実行.lsb", CommandType.Wait, false);
-            r["minimumCaptureSeconds"] = 2; r["visualReview"] = "Title background and all six menu items; white/hover-only is NOT a valid visual reference.";
+            PollingCheckpoint(r, false, "closeCheckpoint");
+            r["visualReview"] = "Sample only after the stable title-menu checkpoint, before closing. Require background and all six menu items.";
             ((JsonArray)r["actions"]!).Add(new JsonObject { ["page"] = "0000006D.lsb", ["type"] = "TextIns", ["delayMs"] = 1500, ["kind"] = "click", ["x"] = 620, ["y"] = 460 });
         }
-        // Exact compiled title events in a minimal native message box, with a counting callback.
-        foreach (var (id, exe) in new[] { ("official-textins-sample", runtime), ("official-textins-modern", modern) })
-            Add(id, "", false, 5, 12, 6, [50], ["save:official-textins.gal"], change: files =>
-            {
-                Compile(files, "smoke.lsb", new XElement("Command",
-                    Item("VarNew", ("Name", "vk_events"), ("Type", "1"), ("InitVal", "0")),
-                    Item("BoxNew", ("PR_NAME", "\"indicator\""), ("PR_LEFT", "520"), ("PR_TOP", "380"), ("PR_WIDTH", "80"), ("PR_HEIGHT", "80"), ("PR_COLOR", "$0000FF"), ("PR_PRIORITY", "2000")),
-                    Item("MesNew", ("PR_NAME", "\"probe_mes\""), ("PR_WIDTH", "400"), ("PR_HEIGHT", "250"), ("PR_PAUSED", "0"), ("PR_ONNOTIFY", "\"probe-notify.lsb\"")),
-                    Item("TextIns", ("Text", ""), ("Target", "\"probe_mes\""), ("Wait", "FALSE"), ("StopEvent", "FALSE")), Wait(1800),
-                    Item("Calc", ("Calc", "SaveScreen(\"save:official-textins.gal\",0,0,FALSE,0)")),
-                    Item("GameSave", ("No", "50"), ("Caption", "\"native title event count\"")), Wait(1200), Item("Terminate")));
-                var script = LsbScript.Read(files["smoke.lsb"], LmEncoding.Cp932);
-                script.Commands.Single(c => c.Type == CommandType.TextIns).Arguments["Text"] = LsbScript.Read(official["0000006D.lsb"], LmEncoding.Cp932).Commands.Single(c => c.LineNumber == 8).Text!;
-                files["smoke.lsb"] = script.Write(); files.Remove("smoke.lsc");
-                Compile(files, "probe-notify.lsb", new XElement("Command", Item("Calc", ("Calc", "vk_events=vk_events+1")),
-                    Item("SetProp", ("ObjName", "\"indicator\""), ("ObjProp", "PR_COLOR"), ("Value", "$00A000")), Item("Exit", ("Calc", "TRUE"))));
-            }, endpoint: "smoke.lsb", prefix: exe, basis: official, entry: "smoke.lsb");
-        Add("official-mes-transparency", "", false, 4, 12, 6, [], change: files =>
-        {
-            Compile(files, "smoke.lsb", new XElement("Command",
-                Item("BoxNew", ("PR_NAME", "\"under\""), ("PR_WIDTH", "640"), ("PR_HEIGHT", "480"), ("PR_COLOR", "$C04020"), ("PR_PRIORITY", "-100")),
-                Item("MesNew", ("PR_NAME", "\"probe_mes\"")), Wait(2500), Item("Terminate")));
-            var script = LsbScript.Read(files["smoke.lsb"], LmEncoding.Cp932);
-            var source = LsbScript.Read(official["メッセージボックス作成.lsb"], LmEncoding.Cp932);
-            var mes = source.Commands.Single(c => c.Type == CommandType.MesNew);
-            var expressions = new LscExpressionCompiler();
-            for (int i = 0; i < mes.Components.Count; i++)
-            {
-                var p = mes.Components[i]; string? value = p.Property switch
-                {
-                    PropertyType.PR_NAME => "\"probe_mes\"", PropertyType.PR_PARENT => "\"\"", PropertyType.PR_LEFT or PropertyType.PR_TOP => "100",
-                    PropertyType.PR_WIDTH => "400", PropertyType.PR_HEIGHT => "250", PropertyType.PR_FONTNAME => "\"ＭＳ ゴシック\"",
-                    _ => p.Property.ToString().StartsWith("PR_ON", StringComparison.Ordinal) ? "\"\"" : null
-                };
-                if (value is not null) mes.Components[i] = p with { Expression = expressions.Compile(value) };
-            }
-            script.CommandParameterMasks[(int)CommandType.MesNew] = source.CommandParameterMasks[(int)CommandType.MesNew];
-            mes.Index = 1; mes.LineNumber = 1; script.Commands[1] = mes; files["smoke.lsb"] = script.Write(LsbFileFormat.Legacy, LmEncoding.Cp932); files.Remove("smoke.lsc");
-        }, endpoint: "smoke.lsb", basis: official, entry: "smoke.lsb");
-        var explicitBg = Add("official-explicit-bg", "", false, 8, 20, 10, [], change: files =>
-        {
-            Compile(files, "background.lsb", new XElement("Command", Item("ImgNew", ("PR_NAME", Quote("背景")), ("PR_PARENT", "\"\""),
-                ("PR_SOURCE", Quote("グラフィック\\タイトル\\タイトル背景.gal")), ("PR_LEFT", "0"), ("PR_TOP", "0"), ("PR_PRIORITY", "0"), ("PR_VISIBLE", "1"))));
-            var page = LsbScript.Read(files["0000006D.lsb"], LmEncoding.Cp932);
-            foreach (uint line in new uint[] { 8, 25 })
-            {
-                int index = page.Commands.FindIndex(c => c.LineNumber == line && c.Type == CommandType.TextIns);
-                var image = LsbScript.Read(files["background.lsb"], LmEncoding.Cp932).Commands[0];
-                var components = image.Components.ToDictionary(p => p.Property, p => p.Expression);
-                var properties = page.ComponentProperties(CommandType.ImgNew).ToArray();
-                if (components.Any(p => p.Value.Operations.Count > 0 && !properties.Contains(p.Key))) throw new InvalidDataException("Official image row lacks a requested probe property.");
-                image.Components.Clear();
-                foreach (var property in properties) image.Components.Add(new(property, components.GetValueOrDefault(property) ?? new LiveParser()));
-                image.Index = index; image.LineNumber = line; image.NotUpdate = 0; page.Commands[index] = image;
-            }
-            files["0000006D.lsb"] = page.Write();
-        }, basis: official);
-        explicitBg["end"] = Point(official, "ノベルシステム\\■終了時.lsb", CommandType.Calc);
-        explicitBg["closeAt"] = Point(official, "ノベルシステム\\プレビューメニュー\\■選択実行.lsb", CommandType.Wait, false);
-        explicitBg["minimumCaptureSeconds"] = 2;
         // Crossed resource/command paths: untouched sample XML, stock binary, equivalent XML, and direct GAL.
         string sampleLpm = original.Keys.First(n => n.EndsWith("ウィンドウ標準800-124.lpm", StringComparison.Ordinal));
         string officialLpm = official.Keys.First(n => n.EndsWith("ＧＴＥタイトルメニュー.lpm", StringComparison.Ordinal));

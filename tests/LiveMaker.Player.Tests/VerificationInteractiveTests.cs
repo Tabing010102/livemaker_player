@@ -1,5 +1,6 @@
 using System.Numerics;
 using LiveMaker.Core.Formats.Lsb;
+using LiveMaker.Core.Formats.Image;
 using LiveMaker.Core.Formats.SaveDat;
 using LiveMaker.Core.Verification;
 using LiveMaker.Player.Input;
@@ -8,6 +9,55 @@ namespace LiveMaker.Player.Tests;
 
 public sealed class VerificationInteractiveTests
 {
+    [Fact]
+    public void GeneratedTransientMenuShowsBothRowsAndSmokeCoordinatesHitTheirOwnChoices()
+    {
+        if (Environment.GetEnvironmentVariable("LM_GPU_TESTS") != "1") Assert.Skip("Set LM_GPU_TESTS=1.");
+        var sample = Environment.GetEnvironmentVariable("LM_SAMPLE_GAME");
+        if (string.IsNullOrEmpty(sample)) Assert.Skip("Set LM_SAMPLE_GAME.");
+        var evidence = TestArtifacts.DirectoryFor("verification-transient-menu-" + Guid.NewGuid().ToString("N"));
+        var kit = Path.Combine(evidence, "kit"); var prefix = Path.Combine(evidence, "runtime-prefix.bin");
+        using (var input = File.OpenRead(Path.Combine(sample, "Game.exe")))
+        { var bytes = new byte[1_977_856]; input.ReadExactly(bytes); File.WriteAllBytes(prefix, bytes); }
+        try
+        {
+            VerificationKitBuilder.Build(new(kit, prefix, sample));
+            int phase = 0;
+            var result = GameApplication.Execute(new(Path.Combine(kit, "cases", "transient-load", "loose"))
+            {
+                Hidden = true, VirtualTime = true, NoAudio = true, ExitMs = 2000,
+                SaveDirectory = Path.Combine(evidence, "saves"), ScreenshotDirectory = evidence,
+                FrameDriver = frame =>
+                {
+                    if (frame.Vm.Scene.Find("transient_mode") is not { } menu) return;
+                    foreach (var (y, index) in new[] { (128, 0), (164, 1) })
+                    {
+                        var hit = frame.Presenter.HitTest(new(110, y)); Assert.NotNull(hit);
+                        Assert.Same(menu, hit.Owner); Assert.Equal(index, hit.MenuIndex);
+                    }
+                    if (phase == 0) { frame.Input.Apply(Mouse(620, 460)); frame.CaptureName = "transient-normal"; }
+                    else if (phase <= 2) { frame.Input.Apply(Mouse(110, phase == 1 ? 128 : 164)); frame.CaptureName = "transient-hover-" + phase; }
+                    else frame.Stop = true;
+                    phase++;
+                }
+            });
+            Assert.Empty(result.Errors); Assert.Equal(4, phase);
+            foreach (var name in new[] { "transient-normal", "transient-hover-1", "transient-hover-2" })
+            {
+                var image = StandardImageCodec.Decode(File.ReadAllBytes(Path.Combine(evidence, name + ".png")));
+                // Exclude the heading and count bright glyph pixels inside each choice, including hover.
+                foreach (var (top, bottom) in new[] { (102, 142), (146, 190) })
+                {
+                    int bright = 0;
+                    for (int y = top; y < bottom; y++) for (int x = 42; x < 210; x++)
+                    { int p = (y * image.Width + x) * 4; if (image.Pixels[p] > 180 && image.Pixels[p + 1] > 180) bright++; }
+                    Assert.True(bright > 100, $"Invisible Menu row at {top}: {name} ({bright} pixels)");
+                }
+            }
+        }
+        finally { if (Directory.Exists(kit)) Directory.Delete(kit, true); File.Delete(prefix); }
+    }
+
     [Fact]
     public void GeneratedInputAndHostProgramsRunThroughTheHiddenPlayer()
     {

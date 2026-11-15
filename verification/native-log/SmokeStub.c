@@ -36,6 +36,15 @@ static void finish(int number) {
 static LRESULT CALLBACK Proc(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
     if(msg==WM_TIMER && !child){
         DWORD elapsed=GetTickCount()-started;
+        if(!strncmp(mode,"title",5)){
+            /* An early menu visit is followed by a white transition on another page. */
+            if(elapsed<2500)page_line("wrong.lsb",0);
+            else{
+                if(strcmp(mode,"title-once"))line(5);
+                page_line("idle.lsb",0);InvalidateRect(game,NULL,FALSE);
+            }
+            return 0;
+        }
         if(!strcmp(mode,"busy")){line(1);return 0;}
         if(!strncmp(mode,"poll",4)){
             if(strcmp(mode,"pollonce") && strcmp(mode,"pollburst"))line(4);
@@ -59,11 +68,17 @@ static LRESULT CALLBACK Proc(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
         return 0;
     }
     if(msg==WM_CLOSE){
+        if(!strncmp(mode,"title",5)){CopyFileA("fixture.dat","save.dat",FALSE);finish(2);return 0;}
         if(!strcmp(mode,"close")){
             if(MessageBoxW(game,L"Exit synthetic smoke?",L"Confirm",MB_YESNO)==IDYES){CopyFileA("fixture.dat","save.dat",FALSE);finish(2);}return 0;
         }
     }
-    if(msg==WM_PAINT){PAINTSTRUCT ps;HDC dc=BeginPaint(w,&ps);HBRUSH b=CreateSolidBrush(RGB(30,130,90));FillRect(dc,&ps.rcPaint,b);DeleteObject(b);EndPaint(w,&ps);return 0;}
+    if(msg==WM_PAINT){
+        PAINTSTRUCT ps;HDC dc=BeginPaint(w,&ps);
+        int white=!strcmp(mode,"title-white")||(!strncmp(mode,"title",5)&&GetTickCount()-started<2500);
+        HBRUSH b=CreateSolidBrush(white ? RGB(255,255,255) : RGB(30,130,90));
+        FillRect(dc,&ps.rcPaint,b);DeleteObject(b);EndPaint(w,&ps);return 0;
+    }
     if(msg==WM_DESTROY && w==app){PostQuitMessage(0);return 0;}
     return DefWindowProcW(w,msg,wp,lp);
 }
@@ -87,6 +102,7 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE previous,LPSTR command,int show)
     game=CreateWindowW(wc.lpszClassName,L"Synthetic native smoke fixture",WS_OVERLAPPEDWINDOW|WS_VISIBLE,80,80,rect.right-rect.left,rect.bottom-rect.top,app,NULL,instance,NULL);
     if(!child){
         if(!strcmp(mode,"close")||!strcmp(mode,"wait")||!strcmp(mode,"actions"))line(3);
+        if(!strncmp(mode,"title",5))line(5);
         if(!strcmp(mode,"pollonce"))line(4);
         if(!strcmp(mode,"pollburst")){line(4);line(4);line(4);}
         SetTimer(game,1,100,NULL);

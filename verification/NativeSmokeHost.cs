@@ -134,7 +134,9 @@ public static class NativeSmokeHost
         {
             try
             {
-                if (process.MainModule.FileName.StartsWith(root, StringComparison.OrdinalIgnoreCase)) { var handle = process.Handle; found.Add(process); continue; }
+                // A process can exit between enumeration and its module query (MainModule can be null).
+                string image = process.MainModule?.FileName;
+                if (image != null && image.StartsWith(root, StringComparison.OrdinalIgnoreCase)) { var handle = process.Handle; found.Add(process); continue; }
             }
             catch (Exception ex) when (ex is Win32Exception || ex is InvalidOperationException) { }
             process.Dispose();

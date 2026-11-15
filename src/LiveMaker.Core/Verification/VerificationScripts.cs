@@ -59,7 +59,7 @@ internal sealed partial class VerificationScripts
         s.Stage("LiveMaker verification kit v1 - choose an experiment");
         s.Object("Menu", "menu", ("PR_PARENT", "\"\""), ("PR_LEFT", "20"), ("PR_TOP", "55"),
             ("PR_FONTHEIGHT", "20"), ("PR_ROWCOUNT", "20"), ("PR_FONTCOLOR", "$FFFFFF"), ("PR_TEXT", Q("Run automatic suite\r\n" + string.Join("\r\n", VerificationCatalog.Experiments.Select(e => e.Title)) + "\r\nQuit")),
-            ("PR_ONSELECT", Q("select.lsb")));
+            ("PR_FONTHOVERCOLOR", "$00FFFF"), ("PR_HOVERCOLOR", "$804020"), ("PR_ONSELECT", Q("select.lsb")));
         s.Add("Wait", ("Calc", "vk_choice < 0"), ("Time", "0"), ("StopEvent", "FALSE")); s.Delete("menu");
         s.Add("Call", ("Page", "automatic.lsb"), ("Calc", "vk_choice == 0"));
         for (var i = 0; i < VerificationCatalog.Experiments.Count; i++)
@@ -353,8 +353,11 @@ internal sealed partial class VerificationScripts
         after.Box("story", 60, 100, 520, 300, "$008040"); after.Wait(16); Capture(after, "transient-story", false);
         Finish(after, "transient-load", 30); Put("transient-after", after);
         var load = new Script(); load.Stage("FIX-SAVE: choose cold load or create a NEW menu first"); load.Var("transient_choice", 1, "-1");
-        load.Object("Menu", "transient_mode", ("PR_PARENT", Q("stage")), ("PR_LEFT", "30"), ("PR_TOP", "90"), ("PR_FONTHEIGHT", "24"),
-            ("PR_TEXT", Q("Load without creating mem\r\nCreate NEW MENU mem then load")), ("PR_ONSELECT", Q("transient-choice.lsb")));
+        load.Object("Menu", "transient_mode", ("PR_PARENT", Q("stage")), ("PR_LEFT", "30"), ("PR_TOP", "90"),
+            ("PR_FONTNAME", Q("Arial")), ("PR_FONTHEIGHT", "24"), ("PR_FONTCOLOR", "$FFFFFF"), ("PR_FONTHOVERCOLOR", "$00FFFF"),
+            ("PR_COLOR", "$202020"), ("PR_HOVERCOLOR", "$804020"), ("PR_MARGINX", "12"), ("PR_MARGINY", "12"),
+            ("PR_LINESPACE", "16"), ("PR_ROWCOUNT", "2"), ("PR_VISIBLE", "TRUE"),
+            ("PR_TEXT", Q("Cold load\r\nWarm load")), ("PR_ONSELECT", Q("transient-choice.lsb")));
         load.Add("Wait", ("Calc", "transient_choice < 0"), ("Time", "0"), ("StopEvent", "FALSE"));
         load.Add("Call", ("Page", "transient-warm.lsb"), ("Calc", "transient_choice == 1")); load.Add("GameLoad", ("No", "29")); load.Add("Exit", ("Calc", "TRUE")); Put("transient-load", load);
         var choice = new Script(); choice.Calc("transient_choice = StrToIntDef(@ParamStr[1], -1)"); choice.Add("Exit", ("Calc", "TRUE")); Put("transient-choice", choice);

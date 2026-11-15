@@ -77,7 +77,7 @@ Copy-Item "$stage/kit-manifest.json" "$Output/build/kit-manifest.json"
 Copy-Item "$stage/loose/*.lsc" "$Output/build"
 Copy-Item "$repo/src/LiveMaker.Core/Verification/NativeSmokeBuilder.cs" "$Output/build"
 Copy-Item "$repo/src/LiveMaker.Core/Verification/NativeAssetStorage.cs","$repo/src/LiveMaker.Core/Formats/Lns/LnsCompiler.cs" "$Output/build"
-Copy-Item "$PSScriptRoot/check-kit.py","$PSScriptRoot/audit-native-lsb.py","$PSScriptRoot/component-audit.py" "$Output/build"
+Copy-Item "$PSScriptRoot/check-kit.py","$PSScriptRoot/audit-native-lsb.py","$PSScriptRoot/component-audit.py","$PSScriptRoot/editor-component-rows.json" "$Output/build"
 Copy-Item "$PSScriptRoot/NativeSmoke-Probes.txt" "$Output/probe-notes.txt"
 $plan=Get-Content "$Output/smoke-manifest.json" -Raw|ConvertFrom-Json
 @{schema=1;commit=(& git -C $repo rev-parse HEAD).Trim();dirty=[bool](& git -C $repo status --porcelain);stage=$stage;
@@ -94,10 +94,12 @@ pwsh -NoProfile -File <本目录>\Run-NativeSmoke.ps1 -Only video-mpg,video-avi,
 pwsh -NoProfile -File <本目录>\Run-NativeSmoke.ps1 -DryRun
 
 需要本机已有 PowerShell 7、.NET 10、Locale Emulator。运行器会置前台、移动光标和发送设备输入；运行期间请勿使用电脑。
-默认集预算234秒，Sweep预算205秒（约3分钟量级）；全局上限8分钟。-Only自动补上存档依赖。
+默认15项、Sweep29项，脚本预算均212秒；实际耗时以summary为准，全局上限8分钟。-Only自动补上存档依赖。
 complete必须：正确尾命令、exit=0、无意外对话框、所需槽/逻辑截图齐全且有窗口截图。
-官方标题拦截近乎全白画面；TextIns探针还须出现notify回调。判别探针说明见probe-notes.txt。
-视频自动解码save:smoke-video.gal到logical/；默认视频没有有效帧即stopped。WMP/overlay另记videoFrame，complete不保证其画面。
+官方标题须先稳定命中菜单检查点1200ms，再保存title-ready.png并采样，避免把白色过渡误判为白屏。
+transient选项现在可见；cold点(110,128)，warm点(110,164)，并核对真正的预热分支。详见probe-notes.txt。
+默认video-wmv-loose使用散文件+DirectShow；Sweep的video-wmv保留归档None对照，两者WMV与脚本内容一致。
+视频自动解码save:smoke-video.gal到logical/；默认视频没有有效帧即stopped。WMP/overlay原生GAL未包含视频表面，另记videoFrame并保留窗口截图。
 stopped中expectedWait=true表示到达明确的输入检查点；样例/官方轮询需白名单页内持续命中1200ms且至少3次。
 恢复回调及短程入口在退出前留出至少1200ms提交时间；依赖输入来自本次原版。
 focus两项用运行器的小窗口离焦5秒，再切回点Finish；每项保存actions时序并在finally恢复光标。

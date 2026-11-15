@@ -81,6 +81,7 @@ def check(kit, decoded=None):
                     assert script.to_lsb() == data, name
                     if not official:
                         _component_audit.check_rows(script, name)
+                        _component_audit.check_authored_menus(script, name)
                         _component_audit.check_literal_root_overlaps(script, name, image_size)
                     decoded.add(key)
                 else:
@@ -264,14 +265,16 @@ def check_smoke(kit):
                 wait = page.commands[index - 1]
                 assert index > 0 and wait.type == CommandType.Wait and not wait.NotUpdate and int(str(wait['Time'])) >= 1200, f'Missing native save commit interval: {run["id"]}'
                 counts['save_commit_endpoints'].append(run['id'])
-            if run['id'].startswith('official-textins-'):
-                probe = LMScript.from_file(io.BytesIO(archive.read('smoke.lsb')), call_name='smoke.lsb')
-                title = LMScript.from_file(io.BytesIO(archive.read('0000006D.lsb')), call_name='0000006D.lsb')
-                actual = next(c['Text'] for c in probe.commands if c.type == CommandType.TextIns)
-                expected = next(c['Text'] for c in title.commands if c.LineNo == 8)
-                wire = actual._struct()
-                assert wire.build(actual) == wire.build(expected) and actual.version == 102 and len(actual.body) == 6
-                assert run.get('requiredLogPoint'), 'TextIns probe must require a real notify callback'
+            if run['id'] == 'video-wmv-loose':
+                assert 'timecode.wmv' not in archive.namelist() and run['mediaStorage'] == 'loose-only'
+                packed = next(r for r in plan['runs'] if r['id'] == 'video-wmv')
+                assert not run['sweep'] and packed['sweep'] and run['ini'] == packed['ini'] == '[Video]\r\nUseWMP=0\r\n'
+                with LMArchive(kit / packed['game'] / 'Verify.exe') as control:
+                    assert (folder / 'timecode.wmv').read_bytes() == control.read('timecode.wmv')
+                    assert archive.read('smoke.lsb') == control.read('smoke.lsb'), 'WMV storage control changed script'
+            if run['sourcePolicy'] == 'synthetic':
+                for page in ('main.lsb', 'transient-load.lsb'):
+                    _component_audit.check_authored_menus(LMScript.from_file(io.BytesIO(archive.read(page)), call_name=page), page)
             for name in archive.namelist():
                 if name.lower().endswith('.lpm'):
                     data = archive.read(name)
@@ -283,8 +286,9 @@ def check_smoke(kit):
             point = run.get(field)
             if point:
                 assert any(c['line'] == point['line'] and c['type'] == point['type'] for c in mapping[point['page']]), (run['id'], field)
-        checkpoint = run.get('observeCheckpoint')
-        if checkpoint:
+        for checkpoint in [run.get('observeCheckpoint'), run.get('closeCheckpoint')]:
+            if not checkpoint:
+                continue
             point = checkpoint['point']
             assert point['page'] in checkpoint['pages'] and len(checkpoint['pages']) == 2
             assert checkpoint['hits'] >= 3 and checkpoint['stableMs'] >= 1200
@@ -292,6 +296,14 @@ def check_smoke(kit):
             assert any(c['line'] == point['line'] and c['type'] == point['type'] for c in mapping[point['page']])
             assert not run.get('observeAnyWait')
             counts['polling_checkpoints'].append(run['id'])
+        if run['id'] in ('official-sample', 'official-modern'):
+            assert run.get('closeCheckpoint') and run.get('visualReview')
+        if run['id'] == 'transient-warm':
+            assert run['requiredLogPoint']['page'] == 'transient-warm.lsb'
+            assert [(a['x'], a['y']) for a in run['actions']] == [(110, 164)]
+        if run['id'] == 'transient-cold':
+            assert run['forbiddenLogPage'] == 'transient-warm.lsb'
+            assert [(a['x'], a['y']) for a in run['actions']] == [(110, 128)]
         if run.get('video'):
             assert 'save:smoke-video.gal' in run['images']
             assert run['requireVideoPixels'] == (run['id'] not in ('video-wmp', 'video-overlay'))
@@ -301,7 +313,7 @@ def check_smoke(kit):
         if run.get('seed'):
             assert hashlib.sha256((kit / run['seed']).read_bytes()).hexdigest() == run['seedSha256'].lower()
         counts[('sweep' if run['sweep'] else 'default') + '_estimate_seconds'] += run['estimateSeconds']
-    assert counts['default_estimate_seconds'] <= 300 and counts['sweep_estimate_seconds'] <= 210
+    assert counts['default_estimate_seconds'] <= 300 and counts['sweep_estimate_seconds'] <= 240
     return counts
 
 

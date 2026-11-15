@@ -76,7 +76,7 @@ try {
     foreach($r in $plan){
         $start=$clock.ElapsedMilliseconds;$dir="$out/$($r.id)";$native="$work/$($r.id)"
         New-Item -ItemType Directory -Force "$dir/captures","$dir/saves"|Out-Null
-        $result=[ordered]@{id=$r.id;status='stopped';reason='';wallMs=0;exitCode=$null;tail=$null;missing=@();missingInputs=@();dialogs=@();captures=@();launchFailures=@();actions=@();expectedEnd=$r.end;estimateSeconds=$r.estimateSeconds;expectedWait=$false;visualReview=$r.visualReview;requiredLogPointSeen=$false}
+        $result=[ordered]@{id=$r.id;status='stopped';reason='';wallMs=0;exitCode=$null;tail=$null;missing=@();missingInputs=@();dialogs=@();captures=@();launchFailures=@();actions=@();expectedEnd=$r.end;estimateSeconds=$r.estimateSeconds;expectedWait=$false;visualReview=$r.visualReview;requiredLogPointSeen=$false;forbiddenLogPageSeen=$false}
         $process=$null;$launcher=$null;$job=$null;$map=$null;$last=$null;$closed=$false;$closedAt=$null;$readyAt=$null;$forced=$false;$nativeHandle=0;$driver=$null
         try {
             if($DryRun){$result.status='dry-run';$result.reason='Plan and attachments validated; no processes started.';continue}
@@ -94,12 +94,22 @@ try {
             $exe=Join-Path $native $(if($manifest.stub){'SmokeStub.exe'}else{'Verify.exe'})
             Copy-Item "$pack/native.le.config" "$exe.le.config"
             if($r.ini){$r.ini|Set-Content "$native/game.ini" -Encoding ascii}
-            $map=(Get-Content "$native/command-map.json" -Raw|ConvertFrom-Json -AsHashtable).scripts
+            $scripts=(Get-Content "$native/command-map.json" -Raw|ConvertFrom-Json -AsHashtable).scripts
+            # Polling pages can emit thousands of lines/second. Index once rather than running
+            # a Where-Object pipeline over the entire page for every appended line.
+            $map=@{}
+            foreach($entry in $scripts.GetEnumerator()){
+                foreach($row in $entry.Value){
+                    $key="$($entry.Key)|$($row.line)"
+                    if($map.ContainsKey($key)){$map[$key]+=','+$row.type}else{$map[$key]=[string]$row.type}
+                }
+            }
             $job=[NativeSmokeJob]::new()
             $oldHost=$env:LM_PROBE_HOST_PID
             try{$env:LM_PROBE_HOST_PID="$PID";$launcher=$job.Launch($LocaleEmulator,('-run "'+$exe+'"'),$native)}finally{$env:LM_PROBE_HOST_PID=$oldHost}
             $progressAt=$clock.ElapsedMilliseconds;$captureAt=-1000;$lastSize=-1;$logRest=[byte[]]::new(0);$actions=@{};$seen=@{};$dialogs=@{};$pending=$null
             $checkpointStart=$null;$checkpointHits=0;$checkpointLast=0
+            $checkpoint=if($r.closeCheckpoint){$r.closeCheckpoint}else{$r.observeCheckpoint}
             if($r.actions.Count){$driver=[NativeSmokeInput]::new([bool]$manifest.stub)}
             while($true){
                 $now=$clock.ElapsedMilliseconds;$elapsed=$now-$start
@@ -139,14 +149,15 @@ try {
                     if($null -ne $lines){
                         foreach($line in $lines){
                             if($line -match '^[0-9A-Fa-f]{8} : (?:<Event>)?(.+)\((\d+)\)$'){
-                                $page=$Matches[1];$n=[int]$Matches[2];$rows=@($map[$page]|Where-Object {[int]$_.line -eq $n})
-                                $last=@{page=$page;line=$n;type=($rows.type -join ',');raw=$line}
+                                $page=$Matches[1];$n=[int]$Matches[2]
+                                $last=@{page=$page;line=$n;type=$map["$page|$n"];raw=$line}
                                 $key="$page|$($last.type)";if(!$seen.ContainsKey($key)){$seen[$key]=$now}
                                 if((Matches $last $r.closeAt) -and $null -eq $readyAt){$readyAt=$now}
                                 if(Checkpoint-Hit $last $r.requiredLogPoint){$result.requiredLogPointSeen=$true}
-                                if($r.observeCheckpoint){
-                                    if($page -notin $r.observeCheckpoint.pages){$checkpointStart=$null;$checkpointHits=0}
-                                    elseif(Checkpoint-Hit $last $r.observeCheckpoint.point){
+                                if($r.forbiddenLogPage -and $page -eq $r.forbiddenLogPage){$result.forbiddenLogPageSeen=$true}
+                                if($checkpoint){
+                                    if($page -notin $checkpoint.pages){$checkpointStart=$null;$checkpointHits=0}
+                                    elseif(Checkpoint-Hit $last $checkpoint.point){
                                         if($null -eq $checkpointStart){$checkpointStart=$now};$checkpointHits++;$checkpointLast=$now
                                     }
                                 }
@@ -193,8 +204,9 @@ try {
                     if($r.observeOnly -and $last.type -eq 'Wait' -and ($r.observeAnyWait -or $last.page -eq $r.observePage) -and $now-$progressAt -gt 1200){
                         $result.reason='Expected human-input checkpoint';$result.expectedWait=$true;$forced=$true;break
                     }
-                    if($r.observeOnly -and $r.observeCheckpoint -and $checkpointHits -ge $r.observeCheckpoint.hits -and $null -ne $checkpointStart -and $checkpointLast-$checkpointStart -ge $r.observeCheckpoint.stableMs -and $now-$checkpointLast -le 1200 -and $result.captures.Count){
-                        $result.reason='Expected polling-input checkpoint';$result.expectedWait=$true;$result.checkpoint=@{hits=$checkpointHits;stableMs=$checkpointLast-$checkpointStart;startMs=$checkpointStart-$start;point=$r.observeCheckpoint.point};$forced=$true;break
+                    $checkpointReady=$checkpoint -and $checkpointHits -ge $checkpoint.hits -and $null -ne $checkpointStart -and $checkpointLast-$checkpointStart -ge $checkpoint.stableMs -and $now-$checkpointLast -le 1200 -and $result.captures.Count
+                    if($r.observeOnly -and $checkpointReady){
+                        $result.reason='Expected polling-input checkpoint';$result.expectedWait=$true;$result.checkpoint=@{hits=$checkpointHits;stableMs=$checkpointLast-$checkpointStart;startMs=$checkpointStart-$start;point=$checkpoint.point};$forced=$true;break
                     }
                     if($driver){$driver.Pump()}
                     if($pending -and $now -ge $pending.at){
@@ -213,8 +225,14 @@ try {
                             $result.actions+=@($record);$actions[$i]=$true
                         }
                     }
-                    if(!$closed -and $null -ne $readyAt -and $now-$readyAt -ge 1000*[math]::Max(1,$r.minimumCaptureSeconds)){
-                        if($r.visualReview){$result.nonWhiteSamples=[NativeSmokeHost]::NonWhiteSamples($window)}
+                    $closeReady=if($r.closeCheckpoint){$checkpointReady}else{$null -ne $readyAt -and $now-$readyAt -ge 1000*[math]::Max(1,$r.minimumCaptureSeconds)}
+                    if(!$closed -and $window -ne 0 -and $closeReady){
+                        if($r.closeCheckpoint){$result.closeCheckpoint=@{hits=$checkpointHits;stableMs=$checkpointLast-$checkpointStart;startMs=$checkpointStart-$start;point=$checkpoint.point}}
+                        if($r.visualReview){
+                            $png="$dir/captures/title-ready.png";[IO.File]::WriteAllBytes($png,[NativeCapture]::CaptureWindow($window));$result.captures+=@($png)
+                            $result.visualSampleCapture=$png;$result.visualSampleMs=$clock.ElapsedMilliseconds-$start
+                            $result.nonWhiteSamples=[NativeSmokeHost]::NonWhiteSamples($window)
+                        }
                         [NativeSmokeHost]::Close($window);$closed=$true;$closedAt=$now
                     }
                 }
@@ -243,11 +261,12 @@ try {
                         $finalTail=$false
                         for($k=$tailLines.Count-1;$k -ge 0;$k--){
                             if($tailLines[$k] -match '^[0-9A-Fa-f]{8} : (?:<Event>)?(.+)\((\d+)\)$'){
-                                $page=$Matches[1];$n=[int]$Matches[2];$rows=@($map[$page]|Where-Object {[int]$_.line -eq $n})
-                                $tailPoint=@{page=$page;line=$n;type=($rows.type -join ',');raw=$tailLines[$k]}
+                                $page=$Matches[1];$n=[int]$Matches[2]
+                                $tailPoint=@{page=$page;line=$n;type=$map["$page|$n"];raw=$tailLines[$k]}
                                 if(!$finalTail){$last=$tailPoint;$finalTail=$true}
                                 if(Checkpoint-Hit $tailPoint $r.requiredLogPoint){$result.requiredLogPointSeen=$true}
-                                if(!$r.requiredLogPoint -or $result.requiredLogPointSeen){break}
+                                if($r.forbiddenLogPage -and $page -eq $r.forbiddenLogPage){$result.forbiddenLogPageSeen=$true}
+                                if(!$r.forbiddenLogPage -and (!$r.requiredLogPoint -or $result.requiredLogPointSeen)){break}
                             }
                         }
                     }catch [IO.IOException]{$result.tailReadError=$_.Exception.Message}
@@ -260,6 +279,8 @@ try {
                     elseif(!(Matches $last $r.end)){$result.reason='Exited before expected last command'}
                     elseif($result.missing.Count){$result.reason='Endpoint reached but required native artifacts missing'}
                     elseif($r.requiredLogPoint -and !$result.requiredLogPointSeen){$result.reason='Required native event callback was not observed'}
+                    elseif($result.forbiddenLogPageSeen){$result.reason='Unexpected native branch: '+$r.forbiddenLogPage}
+                    elseif($r.closeCheckpoint -and !$result.closeCheckpoint){$result.reason='Exited before the stable title checkpoint'}
                     elseif($r.requireVideoPixels -and !$result.videoFrame.frameVisible){$result.reason='Native save:smoke-video.gal has no usable video frame'}
                     elseif($r.visualReview -and $result.Contains('nonWhiteSamples') -and $result.nonWhiteSamples -lt 400){$result.reason='Title is blank/mostly white; visual reference rejected'}
                     elseif($result.exitCode -eq 0 -and !$result.missingInputs.Count -and $result.captures.Count){$result.status='complete'}

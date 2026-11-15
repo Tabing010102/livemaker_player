@@ -1,5 +1,9 @@
 # LiveMaker 3 实机验证套件（开发者指南，P6-NATIVE / P6-KIT5）
 
+**P6-NATIVE第3轮**：第2轮原版已确认点击、提交、两种完整官方标题及MPG/AVI帧。
+当前冒烟修正标题过渡期误判、transient可见菜单/分支，并加入DirectShow散文件WMV控制；
+见[第3轮调查](../research/native-p6-round3.md)与[冒烟指南](native-smoke.md)。
+
 **P6-NATIVE（2026-11-15）**：用户完整原版运行揭示LPB退出页、XML LPM版本及媒体阻塞。
 当前优先交付[原版无人值守冒烟](native-smoke.md)，生成入口`verification/Prepare-NativeSmoke.ps1`，
 输出`tmp/native-smoke/<sha>/`。完整kit的历史开发DryRun通过不代表原版已完成；
