@@ -187,6 +187,7 @@ public static class GameApplication
                 Window = window, InputRouter = snapshot => localization.ApplyInput(input, snapshot, now), IsInputBlocked = () => localization.BlocksGameInput
             };
             lastFrame = scripted;
+            options.FrameObserver?.Invoke(scripted);
             if (scenarioHost is not null)
             {
                 scenarioHost.SetFrame(scripted);

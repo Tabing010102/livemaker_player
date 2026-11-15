@@ -6,6 +6,8 @@
 原版是否启动、原生存档互通和真实设备表现，最终由用户运行本套件确定。
 第一批历史记录见[acceptance.md](acceptance.md)，KIT2记录见[acceptance-kit2.md](acceptance-kit2.md)。
 KIT3的ParamType修复、IDA核实及原生静态审计见[native-kit3-audit.md](../research/native-kit3-audit.md)。
+KIT5的原生兄弟排序、合成页显式层级、编辑器行并集约束及五项probe v3见
+[acceptance-kit5.md](acceptance-kit5.md)。该轮Phase A只交付focused probe，完整kit由协调者在原生结果确认后安排。
 旧`final-a0c03d9`保留用户实机结果；新包应生成到新提交目录，不能就地替换旧包的脚本或进度。
 
 ## 0. 一键准备、演练、分析

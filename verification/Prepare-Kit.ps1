@@ -14,7 +14,7 @@ $Output=[IO.Path]::GetFullPath($Output)
 if((Test-Path $Output) -and (Get-ChildItem $Output -Force)){throw 'Output must be empty.'}
 $workspace=$repo
 while(!(Test-Path "$workspace/AGENTS.md")){ $workspace=Split-Path $workspace; if(!$workspace){throw 'Workspace root not found.'} }
-$scratch="$workspace/tmp/p6-kit4"
+$scratch="$workspace/tmp/p6-kit5"
 New-Item -ItemType Directory -Force $scratch | Out-Null
 $media="$scratch/generated-media"
 $logger="$scratch/native-log/LiveLog.dll"
@@ -26,6 +26,7 @@ if(!$PublishDirectory){ $PublishDirectory="$scratch/publish"; & "$repo/build/pub
 New-Item -ItemType Directory -Force "$Output/bin","$Output/scripts/scenarios","$Output/media","$Output/测试文件/中文路径" | Out-Null
 foreach($program in 'LiveMaker.Player','LiveMaker.Cli'){ Copy-Item -Recurse "$PublishDirectory/$program" "$Output/bin/$program" }
 Copy-Item "$PSScriptRoot/*.ps1","$PSScriptRoot/*.cs","$PSScriptRoot/*.py","$PSScriptRoot/guide-steps.json" "$Output/scripts"
+Copy-Item "$PSScriptRoot/editor-component-rows.json" "$Output/scripts"
 Copy-Item "$PSScriptRoot/scenarios/*.json","$repo/build/scenarios/*.json" "$Output/scripts/scenarios"
 Copy-Item "$PSScriptRoot/Start-Verification.cmd" "$Output/开始验证.cmd"
 Copy-Item "$PSScriptRoot/先读我.txt" $Output

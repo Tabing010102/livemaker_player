@@ -49,7 +49,11 @@ public sealed class SceneObject
         if (kind == SceneObjectKind.MapImage) properties[PropertyType.PR_REPEAT] = true;
     }
     private readonly Dictionary<PropertyType, LmValue> properties = [];
-    public string Name { get; internal set; }
+    private string name = "";
+    internal byte[] NameOrderKey { get; private set; } = [];
+    internal byte[] SiblingNameOrderKey { get; set; } = [];
+    internal Action? PriorityChanged { get; set; }
+    public string Name { get => name; internal set { name = value; NameOrderKey = SceneNameOrder.Key(value); } }
     public SceneObjectKind Kind { get; }
     public long Order { get; internal set; }
     public ScriptLocation? Origin { get; internal set; }
@@ -76,7 +80,11 @@ public sealed class SceneObject
     public void Set(PropertyType property, LmValue value)
     {
         if (property == PropertyType.PR_BRIGHTNESS) value = Math.Clamp(value.AsInt(), 0, 255);
-        if (!properties.TryGetValue(property, out var previous) || !previous.Equals(value)) { properties[property] = value; Revision++; }
+        if (!properties.TryGetValue(property, out var previous) || !previous.Equals(value))
+        {
+            properties[property] = value; Revision++;
+            if (property == PropertyType.PR_PRIORITY && previous.AsInt() != value.AsInt()) PriorityChanged?.Invoke();
+        }
     }
     internal void RestoreProperties(IReadOnlyDictionary<PropertyType, LmValue> restored)
     {
@@ -107,7 +115,9 @@ public sealed class SceneGraph
     public SceneObject Create(string name, SceneObjectKind kind, string parent = "")
     {
         MakeNameAvailable(name, kind);
-        var item = new SceneObject(name, kind, nextOrder++); objects.Add(name, item); Reparent(item, parent); return item;
+        var item = new SceneObject(name, kind, nextOrder++);
+        item.PriorityChanged = () => RefreshSiblingNames(item.Parent);
+        objects.Add(name, item); Reparent(item, parent); return item;
     }
     internal void RestoreOrder(SceneObject item, long order) { item.Order = order; nextOrder = Math.Max(nextOrder, order + 1); }
     public void Reparent(SceneObject item, string parent)
@@ -122,6 +132,7 @@ public sealed class SceneGraph
         }
         var previous = item.Parent;
         item.Parent = parent;
+        if (previous != parent || item.SiblingNameOrderKey.Length == 0) RefreshSiblingNames(parent);
         Reparented?.Invoke(item);
         RemoveEmptyCabinet(previous);
     }
@@ -167,7 +178,14 @@ public sealed class SceneGraph
         if (Find(name) is { Kind: SceneObjectKind.Cabinet } && !objects.Values.Any(o => string.Equals(o.Parent, name, StringComparison.OrdinalIgnoreCase))) Delete(name);
     }
     public IEnumerable<SceneObject> Children(string parent) => objects.Values.Where(o => string.Equals(o.Parent, NormalizeRoot(parent), StringComparison.OrdinalIgnoreCase))
-        .OrderBy(o => o.Get(PropertyType.PR_PRIORITY).AsInt()).ThenBy(o => o.Order);
+        .OrderBy(o => o.Get(PropertyType.PR_PRIORITY).AsInt()).ThenBy(o => o, SceneNameOrder.Objects);
+    // Native SetName itself does not sort. Append/reparent and a changed priority sort the
+    // parent's whole TList (16C862/16C86F, 16A8FC); preserve the old position until then.
+    private void RefreshSiblingNames(string parent)
+    {
+        foreach (var sibling in objects.Values.Where(o => string.Equals(o.Parent, parent, StringComparison.OrdinalIgnoreCase)))
+            sibling.SiblingNameOrderKey = sibling.NameOrderKey;
+    }
     public IEnumerable<SceneObject> DrawOrder(string parent = "")
     {
         foreach (var child in Children(parent)) { yield return child; foreach (var nested in DrawOrder(child.Name)) yield return nested; }

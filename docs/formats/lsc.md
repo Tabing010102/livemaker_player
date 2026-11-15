@@ -123,6 +123,12 @@ P6-KIT3重新清点：XML的ParamType为1×40、3×1、4×1；B101/102/103全部
 4. VM组件属性empty==absent；普通表达式的空值规则不变。名字是特殊入口，创建对象及Cabinet都先检查操作数数量，
    防止把空名字求为`"0"`。24类全枚举空属性与缺位的状态指纹相同。
 
+P6-KIT5的合成验证脚本在通用编译器之外增加严格约束：`ObservedForCommand`和
+`verification/editor-component-rows.json`表示样例全部行＋官方XML/B101–104表的并集，
+生成器和独立审计拒绝行外构造属性。它不同于上面的众数：MesNew额外允许172/173两个padding字段。
+Menu Width/Height、Cinema ZoomX/Y、PrevMenuNew OnLBtnDown、Timer Parent均不在该并集内；
+套件分别采用默认菜单尺寸、原尺寸裁剪、创建后SetProp、显式Timer删除来表达实验意图。
+
 测试覆盖全部规范行、172份官方源码的每一行、B101–104短参数补空、未使用行、禁用值过滤、
 261份样例原字节往返及实际空表达式字节，kit结构测试断言所有合成页不含部分行。
 

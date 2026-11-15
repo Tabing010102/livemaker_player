@@ -6,14 +6,20 @@ import io
 import json
 from pathlib import Path
 import struct
+import importlib.util
 
 from livemaker.archive import LMArchive
 from livemaker.lpb import LMProject
 from livemaker.lsb.command import CommandType, LabelReference
 from livemaker.lsb.core import LiveParser, LiveParserArray, PropertyType
 from livemaker.lsb.lmscript import LMScript
+from PIL import Image
+import livemaker.GalImagePlugin
 
 COMPONENTS = 'BoxNew ImgNew MesNew Timer Movie Cinema Caption Menu Button ParticleNew FireNew Sound EditNew MemoNew MapImgNew WaveNew TileNew SliderNew ScrollbarNew GaugeNew CGCaption PrevMenuNew SaveCabinet LoadCabinet'.split()
+_spec = importlib.util.spec_from_file_location('component_audit', Path(__file__).with_name('component-audit.py'))
+_component_audit = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_component_audit)
 
 
 def header(data):
@@ -57,6 +63,15 @@ def inspect_archive(path, decoded, canonical=None):
     scripts, anomalies, functions = {}, [], set()
     expression_count, empty_count = 0, 0
     with LMArchive(path) as archive:
+        sizes = {}
+        def image_size(source):
+            if source not in sizes:
+                try:
+                    with Image.open(io.BytesIO(archive.read(source))) as image:
+                        sizes[source] = image.size
+                except (KeyError, ValueError, OSError):
+                    sizes[source] = None
+            return sizes[source]
         for name in archive.namelist():
             if not name.lower().endswith(".lsb"):
                 continue
@@ -76,6 +91,9 @@ def inspect_archive(path, decoded, canonical=None):
                 assert script.to_lsb() == data, f"Independent LSB roundtrip differs: {path}:{name}"
                 decoded[digest] = script
             script = decoded[digest]
+            if canonical is not None:
+                _component_audit.check_rows(script, f'{path}:{name}')
+                _component_audit.check_literal_root_overlaps(script, f'{path}:{name}', image_size)
             assert len(script.commands) == info["commands"]
             scripts[name.lower().replace("/", "\\")] = (script, info)
             for command in script.commands:

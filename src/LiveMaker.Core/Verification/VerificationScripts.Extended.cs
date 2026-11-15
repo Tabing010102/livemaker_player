@@ -36,7 +36,7 @@ internal sealed partial class VerificationScripts
     {
         var s = new Script(); s.Stage("VIS-M2: Star / Fluff / Twister; GAL top, LMT bottom; duration=500ms");
         s.Var("vk_visual_events", 4, Q("")); s.Var("vk_visual_clock", 1, "@TickCount");
-        s.Object("Timer", "visual_tick", ("PR_PARENT", Q("stage")), ("PR_DELAY", "100"), ("PR_ONNOTIFY", Q("visual-tick.lsb")), ("PR_PAUSED", "FALSE"));
+        s.Object("Timer", "visual_tick", ("PR_DELAY", "100"), ("PR_ONNOTIFY", Q("visual-tick.lsb")), ("PR_PAUSED", "FALSE"));
         var tick = new Script(); tick.Calc("vk_visual_events=vk_visual_events ++ IntToStr(@TickCount-vk_visual_clock) ++ \";\""); tick.Add("Exit", ("Calc", "TRUE")); Put("visual-tick", tick);
         for (int row = 0; row < 2; row++) for (int col = 0; col < 3; col++)
         {
@@ -55,11 +55,12 @@ internal sealed partial class VerificationScripts
             for (int i = 0; i < 6; i++) s.Var("vk_modes_" + N(time) + "_" + N(i), 4, "IntToStr(Int(Exists(\"mode" + N(i) + "\"))) ++ \",\" ++ IntToStr(Int(GetProp(\"mode" + N(i) + "\",PR_PLAYING)))");
             if (time == 250) s.Save(34, "visual checkpoint 250ms", "visual-after.lsb");
         }
+        s.Delete("visual_tick"); // Timer has no editor parent slot; terminate its lifetime explicitly.
         s.Stage("VIS-M2 REPEAT: GAL once/repeat (top); LMT once/repeat (bottom)");
         for (int row = 0; row < 2; row++) for (int column = 0; column < 2; column++)
             s.Object("Cinema", "repeat_probe" + N(row * 2 + column), ("PR_PARENT", Q("stage")),
                 ("PR_SOURCE", Q($"particle-{(row == 0 ? "gal" : "lmt")}-{(column == 0 ? "once" : "repeat")}.lcm")),
-                ("PR_LEFT", N(60 + column * 300)), ("PR_TOP", N(60 + row * 200)), ("PR_ZOOMX", "192"), ("PR_ZOOMY", "192"));
+                ("PR_LEFT", N(60 + column * 300)), ("PR_TOP", N(60 + row * 200)), ("PR_CLIPWIDTH", "200"), ("PR_CLIPHEIGHT", "180"));
         previous = 0;
         foreach (int time in new[] { 250, 500, 1000, 3000 }) { s.Wait(time - previous); previous = time; Capture(s, "repeat-modes-" + N(time)); }
         // Keep slot 34 at the early checkpoint for the restart experiment.

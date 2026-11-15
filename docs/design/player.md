@@ -69,7 +69,7 @@ dotnet run --project src/LiveMaker.Player -- '<Game.exe 或目录>' `
 
 ## 场景到呈现
 
-- `ScenePresenter.Build` 按 `SceneGraph.Children` 的优先级和创建顺序递归展开表/裏画面，
+- `ScenePresenter.Build` 按 `SceneGraph.Children` 的优先级和CP932名称字节序递归展开表/裏画面，
   累计父坐标，处理可见性、源图、源帧、alpha、亮度、中心偏移和裁剪。
 - 父裁剪作用于子对象；宽或高为零表示不额外裁剪。父 alpha/亮度不乘到子对象上：
   模板用 alpha=1 的矩形承载完整亮度的开场文字。此处曾造成首轮截图几乎全黑，已修正。

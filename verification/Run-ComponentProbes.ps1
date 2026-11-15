@@ -25,13 +25,22 @@ $cases=@(
     @{id='automatic-full';title='automatic FULL：应出现棋盘格和转场，20秒后自动关闭';question='1 棋盘格/转场正常 / 2 黑屏 / 3 有其它画面或弹窗 / 4 没看清'},
     @{id='main-full';title='主菜单 FULL：观察菜单项目，不用进入实验';question='1 菜单项目可见 / 2 只有顶部标题 / 3 黑屏或弹窗 / 4 没看清'}
 )
+$ordering = (Test-Path "$Kit/build-info.json") -and (Get-Content "$Kit/build-info.json" -Raw | ConvertFrom-Json).kind -eq 'ordering-probe-v3'
+if($ordering){
+    $cases=@(
+        @{id='z-order-classes';title='Z1：组件类型与名称顺序（5秒，自动截图）';question='自动截图：12格应为绿色在上；文字格可见绿色MMMM';automatic=$true},
+        @{id='z-order-names';title='Z2：大小写、符号和日文名称（5秒，自动截图）';question='自动截图：8格应为绿色';automatic=$true},
+        @{id='z-order-dynamic';title='Z3：重建、改优先级、父子与Flip（约8秒）';question='自动截图：上排绿绿绿→绿红绿→绿绿绿；下方绿→红';automatic=$true},
+        $cases[3],$cases[4]
+    )
+}
 $records=[Collections.Generic.List[object]]::new();$fatal=$null
 $clock=[Diagnostics.Stopwatch]::StartNew()
 try{
     Json "$Output/session.json" @{schema=1;dryRun=[bool]$DryRun;startedUtc=[DateTime]::UtcNow;os=[Environment]::OSVersion.VersionString;
         powershell=$PSVersionTable.PSVersion.ToString();stdinClosed=[Console]::IsInputRedirected;kit=$Kit;gamesRoot=$GamesRoot;launchMethod='LEProc -run + ja-JP per-app config';localeEmulator=$LocaleEmulator}
     foreach($name in 'build-info.json','payload-delta.json') {if(Test-Path "$Kit/$name"){Copy-Item "$Kit/$name" $Output}}
-    Write-Host '组件属性确认包：五项，约一分钟。请记住最后提示；窗口会自行退出或限时关闭。' -ForegroundColor Cyan
+    Write-Host '五项确认，约一分钟。窗口会自行退出或限时关闭；排序页自动截图，菜单/转场按实际所见回答。' -ForegroundColor Cyan
     foreach($case in $cases){
         Write-Host "`n[$($case.id)] $($case.title)" -ForegroundColor Cyan
         $step=Join-Path $Output $case.id;$game=Join-Path $GamesRoot $case.id
@@ -45,7 +54,7 @@ try{
             # Timed closure is normal for the two non-terminating menu/automatic controls.
             if($hostInfo.watchdog -and $case.id -in 'automatic-full','main-full'){$record.status='timed-stop'}else{$record.status='error';$record.error=$_.Exception.ToString();Write-Host $_.Exception.Message -ForegroundColor Yellow}
         }
-        $record.answer=Ask $case.question
+        $record.answer=if($case.automatic){'auto-captured'}else{Ask $case.question}
         Json "$step/answer.json" $record
         Json "$Output/summary.json" @($records.ToArray())
     }

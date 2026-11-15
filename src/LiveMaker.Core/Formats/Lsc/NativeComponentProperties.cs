@@ -14,6 +14,10 @@ public static class NativeComponentProperties
 
     public static IEnumerable<CommandType> Commands => Rows.Keys;
     public static IReadOnlyList<PropertyType> ForCommand(CommandType command) => Rows.GetValueOrDefault(command) ?? [];
+    /// <summary>Union of all 261 sample header rows and 172 official source tables (not just the mode).</summary>
+    public static IEnumerable<PropertyType> ObservedForCommand(CommandType command) => command == CommandType.MesNew
+        ? ForCommand(command).Concat([PropertyType.PR_PADDINGLEFT, PropertyType.PR_PADDING_RIGHT])
+        : ForCommand(command);
 
     private static Dictionary<CommandType, IReadOnlyList<PropertyType>> Create()
     {

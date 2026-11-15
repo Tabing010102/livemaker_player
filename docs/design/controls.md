@@ -65,7 +65,8 @@ Core 的实现集中在 `Vm/Controls/`，Player 的控件绘制在 `ScenePresent
   确认仍检查 enabled，Enter/Space 用 repeat；Button 也用 repeat。
 - 命中与画图使用相同的父子优先级顺序及裁剪。图像 mask 默认 alpha≥128，处理缩放、翻转、旋转。
   祖先 invisible/paused/Cabinet 排除输入；alpha=0 不自动取消矩形命中。
-  同优先级以创建顺序稳定排序。祖先命中限制、旋转最近邻 mask 和拖出释放取消确认是实现策略。
+  同优先级按CP932名称字节序排序，鼠标命中反向遍历同一绘制表；证据见COMP-KIT5-01。
+  祖先命中限制、旋转最近邻 mask 和拖出释放取消确认是实现策略。
 - 左/右键分别捕获按下对象，释放交还原对象；Button 在原项内释放确认，Menu/PrevMenu 在按下边沿确认。
   对象删除、移至非表面、隐藏或暂停时取消捕获。Escape 交给游戏脚本，不再全局关闭游戏窗口。
 - CAPTURELINK 消息组件只对链接文字建有效命中，避免高优先级文本空白盖住下方工具栏。

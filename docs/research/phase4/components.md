@@ -263,7 +263,7 @@ PrevMenu 项 index 稳定、捕获后 release、@ActiveCompo 单活动焦点、C
 以下尚不能标作原版确认：
 
 1. 绘制 clip 已确认继承；**命中 clip 是否逐祖先继承**，透明父是否截断孩子，Alpha=0 是否仍拦截鼠标。
-2. 同优先级命中谁，hover 与 down/up/notify/closed 的同帧排队顺序；手册同优先级本就不保证前后。
+2. hover 与 down/up/notify/closed 的同帧排队顺序；手册不保证同优先级前后，但样例运行时的普通兄弟比较器已由P6-KIT5静态定位为CP932名称字节序，命中反向遍历（COMP-KIT5-01）。
 3. 旋转/缩放/翻转后 mask 使用哪个状态源、采样/边界取整；无图项是否仍有固定 hit 范围。
 4. Button 鼠标拖出取消、拖回再按下；PrevMenu 的按编号循环已经静态确认，禁用项活动视觉及同帧状态重入仍宜实验复核。
 5. 每种组件 **省略创建参数** 的精确默认：目前明确的有图像 alpha=255、zoom=1（整数256）、brightness=255、mask阈值128；

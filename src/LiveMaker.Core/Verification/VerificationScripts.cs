@@ -35,6 +35,9 @@ internal sealed partial class VerificationScripts
         var xml = new XDocument(new XElement("Page", new XElement("Version", "200"), new XElement("ParamType", "1"), new XElement("Command", source.Commands))).ToString();
         if (xml.Any(c => c > 127)) throw new InvalidDataException("Verification LSC must be ASCII for exact native CP932 output.");
         var script = LscReader.Read(Encoding.UTF8.GetBytes(xml));
+        foreach (var type in NativeComponentProperties.Commands)
+            if (script.ComponentProperties(type).Except(NativeComponentProperties.ObservedForCommand(type)).Any())
+                throw new InvalidDataException($"Synthetic {name}: {type} contains a property outside observed editor rows.");
         // Symbolic labels are a source convenience; native Jump/Call use a compiled command index.
         foreach (var command in script.Commands)
             if (command.Arguments.GetValueOrDefault("Page") is LabelReference reference && reference.Page.Text.StartsWith(':'))
@@ -54,7 +57,7 @@ internal sealed partial class VerificationScripts
     {
         var s = new Script(); s.Var("vk_choice", 1, "-1"); s.Label("menu"); s.Calc("vk_choice = -1");
         s.Stage("LiveMaker verification kit v1 - choose an experiment");
-        s.Object("Menu", "menu", ("PR_PARENT", "\"\""), ("PR_LEFT", "20"), ("PR_TOP", "55"), ("PR_WIDTH", "600"),
+        s.Object("Menu", "menu", ("PR_PARENT", "\"\""), ("PR_LEFT", "20"), ("PR_TOP", "55"),
             ("PR_FONTHEIGHT", "20"), ("PR_ROWCOUNT", "20"), ("PR_FONTCOLOR", "$FFFFFF"), ("PR_TEXT", Q("Run automatic suite\r\n" + string.Join("\r\n", VerificationCatalog.Experiments.Select(e => e.Title)) + "\r\nQuit")),
             ("PR_ONSELECT", Q("select.lsb")));
         s.Add("Wait", ("Calc", "vk_choice < 0"), ("Time", "0"), ("StopEvent", "FALSE")); s.Delete("menu");
@@ -266,7 +269,9 @@ internal sealed partial class VerificationScripts
         var s = new Script(); s.Stage("REPEAT: click A, B, A, B rapidly during confirmation; then Finish");
         s.Var("repeat_clock", 1, "@TickCount"); s.Var("vk_repeat_events", 4, Q("")); s.Var("vk_repeat_done", 1, "0");
         s.Object("PrevMenuNew", "repeat_menu", ("PR_PARENT", Q("stage")), ("PR_SOURCE", Q("repeat.lpm")), ("PR_TOP", "70"),
-            ("PR_ONSELECT", Q("repeat-select.lsb")), ("PR_ONPLAYEND", Q("repeat-end.lsb")), ("PR_ONLBTNDOWN", Q("repeat-down.lsb")));
+            ("PR_ONSELECT", Q("repeat-select.lsb")), ("PR_ONPLAYEND", Q("repeat-end.lsb")));
+        // This event is a runtime property, but not an editor PrevMenuNew constructor slot.
+        s.Set("repeat_menu", "PR_ONLBTNDOWN", Q("repeat-down.lsb"));
         s.Caption("repeat-help", "A=(80,150), B=(270,150). Target repeats at +100/+200/+500ms. Finish below.", 320);
         s.Object("Button", "repeat_finish", ("PR_PARENT", Q("stage")), ("PR_SOURCE", Q("button.gal")), ("PR_LEFT", "450"), ("PR_TOP", "380"), ("PR_ONNOTIFY", Q("repeat-finish.lsb")));
         s.Add("Wait", ("Calc", "vk_repeat_done == 0"), ("Time", "0"), ("StopEvent", "FALSE"));
@@ -399,14 +404,23 @@ internal sealed partial class VerificationScripts
         public void Delete(string name) => Add("ObjDel", ("Name", Q(name)));
         public void Set(string name, string property, string value) => Add("SetProp", ("ObjName", Q(name)), ("ObjProp", property), ("Value", value));
         public void Save(int slot, string caption, string after = "") => Add("GameSave", ("No", N(slot)), ("Caption", Q(caption)), ("Page", after));
-        public void Object(string kind, string name, params (string Name, object Value)[] fields) => Add(kind, [("PR_NAME", Q(name)), .. fields]);
+        private int nextLayer;
+        public void Object(string kind, string name, params (string Name, object Value)[] fields)
+        {
+            var properties = NativeComponentProperties.ForCommand(Enum.Parse<CommandType>(kind));
+            // Explicit authoring order, not an implicit engine tie break. The defaults experiment
+            // deliberately leaves priority empty and creates only one probe at a time.
+            if (name != "default_probe" && properties.Contains(PropertyType.PR_PRIORITY) && !fields.Any(f => f.Name == "PR_PRIORITY"))
+                fields = [.. fields, ("PR_PRIORITY", N(++nextLayer))];
+            Add(kind, [("PR_NAME", Q(name)), .. fields]);
+        }
         public void Box(string name, int x, int y, int width, int height, string color) => Object("BoxNew", name, ("PR_PARENT", Q("stage")),
             ("PR_LEFT", N(x)), ("PR_TOP", N(y)), ("PR_WIDTH", N(width)), ("PR_HEIGHT", N(height)), ("PR_COLOR", color));
         public void Caption(string name, string text, int top) => Object("Caption", name, ("PR_PARENT", Q("stage")), ("PR_TEXT", Q(text)),
             ("PR_LEFT", "12"), ("PR_TOP", N(top)), ("PR_FONTHEIGHT", "18"), ("PR_FONTCOLOR", "$FFFFFF"), ("PR_FONTNAME", Q("Arial")));
         public void Title(string text) { Delete("heading"); Caption("heading", text, 12); }
         public void Stage(string title)
-        { Delete("stage"); Object("BoxNew", "stage", ("PR_PARENT", Q("")), ("PR_WIDTH", "640"), ("PR_HEIGHT", "480"), ("PR_COLOR", "$000000")); Title(title); }
+        { Delete("stage"); Object("BoxNew", "stage", ("PR_PARENT", Q("")), ("PR_WIDTH", "640"), ("PR_HEIGHT", "480"), ("PR_COLOR", "$000000"), ("PR_PRIORITY", "-100000")); Title(title); }
         public void Sound(string name, string source, bool repeat) => Object("Sound", name, ("PR_SOURCE", Q(source)), ("PR_REPEAT", repeat ? "TRUE" : "FALSE"),
             ("PR_VOLUME", "500"), ("PR_PAUSED", "FALSE"), ("PR_AUTOSCRAP", "FALSE"), ("PR_REWINDONLOAD", "FALSE"), ("PR_MUTEONLOAD", "FALSE"));
     }

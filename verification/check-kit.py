@@ -5,6 +5,7 @@ import io
 import json
 import os
 import struct
+import importlib.util
 from pathlib import Path
 
 from livemaker.archive import LMArchive
@@ -12,6 +13,9 @@ from livemaker.lpb import LMProject
 from livemaker.lsb.lmscript import LMScript
 from PIL import Image
 import livemaker.GalImagePlugin  # Register the independent GAL decoder.
+_spec = importlib.util.spec_from_file_location('component_audit', Path(__file__).with_name('component-audit.py'))
+_component_audit = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_component_audit)
 
 
 def check(kit, decoded=None):
@@ -29,6 +33,15 @@ def check(kit, decoded=None):
         assert len(data) == asset["Bytes"] and hashlib.sha256(data).hexdigest() == asset["Sha256"], name
     counts = {"entries": 0, "scripts": 0, "images": 0}
     with LMArchive(kit / "native" / "Verify.exe") as archive:
+        sizes = {}
+        def image_size(source):
+            if source not in sizes:
+                try:
+                    with Image.open(io.BytesIO(archive.read(source))) as image:
+                        sizes[source] = image.size
+                except (KeyError, ValueError, OSError):
+                    sizes[source] = None
+            return sizes[source]
         for name in archive.namelist():
             data = archive.read(name, skip_checksum=False)
             assert data == (kit / "loose" / name).read_bytes(), name
@@ -43,6 +56,9 @@ def check(kit, decoded=None):
                     assert script.version == 117, name
                     assert data[4] in (1, 2, 3, 4), f"Invalid compiled page ParamType: {name}: {data[4]}"
                     assert script.to_lsb() == data, name
+                    if not official:
+                        _component_audit.check_rows(script, name)
+                        _component_audit.check_literal_root_overlaps(script, name, image_size)
                     decoded.add(key)
                 else:
                     counts["reused_script_decodes"] = counts.get("reused_script_decodes", 0) + 1

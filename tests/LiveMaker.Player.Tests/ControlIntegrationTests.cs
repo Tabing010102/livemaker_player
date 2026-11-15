@@ -18,6 +18,24 @@ public sealed class ControlIntegrationTests
 {
     private static string Evidence => Environment.GetEnvironmentVariable("LM_EVIDENCE_DIR") ?? TestArtifacts.DirectoryFor("controls");
     [Fact]
+    public void SiblingNameTieBreakIsSharedByDrawingAndMouseHits()
+    {
+        Directory.CreateDirectory(Evidence);
+        using var files = GameFileSystem.Open(Evidence);
+        using var fonts = new FontProvider(SystemFontCatalog.ScanSystem());
+        var media = new GameMediaCache(files, LmEncoding.Cp932); var text = new VmTextMeasurer(fonts, media);
+        using var vm = new LmVm(new MemoryScriptSource()) { Files = files };
+        var top = vm.Scene.Create("z-first", SceneObjectKind.Box); var bottom = vm.Scene.Create("a-second", SceneObjectKind.Box);
+        foreach (var item in new[] { top, bottom })
+        { item.Set(PropertyType.PR_WIDTH, 100); item.Set(PropertyType.PR_HEIGHT, 100); item.Set(PropertyType.PR_ONLBTNDOWN, "click.lsb"); }
+        top.Set(PropertyType.PR_COLOR, 0xff); bottom.Set(PropertyType.PR_COLOR, 0xff00);
+        var presenter = new ScenePresenter(vm, media, text, fonts);
+        var before = presenter.Build(); Assert.Same(top, presenter.HitTest(new(20, 20))!.Owner);
+        bottom.Set(PropertyType.PR_PRIORITY, 1);
+        var after = presenter.Build(); Assert.Same(bottom, presenter.HitTest(new(20, 20))!.Owner);
+        Assert.NotEqual(before.Items.OfType<SolidItem>().Last().Color, after.Items.OfType<SolidItem>().Last().Color);
+    }
+    [Fact]
     public void HitMaskTransformAncestorClipCaptureAndSliderDraggingShareDrawGeometry()
     {
         Directory.CreateDirectory(Evidence);

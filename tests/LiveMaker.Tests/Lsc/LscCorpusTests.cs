@@ -31,6 +31,8 @@ public sealed class LscCorpusTests(ITestOutputHelper output)
                     byte expected = byte.Parse(declared, System.Globalization.CultureInfo.InvariantCulture);
                     var script = LscReader.Read(source, project: project);
                     AssertDeclaredMasks(text, script);
+                    foreach (var type in NativeComponentProperties.Commands)
+                        Assert.Empty(script.ComponentProperties(type).Except(NativeComponentProperties.ObservedForCommand(type)));
                     Assert.Equal(expected, script.ParamType);
                     Assert.Equal(expected, script.Write(LsbFileFormat.Legacy, LmEncoding.Cp932)[4]);
                     parameterTypes[expected] = parameterTypes.GetValueOrDefault(expected) + 1;

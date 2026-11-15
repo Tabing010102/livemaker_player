@@ -45,6 +45,8 @@ public sealed record GameOptions(string Game)
     public long FontAtlasBudgetBytes { get; init; } = 32L * 1024 * 1024;
     public string? FontCacheDirectory { get; init; }
     public Action<GameFrame>? FrameDriver { get; init; }
+    /// <summary>Optional diagnostic observer, called on the presented scene before the next update/input.</summary>
+    public Action<GameFrame>? FrameObserver { get; init; }
 }
 
 /// <summary>One option registry, including legacy spellings. Localization options can be added here.</summary>

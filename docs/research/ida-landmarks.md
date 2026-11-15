@@ -17,6 +17,25 @@ Q1/Q13 的证据链见 [事件与表达式研究](ida-q1-q13.md)；兼容性结�
 
 ## 2. Delphi VMT / RTTI
 
+### P6-KIT5：普通兄弟排序与命中
+
+本轮仅离线PE/Capstone，没有新IDA会话。完整置信度/边界见[native-kit5-ordering.md](native-kit5-ordering.md)。
+
+| VA | 核实点 |
+|---|---|
+| `16C974 / 20B38` | 父控件`+3Ch` TList追加子指针，插入位置为旧Count |
+| `16C7E8 / 16C862..16C86F` | 换父：移除旧父、追加新父、调用新父VMT`+6B4`排序 |
+| `16D0A4 / 20FF8 / 20F74` | 子列表Sort/QuickSort；比较相等时仍可交换，不稳定 |
+| `16CE48 / 16D037..16D047` | 普通路径比较`PR_PRIORITY(+10h) + internal bias(+14h)` |
+| `16D065 / 18824` | 同优先级调用字节CompareStr：unsigned、case-sensitive、短前缀优先，无locale API |
+| `16CB58..16CC6F` | 子列表从0向后递归绘制 |
+| `16CDB0..16CE3B` | 子列表从末尾向前寻找首个几何命中 |
+| `16A8D8 / 16A910` | 公开priority/内部bias setter；改变后排序父列表，公开值改变清bias |
+| `16DA58..16DBBF` | SetName不排序；新名字在下一次排序触发时生效 |
+| `120EF0 / 124F44 / 12D4B4 / 13DF14` | Box/Img/Caption/Menu构造入口，普通公开priority初值均0 |
+| `1904BE..1904CE` | 空PR_PRIORITY解析器的默认值0，调用共同setter |
+| `112B10 / 73D30` | 内部TLiveBlurImage VMT、保留名`01 01`；比较器有独立前置分支 |
+
 ### P6-KIT4：组件掩码、ImgNew及原生日志
 
 同一目标的只读PE/Capstone汇编复核；证据`tmp/p6-kit4/*.asm.txt`，未启动原版进程。

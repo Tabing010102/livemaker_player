@@ -1,5 +1,30 @@
 # 兼容性语义与证据记录
 
+<a id="comp-kit5-01"></a>
+### COMP-KIT5-01：普通兄弟组件的名称字节排序（2026-11-15，静态确认、probe v3待用户确认）
+
+- **确认**：父控件`+3Ch`是子对象TList，追加后调用`16D0A4 → 20FF8`，比较器为`16CE48`。
+  普通有名组件在`16D037..16D047`比较`+10h（PR_PRIORITY）+14h（内部偏移）`；相等时
+  `16D065 → 18824`逐个比较无符号字节，最后比较长度。它是区分大小写的CompareStr，**没有**AnsiCompareText、CompareString或locale折叠。
+  日语游戏因此按CP932字节序，而非UTF-16码点序；`愛=88 A4`先于`悪=88 AB`。
+- **确认**：绘制`16CB58..16CC6F`从子列表0向末尾递归；几何命中`16CDB0..16CE3B`从末尾向0找首个命中，
+  子对象仍受父对象的整体层级约束。没有“Box永远在Img/Menu上面”的普通类分支。
+- **确认**：Box `120EF0`、Img `124F44/122464`、Caption `12D4B4`、Menu `13DF14/13A5BC`的构造链保留优先级零初值；
+  通用空优先级在`1904BE..1904CE`传默认0，写入共同setter `16A8D8`。这四类无nil/empty产生不同优先级的证据。
+- **确认**：重建/换父追加并重排；改成不同PR_PRIORITY会清内部偏移并重排父列表（`16A8D8..16A90D`）。
+  单独改名`16DA58..16DBBF`不重排，下一次追加/换父/不同优先级才使用新名；实现缓存排序时的名字键。
+  TList QuickSort本身不稳定（`20F74`），普通唯一名称不产生相等键，因此重建不以创建序决定层级。
+- **确认，内部对象边界**：比较器前置处理拖影对象`TLiveBlurImage`（VMT `112B10`）、其宿主、保留名`01 01`及`01`前缀。
+  `+14h`还被菜单内部项序号、Cinema/动作路径使用。这些内部图元继续由专用呈现器处理；本轮修复SceneGraph普通组件的名称tie-break，
+  不是宣称所有内部图元均可仅靠PR_PRIORITY排序。极端i32优先级相减溢出不在本轮确认范围。
+- **较可信**：BACKSURFACE是另一棵同型父树；Flip后的reparent走同一子列表排序，probe v3再验证转移后的可见性。
+- 用户证据：`probe-392f02f/results-20261115-104640091`中两种创建顺序均为sample_image盖our_image，
+  完整行P-MENU可见/可点；主菜单及棋盘格被名为stage的同优先级根Box遮挡，与上述比较器相符。
+- 实现：`SceneNameOrder`缓存CP932键，`SceneGraph.Children`供绘制、命中和键盘候选共用；
+  Unicode独有名称用`1 + UTF-8`扩展键，CP932键前置`0`编码标签，确保两域不碰撞；属于Player约定。
+  对象查找的既有大小写规则与绘制排序不同。
+  [静态证据和验收](research/native-kit5-ordering.md)，证据根`tmp/p6-kit5/`；开发侧只运行Player/自建工具。
+
 <a id="comp-kit4-01"></a>
 ### COMP-KIT4-01：组件完整属性行与 nil / 空解析器（2026-11-15）
 
@@ -12,6 +37,7 @@
 - **Menu默认应用差异确认，具体致不可见字段未隔离**：公共应用`18FF8A`跳过nil，非nil空解析器进入类型默认值分支。
   用户截图确认两侧项目都不可见（旧答卷`menuVisible=1`误填不采用）。不能直接归咎`PR_VISIBLE`：
   `16BC8E`构造已置true，`1909B4`的空值默认也是true；Menu单字段因果关系仍待进一步证据。
+  KIT5追加：用户probe v2已确认P-MENU-FULL两侧可见可点；main的剩余遮挡由COMP-KIT5-01解释。
 - **规范集合确认**：样例261份LSB的全部头部行众数，独立匹配42份官方XML表众数；覆盖24种组件命令。
   无表源码用规范集合加显式扩展属性；有XML/B101–104表则精确保留其行，包括未使用行及启用但未赋值属性。
   不对读入LSB规范化；空表达式写`00 00 00 00`。选择与版本变体见[LSC格式](formats/lsc.md#component-rows)。
@@ -774,7 +800,7 @@
   应继续接收左键及移动。忽略某种点击时向下查找同位置的下一命中对象。
 - Flip 名字数组 `1BA30C` 以 WP_NONE 开始，39 项；WHITE/BLACK/FLASH 在索引 12/13/14
   （名字 `73FA8/73FBC/73FD0`），不是 2/3/4。数组初始化见 `7B004`。
-- P2-INT的RGB加性brightness策略已由P4-FX统一为本目标0…255乘性模型；同优先级仍用创建顺序。
+- P2-INT的RGB加性brightness策略已由P4-FX统一为本目标0…255乘性模型；同优先级排序现见COMP-KIT5-01（CP932名称字节序）。
   字体与图像缩放使用现代后端，不保证原版整数舍入逐像素一致。
 - 验证：SceneHierarchyClipIndependentAlphaAndBackCaptureShareGeometry、样例三页 GPU 验收。
 
@@ -805,7 +831,7 @@
 - @KeyPush 电平、@KeyClick 边沿、@KeyRepeat 首次/周期脉冲均不因读取而消费；键盘事件带同轮全部键号。
   Menu 不循环，PrevMenu 文件顺序循环；@ActiveCompo 为单焦点。来源：P4-R 输入/键盘原生链，确认。
 - 玩家输入按 painter 次序反向命中，继承祖先裁剪、可见/暂停限制；mask 默认 alpha≥128，做逆变换采样。
-  捕获对象接收区域外 release，区外 release 不确认；400/50ms repeat、Tab 导航、同优先级稳定顺序属于实现策略，
+  捕获对象接收区域外 release，区外 release 不确认；400/50ms repeat、Tab 导航属于实现策略，同优先级排序见COMP-KIT5-01，
   等待研究文档 §9 的受控原版实验，不冒充精确原生时序。
 - Edit ONNOTIFY 仍是 `(键号, 当前提交文本)`，组字不写 PR_TEXT；Win32 完整提交队列连接到 Unicode 字素编辑。
   官方单行/只读/通知语义确认；IME 转换模式请求的现代系统效果有平台限制。

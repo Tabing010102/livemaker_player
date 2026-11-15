@@ -58,8 +58,11 @@ public sealed class VerificationTests
                     {
                         var script = decoded;
                         foreach (var type in NativeComponentProperties.Commands)
+                        {
                             Assert.True(NativeComponentProperties.ForCommand(type).All(script.ComponentProperties(type).Contains),
                                 $"{executable}:{entry.Name} has a partial {type} mask.");
+                            Assert.Empty(script.ComponentProperties(type).Except(NativeComponentProperties.ObservedForCommand(type)));
+                        }
                     }
                 }
             }
