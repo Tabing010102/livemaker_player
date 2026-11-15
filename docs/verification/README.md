@@ -1,4 +1,9 @@
-# LiveMaker 3 实机验证套件（开发者指南，P6-KIT5）
+# LiveMaker 3 实机验证套件（开发者指南，P6-NATIVE / P6-KIT5）
+
+**P6-NATIVE（2026-11-15）**：用户完整原版运行揭示LPB退出页、XML LPM版本及媒体阻塞。
+当前优先交付[原版无人值守冒烟](native-smoke.md)，生成入口`verification/Prepare-NativeSmoke.ps1`，
+输出`tmp/native-smoke/<sha>/`。完整kit的历史开发DryRun通过不代表原版已完成；
+后续Player存档/菜单差异待完整原版参考后统一处理。根因及判别探针见[研究记录](../research/native-p6-blockers.md)。
 
 套件现有 **32 项脚本实验（15 项自动、17 项交互/独立恢复）**，自动实验保存59张逻辑截图。
 用户入口是生成目录的 `先读我.txt`（一页）和 `开始验证.cmd`；本文件保留开发、生成与判读细节。

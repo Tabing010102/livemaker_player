@@ -17,6 +17,28 @@ Q1/Q13 的证据链见 [事件与表达式研究](ida-q1-q13.md)；兼容性结�
 
 ## 2. Delphi VMT / RTTI
 
+### P6-NATIVE：PrevMenu / Movie阻塞入口
+
+2026-11-15，仅主会话`p6-native-sample`（`tmp/Game_runtime.exe`）；没有第二会话。
+完整论证及原生待确认边界见[native-p6-blockers.md](native-p6-blockers.md)，离线汇编保存在`tmp/p6-native/native-assembly.txt`。
+下列说明为地标记录，未覆盖既有IDB命名。
+
+| 模块 / VA | 核实内容 |
+|---|---|
+| EXE `1919EC → 1373B4 → 18FF50` | PrevMenuNew执行、TLivePrevMenu构造、共同属性应用 |
+| EXE `137C54 → 136C4C → 10E180` | PrevMenu SOURCE、内部项构建、XML/二进制选择 |
+| EXE `10E24C / 10E256 / 10E264..10E269` | XML Version读取、比较200、低版本抛异常；XML106不能走二进制106规则 |
+| EXE `10D3C8 / 10DB74 / 10E490` | XML按钮、二进制按钮、二进制集合；坐标/CapMask/Group有默认值 |
+| EXE `136F93..136FA8` | 初始普通Path写入内部图像SOURCE并设置Index；不是只加载hover图 |
+| EXE `1385E8 / 138CE7` | 正常/禁用/按下图像与预览切换，先写新活动index |
+| EXE `191C3C → 132EF0 / 133A9C` | Movie创建TLiveVideo并启动播放状态；SOURCE setter为133004 |
+| EXE `133B17 → 19F574` | 按UseWMP选择TDsVideoItem(19E918)或TWmVideoItem(19ECB8) |
+| EXE `1B45C4 / 1B4662..1B4674` | INI Video/UseWMP读取；与官方game.ini回退说明一致 |
+| DLL `10002070 → 10005AC0` | liveVidmanAdd按合成/overlay选择10005EF0/10007410 |
+| DLL `100063F1 / 1000776D` | CoCreateInstance(FilterGraph, IGraphBuilder)；离线IAT/GUID核实DirectShow |
+
+官方标题停Wait、白屏与XML版本拒绝不同；Movie的`0xCFFFFFFF`尚无故障栈，不给出虚假的精确崩溃地址。
+
 ### P6-KIT5：普通兄弟排序与命中
 
 本轮仅离线PE/Capstone，没有新IDA会话。完整置信度/边界见[native-kit5-ordering.md](native-kit5-ordering.md)。

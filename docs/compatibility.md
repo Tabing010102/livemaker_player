@@ -1,5 +1,19 @@
 # 兼容性语义与证据记录
 
+<a id="comp-native-p6"></a>
+### COMP-NATIVE-P6：原版参考优先与套件输入修复（2026-11-15）
+
+- **确认并修复**：官方LPB的exit_lsb错误保留`.lsc`，归档实际只有`.lsb`；现在init/exit均正规化并链接检查。
+- **确认并修复**：合成XML LPM错误使用二进制版本106。原版`10E180`的XML分支在`10E256`拒绝<200；
+  样例27个XML全为200，两个合成LPM已改200。automatic/repeat停止位置吻合，修复后完整执行待新冒烟。
+- **开放**：官方白屏停在Wait且使用二进制100/106，不是上述XML拒绝；资源路径审计及交叉探针见
+  [P6-NATIVE调查](research/native-p6-blockers.md)。不能把用户原生白屏归入已修复项。
+- **后端确认、崩溃未定论**：Movie默认DirectShow，`Video/UseWMP`可走WMP组件。MPG的`0xCFFFFFFF`尚无故障栈；
+  独立格式进程、无压缩RGB-AVI、overlay/loose/WMP探针待协调者确认。
+- **开放Player问题**：`VM save supplement does not match the native slot`启动崩溃及COMP-MENU-AUTO-01继续延期，
+  原版参考完整后统一处理。本轮不将exit0或LiveLogFinal独立作为成功标准。
+- 交付与判定：[native-smoke](verification/native-smoke.md)。IDA会话`p6-native-sample`，证据根`tmp/p6-native/`。
+
 <a id="comp-kit5-01"></a>
 ### COMP-KIT5-01：普通兄弟组件的名称字节排序（2026-11-15，静态及用户probe v3确认）
 
