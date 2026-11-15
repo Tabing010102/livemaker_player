@@ -6,6 +6,7 @@ import json
 import os
 import struct
 import importlib.util
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from livemaker.archive import LMArchive
@@ -16,6 +17,19 @@ import livemaker.GalImagePlugin  # Register the independent GAL decoder.
 _spec = importlib.util.spec_from_file_location('component_audit', Path(__file__).with_name('component-audit.py'))
 _component_audit = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_component_audit)
+
+
+def check_project_links(archive):
+    names = {n.replace('/', '\\').lower() for n in archive.namelist()}
+    for name in archive.namelist():
+        if not name.lower().endswith('.lpb'):
+            continue
+        project = LMProject.from_file(io.BytesIO(archive.read(name)))
+        for field, optional in [('init_lsb', False), ('exit_lsb', True)]:
+            page = getattr(project, field, '') or ''
+            if optional and not page:
+                continue
+            assert page.lower().endswith('.lsb') and page.replace('/', '\\').lower() in names, f'{name}:{field} missing compiled page: {page}'
 
 
 def check(kit, decoded=None):
@@ -33,6 +47,7 @@ def check(kit, decoded=None):
         assert len(data) == asset["Bytes"] and hashlib.sha256(data).hexdigest() == asset["Sha256"], name
     counts = {"entries": 0, "scripts": 0, "images": 0}
     with LMArchive(kit / "native" / "Verify.exe") as archive:
+        check_project_links(archive)
         sizes = {}
         def image_size(source):
             if source not in sizes:
@@ -62,6 +77,9 @@ def check(kit, decoded=None):
                     decoded.add(key)
                 else:
                     counts["reused_script_decodes"] = counts.get("reused_script_decodes", 0) + 1
+            elif name.lower().endswith('.lpm') and not data.startswith(b'LivePrevMenu'):
+                xml = ET.fromstring(data.decode('cp932'))
+                assert xml.tag == 'PrevMenu' and int(xml.findtext('Version', '0')) >= 200, f'Native XML LPM requires version >=200: {name}'
             elif name.endswith(".gal"):
                 if official:
                     # Stock multi-layer Gale files hit known pylivemaker alpha-decoder limitations.
@@ -185,7 +203,10 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("kit", type=Path)
     args = parser.parse_args()
-    counts = check(args.kit)
+    if (args.kit / 'smoke-manifest.json').exists():
+        counts = check_smoke(args.kit)
+    else:
+        counts = check(args.kit)
     batches = [p for p in args.kit.rglob("*") if p.is_file() and p.suffix.lower() in (".cmd", ".bat")]
     for path in batches:
         data = path.read_bytes()
@@ -204,6 +225,7 @@ def main():
         assert command_map['schema'] == 1 and command_map['scripts'], f'Missing/invalid native command map: {path}'
         types = {}
         with LMArchive(path) as archive:
+            check_project_links(archive)
             for name in archive.namelist():
                 if name.lower().endswith(".lsb"):
                     data = archive.read(name, skip_checksum=False)
@@ -213,6 +235,36 @@ def main():
         native_types[path.relative_to(args.kit).as_posix()] = types
     counts["native_page_types"] = native_types
     print(json.dumps(counts, indent=2))
+
+
+def check_smoke(kit):
+    plan = json.loads((kit / 'smoke-manifest.json').read_text(encoding='utf-8-sig'))
+    ids = {r['id'] for r in plan['runs']}
+    assert len(ids) == len(plan['runs'])
+    counts = {'smoke_runs': len(ids), 'default_estimate_seconds': 0, 'sweep_estimate_seconds': 0}
+    for run in plan['runs']:
+        folder = kit / run['game']
+        with LMArchive(folder / 'Verify.exe') as archive:
+            check_project_links(archive)
+            for name in archive.namelist():
+                if name.lower().endswith('.lpm'):
+                    data = archive.read(name)
+                    if not data.startswith(b'LivePrevMenu'):
+                        xml = ET.fromstring(data.decode('cp932'))
+                        assert int(xml.findtext('Version', '0')) >= 200, name
+        mapping = json.loads((folder / 'command-map.json').read_text(encoding='utf-8'))['scripts']
+        for field in ('end', 'closeAt', 'dialogAt'):
+            point = run.get(field)
+            if point:
+                assert any(c['line'] == point['line'] and c['type'] == point['type'] for c in mapping[point['page']]), (run['id'], field)
+        assert run.get('end') or run.get('observeOnly'), run['id']
+        assert 0 < run['stallSeconds'] <= run['limitSeconds']
+        assert run.get('dependency') is None or run['dependency'] in ids
+        if run.get('seed'):
+            assert hashlib.sha256((kit / run['seed']).read_bytes()).hexdigest() == run['seedSha256'].lower()
+        counts[('sweep' if run['sweep'] else 'default') + '_estimate_seconds'] += run['estimateSeconds']
+    assert counts['default_estimate_seconds'] <= 300 and counts['sweep_estimate_seconds'] <= 300
+    return counts
 
 
 if __name__ == "__main__":

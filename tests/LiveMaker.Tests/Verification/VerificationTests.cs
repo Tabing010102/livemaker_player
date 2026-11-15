@@ -39,6 +39,12 @@ public sealed class VerificationTests
                 Assert.Equal(loggerBytes, File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(executable)!, "LiveLog.dll")));
                 using var map = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(executable)!, "command-map.json")));
                 using var archive = VfArchive.Open(executable);
+                var project = LpbProject.Read(archive.Read(archive.Entries.Single(e => e.Name == "live.lpb")), LmEncoding.Cp932);
+                Assert.Equal(project.Write(), project.WriteLinked(archive.Entries.Select(e => e.Name)));
+                if (executable.Contains("official-mes-control", StringComparison.Ordinal))
+                    Assert.Equal("ノベルシステム\\■終了時.lsb", project.ExitScript!.Text);
+                foreach (var lpm in archive.Entries.Where(e => e.Name is "probe.lpm" or "repeat.lpm"))
+                    Assert.Equal(200, LiveMaker.Core.Formats.Lpm.LpmReader.Read(archive.Read(lpm)).Version);
                 var scripts = archive.Entries.Where(e => e.Name.EndsWith(".lsb", StringComparison.OrdinalIgnoreCase)).ToArray();
                 Assert.NotEmpty(scripts);
                 foreach (var entry in scripts)
@@ -70,6 +76,28 @@ public sealed class VerificationTests
                 Assert.Equal("1", System.Xml.Linq.XDocument.Load(source).Root!.Element("ParamType")!.Value);
         }
         finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public void LpbLinkerRejectsSourceNamesAndMissingPagesWithoutRewritingStatusStrings()
+    {
+        LpbProject Project(string initial, string exit) => new()
+        {
+            Version = 117, ProjectName = Text("links"), Width = 640, Height = 480, SecondaryWidth = 640, SecondaryHeight = 480,
+            InitialScript = Text(initial), ExitScript = Text(exit), ProjectDirectory = Text(""),
+            Flag2 = 0, AudioFormats = Text(""), Flag3 = 0, Flag4 = 0, Flag5 = 0, InsertDiskPrompt = Text(""), ExitPrompt = Text("")
+        };
+        var project = Project("main.lsb", "exit.lsc");
+        project.SystemSettings.Add(new(Text("ordinary"), new Operand.String(Text("not-a-page.lsc"))));
+        Assert.Throws<InvalidDataException>(() => project.WriteLinked(["main.lsb", "exit.lsb"]));
+        Assert.Throws<InvalidDataException>(() => project.WriteLinked(["main.lsb", "exit.lsc"]));
+        Assert.Throws<InvalidDataException>(() => project.WriteLinked(["exit.lsc"]));
+        var valid = Project("MAIN.lsb", "");
+        valid.SystemSettings.AddRange(project.SystemSettings);
+        var bytes = valid.WriteLinked(["main.lsb"]);
+        Assert.Equal("not-a-page.lsc", Assert.IsType<Operand.String>(LpbProject.Read(bytes, LmEncoding.Cp932).SystemSettings.Single().Value).Value.Text);
+        Assert.Throws<InvalidDataException>(() => Project("main.lsb", "exit.lsb").WriteLinked(["main.lsb"]));
+        Assert.Throws<InvalidDataException>(() => Project("main.lsc", "").WriteLinked(["main.lsc"]));
     }
 
     [Fact]

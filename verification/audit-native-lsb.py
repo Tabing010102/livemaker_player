@@ -141,6 +141,12 @@ def inspect_archive(path, decoded, canonical=None):
         initial = project.init_lsb.lower().replace("/", "\\")
         if initial not in names:
             anomalies.append({"kind": "missing-start-page", "target": initial})
+        for field, optional in [('init_lsb', False), ('exit_lsb', True)]:
+            page = (getattr(project, field, '') or '').lower().replace('/', '\\')
+            if optional and not page:
+                continue
+            if not page.endswith('.lsb') or page not in names:
+                anomalies.append({'kind': 'invalid-lpb-page', 'field': field, 'target': page})
     return {"path": str(path), "scripts": len(scripts), "paramTypes": dict(sorted(counts.items())), "layouts": dict(layouts),
             "commands": dict(sorted(commands.items())), "expressions": expression_count, "emptyExpressions": empty_count,
             "functions": sorted(functions), "anomalies": anomalies, "initialPage": initial}, masks, active
@@ -152,11 +158,14 @@ def audit(kit, sample):
     reference, reference_masks, reference_active = inspect_archive(sample, decoded)
     archives = []
     aggregate_masks, aggregate_active = defaultdict(set), defaultdict(set)
+    smoke = {}
+    if (kit / 'smoke-manifest.json').exists():
+        smoke = {r['game'] + '/Verify.exe': r['sourcePolicy'] for r in json.loads((kit / 'smoke-manifest.json').read_text(encoding='utf-8-sig'))['runs']}
     for path in sorted(kit.rglob("Verify.exe")):
         if path.parent.name.lower() != "native":
             continue
         # Explicit official tables and unmodified sample-context retain their own editor-version rows.
-        explicit = path.relative_to(kit).parts[0] in ('official-mes-control', 'sample-context')
+        explicit = path.relative_to(kit).parts[0] in ('official-mes-control', 'sample-context') or smoke.get(path.relative_to(kit).as_posix()) in ('official', 'sample')
         result, masks, active = inspect_archive(path, decoded, None if explicit else canonical)
         result["path"] = path.relative_to(kit).as_posix()
         result['componentPolicy'] = 'preserved explicit source/sample table, observed-union checked' if explicit else 'all 24 complete canonical rows; extensions restricted to observed editor union; literal root overlap checked'

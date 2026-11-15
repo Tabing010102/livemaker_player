@@ -40,12 +40,16 @@ public static partial class VerificationKitBuilder
             InsertDiskPrompt = Text("Verification media missing"), ExitPrompt = Text("Exit verification kit?")
         };
         // Flag4 enables a media/disk-presence prompt; this kit is a self-contained single-volume archive.
-        payload.Add("live.lpb", Project("main.lsb", template.Flag3).Write([new(Text(""), 0)]));
+        payload.Add("live.lpb", Project("main.lsb", template.Flag3).WriteLinked(payload.Keys, [new(Text(""), 0)]));
         AddSyntheticAssets(payload);
         AddExtendedAssets(payload);
         if (options.MediaDirectory is not null)
+        {
             foreach (string name in new[] { "timecode.mpg", "timecode.avi", "timecode.wmv", "tone.wma", "tone.mp3" })
                 payload.Add(name, File.ReadAllBytes(Path.Combine(options.MediaDirectory, name)));
+            string raw = Path.Combine(options.MediaDirectory, "timecode.rgb.avi");
+            if (File.Exists(raw)) payload.Add("timecode.rgb.avi", File.ReadAllBytes(raw));
+        }
         using var archive = VfArchive.Open(Path.Combine(options.SampleGame, "Game.exe"));
         var ogg = archive.Entries.Single(e => Path.GetFileName(e.Name).Equals("DS-ba12o.ogg", StringComparison.OrdinalIgnoreCase));
         var cursor = archive.Entries.First(e => e.Name.EndsWith(".cur", StringComparison.OrdinalIgnoreCase));
@@ -97,8 +101,8 @@ public static partial class VerificationKitBuilder
         var lpb = LpbProject.Read(payload["live.lpb"], LmEncoding.Cp932);
         if (!lpb.Write().AsSpan().SequenceEqual(payload["live.lpb"]) || lpb.InitialScript.Text != "main.lsb" || lpb.ReadFolders().Count != 1)
             throw new InvalidDataException("LPB verification failed.");
-        var focus0 = Project("focus.lsb", 0).Write([new(Text(""), 0)]);
-        var focus1 = Project("focus.lsb", 1).Write([new(Text(""), 0)]);
+        var focus0 = Project("focus.lsb", 0).WriteLinked(payload.Keys, [new(Text(""), 0)]);
+        var focus1 = Project("focus.lsb", 1).WriteLinked(payload.Keys, [new(Text(""), 0)]);
         var delta = Enumerable.Range(0, focus0.Length).Where(i => focus0[i] != focus1[i]).ToArray();
         if (delta.Length != 1 || focus0[delta[0]] != 0 || focus1[delta[0]] != 1) throw new InvalidDataException("Focus variants must differ by exactly the StopOnDeactive byte.");
         var variants = new[] { new VerificationFocusVariant("focus-continue", 0, delta[0]), new VerificationFocusVariant("focus-pause", 1, delta[0]) };
@@ -117,7 +121,7 @@ public static partial class VerificationKitBuilder
             string directory = "cases/" + id;
             string? prefix = id == "named-cinema" ? options.ModernRuntimePath : options.RuntimePath;
             var caseFiles = new Dictionary<string, byte[]>(payload, StringComparer.Ordinal)
-            { ["live.lpb"] = Project("entry-" + id + ".lsb", template.Flag3).Write([new(Text(""), 0)]) };
+            { ["live.lpb"] = Project("entry-" + id + ".lsb", template.Flag3).WriteLinked(payload.Keys, [new(Text(""), 0)]) };
             // Loose-only cases remain usable for a Player baseline when the optional modern stub is absent.
             WriteVariant(Path.Combine(output, directory), caseFiles, prefix ?? options.RuntimePath, dll, log);
             if (prefix is null) File.Delete(Path.Combine(output, directory, "native", "Verify.exe"));
@@ -200,13 +204,13 @@ public static partial class VerificationKitBuilder
             return ((byte)(40 + cell * 25), (byte)(210 - cell * 20), (byte)(30 + cell * 15), 255);
         });
         files.Add("probe.lpm", Encoding.ASCII.GetBytes("""
-            <?xml version="1.0" encoding="shift_jis"?><PrevMenu><Version>106</Version><BGFile>bg.gal</BGFile><Width>640</Width><Height>400</Height><Button><Item><Name>probe</Name><Path>button.gal</Path><Left>60</Left><Top>60</Top><Group>-1</Group><InImagePath/><OutImagePath/><DownImagePath/><DisImagePath/><SettleImagePath/></Item></Button></PrevMenu>
+            <?xml version="1.0" encoding="shift_jis"?><PrevMenu><Version>200</Version><BGFile>bg.gal</BGFile><Width>640</Width><Height>400</Height><Button><Item><Name>probe</Name><Path>button.gal</Path><Left>60</Left><Top>60</Top><Group>-1</Group><InImagePath/><OutImagePath/><DownImagePath/><DisImagePath/><SettleImagePath/></Item></Button></PrevMenu>
             """));
         files.Add("markers.mid", Midi());
         files.Add("tone.wav", Tone());
         files.Add("confirm.gal", ConfirmationAnimation(files["button.gal"]));
         files.Add("repeat.lpm", Encoding.ASCII.GetBytes("""
-            <?xml version="1.0" encoding="shift_jis"?><PrevMenu><Version>106</Version><BGFile/><Width>640</Width><Height>400</Height><Button>
+            <?xml version="1.0" encoding="shift_jis"?><PrevMenu><Version>200</Version><BGFile/><Width>640</Width><Height>400</Height><Button>
             <Item><Name>A</Name><Path>button.gal</Path><Left>60</Left><Top>60</Top><Group>0</Group><SettleImagePath>confirm.gal</SettleImagePath></Item>
             <Item><Name>B</Name><Path>button.gal</Path><Left>250</Left><Top>60</Top><Group>0</Group><SettleImagePath>confirm.gal</SettleImagePath></Item>
             </Button></PrevMenu>

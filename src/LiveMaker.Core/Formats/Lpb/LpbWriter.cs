@@ -1,3 +1,4 @@
+using LiveMaker.Core.Archive;
 using LiveMaker.Core.Formats.Lsb;
 
 namespace LiveMaker.Core.Formats.Lpb;
@@ -5,6 +6,22 @@ namespace LiveMaker.Core.Formats.Lpb;
 /// <summary>Writes native LPB settings, retaining original string bytes and unknown tail data.</summary>
 public static class LpbWriter
 {
+    /// <summary>Build-time link check. Only init/exit are page fields; status strings and prompts are not.</summary>
+    public static byte[] WriteLinked(this LpbProject project, IEnumerable<string> archiveNames, IReadOnlyList<LpbFolder>? folders = null)
+    {
+        var names = archiveNames.Select(GamePath.Normalize).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        Check(project.InitialScript.Text, "init_lsb", false);
+        if (project.Version > 109) Check(project.ExitScript?.Text ?? "", "exit_lsb", true);
+        return project.Write(folders);
+
+        void Check(string page, string field, bool optional)
+        {
+            if (optional && page.Length == 0) return;
+            if (!page.EndsWith(".lsb", StringComparison.OrdinalIgnoreCase) || !names.Contains(GamePath.Normalize(page)))
+                throw new InvalidDataException($"LPB {field} must reference an archived .lsb: {page}");
+        }
+    }
+
     public static byte[] Write(this LpbProject project, IReadOnlyList<LpbFolder>? folders = null)
     {
         LsbScript.ValidateVersion(project.Version);

@@ -51,7 +51,7 @@ internal static class OfficialVerificationBuilder
         {
             Version = 117, ProjectName = Text("LiveMaker Verification Official"), Width = sourceProject.Width, Height = sourceProject.Height,
             SecondaryWidth = sourceProject.SecondaryWidth, SecondaryHeight = sourceProject.SecondaryHeight,
-            InitialScript = Text(Path.ChangeExtension(sourceProject.InitialScript.Text, ".lsb")), ExitScript = Text(sourceProject.ExitScript?.Text ?? ""),
+            InitialScript = Text(CompiledPage(sourceProject.InitialScript.Text)), ExitScript = Text(CompiledPage(sourceProject.ExitScript?.Text ?? "")),
             ProjectDirectory = Text(sourceProject.ProjectDirectory.Text), Unknown3 = sourceProject.Unknown3, Flag1 = sourceProject.Flag1, Flag2 = sourceProject.Flag2 ?? 0,
             AudioFormats = Text(sourceProject.AudioFormats?.Text ?? ".wav.wma.ogg.mid"), Flag3 = settings.Get("Setting", "StopOnDeactive", "0") == "1" ? (byte)1 : (byte)0,
             Flag4 = 0, Flag5 = 1, InsertDiskPrompt = Text(sourceProject.InsertDiskPrompt.Text), ExitPrompt = Text(sourceProject.ExitPrompt.Text)
@@ -60,7 +60,7 @@ internal static class OfficialVerificationBuilder
             project.SystemSettings.Add(new(Text(setting.Name.Text), setting.Value is Operand.String text ? new Operand.String(Text(text.Value.Text)) : setting.Value));
         var folders = files.Keys.Select(name => name[..(name.LastIndexOf("\\", StringComparison.Ordinal) + 1)]).Append("").Distinct(StringComparer.OrdinalIgnoreCase)
             .Order(StringComparer.Ordinal).Select(path => new LpbFolder(Text(path), 0)).ToArray();
-        files["live.lpb"] = project.Write(folders); files["INSTALL.DAT"] = install;
+        files["live.lpb"] = project.WriteLinked(files.Keys, folders); files["INSTALL.DAT"] = install;
         Directory.CreateDirectory(Path.Combine(root, "native")); Directory.CreateDirectory(Path.Combine(root, "loose"));
         using (var writer = new VfWriter(Path.Combine(root, "native", "Verify.exe"), new VfWriterOptions { ExecutablePrefixPath = runtime }))
         {
@@ -103,4 +103,5 @@ internal static class OfficialVerificationBuilder
     }
 
     private static VerificationAsset Asset(string name, byte[] bytes, string origin) => new(name, Convert.ToHexStringLower(SHA256.HashData(bytes)), bytes.Length, origin);
+    private static string CompiledPage(string page) => page.Length == 0 ? "" : GamePath.Normalize(Path.ChangeExtension(page, ".lsb"));
 }

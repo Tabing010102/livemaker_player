@@ -6,6 +6,7 @@ artifacts/
 *.trx
 *.coverage
 *.coveragexml
+__pycache__/
 
 # IDE and local user settings
 .vs/
