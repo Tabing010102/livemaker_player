@@ -1,4 +1,4 @@
-# LiveMaker 3 实机验证套件（开发者指南，P6-KIT3）
+# LiveMaker 3 实机验证套件（开发者指南，P6-KIT5）
 
 套件现有 **32 项脚本实验（15 项自动、17 项交互/独立恢复）**，自动实验保存59张逻辑截图。
 用户入口是生成目录的 `先读我.txt`（一页）和 `开始验证.cmd`；本文件保留开发、生成与判读细节。
@@ -7,8 +7,9 @@
 第一批历史记录见[acceptance.md](acceptance.md)，KIT2记录见[acceptance-kit2.md](acceptance-kit2.md)。
 KIT3的ParamType修复、IDA核实及原生静态审计见[native-kit3-audit.md](../research/native-kit3-audit.md)。
 KIT5的原生兄弟排序、合成页显式层级、编辑器行并集约束及五项probe v3见
-[acceptance-kit5.md](acceptance-kit5.md)。该轮Phase A只交付focused probe，完整kit由协调者在原生结果确认后安排。
-旧`final-a0c03d9`保留用户实机结果；新包应生成到新提交目录，不能就地替换旧包的脚本或进度。
+[acceptance-kit5.md](acceptance-kit5.md)。用户probe v3已确认全部预测，完整kit按
+[Phase B约定](acceptance-kit5-phase-b.md)重建。主菜单自动尺寸另列为COMP-MENU-AUTO-01开放项。
+旧`final-a0c03d9`、`final-8c9c0a6`保留用户实机结果；新包从新目录开始，不复制旧脚本、results或进度。
 
 ## 0. 一键准备、演练、分析
 
@@ -24,16 +25,16 @@ pwsh -NoProfile -File verification/Prepare-Kit.ps1 -Output $kit `
   -SampleGame "$ws\exapmle\G-RJ124341-Ver1.07" -OfficialDirectory "$ws\tmp\official"
 uv run --no-project --with pylivemaker python verification/check-kit.py $kit
 uv run --no-project --with pylivemaker python verification/audit-native-lsb.py $kit `
-  --sample "$ws\exapmle\G-RJ124341-Ver1.07\Game.exe" --output "$ws\tmp\p6-kit3\native-audit.json"
-pwsh -NoProfile -File verification/Run-Player.ps1 -Kit $kit -Output "$ws\tmp\p6-kit3\player-final"
+  --sample "$ws\exapmle\G-RJ124341-Ver1.07\Game.exe" --output "$ws\tmp\p6-kit5\phase-b\native-audit.json"
+pwsh -NoProfile -File verification/Run-Player.ps1 -Kit $kit -Output "$ws\tmp\p6-kit5\phase-b\player-final"
 pwsh -NoProfile -File "$kit\scripts\Start-Verification.ps1" -Kit $kit `
-  -Output "$ws\tmp\p6-kit3\dry-final" -DryRun
-uv run --no-project python verification/analyze-feedback.py '<返回的zip>' --output "$ws\tmp\p6-kit3\analysis"
+  -Output "$ws\tmp\p6-kit5\phase-b\dry-final" -DryRun
+uv run --no-project python verification/analyze-feedback.py '<返回的zip>' --output "$ws\tmp\p6-kit5\phase-b\analysis"
 ```
 
 Prepare只生成/复制，从未调用原版或LE；`-PublishDirectory`可复用同一提交的发布包。
 最终入口验收还必须由`cmd.exe /c`调用`开始验证.cmd -DryRun -Output <独立结果目录>`，重定向并关闭stdin，验证全部必做步骤、退出码和ZIP；
-直接调用上面的PowerShell仅用于开发诊断。结束后把演练ZIP移至`tmp/p6-kit3/`，套件根目录不留用户进度。
+直接调用上面的PowerShell仅用于开发诊断。结束后把演练ZIP、输出与work缓存移至`tmp/p6-kit5/phase-b/`，套件根目录不留用户进度。
 它调用现有publish脚本生成自包含Player/CLI，复制本机LGPL ffmpeg/ffprobe、依赖DLL和许可。
 `Generate-KitMedia.ps1`生成3秒320×180、25fps MPEG-1/AVI-MPEG4/WMV2：可见毫秒时间码、每秒100ms白闪与880Hz短音；另有WMA/MP3。
 `build-info.json`记录提交、脏树状态、运行时/ffmpeg哈希。测试视频和原版资源只存在工作区tmp。
@@ -42,6 +43,10 @@ Prepare只生成/复制，从未调用原版或LE；`-PublishDirectory`可复用
 `cases/named-cinema`单独使用官方安装包解出的新版LivePlayer（函数169/170及v113名称），不需要编辑器。
 不给新版运行时时，该case只保留loose，manifest标明原因且删除不能正确执行的原版EXE。
 所有case都有独立LPB入口与短入口脚本，Call结束自动Terminate；手工实验中的Finish避免退回长菜单。
+
+KIT5增加约一分钟的`menu-layout`步骤：直接打开主菜单原版/Player各一次，仅观察、约10秒后手动关闭。
+两版都会采图，长标签、20行和滚动条差异可见；不通过更改Player尺寸或修改标签来掩盖COMP-MENU-AUTO-01。
+完整必做流程估计60–75分钟，允许Q退出后续做；开发侧DryRun时间不代表真人操作时间。
 
 引导的状态、采集、续做、ZIP和扩展契约见[guide.md](guide.md)；全部登记项映射见本文§13。
 

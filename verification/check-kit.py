@@ -192,11 +192,16 @@ def main():
         assert data and data.isascii(), f"Batch launcher must contain ASCII only: {path}"
         remainder = data.replace(b"\r\n", b"")
         assert data.endswith(b"\r\n") and b"\r" not in remainder and b"\n" not in remainder, f"Batch launcher must use CRLF: {path}"
+        if path.name in ("开始验证.cmd", "Start-Verification.cmd"):
+            assert data.endswith(b'set "verificationExitCode=%errorlevel%"\r\npause\r\nexit /b %verificationExitCode%\r\n'), f"Launcher must preserve exit code across final pause: {path}"
     counts["batch_launchers"] = len(batches)
     native_types = {}
     for path in sorted(args.kit.rglob("Verify.exe")):
         if path.parent.name.lower() != "native":
             continue
+        assert path.with_name('LiveLog.dll').is_file(), f'Missing LiveLog.dll: {path}'
+        command_map = json.loads(path.with_name('command-map.json').read_text(encoding='utf-8'))
+        assert command_map['schema'] == 1 and command_map['scripts'], f'Missing/invalid native command map: {path}'
         types = {}
         with LMArchive(path) as archive:
             for name in archive.namelist():

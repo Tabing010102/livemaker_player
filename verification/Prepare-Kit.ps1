@@ -29,6 +29,7 @@ Copy-Item "$PSScriptRoot/*.ps1","$PSScriptRoot/*.cs","$PSScriptRoot/*.py","$PSSc
 Copy-Item "$PSScriptRoot/editor-component-rows.json" "$Output/scripts"
 Copy-Item "$PSScriptRoot/scenarios/*.json","$repo/build/scenarios/*.json" "$Output/scripts/scenarios"
 Copy-Item "$PSScriptRoot/Start-Verification.cmd" "$Output/开始验证.cmd"
+Copy-Item "$PSScriptRoot/Start-Verification.cmd" "$Output/Start-Verification.cmd"
 Copy-Item "$PSScriptRoot/先读我.txt" $Output
 Copy-Item "$repo/docs/verification/results-template.json" "$Output/scripts/results-template.json"
 $backend=Split-Path $Ffmpeg
@@ -44,6 +45,7 @@ Copy-Item $logger "$Output/sample-context/native/LiveLog.dll"
 if($LASTEXITCODE){throw 'Sample native command map failed.'}
 foreach($exe in Get-ChildItem $Output -Filter Verify.exe -Recurse){
     if(!(Test-Path (Join-Path $exe.DirectoryName 'LiveLog.dll'))){throw "Missing native logger beside $($exe.FullName)"}
+    if(!(Test-Path (Join-Path $exe.DirectoryName 'command-map.json'))){throw "Missing native command map beside $($exe.FullName)"}
 }
 & "$PSScriptRoot/Prepare-PlayInputs.ps1" -Kit $Output -Repository $repo
 $extra=@(Get-Content "$PSScriptRoot/guide-midi.json" -Raw | ConvertFrom-Json -AsHashtable)

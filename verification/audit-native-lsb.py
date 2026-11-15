@@ -62,6 +62,11 @@ def inspect_archive(path, decoded, canonical=None):
     counts, layouts, commands, masks, active = Counter(), Counter(), Counter(), defaultdict(set), defaultdict(set)
     scripts, anomalies, functions = {}, [], set()
     expression_count, empty_count = 0, 0
+    command_map = None
+    if path.parent.name.lower() == 'native':
+        mapping = json.loads(path.with_name('command-map.json').read_text(encoding='utf-8'))
+        assert mapping['schema'] == 1
+        command_map = {name.lower().replace('/', '\\'): rows for name, rows in mapping['scripts'].items()}
     with LMArchive(path) as archive:
         sizes = {}
         def image_size(source):
@@ -91,9 +96,12 @@ def inspect_archive(path, decoded, canonical=None):
                 assert script.to_lsb() == data, f"Independent LSB roundtrip differs: {path}:{name}"
                 decoded[digest] = script
             script = decoded[digest]
+            _component_audit.check_rows(script, f'{path}:{name}')
             if canonical is not None:
-                _component_audit.check_rows(script, f'{path}:{name}')
                 _component_audit.check_literal_root_overlaps(script, f'{path}:{name}', image_size)
+            if command_map is not None:
+                expected_map = [{'line': int(command.LineNo), 'index': index, 'type': command.type.name} for index, command in enumerate(script.commands)]
+                assert command_map.get(name.lower().replace('/', '\\')) == expected_map, f'Stale native command map: {path}:{name}'
             assert len(script.commands) == info["commands"]
             scripts[name.lower().replace("/", "\\")] = (script, info)
             for command in script.commands:
@@ -118,6 +126,8 @@ def inspect_archive(path, decoded, canonical=None):
                             if operation.func is not None:
                                 functions.add(int(operation.func))
         names = set(scripts)
+        if command_map is not None:
+            assert set(command_map) == names, f'Native command map script inventory mismatch: {path}'
         for name, (script, _) in scripts.items():
             for command in script.commands:
                 reference = command.args.get("Page")
@@ -149,7 +159,7 @@ def audit(kit, sample):
         explicit = path.relative_to(kit).parts[0] in ('official-mes-control', 'sample-context')
         result, masks, active = inspect_archive(path, decoded, None if explicit else canonical)
         result["path"] = path.relative_to(kit).as_posix()
-        result['componentPolicy'] = 'preserved explicit source/sample table' if explicit else 'all 24 complete canonical header rows (plus authored extensions)'
+        result['componentPolicy'] = 'preserved explicit source/sample table, observed-union checked' if explicit else 'all 24 complete canonical rows; extensions restricted to observed editor union; literal root overlap checked'
         assert path.with_name('LiveLog.dll').is_file(), f'Missing LiveLog.dll: {path}'
         assert path.with_name('command-map.json').is_file(), f'Missing command-map.json: {path}'
         assert 0 not in result["paramTypes"], f"ParamType zero: {path}"
@@ -170,7 +180,7 @@ def audit(kit, sample):
     return {"sample": reference, "archives": archives, "archiveCount": len(archives),
             "scriptCopies": sum(a["scripts"] for a in archives), "uniqueDecodedScripts": len(decoded), "maskComparison": comparisons,
             'canonical': {kind: property_names(bits) for kind, bits in canonical.items()},
-            "interpretation": "A missing native mask bit is a nil parser, not an empty expression/default. Synthetic v117 pages require the modal complete row from all sample headers for every component type; authored extensions remain. Explicit official tables and original LSBs retain their own versioned rows. Functions 169/170 require the modern named-cinema entry. No original executable was run."}
+            "interpretation": "A missing native mask bit is a nil parser, not an empty expression/default. Synthetic v117 pages require all modal complete rows and reject properties outside the observed sample/editor union. Explicit official tables and original LSBs retain their own versioned rows, checked against the same union. Every native command map is compared with decoded line/index/type records. Functions 169/170 require the modern named-cinema entry. No original executable was run."}
 
 
 def main():

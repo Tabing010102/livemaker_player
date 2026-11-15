@@ -1,7 +1,7 @@
 # 兼容性语义与证据记录
 
 <a id="comp-kit5-01"></a>
-### COMP-KIT5-01：普通兄弟组件的名称字节排序（2026-11-15，静态确认、probe v3待用户确认）
+### COMP-KIT5-01：普通兄弟组件的名称字节排序（2026-11-15，静态及用户probe v3确认）
 
 - **确认**：父控件`+3Ch`是子对象TList，追加后调用`16D0A4 → 20FF8`，比较器为`16CE48`。
   普通有名组件在`16D037..16D047`比较`+10h（PR_PRIORITY）+14h（内部偏移）`；相等时
@@ -17,13 +17,27 @@
 - **确认，内部对象边界**：比较器前置处理拖影对象`TLiveBlurImage`（VMT `112B10`）、其宿主、保留名`01 01`及`01`前缀。
   `+14h`还被菜单内部项序号、Cinema/动作路径使用。这些内部图元继续由专用呈现器处理；本轮修复SceneGraph普通组件的名称tie-break，
   不是宣称所有内部图元均可仅靠PR_PRIORITY排序。极端i32优先级相减溢出不在本轮确认范围。
-- **较可信**：BACKSURFACE是另一棵同型父树；Flip后的reparent走同一子列表排序，probe v3再验证转移后的可见性。
+- **确认本探针路径**：BACKSURFACE是另一棵同型父树；Flip转移后的可见性由probe v3的下方绿→红且保持红色确认。
 - 用户证据：`probe-392f02f/results-20261115-104640091`中两种创建顺序均为sample_image盖our_image，
   完整行P-MENU可见/可点；主菜单及棋盘格被名为stage的同优先级根Box遮挡，与上述比较器相符。
+- 用户probe v3：`tmp/native-probe/probe-238c01b/results-20261115-132802285`，Z1十二格、Z2八格全部绿色；
+  Z3的`00001603/00004101/00006686.png`分别为GGG/GRG/GGG，surface绿/红/红。三页LiveLog均到Terminate。
+  automatic/main答卷均为1，棋盘与菜单恢复。截图布局与固定Player相符；命中反向、改名延迟重排及内部偏移边界仍以静态证据为准。
 - 实现：`SceneNameOrder`缓存CP932键，`SceneGraph.Children`供绘制、命中和键盘候选共用；
   Unicode独有名称用`1 + UTF-8`扩展键，CP932键前置`0`编码标签，确保两域不碰撞；属于Player约定。
   对象查找的既有大小写规则与绘制排序不同。
   [静态证据和验收](research/native-kit5-ordering.md)，证据根`tmp/p6-kit5/`；开发侧只运行Player/自建工具。
+
+<a id="comp-menu-auto-01"></a>
+### COMP-MENU-AUTO-01：Menu自动宽度与滚动条（2026-11-15，原生现象确认，Player兼容项开放）
+
+- 输入：KIT5的`main.lsb`，Menu省略`PR_WIDTH`，`PR_ROWCOUNT=20`，共34项。
+- 用户原生截图：`tmp/native-probe/probe-238c01b/results-20261115-132802285/main-full/captures/00001482.png`。
+  原版宽度随文字自动扩展，长标签完整显示，可见20行，没有绘制滚动条。
+- Player当前省略宽度时使用220像素默认值，绘制滚动条并裁短长标签；对照
+  `tmp/p6-kit5/cmd-frozen-check/main-full/gpu/timeline-001000.png`。这是尺寸/菜单呈现差异，独立于已修复的兄弟排序。
+- **开放**：自动尺寸算法、边距/字体测量及超过ROWCOUNT的翻页/滚轮行为尚未完整确定；本任务不修改Player Menu尺寸。
+  完整kit新增`menu-layout`对照步骤，原版/Player分别停留主菜单并留截图，记录长标签、20行及滚动条。
 
 <a id="comp-kit4-01"></a>
 ### COMP-KIT4-01：组件完整属性行与 nil / 空解析器（2026-11-15）

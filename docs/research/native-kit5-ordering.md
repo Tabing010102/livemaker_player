@@ -4,6 +4,10 @@
 `6adbac5809bf3decb748de13f6b2f55764ca7641c42cbb735eeb2cfc1598ef79`，ImageBase `10000h`。
 本轮使用只读 PE/Capstone；未开启 IDA 会话。证据根：工作区 `tmp/p6-kit5/`。
 
+**Phase B更新**：用户`probe-238c01b/results-20261115-132802285`确认Z1/Z2全绿、Z3三个阶段与surface、
+automatic棋盘及main菜单全部符合预测，前三页LiveLog到Terminate。协调者已合入`238c01b`并授权全kit重建。
+Menu无Width时原版自动扩宽/无滚动条，与Player有独立尺寸差异，追踪为COMP-MENU-AUTO-01。
+
 ## 1. 静态结论与置信度
 
 | 问题 | 结论、证据 VA | 置信度 |
@@ -18,7 +22,7 @@
 | 删除/重建 | 移除后重新追加并重排；名字和 priority 相同就回到同一相对名序，不因“最后创建”盖住其他兄弟 | 确认 |
 | 改 priority | `16A8D8`：值不同才写 `+10h`、清 `+14h`、排序父列表并失效；相同整数值提前返回 | 确认 |
 | 改名 | `16DA58..16DBBF` 保留冲突对象并写名字，没有重排；直到下一次追加/换父/改变 priority 才采用新名字 | 确认 |
-| 表/裏画面 | BACKSURFACE 是另一棵父树；按相同列表机制排序，Flip 转移后重新挂父。Probe Z3 检查转移和保留前台对象 | 较可信；原生转场可见性等用户结果 |
+| 表/裏画面 | BACKSURFACE 是另一棵父树；按相同列表机制排序，Flip 转移后重新挂父。用户Probe Z3已确认下方绿→红且保持，前台三格继续存在 | 确认本探针路径 |
 | Box/Img/Caption/Menu 空优先级 | 构造链分别为 `120EF0`、`124F44 → 122464`、`12D4B4`、`13DF14 → 13A5BC`，保留零初始化。`1904BE..1904CE` 的空解析器默认 0；nil 不调用 setter，仍为构造初值 0 | 确认这四类；没有“Box 类总在最上面”的普通分支 |
 
 汇编文件：`sibling-comparator.asm.txt`、`name-compare.asm.txt`、`control-base.asm.txt`、
@@ -139,4 +143,5 @@ NPC的上述短时重叠发生在这些固定截图之间，已由逐帧调查�
 | automatic-full（20s） | 前20秒看见棋盘格与转场 |
 | main-full（20s） | 菜单项目可见，只观察 |
 
-打包和最终验收见 [Phase A 验收](../verification/acceptance-kit5.md)。原生 v3 结果仍由用户运行后确认。
+打包和最终验收见 [Phase A 验收](../verification/acceptance-kit5.md)。原生 v3 已由用户确认；
+完整kit重建与基线记录见 [Phase B 验收](../verification/acceptance-kit5-phase-b.md)。

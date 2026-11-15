@@ -51,5 +51,5 @@ Unicode扩展键采用编码标签，防止合法CP932字节FF与UTF-8后备键�
 输出放证据目录；工作缓存随后移出交付目录。最终路径、ZIP SHA-256、根目录清单、文件校验以及
 进程清理结果写入 `tmp/p6-kit5/delivery.json`；这份清单指向冻结SHA，避免文档自引用改变SHA。
 
-Phase A原生结果由用户操作probe v3后提供，Player修复等待该结果确认。Phase B的完整kit生成和
-`Prepare-Kit.ps1`验收由协调者明确授权后再执行。
+用户已提供`results-20261115-132802285`并确认全部预测，协调者将`238c01b`合入main并授权Phase B。
+后续完整kit生成与基线验收见[Phase B记录](acceptance-kit5-phase-b.md)。
