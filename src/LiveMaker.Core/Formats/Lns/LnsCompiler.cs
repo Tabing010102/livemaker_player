@@ -11,7 +11,7 @@ public sealed class LnsCompiler
     private sealed record Style(uint Color = uint.MaxValue, uint BorderColor = uint.MaxValue, uint Size = 0,
         byte FontStyle = 0, uint ShadowColor = uint.MaxValue, string Font = "", string Ruby = "",
         uint Border = uint.MaxValue, uint Shadow = uint.MaxValue);
-    private readonly TpWord word = new() { Version = 105, UnicodeCharacters = true };
+    private readonly TpWord word = new() { Version = 102, UnicodeCharacters = true };
     private readonly IReadOnlyDictionary<string, string> macros;
     private readonly Dictionary<Style, int> styles = [];
     private readonly List<(string Tag, Style Style)> styleStack = [];
@@ -28,7 +28,37 @@ public sealed class LnsCompiler
     public static TpWord Compile(string source, IReadOnlyDictionary<string, string>? macros = null)
     {
         var compiler = new LnsCompiler(macros); compiler.Feed(source, 0);
+        compiler.FinalizeTables();
         return compiler.word;
+    }
+
+    private void FinalizeTables()
+    {
+        // Old native readers (1587E4) read decorators followed immediately by glyph count.
+        // Emit the oldest lossless layout; an empty v104/v105 table is not backwards compatible.
+        if (word.Glyphs.OfType<ImageGlyph>().Any(g => g.HoverSource?.Text.Length > 0)) word.Version = 103;
+        if (word.Conditions.Count > 0) word.Version = 104;
+        if (word.Links.Count > 0 || word.Glyphs.OfType<DivGlyph>().Any(g => g.PaddingLeft != -1 || g.PaddingRight != -1 || g.NoHeight != 0)
+            || word.Glyphs.OfType<ImageGlyph>().Any(g => g.MarginLeft != 0 || g.MarginRight != 0 || g.MarginTop != 0 || g.MarginBottom != 0 || g.DownSource?.Text.Length > 0)) word.Version = 105;
+        if (word.Version >= 104)
+        {
+            // Modern native 15C580 calls TList.Get(index), including the unconditional case.
+            // -1 is our IR sentinel, not a valid serialized table index. TRUE is explicit and
+            // also preserves semantics for consumers that evaluate the condition expression.
+            word.Conditions.Insert(0, new((uint)word.Glyphs.Count(g => g.Condition < 0), Text("TRUE")));
+            foreach (var glyph in word.Glyphs) glyph.Condition++;
+        }
+        if (word.Version >= 105)
+        {
+            word.Links.Insert(0, new(0, Text(""), Text("")));
+            uint count = 0;
+            foreach (var glyph in word.Glyphs)
+            {
+                if (glyph is RealGlyph real) { if (real.Link < 0) count++; real.Link++; }
+                else if (glyph is VariableGlyph variable) { if (variable.Link < 0) count++; variable.Link++; }
+            }
+            word.Links[0] = word.Links[0] with { Count = count };
+        }
     }
 
     private void Feed(string source, int depth)

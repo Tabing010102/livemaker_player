@@ -107,6 +107,36 @@ public sealed class LscReaderTests
     }
 
     [Fact]
+    public void OrdinaryEventTextUsesNative102LayoutWithoutEmptyModernTables()
+    {
+        var word = LnsCompiler.Compile("<EVENT VALUE=\"CREATECG\\n背景\\n色.gal\" END>");
+        Assert.Equal(102, word.Version);
+        var bytes = word.Write(false);
+        // Header + decorator count + glyph count + event ID; the next field is the string length,
+        // not a condition/link table or -1 condition index. This is what the sample reader consumes.
+        Assert.Equal("TpWord102", Encoding.ASCII.GetString(bytes, 0, 9));
+        Assert.Equal(0U, System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(9)));
+        Assert.Equal(1U, System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(13)));
+        Assert.Equal(6, bytes[17]);
+        Assert.Equal("\u0001CREATECG\r\n背景\r\n色.gal", Encoding.UTF8.GetString(bytes, 22, bytes.Length - 22));
+    }
+
+    [Fact]
+    public void ModernRichTextUsesValidDefaultTableReferencesAndPreservesConditions()
+    {
+        var word = LnsCompiler.Compile("A<IF TARGET=FALSE>B</IF><A HREF=OPEN>C</A><DIV PADLEFT=3>D</DIV>");
+        Assert.Equal(105, word.Version);
+        Assert.Equal("TRUE", word.Conditions[0].Target.Text);
+        Assert.Equal("FALSE", word.Conditions[1].Target.Text);
+        Assert.Equal("", word.Links[0].Event.Text);
+        Assert.All(word.Glyphs, g => Assert.InRange(g.Condition, 0, word.Conditions.Count - 1));
+        Assert.All(word.Glyphs.OfType<RealGlyph>(), g => Assert.InRange(g.Link, 0, word.Links.Count - 1));
+        Assert.Equal(new[] { 0, 1, 0, 0 }, word.Glyphs.OfType<CharacterGlyph>().Select(g => g.Condition));
+        Assert.Equal(new[] { 0, 0, 1, 0 }, word.Glyphs.OfType<RealGlyph>().Select(g => g.Link));
+        Assert.Equal(word.Write(), TpWord.Read(word.Write(), Encoding.UTF8, true).Write());
+    }
+
+    [Fact]
     public void RichTextExpandsProjectMacrosAndPreservesEventsStylesAndEscapes()
     {
         var word = LnsCompiler.Compile("{E \"A B\" C}<B>字<RUBY VALUE=じ>中</RUBY></B><WAIT VALUE=0>文<CLEAR>\\<\\{<EVENT VALUE=\"\" END>",
