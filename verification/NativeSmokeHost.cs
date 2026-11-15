@@ -110,21 +110,19 @@ public static class NativeSmokeHost
     public static void Close(IntPtr window) { PostMessage(window, 0x10, IntPtr.Zero, IntPtr.Zero); }
     public static void Press(long button) { PostMessage(new IntPtr(button), 0xF5, IntPtr.Zero, IntPtr.Zero); }
     // A conservative blank-title detector, not pixel-parity acceptance. The coordinator reviews the PNGs.
+    // GetPixel on another process's window DC returned no usable colors on the coordinator machine; sample BitBlt pixels instead.
     public static int NonWhiteSamples(IntPtr window)
     {
-        if (!GetClientRect(window, out Rect r)) return 0;
-        IntPtr dc = GetDC(window); if (dc == IntPtr.Zero) return 0;
-        try
+        byte[] pixels; int width, height;
+        try { pixels = NativeCapture.ClientPixels(window, out width, out height); }
+        catch (IOException) { return 0; }
+        int count = 0;
+        for (int y = 40; y < 450; y += 5) for (int x = 30; x < 610; x += 5)
         {
-            int count = 0;
-            for (int y = 40; y < 450; y += 5) for (int x = 30; x < 610; x += 5)
-            {
-                uint p = GetPixel(dc, x * r.Right / 640, y * r.Bottom / 480);
-                if (p != uint.MaxValue && ((p & 255) < 230 || ((p >> 8) & 255) < 230 || ((p >> 16) & 255) < 230)) count++;
-            }
-            return count;
+            int p = ((y * height / 480) * width + x * width / 640) * 4;
+            if (pixels[p] < 230 || pixels[p + 1] < 230 || pixels[p + 2] < 230) count++;
         }
-        finally { ReleaseDC(window, dc); }
+        return count;
     }
     public static Process[] ProcessesUnder(string directory)
     {
