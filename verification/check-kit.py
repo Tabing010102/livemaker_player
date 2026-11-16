@@ -345,8 +345,9 @@ def check_smoke(kit):
         if run.get('expectedNativeLimit'):
             assert run['sweep']
             rule = run['nativeLimit']; point = rule['point']
-            assert rule['kind'] == 'stall' and rule['evidence']
+            assert rule['evidence']
             if run.get('mediaWaitProbe'):
+                assert rule['kind'] == 'stall'
                 assert run['id'] in ('media-wait-directshow', 'media-wait-wmp')
                 page = run['mediaWaitPage']; assert page in ('video.lsb', 'video-wmp.lsb')
                 with LMArchive(folder / 'Verify.exe') as archive:
@@ -362,6 +363,7 @@ def check_smoke(kit):
                 assert point['page'] == 'video-click.lsb' and point['type'] == 'ObjDel'
                 assert any(c['line'] == point['line'] and c['type'] == 'ObjDel' for c in mapping['video-click.lsb'])
             else:
+                assert rule['kind'] == 'stall'
                 assert run['id'] in ('video-wmv', 'video-wmv-loose') and run['requireVideoPixels']
                 assert rule['id'] == 'sample-live-dll-directshow-wmv'
                 assert point == {'page': 'smoke.lsb', 'line': 0, 'type': 'Movie'}
