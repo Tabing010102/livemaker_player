@@ -411,7 +411,7 @@ def check_smoke(kit):
                 assert kinds.count(CommandType.Movie) == (2 if run['id'].endswith('-wmp') else 4)
                 assert kinds.count(CommandType.MediaPlay) == kinds.count(CommandType.MovieStop) == kinds.count(CommandType.Movie)
             assert run['ini'] == '[Video]\r\nUseWMP=' + ('1' if run['id'].endswith('-wmp') else '0') + '\r\n'
-            if run['fullMediaClick']:assert run['requiredLogPoint']['page'] == 'video-click.lsb'
+            if run['fullMediaClick'] and not run.get('wmpClickProbe'):assert run['requiredLogPoint']['page'] == 'video-click.lsb'
         assert run.get('end') or run.get('observeOnly'), run['id']
         assert 0 < run['stallSeconds'] <= run['limitSeconds']
         assert run.get('dependency') is None or run['dependency'] in ids
