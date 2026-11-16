@@ -41,11 +41,13 @@ public static class NativeSmokeBuilder
         }
         void SetMovieStopWait(Dictionary<string, byte[]> files, string page)
         {
-            var xml = XDocument.Parse(Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(kit, "loose", Path.ChangeExtension(page, ".lsc")))));
+            string sourcePage = Path.ChangeExtension(page, ".lsc");
+            string compiledPage = Path.ChangeExtension(page, ".lsb");
+            var xml = XDocument.Parse(Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(kit, "loose", sourcePage))));
             var commands = xml.Root!.Element("Command")!;
             foreach (var item in commands.Elements("Item").Where(e => (string?)e.Attribute("Command") == "MovieStop"))
                 item.Element("Wait")?.SetValue("TRUE");
-            Compile(files, page, commands);
+            Compile(files, compiledPage, commands);
         }
         void EndCallback(Dictionary<string, byte[]> files, string page)
         {
