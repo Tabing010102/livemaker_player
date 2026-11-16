@@ -74,7 +74,7 @@ function Fail-NativeLaunch([string]$Message){
 while(!$game){
     $metadata.launchAttempts++
     $job=[NativeSmokeJob]::new();$oldHost=$env:LM_PROBE_HOST_PID
-    try{$env:LM_PROBE_HOST_PID="$PID";$launcher=$job.Launch($LocaleEmulator,('-run "'+$exe+'"'),$native)}finally{$env:LM_PROBE_HOST_PID=$oldHost}
+    try{$env:LM_PROBE_HOST_PID="$PID";$launcher=$job.Launch($LocaleEmulator,('-run'+' "'+$exe+'"'),$native)}finally{$env:LM_PROBE_HOST_PID=$oldHost}
     $earlyFailure=$false
     while ($clock.ElapsedMilliseconds -lt $launchDeadline -and !$game) {
         $game = Get-Process -Name Verify -ErrorAction SilentlyContinue | Where-Object { $_.Path -and [string]::Equals([IO.Path]::GetFullPath($_.Path), $exe, [StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
