@@ -61,17 +61,17 @@ public static class VerificationCatalog
         new("named-cinema", 33, "Named Cinema v113", false, "命名片段修改是否隔离实例、大小写及前驱链端点？", "FUNC-4；design/functions.md §8.4", "自写v113 LCM两轨前驱链；两个实例共享源；修改左侧SOURCE/STARTX/NAME，三个阶段截图。", "必须使用官方安装包新版运行时；旧样例缺函数169/170。"),
         new("particle-modes", 34, "Star Fluff Twister", true, "补充模式的轨迹、DURATION及GAL/LMT寿命？", "VIS-M2/M4；design/particles.md §6", "两排三种模式；250/500/1000/3000ms截图及Exists/Playing；slot34保留250ms检查点。", "原版随机初态不同；逐粒子相等不是验收标准。"),
         new("visual-restore", 35, "Restore visual checkpoint", false, "原版是否重建粒子/火焰而不是续存？", "VIS-M4", "重启导入slot34，读后16/250/1000ms截图。", "精确状态、Memo caret/scroll依赖播放器companion；自动检查点不含真人选区。"),
-        new("visual-input", 36, "Map Memo Wave input", false, "地图边界与重叠优先、多行IME、Wave命中？", "VIS-M3", "矩形/椭圆/凹多边形地图；记录MAPIN/OUT/SELECT与Wave点击及Memo文本。", "真人输入；原生VCL外观不同不能直接判功能失败。"),
+        new("visual-input", 36, "Map Memo Wave input", false, "地图边界与重叠优先、多行IME、Wave命中？", "VIS-M3", "矩形/椭圆/凹多边形地图；记录MAPIN/OUT/SELECT与Wave点击及Memo文本。", "真人输入；原生VCL外观不同不能直接判功能失败；地图资源组合由原版冒烟探针另行判读。"),
         new("cabinet-wait", 37, "Cabinet suspended event", true, "等待中的事件、100ms Timer与柜内文字如何保存？", "SF-03；research/phase5-saveflow.md §6", "通知内200ms Wait，150ms另一Timer触发保存；slot37后独立重启。", "以通知时间线判断保存时实际调度位置，不假定Timer必在精确150ms打断。"),
         new("cabinet-restore", 38, "Restore cabinet and timer", false, "读档后Timer重新计时还是保留余量？", "SF-03", "slot37读后等待2秒再LoadCabinet，保存通知序列、文本及截图。", "新播放器companion与原生格式的Timer余量可能不同。"),
         new("audio-stress", 39, "Audio seek and streaming", true, "换曲/中尾seek/暂停淡出与大图加载是否缺音？", "PERF-M2；MEDIA-M1", "OGG/MIDI各以20ms目标间隔记录INDEX/COUNT/PLAYING；大图2048平方。", "虚拟时钟不验证设备欠载；另由用户以真实时钟听两版。"),
-        new("video", 40, "DirectShow video and compressed audio", false, "视频同步、overlay、暂停/末帧/点击/淡出是否一致？", "MEDIA-M2", "DirectShow的MPG/AVI普通与overlay；时间码/1Hz短音、暂停、MediaPlay、MovieStop；WMA/MP3声音。", "UseWMP=0；WMV另起UseWMP=1进程，避免已确认的原版DS WMV停滞。"),
+        new("video", 40, "DirectShow video and compressed audio", false, "视频同步、overlay、暂停/末帧/点击/淡出是否一致？", "MEDIA-M2", "DirectShow的MPG/AVI普通与overlay；时间码/1Hz短音、暂停、MediaPlay、MovieStop；WMA/MP3声音。", "UseWMP=0；完整页使用Wait=FALSE+显式淡出等待；原版自然结束ONPLAYEND的重复触发与Player单边沿差异留第四步。"),
         new("host-functions", 41, "Dialogs IME URL wallpaper", false, "Unicode对话框、取消值、IME及宿主交互？", "FUNC-3", "三个对话框确认/取消，IME与Alert；打开example.com，临时合成壁纸。", "引导先备份壁纸，finally恢复；路径只选择套件内测试文件。"),
         new("memo-restore", 42, "Restore Memo selection", false, "真人Memo的caret/滚动与事件是否恢复？", "VIS-M4", "导入visual-input/36的存档，保存500ms截图和slot42。", "原版是否持久化caret/滚动由截图确认；播放器companion保留这些字段。"),
         new("midi-listen", 43, "MIDI bank listening", false, "系统gm.dls与原版mapper音色/响度/效果？", "MIDI-M1；design/audio.md", "DS-ba04和深层BGM各前10秒；显式CC91/93合成MIDI。", "固定设备/Windows音量；不自动录全系统音频。@MidiPort缺失时记录-999。"),
         new("midi-state", 44, "MIDI sustained state", false, "暂停/循环是否重触发旧音、控制器是否延续？", "MIDI-M2", "program/CC7/11/64、RPN pitch range、bend；跨3秒长音；slot46保留3秒输入，slot44保存暂停/循环后观测。", "GM reset、尾音和滤波须真人听感；日志只证明位置。"),
         new("midi-restore", 45, "Restore MIDI midpoint", false, "中点重启后长音与后续新音是否正确？", "MIDI-M2", "导入slot46，slot45记录6秒恢复序列。", "快速seek不重放旧音；区分乐谱空隙与欠载。"),
-        new("video-wmp", 47, "WMP WMV video", false, "WMP WMV的暂停、overlay、重播和淡出如何表现？", "MEDIA-M2；COMP-NATIVE-P6-R4", "独立UseWMP=1进程完整执行WMV normal/overlay、暂停、MediaPlay、MovieStop并保存slot47。", "WMP视频表面不进入原生GAL；使用窗口截图/听感判断画面，不能以黑GAL判播放失败。")
+        new("video-wmp", 47, "WMP WMV video", false, "WMP WMV的暂停、overlay、重播和淡出如何表现？", "MEDIA-M2；COMP-NATIVE-P6-R4", "独立UseWMP=1进程完整执行WMV normal/overlay、暂停、MediaPlay、MovieStop并保存slot47。", "WMP视频表面不进入原生GAL；使用窗口截图/听感判断画面，不能以黑GAL判播放失败；Wait=TRUE停滞另由Sweep判别。")
     ];
 
     public static void WriteManifest(string path, VerificationManifest manifest) =>

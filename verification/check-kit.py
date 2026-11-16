@@ -58,6 +58,11 @@ def check_user_media(folder, archive, run):
     assert sources == (['timecode.wmv'] * 2 if wmp else ['timecode.mpg'] * 2 + ['timecode.avi'] * 2), sources
     for kind in (CommandType.MediaPlay, CommandType.MovieStop):
         assert sum(c.type == kind for c in script.commands) == len(sources)
+    stops = [i for i, c in enumerate(script.commands) if c.type == CommandType.MovieStop]
+    assert all(str(script.commands[i]['Wait']) == '0' for i in stops), f'{page}: full page MovieStop must be Wait=FALSE'
+    for i in stops:
+        assert i + 1 < len(script.commands) and script.commands[i + 1].type == CommandType.Wait
+        assert int(str(script.commands[i + 1]['Time'])) >= 1300, f'{page}: MovieStop needs an explicit post-stop wait'
 
 
 def check_guide(kit):
@@ -132,6 +137,9 @@ def check(kit, decoded=None):
                         _component_audit.check_authored_menus(script, name)
                         _component_audit.check_authored_controls(script, name)
                         _component_audit.check_literal_root_overlaps(script, name, image_size)
+                        for command in script.commands:
+                            if command.type == CommandType.MovieStop:
+                                assert str(command['Wait']) not in ('1', 'TRUE'), f'{name}:{command.LineNo} MovieStop Wait=TRUE is reserved for the native wait probe'
                     decoded.add(key)
                 else:
                     counts["reused_script_decodes"] = counts.get("reused_script_decodes", 0) + 1
@@ -334,11 +342,24 @@ def check_smoke(kit):
                         assert int(xml.findtext('Version', '0')) >= 200, name
         mapping = json.loads((folder / 'command-map.json').read_text(encoding='utf-8'))['scripts']
         if run.get('expectedNativeLimit'):
-            assert run['id'] in ('video-wmv', 'video-wmv-loose') and run['sweep'] and run['requireVideoPixels']
+            assert run['sweep']
             rule = run['nativeLimit']; point = rule['point']
-            assert rule['kind'] == 'stall' and rule['evidence'] and rule['id'] == 'sample-live-dll-directshow-wmv'
-            assert point == {'page': 'smoke.lsb', 'line': 0, 'type': 'Movie'}
-            assert any(c['line'] == 0 and c['type'] == 'Movie' for c in mapping['smoke.lsb'])
+            assert rule['kind'] == 'stall' and rule['evidence']
+            if run.get('mediaWaitProbe'):
+                assert run['id'] in ('media-wait-directshow', 'media-wait-wmp')
+                page = run['mediaWaitPage']; assert page in ('video.lsb', 'video-wmp.lsb')
+                with LMArchive(folder / 'Verify.exe') as archive:
+                    probe = LMScript.from_file(io.BytesIO(archive.read(page)), call_name=page)
+                stops = [c for c in probe.commands if c.type == CommandType.MovieStop]
+                assert len(stops) >= 1 and all(str(c['Wait']) == '1' for c in stops)
+                assert point == {'page': page, 'line': stops[0].LineNo, 'type': 'MovieStop'}
+                assert any(c['line'] == stops[0].LineNo and c['type'] == 'MovieStop' for c in mapping[page])
+                assert rule['id'] == 'sample-movie-stop-wait'
+            else:
+                assert run['id'] in ('video-wmv', 'video-wmv-loose') and run['requireVideoPixels']
+                assert rule['id'] == 'sample-live-dll-directshow-wmv'
+                assert point == {'page': 'smoke.lsb', 'line': 0, 'type': 'Movie'}
+                assert any(c['line'] == 0 and c['type'] == 'Movie' for c in mapping['smoke.lsb'])
             counts['expected_native_limits'].append(run['id'])
         if run['id'] == 'video-wmp':
             assert run['sweep'] and not run.get('expectedNativeLimit') and not run['requireVideoPixels']
@@ -347,6 +368,10 @@ def check_smoke(kit):
             point = run.get(field)
             if point:
                 assert any(c['line'] == point['line'] and c['type'] == point['type'] for c in mapping[point['page']]), (run['id'], field)
+        required_points = run.get('requiredLogPoints') or []
+        for required in required_points:
+            point = required['point']
+            assert required.get('id') and any(c['line'] == point['line'] and c['type'] == point['type'] for c in mapping[point['page']]), (run['id'], required.get('id'))
         for checkpoint in [run.get('observeCheckpoint'), run.get('closeCheckpoint')]:
             if not checkpoint:
                 continue
@@ -385,8 +410,8 @@ def check_smoke(kit):
         if run.get('seed'):
             assert hashlib.sha256((kit / run['seed']).read_bytes()).hexdigest() == run['seedSha256'].lower()
         counts[('sweep' if run['sweep'] else 'default') + '_estimate_seconds'] += run['estimateSeconds']
-    assert counts['default_estimate_seconds'] <= 300 and counts['sweep_estimate_seconds'] <= 360
-    assert set(counts['expected_native_limits']) == {'video-wmv', 'video-wmv-loose'}
+    assert counts['default_estimate_seconds'] <= 330 and counts['sweep_estimate_seconds'] <= 360
+    assert set(counts['expected_native_limits']) == {'video-wmv', 'video-wmv-loose', 'media-wait-directshow', 'media-wait-wmp'}
     return counts
 
 

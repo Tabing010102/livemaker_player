@@ -79,7 +79,7 @@ try {
     foreach($r in $plan){
         $start=$clock.ElapsedMilliseconds;$dir="$out/$($r.id)";$native="$work/$($r.id)"
         New-Item -ItemType Directory -Force "$dir/captures","$dir/saves"|Out-Null
-        $result=[ordered]@{id=$r.id;status='stopped';reason='';wallMs=0;exitCode=$null;tail=$null;missing=@();missingInputs=@();dialogs=@();captures=@();launchFailures=@();actions=@();expectedEnd=$r.end;estimateSeconds=$r.estimateSeconds;expectedWait=$false;visualReview=$r.visualReview;requiredLogPointSeen=$false;forbiddenLogPageSeen=$false;
+        $result=[ordered]@{id=$r.id;status='stopped';reason='';wallMs=0;exitCode=$null;tail=$null;missing=@();missingInputs=@();dialogs=@();captures=@();launchFailures=@();actions=@();expectedEnd=$r.end;estimateSeconds=$r.estimateSeconds;expectedWait=$false;visualReview=$r.visualReview;requiredLogPointSeen=$false;requiredLogPointsSeen=@();forbiddenLogPageSeen=$false;
             expectedNativeLimit=[bool]$r.expectedNativeLimit;nativeLimitMatched=$false;observedStatus=$null;stopKind='';failure=$false}
         $process=$null;$launcher=$null;$job=$null;$map=$null;$last=$null;$closed=$false;$closedAt=$null;$readyAt=$null;$forced=$false;$nativeHandle=0;$driver=$null
         try {
@@ -113,6 +113,11 @@ try {
             try{$env:LM_PROBE_HOST_PID="$PID";$launcher=$job.Launch($LocaleEmulator,('-run "'+$exe+'"'),$native)}finally{$env:LM_PROBE_HOST_PID=$oldHost}
             $progressAt=$clock.ElapsedMilliseconds;$captureAt=-1000;$lastSize=-1;$logRest=[byte[]]::new(0);$actions=@{};$seen=@{};$dialogs=@{};$pending=$null
             $checkpointStart=$null;$checkpointHits=0;$checkpointLast=0
+            $requiredPoints=@()
+            if($r.requiredLogPoint){$requiredPoints+=@(@{id='required';point=$r.requiredLogPoint})}
+            foreach($required in @($r.requiredLogPoints)){
+                if($required -and $required.point){$requiredPoints+=@(@{id=[string]$required.id;point=$required.point})}
+            }
             $checkpoint=if($r.closeCheckpoint){$r.closeCheckpoint}else{$r.observeCheckpoint}
             if($r.actions.Count){$driver=[NativeSmokeInput]::new([bool]$manifest.stub)}
             while($true){
@@ -158,6 +163,9 @@ try {
                                 $key="$page|$($last.type)";if(!$seen.ContainsKey($key)){$seen[$key]=$now}
                                 if((Matches $last $r.closeAt) -and $null -eq $readyAt){$readyAt=$now}
                                 if(Checkpoint-Hit $last $r.requiredLogPoint){$result.requiredLogPointSeen=$true}
+                                foreach($required in $requiredPoints){
+                                    if(Checkpoint-Hit $last $required.point -and $required.id -notin @($result.requiredLogPointsSeen)){$result.requiredLogPointsSeen+=@($required.id)}
+                                }
                                 if($r.forbiddenLogPage -and $page -eq $r.forbiddenLogPage){$result.forbiddenLogPageSeen=$true}
                                 if($checkpoint){
                                     if($page -notin $checkpoint.pages){$checkpointStart=$null;$checkpointHits=0}
@@ -269,8 +277,12 @@ try {
                                 $tailPoint=@{page=$page;line=$n;type=$map["$page|$n"];raw=$tailLines[$k]}
                                 if(!$finalTail){$last=$tailPoint;$finalTail=$true}
                                 if(Checkpoint-Hit $tailPoint $r.requiredLogPoint){$result.requiredLogPointSeen=$true}
+                                foreach($required in $requiredPoints){
+                                    if(Checkpoint-Hit $tailPoint $required.point -and $required.id -notin @($result.requiredLogPointsSeen)){$result.requiredLogPointsSeen+=@($required.id)}
+                                }
                                 if($r.forbiddenLogPage -and $page -eq $r.forbiddenLogPage){$result.forbiddenLogPageSeen=$true}
-                                if(!$r.forbiddenLogPage -and (!$r.requiredLogPoint -or $result.requiredLogPointSeen)){break}
+                                $allRequiredSeen=!$requiredPoints.Count -or (@($requiredPoints|Where-Object {$_.id -notin @($result.requiredLogPointsSeen)}).Count -eq 0)
+                                if(!$r.forbiddenLogPage -and $allRequiredSeen){break}
                             }
                         }
                     }catch [IO.IOException]{$result.tailReadError=$_.Exception.Message}
@@ -282,7 +294,7 @@ try {
                     if($null -ne $result.exitCode -and $result.exitCode -ne 0){$result.status='crash';$result.reason='Nonzero native exit'}
                     elseif(!(Matches $last $r.end)){$result.reason='Exited before expected last command'}
                     elseif($result.missing.Count){$result.reason='Endpoint reached but required native artifacts missing'}
-                    elseif($r.requiredLogPoint -and !$result.requiredLogPointSeen){$result.reason='Required native event callback was not observed'}
+                    elseif($requiredPoints.Count -and (@($requiredPoints|Where-Object {$_.id -notin @($result.requiredLogPointsSeen)}).Count)){ $result.reason='Required native event callback was not observed' }
                     elseif($result.forbiddenLogPageSeen){$result.reason='Unexpected native branch: '+$r.forbiddenLogPage}
                     elseif($r.closeCheckpoint -and !$result.closeCheckpoint){$result.reason='Exited before the stable title checkpoint'}
                     elseif($r.requireVideoPixels -and !$result.videoFrame.frameVisible){$result.reason='Native save:smoke-video.gal has no usable video frame'}

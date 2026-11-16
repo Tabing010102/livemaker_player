@@ -73,16 +73,17 @@ internal sealed partial class VerificationScripts
 
     private void VisualInput()
     {
-        var s = new Script(); s.Stage("VIS-M3: map edges/overlap, multiline Memo, waving button; Finish below");
+        var s = new Script(); s.Stage("VIS-M3: map, Memo and Wave input\r\nFinish below");
         s.Var("vk_visual_input_events", 4, Q("")); s.Var("vk_visual_input_done", 1, "0"); s.Var("visual_input_clock", 1, "@TickCount");
         s.Var("vk_visual_map_selects", 1, "0"); s.Var("vk_wave_clicks", 1, "0");
         s.Caption("map-status", "Map: move over a region; click to count SELECT", 286);
         s.Caption("wave-status", "Wave clicks=0", 425);
         s.Caption("memo-status", "Memo bytes=0 (type in the right box)", 455);
-        s.Object("MapImgNew", "map", ("PR_PARENT", Q("stage")), ("PR_LEFT", "20"), ("PR_TOP", "65"), ("PR_SOURCE", Q("map.gal")), ("PR_HOVERSOURCE", Q("map-hover.gal")), ("PR_MAPSOURCE", Q("regions.map")), ("PR_AUTOSCRAP", "FALSE"));
+        s.Object("MapImgNew", "map", ("PR_PARENT", Q("stage")), ("PR_LEFT", "20"), ("PR_TOP", "65"), ("PR_SOURCE", Q("map.gal")), ("PR_HOVERSOURCE", Q("map-hover.gal")), ("PR_MAPSOURCE", Q("regions.map")),
+            ("PR_AUTOSCRAP", "FALSE"), ("PR_ONMAPIN", Q("visual-MAPIN.lsb")), ("PR_ONMAPOUT", Q("visual-MAPOUT.lsb")), ("PR_ONSELECT", Q("visual-SELECT.lsb")));
         foreach (string ev in new[] { "MAPIN", "MAPOUT", "SELECT" })
         {
-            s.Set("map", "PR_ON" + ev, Q("visual-" + ev + ".lsb")); var h = new Script();
+            var h = new Script();
             h.Calc("vk_visual_input_events = vk_visual_input_events ++ IntToStr(@TickCount-visual_input_clock) ++ \":" + ev + ":\" ++ ArrayToString(@ParamStr) ++ \"\\n\"");
             if (ev == "SELECT") h.Calc("vk_visual_map_selects = vk_visual_map_selects + 1");
             h.Set("map-status", "PR_TEXT", Q("Map " + ev + " : ") + " ++ @ParamStr[0] ++ \"  SELECT=\" ++ IntToStr(vk_visual_map_selects)");
@@ -103,6 +104,45 @@ internal sealed partial class VerificationScripts
         var finish = new Script(); finish.Calc("vk_visual_input_done=1"); finish.Add("Exit", ("Calc", "TRUE")); Put("visual-input-finish", finish);
         var after = new Script(); after.Wait(500); Capture(after, "memo-restored", false); after.Wait(2500); Finish(after, "memo-restore", 42, terminate: true); Put("visual-input-after", after);
         var load = new Script(); load.Add("GameLoad", ("No", "36")); load.Add("Exit", ("Calc", "TRUE")); Put("memo-restore", load);
+    }
+
+    private void MapProbes()
+    {
+        MapProbe("map-probe-large", "regions-map-large.map", "large rectangle", mapEvents: true, select: true);
+        MapProbe("map-probe-short", "regions-map-short.map", "short name", mapEvents: true, select: true);
+        MapProbe("map-probe-utf8", "regions-map-utf8.map", "UTF-8 name", mapEvents: true, select: true);
+        MapProbe("map-probe-select", "regions-map-large.map", "SELECT only", mapEvents: false, select: true);
+
+        var enter = new Script();
+        enter.Calc("vk_map_probe_events = vk_map_probe_events ++ \"MAPIN\\n\"");
+        enter.Set("probe-status", "PR_TEXT", Q("MAPIN received")); enter.Add("Exit", ("Calc", "TRUE")); Put("map-probe-in", enter);
+        var leave = new Script();
+        leave.Calc("vk_map_probe_events = vk_map_probe_events ++ \"MAPOUT\\n\"");
+        leave.Set("probe-status", "PR_TEXT", Q("MAPOUT received")); leave.Add("Exit", ("Calc", "TRUE")); Put("map-probe-out", leave);
+        var select = new Script();
+        select.Calc("vk_map_probe_selects = vk_map_probe_selects + 1");
+        select.Calc("vk_map_probe_events = vk_map_probe_events ++ \"SELECT\\n\"");
+        select.Set("probe-status", "PR_TEXT", "\"SELECT received #\" ++ IntToStr(vk_map_probe_selects)");
+        select.Add("Exit", ("Calc", "TRUE")); Put("map-probe-select-event", select);
+    }
+
+    private void MapProbe(string id, string mapSource, string label, bool mapEvents, bool select)
+    {
+        var s = new Script(); s.Stage("MAP PROBE: " + label + "\r\nMove into the rectangle and click");
+        s.Var("vk_map_probe_events", 4, Q("")); s.Var("vk_map_probe_selects", 1, "0");
+        s.Caption("probe-status", "No map callback yet", 300);
+        var fields = new List<(string Name, object Value)>
+        {
+            ("PR_PARENT", Q("stage")), ("PR_LEFT", "20"), ("PR_TOP", "65"), ("PR_SOURCE", Q("map.gal")),
+            ("PR_HOVERSOURCE", Q("map-hover.gal")), ("PR_MAPSOURCE", Q(mapSource)), ("PR_AUTOSCRAP", "FALSE")
+        };
+        if (mapEvents)
+        {
+            fields.Add(("PR_ONMAPIN", Q("map-probe-in.lsb"))); fields.Add(("PR_ONMAPOUT", Q("map-probe-out.lsb")));
+        }
+        if (select) fields.Add(("PR_ONSELECT", Q("map-probe-select-event.lsb")));
+        s.Object("MapImgNew", "probe", [.. fields]);
+        s.Wait(5000); Capture(s, id, false); s.Add("Terminate"); Put(id, s);
     }
 
     private void CabinetWait()
@@ -156,12 +196,12 @@ internal sealed partial class VerificationScripts
 
     private void VideoPage(string page, string[] sources, int slot, string backend)
     {
-        var s = new Script(); s.Stage("MEDIA-M2: timecode + 1Hz beep; normal / overlay / pause / fade");
+        var s = new Script(); s.Stage("MEDIA-M2: video/audio controls\r\n" + backend);
         s.Var("vk_video_events", 4, Q("")); s.Var("video_clock", 1, "@TickCount");
         s.Caption("video-status", "Starting " + backend + " video", 400);
         foreach (string source in sources)
         {
-            string id = source.Split('.')[1]; s.Title("VIDEO " + id + " / " + backend + ": click image to delete; F11 fullscreen");
+            string id = source.Split('.')[1]; s.Title("VIDEO " + id + " / " + backend + "\r\nClick image to delete; F11 fullscreen");
             foreach (bool overlay in new[] { false, true })
             {
                 s.Set("video-status", "PR_TEXT", Q((overlay ? "OVERLAY" : "NORMAL") + " - playing; blue block is the occlusion reference"));
@@ -175,7 +215,8 @@ internal sealed partial class VerificationScripts
                 s.Wait(2300); Capture(s, "video-" + id + (overlay ? "-overlay" : "-normal"), false);
                 s.Var("vk_video_" + id + "_" + overlay + "_exists", 1, "Int(Exists(\"video\"))");
                 s.Set("video-status", "PR_TEXT", Q("MediaPlay replay, then MovieStop 1000ms fade")); s.Add("MediaPlay", ("Target", Q("video"))); s.Wait(350);
-                s.Add("MovieStop", ("Target", Q("video")), ("Time", "1000"), ("Wait", "TRUE"), ("StopEvent", "FALSE")); s.Delete("video_occluder");
+                s.Add("MovieStop", ("Target", Q("video")), ("Time", "1000"), ("Wait", "FALSE"), ("StopEvent", "FALSE"));
+                s.Wait(1300); s.Delete("video_occluder");
             }
         }
         if (page == "video") foreach (string source in new[] { "tone.wma", "tone.mp3" })
@@ -185,7 +226,7 @@ internal sealed partial class VerificationScripts
 
     private void HostFunctions()
     {
-        var s = new Script(); s.Stage("HOST FUNCTIONS: confirm then cancel each dialog; only use the kit test folder");
+        var s = new Script(); s.Stage("HOST FUNCTIONS: dialogs and IME\r\nKit-folder paths only");
         s.Caption("function-status", "File dialog results appear below; IME field is in the middle.", 90);
         s.Object("MemoNew", "host_values", ("PR_PARENT", Q("stage")), ("PR_LEFT", "40"), ("PR_TOP", "230"), ("PR_WIDTH", "550"), ("PR_HEIGHT", "200"),
             ("PR_READONLY", "TRUE"), ("PR_COLOR", "$FFFFFF"), ("PR_FONTCOLOR", "0"), ("PR_TEXT", Q("Waiting for kit file/directory selection...")));

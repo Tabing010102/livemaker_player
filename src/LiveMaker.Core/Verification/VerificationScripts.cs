@@ -17,7 +17,7 @@ internal sealed partial class VerificationScripts
     {
         Main(); Transitions(); Compositing(); Midi(); Ogg(); SaveState(); Effects(); Lpm(); Defaults(); Input(); Host();
         PauseFade(); RepeatSelection(); Focus(); Captions(); Transient(); MissingMovie();
-        DbDelete(); NamedCinema(); ParticleModes(); VisualInput(); CabinetWait(); AudioStress(); Video(); HostFunctions();
+        DbDelete(); NamedCinema(); ParticleModes(); VisualInput(); MapProbes(); CabinetWait(); AudioStress(); Video(); HostFunctions();
         MidiListening(); MidiState();
         var all = new Script(); all.Var("vk_done", 1, "0");
         foreach (var experiment in VerificationCatalog.Experiments.Where(e => e.Automatic)) all.Call(experiment.Id + ".lsb");
@@ -292,7 +292,7 @@ internal sealed partial class VerificationScripts
             s.Object("Caption", "repeat-label-" + label, ("PR_PARENT", Q("stage")), ("PR_LEFT", N(x)), ("PR_TOP", "145"), ("PR_TEXT", Q(label)), ("PR_IGNOREMOUSE", "TRUE"));
         // This event is a runtime property, but not an editor PrevMenuNew constructor slot.
         s.Set("repeat_menu", "PR_ONLBTNDOWN", Q("repeat-down.lsb"));
-        s.Caption("repeat-help", "A=(80,150), B=(270,150). Target repeats at +100/+200/+500ms. Finish below.", 320);
+        s.Caption("repeat-help", "A=(80,150), B=(270,150).\r\nTarget repeats at +100/+200/+500ms.\r\nFinish below.", 320);
         s.Caption("repeat-status", "Waiting for A / B confirmation", 350);
         s.Object("Button", "repeat_finish", ("PR_PARENT", Q("stage")), ("PR_SOURCE", Q("button.gal")), ("PR_LEFT", "450"), ("PR_TOP", "380"), ("PR_ONNOTIFY", Q("repeat-finish.lsb")));
         s.Add("Wait", ("Calc", "vk_repeat_done == 0"), ("Time", "0"), ("StopEvent", "FALSE"));

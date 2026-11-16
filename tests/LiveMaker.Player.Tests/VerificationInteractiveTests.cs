@@ -4,6 +4,7 @@ using LiveMaker.Core.Formats.Image;
 using LiveMaker.Core.Formats.SaveDat;
 using LiveMaker.Core.Verification;
 using LiveMaker.Player.Input;
+using LiveMaker.Player.Presentation;
 
 namespace LiveMaker.Player.Tests;
 
@@ -33,6 +34,7 @@ public sealed class VerificationInteractiveTests
                     {
                         if (frame.Now < next || frame.Vm.Scene.Find("stage") is null) return;
                         next = frame.Now + 160;
+                        AssertUserTextFits640(frame.Presenter.Build(updateHits: false), page);
                         var buttons = frame.Vm.Scene.DrawOrder().Where(o => o.Kind == LiveMaker.Core.Vm.SceneObjectKind.Button).ToArray();
                         Assert.NotEmpty(buttons);
                         Assert.All(buttons, button =>
@@ -191,4 +193,24 @@ public sealed class VerificationInteractiveTests
     }
 
     private static PlayerInput Mouse(int x, int y, bool down = false, bool up = false) => new(new Vector2(x, y), true, down, up, false, 0, [], [], [], "", "", 0);
+
+    private static void AssertUserTextFits640(PresentationList scene, string page)
+    {
+        foreach (var item in scene.Items)
+        {
+            if (item is TextItem text)
+            {
+                var size = text.Layout.Size;
+                var corners = new[] { Vector2.Zero, new(size.X, 0), new(0, size.Y), size };
+                var transformed = corners.Select(point => Vector2.Transform(text.Position + point, text.Transform)).ToArray();
+                Assert.True(transformed.Min(point => point.X) >= -1.0f && transformed.Max(point => point.X) <= 641.0f,
+                    $"{page}: text extends beyond the 640 logical-pixel canvas ({transformed.Min(point => point.X):F1}..{transformed.Max(point => point.X):F1})");
+            }
+            else if (item is WaveItem wave) AssertUserTextFits640(wave.Children, page);
+            else if (item is CinemaTransitionItem transition)
+            {
+                AssertUserTextFits640(transition.From, page); AssertUserTextFits640(transition.To, page);
+            }
+        }
+    }
 }

@@ -1290,6 +1290,29 @@
 - 欠载输出静音并推进时钟、记录帧数，属于播放器调度约定；尚未测量原版设备 underrun 时是停时钟、继续静音还是重复缓冲。
   不把流式接口存在本身当作该行为的证明。实机最小实验 MEDIA-M1 见 `design/video.md`。
 
+### COMP-P6MEDIA-04：MovieStop Wait 的对象销毁条件与原版停滞
+
+- **原版静态结论**：`tmp/Game_runtime.exe` 的 `TComMovieStop` VMT 将执行方法落在 `0x191DA4`，等待方法落在
+  `0x191F54`，保存/读取参数的方法为 `0x191FA4`。执行方法按 `Target, Time, Wait, StopEvent` 求值；`Time>0`
+  先向目标组件请求定时停止/淡出（对象虚调用 `+0x3AC`，再以 `+0x4D4` 进入停止状态），然后仅在 `Wait` 为真时置等待标志。
+- 等待方法不是“等待音频淡出计时器返回”，而是反复通过 `0x1707F8` 查询目标组件在项目对象表中的存在性，只有查询结果 `<0`
+  才推进下一条命令。`Time<=0`则立即停止并释放目标。`0x18B764` 的通用页调度器在每帧调用该 VMT 等待方法，
+  因而目标后端停住但没有销毁 Movie 时，脚本会停在 MovieStop 行；这与样例原版 `video.lsb(95)` / `video-wmp.lsb(95)`
+  的可复查冒烟结果一致。此静态链没有把等待条件误写成“等待视频帧播放完”。
+- **套件处理**：完整 `video.lsb` / `video-wmp.lsb` 改用 `Wait=FALSE`，保留1000ms淡出并追加显式1300ms `Wait`，
+  使后续阶段仍能观察到淡出和对象清理。Sweep 的 `media-wait-directshow` / `media-wait-wmp` 从同一完整页复制出
+  `Wait=TRUE` 变体，`expectedNativeLimit` 只匹配第一条 MovieStop 的精确页/行/类型、停滞阈值、exit0、窗口证据和全部后续产物缺失；
+  崩溃、弹框、错误尾点、输入/证据错误或环境改善后完成均不豁免。
+- **Player 当前行为**：`LmVm.Commands.cs` 将 `Time>0` 记录为 `mediaStops[target]=Now+Time` 并淡出宿主；
+  `LmVm.Objects.cs` 到期删除对象，`Wait=TRUE` 的帧等待条件是目标仍存在。因此 Player 的 Wait 是一个虚拟对象寿命等待，
+  与上述原版“等待对象表中消失”的可观察条件对应，但不复制样例原版后端未销毁对象的停滞。
+- **自然结束事件边界**：同一原版 MPG 对 `PR_AUTOSCRAP=FALSE、PR_REPEAT=FALSE` 的 `PR_ONPLAYEND` 在约3.64秒后
+  可在每帧重复入队至页面末尾；Player 只在 `MediaWasPlaying=true` 到 `playing=false` 的转换边沿入队一次。
+  `VerificationComparer` 不对 `vk_video_events` 做去重或时间归一化，它按普通 `vk_` 变量逐字比较，因此该差异会如实出现在
+  slot40/47 的比较结果中，保留为第四步开放项，而不是改写成通过。
+- **核实日期**：2026-11-17；IDA 会话 `p6-native-sample`，原版运行证据为 `tmp/native-smoke/2c4a262/results-20261117-005102136/`
+  及 Sweep `results-20261117-005515242/`。
+
 ### COMP-P6MEDIA-03：LivePixelFont 注册键与格式
 
 - 来源：指定 `tmp/ida_media/Game_runtime.exe` 的 `FA4A4`、`FA708`、`FA944`、`FAAE4`、`1B6B54`；livenyan 仅作为线索。
@@ -1425,6 +1448,13 @@
 - `128558`确认地图流及包含右下端、WINDING；`132470`确认TMemo；`12A42C/12A724`确认Wave默认10/200/2000和逐行正弦。
 - 可信等级：上述结构/单位**确认**；VCL边框、精确行高、真实IME及变形后的输入坐标**待实机对照**。
 - 事件参数名字/索引来自手册，保存器`12BF30/12A260/129474`交叉验证原生属性；精确模拟状态留companion。
+- `128558`的读取链在当前样例中明确为：先从资源流读取i32区域数量；每项读取i32字节长度、按游戏编码读取名字，
+  再读u8形状。形状0/1读取四个i32矩形边界并向右下各加1交给GDI，其他形状读取i32点数和XY对，
+  以`CreatePolygonRgn(..., WINDING)`建立区域。它是普通地图资源流，不是GAL或带扩展名猜测的文本文件；官方模板只确认属性行，
+  在已提供的样例/官方资源树中没有找到可直接对照的真实`.map`实例。
+- KIT6 默认页将`PR_ONMAPIN`、`PR_ONMAPOUT`、`PR_ONSELECT`直接写入`MapImgNew`，并保留悬停图；冒烟包另含大矩形、短名称、
+  UTF-8名称和仅SELECT四个设备级移动/点击探针。Player 的 map 命中仍由同一几何定义验证；原版是否接受各资源/属性组合以这些
+  `MAPIN`/`SELECT`日志和窗口证据判读，不能只以地图图片显示作为成功标准。
 
 ### COMP-VIS-04：BLURSPAN与BLURDELAY的精确含义
 

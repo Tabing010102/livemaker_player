@@ -11,11 +11,12 @@
 |---|---|
 | focus两版按钮内无字 | **套件页面**：旧Button仅有无字底图，没有PR_TEXT；统一补标签、字体/颜色、hover/pressed图，focus增加ticks/x/audio状态。隐藏Player可见且点击Finish有反馈。 |
 | native右下按钮后卡住 | **套件入口/提交时序**：focus变体原来直接以`focus.lsb`为入口，最后Exit；现在走`entry-focus`，保存后等待1200ms、返回入口再等待1200ms并Terminate。原版效果由新默认冒烟确认。 |
-| visual-input地图全部无反应 | **套件反馈**：旧回调仅追加事件字符串；新增屏幕Map事件、区域及SELECT计数。Player物理坐标命中后计数变1；发现状态被地图遮挡后已移到图下。 |
+| visual-input地图全部无反应 | **页面与原版探针**：Map事件/区域/SELECT计数直接显示在图下，`MapImgNew`直接写入地图事件属性；Player物理坐标命中后计数变1。冒烟包另含大矩形、短名称、UTF-8名称和仅SELECT探针，以区分原版资源读取与触发条件。 |
 | Memo未确认字符输入 | **套件可读性/反馈**：明确Memo字体、前景/背景，新增实时文本字节长度。隐藏Player输入“中文测试/第二行”可见；真实IME组合/确认仍交给用户。`Length`是编码字节长度，界面标bytes而非字符数。 |
 | Wave可见但点击无响应 | **套件反馈**：旧回调只写日志；现显示Wave clicks计数及click received。Player物理坐标点击使计数变1；默认原版冒烟要求Wave回调日志，不能只靠Finish完成。 |
 | host只有输入框能交互 | **套件反馈**：Cursor/Fade原无标签，Cursor本来只在悬停换光标；新增标签、高亮、Cursor进出/点击计数、Fade阶段与完成状态、Finish出口。Player实测Fade结束音量恢复500。真实光标热点/设备听感由用户回答。 |
-| input的B在父外被裁 | **套件布局与可观察性**：旧B完全放在父框外，无边界说明。现B跨越黄色x=300边界，分别明确线内/线外坐标，并显示Event计数。当前Player截图可见B；原版是否裁切/响应线外点击由同页冒烟和用户对照记录，不据旧黑屏断言通用原版语义。 |
+| input的B在父外被裁 | **原版父框裁切**：协调者已确认B在黄色父框边界处被裁掉；保留套件的跨界布局、线内/线外坐标和Event计数，备注归入原版父对象裁切行为。 |
+| MovieStop Wait=TRUE后页面停住 | **原版限制与套件写法**：完整媒体页改为`Wait=FALSE`并显式等待约1300ms；Sweep保留原写法，在第一条`MovieStop`以精确`expectedNativeLimit`记录原版对象未结束的停滞。 |
 | automatic在effects卡住 | **已修套件问题**：此前XML LPM版本106、掩码/TpWord等构建问题已由P6-NATIVE修复并原生确认；KIT6保持版本200及原生构建规则，继续回归完整automatic。 |
 | native sample2048似乎无声 | **已修打包问题，声音仍需实测**：原流媒体Zlib已改None；原生日志通过不等于有声音。协调者automatic回环录音按LiveLog页面给一秒电平/分段摘要，用户media另听OGG尾部。最终是否消失由新原版录音/听感决定。 |
 | menu-layout更宽且无滚动条 | **Player缺陷**：COMP-MENU-AUTO-01保留；协调者截图记录差异，用户不再重复该步。 |
@@ -44,6 +45,18 @@ Player页面证据：`tmp/p6-kit6/tests/kit6-page-review/{input,visual-input,hos
 
 ## 原版冒烟
 
+当前计划默认21项，预算约311秒；Sweep33项，预算约311秒（实际耗时以summary为准）。
+
+- 新默认`media-full-directshow`与`media-full-wmp`运行用户套件**同字节的完整媒体页**，必需槽40/47及全部作者截图；每个MovieStop使用`Wait=FALSE`并在淡出后显式等待1300ms。
+  manifest记录`fullMediaPage/fullMediaSha256`；独立审计核对Movie、MediaPlay、MovieStop数量与后端设置。
+- 新Sweep `media-click-directshow`、`media-click-wmp`运行同页，在首次overlay阶段点击(300,220)，
+  必须看到`video-click.lsb`的ObjDel回调。无点击的默认项保留完整播放/重播/淡出基线。
+- focus两种设置、input、host移入默认，并标明需目视核对的标签/反馈；visual-input新增Wave点击与回调要求。
+- 旧短视频控制都在Sweep；两个DS WMV精确预期限制规则继续保留，完整媒体页没有限制豁免。
+- Sweep另有`media-wait-directshow`/`media-wait-wmp`，从完整页恢复`Wait=TRUE`，只匹配第一条MovieStop的静态/运行时精确停滞签名。
+- 默认地图页要求`MAPIN`、`SELECT`和Wave回调；四个独立地图资源/属性探针也使用设备级移动和点击。
+- `complete`只证明运行与产物完整。协调者必须查看标注的PNG，确认用户可读、可点、有反馈后才交付用户。
+
 ## D项：Player存档附加数据
 
 `LmVm.Save.cs`现在将`GAMESAVEDATA<n>`/`STATUSSAVEDATA`写入`VmSaveStore`后，用该entry实际序列化的字节计算
@@ -54,16 +67,6 @@ Player页面证据：`tmp/p6-kit6/tests/kit6-page-review/{input,visual-input,hos
 测试：`SaveSupplementMismatchIsIgnoredWithWarningAndMatchingSupplementStillRestores`覆盖匹配不变及故意篡改hash；
 `OptionalKit6SaveRegressionFilesDoNotCrashOnStartupOrLoad`从`LM_KIT6_REGRESSION_SAVES`读取外部
 `restart-player`/`player-return`结果，未设置变量时跳过。Player报告新增`warnings`，标准错误也输出`Warning:`行。
-
-当前计划默认17项，预算299秒；Sweep31项，预算260秒（实际耗时以summary为准）。
-
-- 新默认`media-full-directshow`与`media-full-wmp`运行用户套件**同字节的完整媒体页**，必需槽40/47及全部作者截图。
-  manifest记录`fullMediaPage/fullMediaSha256`；独立审计核对Movie、MediaPlay、MovieStop数量与后端设置。
-- 新Sweep `media-click-directshow`、`media-click-wmp`运行同页，在首次overlay阶段点击(300,220)，
-  必须看到`video-click.lsb`的ObjDel回调。无点击的默认项保留完整播放/重播/淡出基线。
-- focus两种设置、input、host移入默认，并标明需目视核对的标签/反馈；visual-input新增Wave点击与回调要求。
-- 旧短视频控制都在Sweep；两个DS WMV精确预期限制规则继续保留，完整媒体页没有限制豁免。
-- `complete`只证明运行与产物完整。协调者必须查看标注的PNG，确认用户可读、可点、有反馈后才交付用户。
 
 ```powershell
 pwsh -NoProfile -File verification/Prepare-NativeSmoke.ps1 `

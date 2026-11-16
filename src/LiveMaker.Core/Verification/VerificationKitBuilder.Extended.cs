@@ -25,6 +25,17 @@ public static partial class VerificationKitBuilder
             foreach (int n in new[] { 10, 140, 70, 140, 70, 180, 150, 180, 150, 210, 10, 210 }) writer.Write(n);
             files.Add("regions.map", stream.ToArray());
         }
+        byte[] SingleRectangle(string name, byte[] nameBytes)
+        {
+            using var stream = new MemoryStream();
+            using var writer = new BinaryWriter(stream, Encoding.ASCII, true);
+            writer.Write(1); writer.Write(nameBytes.Length); writer.Write(nameBytes); writer.Write((byte)0);
+            foreach (int n in new[] { 0, 0, 299, 219 }) writer.Write(n);
+            return stream.ToArray();
+        }
+        files.Add("regions-map-large.map", SingleRectangle("large", Encoding.ASCII.GetBytes("large")));
+        files.Add("regions-map-short.map", SingleRectangle("x", Encoding.ASCII.GetBytes("x")));
+        files.Add("regions-map-utf8.map", SingleRectangle("区域", Encoding.UTF8.GetBytes("区域")));
         foreach (string name in new[] { "map.gal", "map-hover.gal", "heavy.gal" })
         {
             int width = name == "heavy.gal" ? 2048 : 300, height = name == "heavy.gal" ? 2048 : 220;

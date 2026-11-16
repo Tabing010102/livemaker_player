@@ -39,6 +39,14 @@ public static class NativeSmokeBuilder
             files[Path.ChangeExtension(page, ".lsc")] = Encoding.UTF8.GetBytes(xml.ToString());
             files[page] = LscReader.Read(files[Path.ChangeExtension(page, ".lsc")]).Write(LsbFileFormat.Legacy, LmEncoding.Cp932);
         }
+        void SetMovieStopWait(Dictionary<string, byte[]> files, string page)
+        {
+            var xml = XDocument.Parse(Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(kit, "loose", Path.ChangeExtension(page, ".lsc")))));
+            var commands = xml.Root!.Element("Command")!;
+            foreach (var item in commands.Elements("Item").Where(e => (string?)e.Attribute("Command") == "MovieStop"))
+                item.Element("Wait")?.SetValue("TRUE");
+            Compile(files, page, commands);
+        }
         void EndCallback(Dictionary<string, byte[]> files, string page)
         {
             var xml = XDocument.Parse(Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(kit, "loose", Path.ChangeExtension(page, ".lsc")))));
@@ -132,14 +140,50 @@ public static class NativeSmokeBuilder
                 ["evidence"] = "ddf0164 native round3: archived None and loose WMV both stall at Movie; standalone I386 DirectShow completes. WMP is the native reference."
             };
         }
+        void MovieStopWaitLimit(JsonObject r, Dictionary<string, byte[]> files, string page)
+        {
+            r["expectedNativeLimit"] = true; r["mediaWaitProbe"] = true;
+            r["nativeLimit"] = new JsonObject
+            {
+                ["id"] = "sample-movie-stop-wait", ["kind"] = "stall",
+                ["point"] = Point(files, page, CommandType.MovieStop, false),
+                ["evidence"] = "Native sample and WMP full pages both stop at the first MovieStop with Wait=TRUE after the 1000ms fade request; the post-stop callback/save endpoint is absent."
+            };
+        }
         string[] Captures(string page) => ExtractCaptures(Path.Combine(kit, "loose", page + ".lsc"));
+        string[] CapturesAfterMovieStop(string page)
+        {
+            var root = XDocument.Load(Path.Combine(kit, "loose", page + ".lsc"));
+            var items = root.Root?.Element("Command")?.Elements("Item").ToList() ?? throw new InvalidDataException("Missing command list: " + page);
+            var stop = items.FindIndex(item => (string?)item.Attribute("Command") == "MovieStop");
+            if (stop < 0) throw new InvalidDataException("Missing MovieStop: " + page);
+            return ExtractCaptures(items.Skip(stop + 1).SelectMany(item => item.Descendants("Calc")));
+        }
         Add("automatic", "automatic", false, 130, 175, 12,
             VerificationCatalog.Experiments.Where(e => e.Automatic).Select(e => e.Slot).Append(0).ToArray(),
             ReadManifestImages(kit), endpoint: "automatic.lsb");
         var visual = Add("visual-input", "visual-input", false, 7, 18, 10, [36], Captures("visual-input"));
         Click(visual, "visual-input.lsb", 600, 120, 100); Click(visual, "visual-input.lsb", 1500, 145, 345); Click(visual, "visual-input.lsb", 3200, 510, 405);
         visual["visualReview"] = "Map SELECT count, Wave click count, readable Memo and labelled Finish; inspect before/after captures.";
-        visual["requiredLogPoint"] = Point(basic, "wave-click.lsb", CommandType.SetProp);
+        visual["requiredLogPoints"] = new JsonArray
+        {
+            new JsonObject { ["id"] = "map-in", ["point"] = Point(basic, "visual-MAPIN.lsb", CommandType.Calc) },
+            new JsonObject { ["id"] = "map-select", ["point"] = Point(basic, "visual-SELECT.lsb", CommandType.Calc) },
+            new JsonObject { ["id"] = "wave-click", ["point"] = Point(basic, "wave-click.lsb", CommandType.Calc) }
+        };
+        foreach (string id in new[] { "map-probe-large", "map-probe-short", "map-probe-utf8", "map-probe-select" })
+        {
+            var probe = Add(id, id, false, 3, 12, 6, [], endpoint: id + ".lsb", entry: id + ".lsb");
+            Click(probe, id + ".lsb", 700, 120, 100);
+            probe["visualReview"] = "Map probe: move into the test rectangle, click once, and inspect the callback status.";
+            var required = new JsonArray
+            {
+                new JsonObject { ["id"] = "map-select", ["point"] = Point(basic, "map-probe-select-event.lsb", CommandType.Calc) }
+            };
+            if (id != "map-probe-select")
+                required.Insert(0, new JsonObject { ["id"] = "map-in", ["point"] = Point(basic, "map-probe-in.lsb", CommandType.Calc) });
+            probe["requiredLogPoints"] = required;
+        }
         foreach (var (id, slot, input, callback) in new[] { ("visual-restore", 35, 34, "visual-after"), ("cabinet-restore", 38, 37, "cab-after"), ("memo-restore", 42, 36, "visual-input-after") })
             Add(id, id, false, 7, 18, 8, [slot], Captures(callback), id == "memo-restore" ? "visual-input" : "automatic", [input],
                 files => EndCallback(files, callback + ".lsb"), callback + ".lsb");
@@ -182,6 +226,18 @@ public static class NativeSmokeBuilder
             r["fullMediaSha256"] = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(basic[page + ".lsb"]));
             r["visualReview"] = "Exact full user MEDIA-M2 page: normal/overlay, pause, MediaPlay and MovieStop fade; inspect window frames and phase labels. WMP GAL may omit its video surface.";
             if (click) { Click(r, page + ".lsb", 6800, 300, 220); r["requiredLogPoint"] = Point(basic, "video-click.lsb", CommandType.ObjDel); }
+        }
+        foreach (var (id, page, slot, seconds, useWmp) in new[]
+        {
+            ("media-wait-directshow", "video", 40, 35, false), ("media-wait-wmp", "video-wmp", 47, 16, true)
+        })
+        {
+            var r = Add(id, page, true, seconds, seconds + 12, 10, [slot], CapturesAfterMovieStop(page),
+                change: files => SetMovieStopWait(files, page), entry: "entry-" + page + ".lsb");
+            r["ini"] = "[Video]\r\nUseWMP=" + (useWmp ? "1" : "0") + "\r\n";
+            r["mediaWaitPage"] = page + ".lsb";
+            r["visualReview"] = "Exact full MEDIA-M2 page with Wait=TRUE MovieStop; preserve the stopped tail and missing post-stop artifacts.";
+            MovieStopWaitLimit(r, basic, page + ".lsb");
         }
         Add("video-overlay", "video-overlay", true, 6, 14, 7, [40], ["save:smoke-video.gal"], change: files => Compile(files, "smoke.lsb", Video("timecode.mpg", true)), endpoint: "smoke.lsb", entry: "smoke.lsb");
         Add("video-loose", "video-loose", true, 6, 14, 7, [40], ["save:smoke-video.gal"], change: files => Compile(files, "smoke.lsb", Video("timecode.mpg")), endpoint: "smoke.lsb", entry: "smoke.lsb");
@@ -279,11 +335,9 @@ public static class NativeSmokeBuilder
         using var json = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(kit, "kit-manifest.json")));
         return json.RootElement.GetProperty("ExpectedScreenshots").EnumerateArray().Select(v => v.GetString()!).ToArray();
     }
-    private static string[] ExtractCaptures(string path)
-    {
-        var xml = XDocument.Load(path);
-        return xml.Descendants("Calc").SelectMany(e => System.Text.RegularExpressions.Regex.Matches(e.Value, "save:[A-Za-z0-9_-]+\\.gal").Select(m => m.Value)).Distinct().ToArray();
-    }
+    private static string[] ExtractCaptures(string path) => ExtractCaptures(XDocument.Load(path).Descendants("Calc"));
+    private static string[] ExtractCaptures(IEnumerable<XElement> elements) =>
+        elements.SelectMany(e => System.Text.RegularExpressions.Regex.Matches(e.Value, "save:[A-Za-z0-9_-]+\\.gal").Select(m => m.Value)).Distinct().ToArray();
     private static LpbProject Project(LpbProject p, string initial)
     {
         var result = new LpbProject

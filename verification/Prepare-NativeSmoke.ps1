@@ -44,9 +44,12 @@ if(!(Test-Path "$media/key.txt") -or (Get-Content "$media/key.txt" -Raw).Trim() 
 }
 $logger="$scratch/logger/LiveLog.dll"
 & "$PSScriptRoot/native-log/Build-LiveLog.ps1" -Output $logger|Out-Host
-$stage="$scratch/build-$(Get-Date -Format yyyyMMdd-HHmmssfff)"
-& dotnet $cli build-verify-kit $stage --runtime $Runtime --modern-runtime $ModernRuntime --sample-game $source --official-dir $OfficialDirectory --media-dir $media --native-log $logger
-if($LASTEXITCODE){throw 'Intermediate native kit build failed'}
+$stage=if($SkipBuild){[IO.Path]::GetFullPath($ReferenceKit)}else{"$scratch/build-$(Get-Date -Format yyyyMMdd-HHmmssfff)"}
+if(!(Test-Path "$stage/native/Verify.exe")){throw "Native kit input is missing: $stage"}
+if(!$SkipBuild){
+    & dotnet $cli build-verify-kit $stage --runtime $Runtime --modern-runtime $ModernRuntime --sample-game $source --official-dir $OfficialDirectory --media-dir $media --native-log $logger
+    if($LASTEXITCODE){throw 'Native kit build failed'}
+}
 & dotnet $cli native-smoke build $stage $Output $Runtime $ModernRuntime $source
 if($LASTEXITCODE){throw 'Native smoke build failed'}
 # Reuse the frozen PLAY inputs from the previous kit for HUMAN checkpoint observations.
@@ -95,15 +98,15 @@ pwsh -NoProfile -File <本目录>\Run-NativeSmoke.ps1 -Only video-mpg,video-avi,
 pwsh -NoProfile -File <本目录>\Run-NativeSmoke.ps1 -DryRun
 
 需要本机已有 PowerShell 7、.NET 10、Locale Emulator。运行器会置前台、移动光标和发送设备输入；运行期间请勿使用电脑。
-KIT6默认17项、Sweep31项；预算299秒/260秒，实际耗时看summary。全局上限8分钟。-Only自动补上存档依赖。
+KIT6默认21项、Sweep33项；预算约311秒/311秒，实际耗时看summary。全局上限8分钟。-Only自动补上存档依赖。
 complete必须：正确尾命令、exit=0、无意外对话框、所需槽/逻辑截图齐全且有窗口截图。
 官方标题须先稳定命中菜单检查点1200ms，再保存title-ready.png并采样，避免把白色过渡误判为白屏。
 transient选项现在可见；cold点(110,128)，warm点(110,164)，并核对真正的预热分支。详见probe-notes.txt。
 默认media-full-directshow和media-full-wmp运行用户套件的完整MEDIA-M2页，分别为MPG/AVI与WMP WMV。
-包含normal/overlay、暂停、MediaPlay及MovieStop淡出。Sweep的media-click-*另点overlay画面，必须观察到video-click回调。
+包含normal/overlay、暂停、MediaPlay及MovieStop淡出（Wait=FALSE后显式1300ms等待）。Sweep的media-click-*另点overlay画面，必须观察到video-click回调；media-wait-*保留Wait=TRUE停滞判别。
 旧短视频控制都在Sweep；video-wmv及video-wmv-loose保留精确的DirectShow WMV原版限制。
 默认还检查focus、input、host、visual-input的标签和反馈；请目视核对PNG后再交给用户。
-仅匹配Movie(0)停滞、无弹框/崩溃/启动错误等完整特征时才记expected-limit；其它异常仍计失败，改善后完成则记complete。
+仅匹配manifest声明的精确Movie/MovieStop页行类型停滞、无弹框/崩溃/启动错误等完整特征时才记expected-limit；其它异常仍计失败，改善后完成则记complete。
 summary首行列出complete、expectedWait、expectedLimit和failures；每项保留observedStatus、尾行、退出码、缺少的产物。
 视频自动解码save:smoke-video.gal到logical/；DirectShow合成视频完成时必须有有效帧。WMP/overlay原生GAL未包含视频表面，另记videoFrame并保留窗口截图。
 stopped中expectedWait=true表示到达明确的输入检查点；样例/官方轮询需白名单页内持续命中1200ms且至少3次。

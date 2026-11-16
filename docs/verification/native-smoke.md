@@ -2,10 +2,11 @@
 
 ## P6-KIT6当前配置
 
-KIT6已将默认集改为**17项、预算299秒**，Sweep为**31项、预算260秒**。
+KIT6当前为**21项、预算约311秒**，Sweep为**33项、预算约311秒**。
 默认新增完整`media-full-directshow`/`media-full-wmp`，focus两种设置、input、host进入默认截图复核；
-visual-input要求Wave回调。旧短视频控制移至Sweep，并新增两种完整媒体点击控制。
-完整页包含暂停、overlay、MediaPlay、MovieStop淡出，与用户套件页面按SHA256核对相同。
+visual-input要求MAPIN、SELECT和Wave回调；默认集另有四个短地图判别探针。
+旧短视频控制移至Sweep，并新增两种完整媒体点击控制及两种Wait=TRUE MovieStop判别项。
+完整页包含暂停、overlay、MediaPlay、1000ms MovieStop淡出和显式1300ms等待，与用户套件页面按SHA256核对相同。
 当前重建参数、页面签收及协调者预跑见[KIT6说明](kit6.md)。以下保留P6-NATIVE第4轮配置与历史证据，
 其中15/29项及206/247秒不代表KIT6的新实测时长。
 
@@ -37,12 +38,13 @@ pwsh -NoProfile -File <pack>/Run-NativeSmoke.ps1 -Only memo-restore -DryRun
 `-Only`接受逗号分隔列表并自动加入依赖；`-Sweep`选择其余实验，而非在默认集后再全部重复。
 DryRun验证计划、附件和依赖，仅输出`dry-run`，不启动任何子进程，也不以Player代跑。
 
-## 默认集：15项，预算212秒；上轮原版实测约206秒
+## 默认集：21项，预算约311秒
 
 | id / 类别 | 预计秒 | 硬限 / 无新日志阈值（秒） | 必需产物/尾点 |
 |---|---:|---|---|
 | automatic | 108 | 150 / 12 | manifest的15个实验槽+slot0、59张save:图；automatic Terminate |
 | visual-input | 5 | 18 / 10 | 自动点图/Finish，slot36+visual-input图，供memo恢复 |
+| map-probe-large / short / utf8 / select | 各3 | 12 / 6 | 设备级移动/点击；分别判别矩形、名称长度/编码和仅SELECT |
 | visual-restore / cabinet-restore / memo-restore | 各7 | 18 / 8 | slot35/38/42、各回调截图；回调Terminate |
 | transient-cold / transient-warm | 各6 | 18 / 8 | 各slot30+load/cleanup/story图；cold禁止、warm必需预热页日志 |
 | transient-missing | 7 | 15 / 8 | slot31+movie-missing图；入口Terminate |
@@ -56,13 +58,15 @@ DryRun验证计划、附件和依赖，仅输出`dry-run`，不启动任何子�
 automatic保留原5000ms。独立检查覆盖24个实际保存终点。
 短程差异及源文件在构建器中明确可见，不改变原native存档字节或Player/VM读写语义。
 
-## Sweep：29项，预算213秒；上轮原版实测约247秒
+## Sweep：33项，预算约311秒
 
 - 自动短项：input、named-cinema、MIDI listen/state/restore、focus两种项目设置。
   MIDI restore使用本轮state的slot46。focus用运行器自己的小窗口离焦5秒，切回后自动Finish。
 - 视频判别：MPG-overlay、MPG-loose，各约6秒。
 - `video-wmv`归档None、`video-wmv-loose`仅散文件均留Sweep，各约7秒，两者WMV/LSB内容一致且显式UseWMP=0。
   第3轮已确认两者均停Movie；它们声明精确预期限制，按下述规则归类，原始stopped观察保留。
+- `media-wait-directshow` / `media-wait-wmp`运行完整用户页的原始`MovieStop Wait=TRUE`变体，分别观察首条MovieStop停滞；
+  只按manifest中的精确页/行/类型签名记expected-limit。
 - 已确认正常显示的4个lpm-*控制项移至Sweep，每项约4秒。
 - 真人项：host、host-functions（只到第一个文件对话框）、menu-layout、sample-start、official-save。
   host/menu使用指定页Wait，host-functions使用已知对话框；样例/官方使用下述循环规则，
@@ -109,10 +113,10 @@ transient额外检查cold/warm分支；DirectShow合成视频完成时额外要�
 第2轮WMP原生GAL为1色/0非黑像素，overlay为9色/10非黑像素，视频表面未进入该截图；
 帧统计另列，它们的complete仍只是执行完成。WMV手册边界与对照判读见`probe-notes.txt`。
 
-**精确预期限制**仅由`video-wmv`和`video-wmv-loose`声明`expectedNativeLimit=true`，不是通用跳过开关：
+**精确预期限制**仅由`video-wmv`、`video-wmv-loose`以及两个`media-wait-*`声明`expectedNativeLimit=true`，不是通用跳过开关：
 
-- 原始分类必须是`stopped`、尾点精确为`smoke.lsb(0)` Movie；无新日志达到7秒阈值，并因停滞强制结束。
-- exit0、已有窗口截图、所有预期后续产物仍缺失；无对话框、启动失败、缺输入及采集/尾读/清单等证据错误。
+- 原始分类必须是`stopped`、尾点精确匹配该项目manifest的Movie或MovieStop页/行/类型；无新日志达到项目阈值，并因停滞强制结束。
+- exit0、已有窗口截图、该MovieStop之后声明的槽/截图仍全部缺失；停止前已经产生的作者截图是允许的部分证据；无对话框、启动失败、缺输入及采集/尾读/清单等证据错误。
 - 命中才置`status=expected-limit`、`nativeLimitMatched=true`、`failure=false`，保留`observedStatus=stopped`及原reason。
 - 崩溃、弹框、持续日志造成的超时、提前自然退出、错尾点、Movie之后缺产物均不豁免。
   如果环境改善并真正完成，仍记录`complete`，不会强行变成预期限制。

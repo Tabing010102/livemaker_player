@@ -1,14 +1,18 @@
 P6-KIT6: full user media pages and readable/clickable user controls
 
-Current plan: 17 default / 31 Sweep; estimated 299s / 260s.
+Current plan: 21 default / 33 Sweep; estimated 311s / 311s.
   media-full-directshow: exact user video.lsb (MPG/AVI, UseWMP=0), slot40.
   media-full-wmp: exact user video-wmp.lsb (WMV, UseWMP=1), slot47.
-  Both retain normal/overlay, pause/resume, MediaPlay replay and MovieStop fade.
+  Both retain normal/overlay, pause/resume, MediaPlay replay and a 1000ms MovieStop fade followed by an explicit 1300ms wait.
   All authored GAL captures plus the exit endpoint are required. Inspect window
   captures for video/phase text; WMP GAL may omit its video surface.
   Sweep media-click-directshow / media-click-wmp run those same pages and click
   the first overlay at +6800ms, requiring the video-click.lsb ObjDel callback.
   The manifest records fullMediaPage/fullMediaSha256 for source equivalence.
+  media-wait-directshow / media-wait-wmp are Sweep-only copies with the original
+  MovieStop Wait=TRUE. They stop at the first full-page MovieStop on the sample
+  runtime; the exact native-limit point is the page/line/type MovieStop, not a
+  generic Movie line.
 
 User-page review before delivery
   focus-continue / focus-pause: visible Finish text, tick/x/audio status; click
@@ -16,7 +20,11 @@ User-page review before delivery
   input: labelled A/B/Finish; B straddles the yellow parent boundary; Event counter.
   host: Cursor/Fade/Finish labels, hover/press state, cursor count and fade status.
   visual-input: Map SELECT region/count below the image, Memo text/byte length,
-  Wave click count. Native smoke requires the Wave callback as well as slot36.
+  Wave click count. Native smoke requires MAPIN, SELECT and the Wave callback as
+  well as slot36.
+  map-probe-large / map-probe-short / map-probe-utf8 / map-probe-select are
+  short default device probes. They distinguish a large rectangle, name-length
+  and UTF-8 payload variants, and a map with only SELECT configured.
   host-functions (Sweep): readable controls before the first file dialog; capture
   the dialog and stop at that expected checkpoint. Real dialog/IME work is human.
   Review these PNGs visually; execution completion alone is not visual approval.
@@ -67,15 +75,20 @@ video-wmp / video-wmv-loose / video-wmv (short controls, all in Sweep)
   cached to a real temporary file and does not inherit the native stream path.
 
 Expected native limit contract
-  Only video-wmv and video-wmv-loose declare expectedNativeLimit=true. Match only
-  the Movie(0) stall signature: threshold reached, forced stop, exit=0, window
-  capture present, all required post-Movie artifacts absent, and no dialog,
-  launch/input/evidence error. Preserve observedStatus=stopped, reason and tail;
-  matched status=expected-limit, nativeLimitMatched=true, failure=false.
+  video-wmv / video-wmv-loose declare the old DirectShow WMV Movie(0) limit;
+  media-wait-directshow / media-wait-wmp declare the full-page first MovieStop
+  Wait=TRUE limit. Match only the declared page/line/type stall signature:
+  threshold reached, forced stop, exit=0, window capture present, the slot and
+  all authored captures after the first MovieStop absent, and no dialog,
+  launch/input/evidence error. Captures before the matched stop are valid
+  partial evidence and are not treated as missing post-command artifacts.
+  Preserve observedStatus=stopped, reason and tail; matched status=expected-limit,
+  nativeLimitMatched=true, failure=false. A genuinely improved run remains
+  complete; a wrong tail or any post-command output remains a failure.
   Crash, dialog, deadline, wrong tail, natural early exit and incomplete output
   after Movie remain failures. A genuinely improved run remains complete.
   summary.json/txt count complete, expected waits, matched limits and failures.
-  The previous round-3 plan (15/29) took ~206s / ~247s; KIT6 has a different plan.
+The previous round-3 plan (15/29) took ~206s / ~247s; KIT6 has a different plan.
   build/native-dshow contains the standalone diagnostic sources and reproduction.
 
 Source provenance
