@@ -169,6 +169,9 @@ public sealed class NativeSmokeInput : IDisposable
     [DllImport("user32.dll")] private static extern bool PeekMessage(out Message message, IntPtr window, uint min, uint max, uint remove);
     [DllImport("user32.dll")] private static extern bool TranslateMessage(ref Message message);
     [DllImport("user32.dll")] private static extern IntPtr DispatchMessage(ref Message message);
+    [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr window, StringBuilder text, int count);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder text, int count);
     private readonly bool simulated, saved;
     private Point original;
     private IntPtr focusWindow;
@@ -208,7 +211,34 @@ public sealed class NativeSmokeInput : IDisposable
             Send(new Input { Type = 1, Data = new InputData { Key = new KeyInput { Key = 0x12, Flags = 2 } } });
             SetForegroundWindow(window);
         }
-        if (GetForegroundWindow() != window) throw new InvalidOperationException("Could not foreground the target window");
+        IntPtr holder = GetForegroundWindow();
+        if (holder != window) throw new InvalidOperationException("Could not foreground the target window; foreground is " + Describe(holder));
+    }
+    // Names the window that would receive input instead of the game (another program's popup, for example).
+    private static string Describe(IntPtr window)
+    {
+        if (window == IntPtr.Zero) return "<none>";
+        var title = new StringBuilder(256); GetWindowText(window, title, title.Capacity);
+        var cls = new StringBuilder(256); GetClassName(window, cls, cls.Capacity);
+        GetWindowThreadProcessId(window, out uint pid);
+        string name = "?";
+        try { using (var p = Process.GetProcessById((int)pid)) name = p.ProcessName; } catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException) { }
+        return "'" + title + "' [" + cls + "] " + name + "#" + pid;
+    }
+    // A click is only sent when the window under the cursor belongs to the game process.
+    private static void RequireUnobstructed(IntPtr window)
+    {
+        IntPtr old = SetThreadDpiAwarenessContext(new IntPtr(-4));
+        try
+        {
+            if (!GetCursorPos(out Point point)) throw new Win32Exception("Could not read cursor position");
+            IntPtr hit = WindowFromPoint(point);
+            GetWindowThreadProcessId(window, out uint game);
+            GetWindowThreadProcessId(hit, out uint owner);
+            if (hit == IntPtr.Zero || owner != game)
+                throw new InvalidOperationException("Click point (" + point.X + "," + point.Y + ") is covered by " + Describe(hit));
+        }
+        finally { if (old != IntPtr.Zero) SetThreadDpiAwarenessContext(old); }
     }
     public Point Move(IntPtr window, int x, int y)
     {
@@ -228,7 +258,9 @@ public sealed class NativeSmokeInput : IDisposable
     {
         if (!simulated)
         {
-            if (GetForegroundWindow() != window) throw new InvalidOperationException("Target lost foreground before click");
+            IntPtr holder = GetForegroundWindow();
+            if (holder != window) throw new InvalidOperationException("Target lost foreground before click; foreground is " + Describe(holder));
+            RequireUnobstructed(window);
             Send(new Input { Data = new InputData { Mouse = new MouseInput { Flags = 2 } } });
         }
         down = true;
