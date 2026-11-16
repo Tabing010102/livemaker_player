@@ -201,7 +201,9 @@ internal sealed partial class VerificationScripts
         s.Caption("video-status", "Starting " + backend + " video", 400);
         foreach (string source in sources)
         {
-            string id = source.Split('.')[1]; s.Title("VIDEO " + id + " / " + backend + "\r\nClick image to delete; F11 fullscreen");
+            string id = source.Split('.')[1];
+            string clickHint = backend == "WMP" ? "Do not click video; WMP owns input" : "Click image to delete; F11 fullscreen";
+            s.Title("VIDEO " + id + " / " + backend + "\r\n" + clickHint);
             foreach (bool overlay in new[] { false, true })
             {
                 s.Set("video-status", "PR_TEXT", Q((overlay ? "OVERLAY" : "NORMAL") + " - playing; blue block is the occlusion reference"));

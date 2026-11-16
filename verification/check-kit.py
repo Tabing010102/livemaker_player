@@ -137,6 +137,7 @@ def check(kit, decoded=None):
                         _component_audit.check_authored_menus(script, name)
                         _component_audit.check_authored_controls(script, name)
                         _component_audit.check_literal_root_overlaps(script, name, image_size)
+                        _component_audit.check_text_control_overlaps(script, name, image_size)
                         for command in script.commands:
                             if command.type == CommandType.MovieStop:
                                 assert str(command['Wait']) not in ('1', 'TRUE'), f'{name}:{command.LineNo} MovieStop Wait=TRUE is reserved for the native wait probe'
@@ -355,6 +356,11 @@ def check_smoke(kit):
                 assert point == {'page': page, 'line': stops[0].LineNo, 'type': 'MovieStop'}
                 assert any(c['line'] == stops[0].LineNo and c['type'] == 'MovieStop' for c in mapping[page])
                 assert rule['id'] == 'sample-movie-stop-wait'
+            elif run.get('wmpClickProbe'):
+                assert run['id'] == 'media-click-wmp' and run['forbiddenLogPage'] == 'video-click.lsb'
+                assert rule['kind'] == 'wmp-child-click' and rule['id'] == 'sample-wmp-child-click'
+                assert point['page'] == 'video-click.lsb' and point['type'] == 'ObjDel'
+                assert any(c['line'] == point['line'] and c['type'] == 'ObjDel' for c in mapping['video-click.lsb'])
             else:
                 assert run['id'] in ('video-wmv', 'video-wmv-loose') and run['requireVideoPixels']
                 assert rule['id'] == 'sample-live-dll-directshow-wmv'
@@ -394,7 +400,7 @@ def check_smoke(kit):
             assert 'save:smoke-video.gal' in run['images']
             assert run['requireVideoPixels'] == (run['id'] not in ('video-wmp', 'video-overlay'))
         if run.get('fullMediaPage'):
-            assert run['sweep'] == run['fullMediaClick'] and not run.get('expectedNativeLimit')
+            assert run['sweep'] == run['fullMediaClick'] and (not run.get('expectedNativeLimit') or run.get('wmpClickProbe'))
             with LMArchive(folder / 'Verify.exe') as archive:
                 data = archive.read(run['fullMediaPage'])
                 assert hashlib.sha256(data).hexdigest() == run['fullMediaSha256']
@@ -411,7 +417,7 @@ def check_smoke(kit):
             assert hashlib.sha256((kit / run['seed']).read_bytes()).hexdigest() == run['seedSha256'].lower()
         counts[('sweep' if run['sweep'] else 'default') + '_estimate_seconds'] += run['estimateSeconds']
     assert counts['default_estimate_seconds'] <= 330 and counts['sweep_estimate_seconds'] <= 360
-    assert set(counts['expected_native_limits']) == {'video-wmv', 'video-wmv-loose', 'media-wait-directshow', 'media-wait-wmp'}
+    assert set(counts['expected_native_limits']) == {'video-wmv', 'video-wmv-loose', 'media-wait-directshow', 'media-wait-wmp', 'media-click-wmp'}
     return counts
 
 

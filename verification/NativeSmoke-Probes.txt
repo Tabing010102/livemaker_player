@@ -6,8 +6,13 @@ Current plan: 21 default / 33 Sweep; estimated 311s / 311s.
   Both retain normal/overlay, pause/resume, MediaPlay replay and a 1000ms MovieStop fade followed by an explicit 1300ms wait.
   All authored GAL captures plus the exit endpoint are required. Inspect window
   captures for video/phase text; WMP GAL may omit its video surface.
-  Sweep media-click-directshow / media-click-wmp run those same pages and click
-  the first overlay at +6800ms, requiring the video-click.lsb ObjDel callback.
+  Sweep media-click-directshow runs the same page and clicks the first overlay
+  at +6800ms, requiring the video-click.lsb ObjDel callback.
+  media-click-wmp sends the same click but records the screen-point window
+  class/title/process. The original WMP result is an explicit expected-limit
+  when the click belongs to the game process, the page reaches
+  entry-video-wmp.lsb(2), exit=0, slot47 and captures exist, and no
+  video-click.lsb callback appears. If the callback appears, status is complete.
   The manifest records fullMediaPage/fullMediaSha256 for source equivalence.
   media-wait-directshow / media-wait-wmp are Sweep-only copies with the original
   MovieStop Wait=TRUE. They stop at the first full-page MovieStop on the sample
@@ -54,7 +59,7 @@ transient-cold / transient-warm
   Prior eefdf96 warm reached the endpoint but actually selected the cold row.
   Round 3 ddf0164 confirmed the actual cold and warm branches both pass.
 
-video-wmp / video-wmv-loose / video-wmv (short controls, all in Sweep)
+  video-wmp / video-wmv-loose / video-wmv (short controls, all in Sweep)
   Identical WMV bytes and smoke.lsb; both explicitly set Video/UseWMP=0.
   Loose: timecode.wmv exists only beside Verify.exe, absent from its VF archive.
   Archive control: timecode.wmv is VF None (1), with no loose override.
@@ -77,14 +82,17 @@ video-wmp / video-wmv-loose / video-wmv (short controls, all in Sweep)
 Expected native limit contract
   video-wmv / video-wmv-loose declare the old DirectShow WMV Movie(0) limit;
   media-wait-directshow / media-wait-wmp declare the full-page first MovieStop
-  Wait=TRUE limit. Match only the declared page/line/type stall signature:
-  threshold reached, forced stop, exit=0, window capture present, the slot and
-  all authored captures after the first MovieStop absent, and no dialog,
-  launch/input/evidence error. Captures before the matched stop are valid
-  partial evidence and are not treated as missing post-command artifacts.
-  Preserve observedStatus=stopped, reason and tail; matched status=expected-limit,
-  nativeLimitMatched=true, failure=false. A genuinely improved run remains
-  complete; a wrong tail or any post-command output remains a failure.
+  Wait=TRUE limit. media-click-wmp declares the WMP child-window click limit.
+  Match only the declared page/line/type signature:
+  Movie/MovieStop limits require threshold reached, forced stop, exit=0, window
+  capture present, the slot and all authored captures after the first MovieStop
+  absent, and no dialog, launch/input/evidence error. Captures before the
+  matched stop are valid partial evidence. The WMP click limit instead requires
+  the full entry-video-wmp.lsb(2) tail, exit=0, slot47/captures, a game-process
+  click window, and no video-click.lsb callback. Preserve observedStatus=stopped
+  for the former and complete for the latter; matched status=expected-limit,
+  nativeLimitMatched=true, failure=false. A callback remains complete. A wrong
+  tail or any other evidence deviation remains a failure.
   Crash, dialog, deadline, wrong tail, natural early exit and incomplete output
   after Movie remain failures. A genuinely improved run remains complete.
   summary.json/txt count complete, expected waits, matched limits and failures.

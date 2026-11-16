@@ -227,7 +227,22 @@ public static class NativeSmokeBuilder
             r["fullMediaClick"] = click;
             r["fullMediaSha256"] = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(basic[page + ".lsb"]));
             r["visualReview"] = "Exact full user MEDIA-M2 page: normal/overlay, pause, MediaPlay and MovieStop fade; inspect window frames and phase labels. WMP GAL may omit its video surface.";
-            if (click) { Click(r, page + ".lsb", 6800, 300, 220); r["requiredLogPoint"] = Point(basic, "video-click.lsb", CommandType.ObjDel); }
+            if (click)
+            {
+                Click(r, page + ".lsb", 6800, 300, 220);
+                if (id == "media-click-wmp")
+                {
+                    r["forbiddenLogPage"] = "video-click.lsb";
+                    r["expectedNativeLimit"] = true; r["wmpClickProbe"] = true;
+                    r["nativeLimit"] = new JsonObject
+                    {
+                        ["id"] = "sample-wmp-child-click", ["kind"] = "wmp-child-click",
+                        ["point"] = Point(basic, "video-click.lsb", CommandType.ObjDel),
+                        ["evidence"] = "UseWMP=1 receives the device click in the WMP child window, shows the WMP control bar, and emits no video-click.lsb callback; a callback remains a normal complete run."
+                    };
+                }
+                else r["requiredLogPoint"] = Point(basic, "video-click.lsb", CommandType.ObjDel);
+            }
         }
         foreach (var (id, page, slot, seconds, useWmp) in new[]
         {

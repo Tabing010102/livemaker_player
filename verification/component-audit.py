@@ -113,3 +113,61 @@ def check_literal_root_overlaps(script, name, image_size=None):
             assert priority != op or min(x+w, ox+ow) <= max(x, ox) or min(y+h, oy+oh) <= max(y, oy), \
                 f'{name}({command.LineNo}): overlapping equal-priority root siblings {other!r}, {obj!r}'
         active[obj] = (x, y, w, h, priority)
+
+
+def check_text_control_overlaps(script, name, image_size=None):
+    """Reject literal Caption/Button text boxes that collide under the same parent."""
+    def literal(parser):
+        if len(parser.entries) == 1 and int(parser.entries[0].type) == 1:
+            operands = parser.entries[0].operands
+            if len(operands) == 1 and int(operands[0].type) != 0:
+                return operands[0].value
+        return None
+
+    active = {}
+    for command in script.commands:
+        if command.type == CommandType.ObjDel:
+            target = literal(command.args['Name'])
+            if target in active:
+                del active[target]
+        if command.type not in (CommandType.Caption, CommandType.Button):
+            continue
+        flags = script.command_params[int(command.type)]
+        parsers = {PropertyType(i + 1).name: parser for i, parser in
+                   zip((i for i, flag in enumerate(flags) if flag), command['components'])}
+        props = {prop: literal(parser) for prop, parser in parsers.items()}
+        required = ('PR_NAME', 'PR_PARENT', 'PR_LEFT', 'PR_TOP')
+        if any(parsers.get(prop) and parsers[prop].entries and props[prop] is None for prop in required):
+            continue
+        obj, parent = props.get('PR_NAME'), props.get('PR_PARENT')
+        text = props.get('PR_TEXT')
+        if not isinstance(obj, str) or not isinstance(parent, str) or not isinstance(text, str):
+            continue
+        x, y = props.get('PR_LEFT') or 0, props.get('PR_TOP') or 0
+        font = props.get('PR_FONTHEIGHT') or 16
+        if not all(isinstance(value, (int, float)) for value in (x, y, font)) or font <= 0:
+            continue
+        if command.type == CommandType.Caption:
+            lines = text.splitlines() or ['']
+            width = props.get('PR_WIDTH') or max(map(len, lines), default=1) * font * .6
+            height = props.get('PR_HEIGHT') or len(lines) * font
+        else:
+            width = props.get('PR_WIDTH')
+            height = props.get('PR_HEIGHT')
+            source = props.get('PR_SOURCE')
+            if image_size and isinstance(source, str):
+                size = image_size(source)
+                if size:
+                    width = width or size[0]
+                    height = height or size[1]
+            width = width or max(len(text), 1) * font * .6
+            height = height or font
+        if not all(isinstance(value, (int, float)) and value > 0 for value in (width, height)):
+            continue
+        current = (command.type.name, obj, parent, x, y, width, height)
+        for kind, other, other_parent, ox, oy, ow, oh in active.values():
+            if parent != other_parent:
+                continue
+            if min(x + width, ox + ow) > max(x, ox) and min(y + height, oy + oh) > max(y, oy):
+                raise AssertionError(f'{name}({command.LineNo}): overlapping text controls {other!r}, {obj!r}')
+        active[obj] = current

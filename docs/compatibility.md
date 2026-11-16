@@ -1313,6 +1313,20 @@
 - **核实日期**：2026-11-17；IDA 会话 `p6-native-sample`，原版运行证据为 `tmp/native-smoke/2c4a262/results-20261117-005102136/`
   及 Sweep `results-20261117-005515242/`。
 
+### COMP-P6MEDIA-05：WMP 子窗口点击边界与完成事件重复（2026-11-17）
+
+- 协调者在 `tmp/native-smoke/6a961eb/results-20261117-025808657/media-click-wmp/` 复核了完整
+  `video-wmp.lsb`。overlay 阶段 `video-wmp.lsb(97..185)` 从游戏时间约6016ms持续到10712ms；运行器设备按下为8718ms，
+  DirectShow同坐标对照在约7341ms触发 `video-click.lsb`，WMP全程没有该回调。
+- 点击后的 `captures/00009004.png` 中间出现WMP自身播放/停止/音量控制条，结论是点击命中同一游戏进程内的WMP ActiveX子窗口，
+  不是LiveMaker Movie对象；这不是套件脚本错误。运行器现在记录按下点的窗口句柄、类名、标题、进程号及是否属于游戏进程，
+  `media-click-wmp`在完整尾点、exit0、slot47/截图齐全、无对话框、点击确实送达游戏进程且无`video-click.lsb`时记为显式
+  `expected-limit`，不计失败；若回调出现则保持`complete`，其它偏差仍失败。
+- 用户套件只在DirectShow overlay轮测试点击删除；WMP原版和Player都不点击视频，避免人为制造slot47差异。WMP页标题和用户引导
+  说明原版点击会由WMP控件接收并出现播放条。
+- 同一目录的WMP结果还显示，视频自然结束后`video-end.lsb`约每8ms重复触发；因此`ONPLAYEND`重复并非DirectShow独有。
+  第四步待办为：UseWMP=1时Player是否模仿视频区域不接收对象鼠标事件并显示WMP控制条；WMP模式是否同样重复触发ONPLAYEND。
+
 ### COMP-P6MEDIA-03：LivePixelFont 注册键与格式
 
 - 来源：指定 `tmp/ida_media/Game_runtime.exe` 的 `FA4A4`、`FA708`、`FA944`、`FAAE4`、`1B6B54`；livenyan 仅作为线索。

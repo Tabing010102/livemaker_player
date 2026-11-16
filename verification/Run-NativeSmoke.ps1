@@ -67,7 +67,7 @@ try {
         }
         if($r.limitSeconds -le 0 -or $r.stallSeconds -le 0 -or $r.stallSeconds -gt $r.limitSeconds){throw "Invalid deadlines: $($r.id)"}
         if(!$r.end -and !$r.observeOnly){throw "Missing endpoint: $($r.id)"}
-        if($r.expectedNativeLimit -and ($r.nativeLimit.kind -ne 'stall' -or !$r.nativeLimit.point -or !$r.nativeLimit.evidence)){throw "Missing precise native-limit contract: $($r.id)"}
+        if($r.expectedNativeLimit -and ($r.nativeLimit.kind -notin @('stall','wmp-child-click') -or !$r.nativeLimit.point -or !$r.nativeLimit.evidence)){throw "Missing precise native-limit contract: $($r.id)"}
     }
     if(!$DryRun){
         if(!(Test-Path $LocaleEmulator)){throw 'Locale Emulator not found.'}
@@ -223,7 +223,17 @@ try {
                     if($driver){$driver.Pump()}
                     if($pending -and $now -ge $pending.at){
                         switch($pending.phase){
-                            'hover' {$driver.Down($window);$stamp=$clock.ElapsedMilliseconds;$pending.phase='down';$pending.at=$stamp+100;$pending.record.downMs=$stamp-$start}
+                            'hover' {
+                                $driver.Down($window)
+                                if($manifest.stub){
+                                    $pending.record.downWindowClass='<simulated>';$pending.record.downWindowTitle='';$pending.record.downWindowProcessId=0;$pending.record.downWindowBelongsToGame=$true
+                                }else{
+                                    $hit=[NativeCapture]::WindowAtScreenPoint([int]$pending.record.screenX,[int]$pending.record.screenY)
+                                    $pending.record.downWindowClass=$hit.ClassName;$pending.record.downWindowTitle=$hit.Title;$pending.record.downWindowProcessId=$hit.ProcessId
+                                    $pending.record.downWindowBelongsToGame=($process -and $hit.ProcessId -eq [uint32]$process.Id)
+                                }
+                                $stamp=$clock.ElapsedMilliseconds;$pending.phase='down';$pending.at=$stamp+100;$pending.record.downMs=$stamp-$start
+                            }
                             'down' {$driver.Up();$pending.record.upMs=$clock.ElapsedMilliseconds-$start;$pending=$null}
                             'away' {$driver.Back($window);$pending.record.backMs=$clock.ElapsedMilliseconds-$start;$pending=$null}
                         }
@@ -295,7 +305,7 @@ try {
                     elseif(!(Matches $last $r.end)){$result.reason='Exited before expected last command'}
                     elseif($result.missing.Count){$result.reason='Endpoint reached but required native artifacts missing'}
                     elseif($requiredPoints.Count -and (@($requiredPoints|Where-Object {$_.id -notin @($result.requiredLogPointsSeen)}).Count)){ $result.reason='Required native event callback was not observed' }
-                    elseif($result.forbiddenLogPageSeen){$result.reason='Unexpected native branch: '+$r.forbiddenLogPage}
+                    elseif($result.forbiddenLogPageSeen -and !$r.wmpClickProbe){$result.reason='Unexpected native branch: '+$r.forbiddenLogPage}
                     elseif($r.closeCheckpoint -and !$result.closeCheckpoint){$result.reason='Exited before the stable title checkpoint'}
                     elseif($r.requireVideoPixels -and !$result.videoFrame.frameVisible){$result.reason='Native save:smoke-video.gal has no usable video frame'}
                     elseif($r.visualReview -and $result.Contains('nonWhiteSamples') -and $result.nonWhiteSamples -lt 400){$result.reason='Title is blank/mostly white; visual reference rejected'}
@@ -313,6 +323,15 @@ try {
                 !$result.dialogs.Count -and !$result.launchFailures.Count -and !$result.missingInputs.Count -and $result.captures.Count -and
                 $result.missing.Count -eq (@($r.slots)+@($r.images)).Count){
                 $result.status='expected-limit';$result.nativeLimitMatched=$true;$result.nativeLimit=$r.nativeLimit
+            }
+            if(!$DryRun -and $r.expectedNativeLimit -and $r.nativeLimit.kind -eq 'wmp-child-click' -and $result.status -eq 'complete' -and !$result.forbiddenLogPageSeen){
+                $clickDelivered=@($result.actions|Where-Object {$_.kind -eq 'click' -and $_.downWindowBelongsToGame -and $_.downWindowClass}).Count -gt 0
+                $cleanEvidence=$result.exitCode -eq 0 -and !$result.error -and !$result.inventoryError -and !$result.tailReadError -and !$result.launcherError -and !$result.inputCleanupError -and !$result.dialogs.Count -and !$result.launchFailures.Count -and !$result.missingInputs.Count
+                if($clickDelivered -and $cleanEvidence){
+                    $result.status='expected-limit';$result.nativeLimitMatched=$true;$result.nativeLimit=$r.nativeLimit
+                }else{
+                    $result.status='stopped';$result.reason=if(!$clickDelivered){'WMP click did not reach a window owned by the game process'}else{'WMP click evidence was incomplete'}
+                }
             }
             $result.failure=!$DryRun -and $result.status -notin 'complete','expected-limit' -and !$result.expectedWait
             $result.wallMs=$clock.ElapsedMilliseconds-$start

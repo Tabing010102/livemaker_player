@@ -17,6 +17,7 @@
 | host只有输入框能交互 | **套件反馈**：Cursor/Fade原无标签，Cursor本来只在悬停换光标；新增标签、高亮、Cursor进出/点击计数、Fade阶段与完成状态、Finish出口。Player实测Fade结束音量恢复500。真实光标热点/设备听感由用户回答。 |
 | input的B在父外被裁 | **原版父框裁切**：协调者已确认B在黄色父框边界处被裁掉；保留套件的跨界布局、线内/线外坐标和Event计数，备注归入原版父对象裁切行为。 |
 | MovieStop Wait=TRUE后页面停住 | **原版限制与套件写法**：完整媒体页改为`Wait=FALSE`并显式等待约1300ms；Sweep保留原写法，在第一条`MovieStop`以精确`expectedNativeLimit`记录原版对象未结束的停滞。 |
+| WMP视频点击没有对象回调 | **原版子窗口边界**：协调者在`tmp/native-smoke/6a961eb/results-20261117-025808657/media-click-wmp/`确认点击后出现WMP播放条、没有`video-click.lsb`；用户和Player WMP页均不点击，Sweep将完整尾点/slot47/截图/exit0且点击送达游戏进程、无回调记为显式expected-limit。 |
 | automatic在effects卡住 | **已修套件问题**：此前XML LPM版本106、掩码/TpWord等构建问题已由P6-NATIVE修复并原生确认；KIT6保持版本200及原生构建规则，继续回归完整automatic。 |
 | native sample2048似乎无声 | **已修打包问题，声音仍需实测**：原流媒体Zlib已改None；原生日志通过不等于有声音。协调者automatic回环录音按LiveLog页面给一秒电平/分段摘要，用户media另听OGG尾部。最终是否消失由新原版录音/听感决定。 |
 | menu-layout更宽且无滚动条 | **Player缺陷**：COMP-MENU-AUTO-01保留；协调者截图记录差异，用户不再重复该步。 |
@@ -49,12 +50,14 @@ Player页面证据：`tmp/p6-kit6/tests/kit6-page-review/{input,visual-input,hos
 
 - 新默认`media-full-directshow`与`media-full-wmp`运行用户套件**同字节的完整媒体页**，必需槽40/47及全部作者截图；每个MovieStop使用`Wait=FALSE`并在淡出后显式等待1300ms。
   manifest记录`fullMediaPage/fullMediaSha256`；独立审计核对Movie、MediaPlay、MovieStop数量与后端设置。
-- 新Sweep `media-click-directshow`、`media-click-wmp`运行同页，在首次overlay阶段点击(300,220)，
-  必须看到`video-click.lsb`的ObjDel回调。无点击的默认项保留完整播放/重播/淡出基线。
+- 新Sweep `media-click-directshow`在首次overlay阶段点击(300,220)，必须看到`video-click.lsb`的ObjDel回调；
+  `media-click-wmp`仍送出同一设备点击，但把WMP子窗口接收、播放条和无`video-click.lsb`作为精确expected-limit，回调出现则complete。
+  用户套件只在DirectShow页点击；WMP默认/Player对照均不点击。无点击的默认项保留完整播放/重播/淡出基线。
 - focus两种设置、input、host移入默认，并标明需目视核对的标签/反馈；visual-input新增Wave点击与回调要求。
 - 旧短视频控制都在Sweep；两个DS WMV精确预期限制规则继续保留，完整媒体页没有限制豁免。
 - Sweep另有`media-wait-directshow`/`media-wait-wmp`，从完整页恢复`Wait=TRUE`，只匹配第一条MovieStop的静态/运行时精确停滞签名。
 - 默认地图页要求`MAPIN`、`SELECT`和Wave回调；四个独立地图资源/属性探针也使用设备级移动和点击。
+- 第四步媒体待办：UseWMP=1时Player是否模仿原版WMP子窗口不接收对象鼠标事件并显示控制条；WMP模式是否重复触发ONPLAYEND。
 - `complete`只证明运行与产物完整。协调者必须查看标注的PNG，确认用户可读、可点、有反馈后才交付用户。
 
 ## D项：Player存档附加数据

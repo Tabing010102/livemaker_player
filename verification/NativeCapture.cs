@@ -27,6 +27,7 @@ public static class NativeCapture
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr window, StringBuilder text, int maximum);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder text, int maximum);
+    [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);
     [DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr window, ref Point point);
     [DllImport("user32.dll")] private static extern bool GetCursorInfo(ref CursorInfo info);
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
@@ -84,6 +85,22 @@ public static class NativeCapture
     { var text = new StringBuilder(1024); GetWindowText(window, text, text.Capacity); return text.ToString(); }
     public static bool IsDialog(IntPtr window)
     { var name = new StringBuilder(128); GetClassName(window, name, name.Capacity); return name.ToString() == "#32770"; }
+    public sealed class PointWindow
+    {
+        public long Handle { get; init; }
+        public uint ProcessId { get; init; }
+        public string ClassName { get; init; } = "";
+        public string Title { get; init; } = "";
+    }
+    public static PointWindow WindowAtScreenPoint(int x, int y)
+    {
+        var hit = WindowFromPoint(new Point { X = x, Y = y });
+        if (hit == IntPtr.Zero) return new();
+        GetWindowThreadProcessId(hit, out uint process);
+        var cls = new StringBuilder(256); GetClassName(hit, cls, cls.Capacity);
+        var title = new StringBuilder(1024); GetWindowText(hit, title, title.Capacity);
+        return new() { Handle = hit.ToInt64(), ProcessId = process, ClassName = cls.ToString(), Title = title.ToString() };
+    }
     public static Observation Observe(IntPtr window, int logicalWidth, int logicalHeight)
     {
         IntPtr awareness = SetThreadDpiAwarenessContext(new IntPtr(-4));

@@ -67,6 +67,8 @@ automatic保留原5000ms。独立检查覆盖24个实际保存终点。
   第3轮已确认两者均停Movie；它们声明精确预期限制，按下述规则归类，原始stopped观察保留。
 - `media-wait-directshow` / `media-wait-wmp`运行完整用户页的原始`MovieStop Wait=TRUE`变体，分别观察首条MovieStop停滞；
   只按manifest中的精确页/行/类型签名记expected-limit。
+- `media-click-directshow`要求`video-click.lsb`回调；`media-click-wmp`要求点击送达游戏进程且完整尾点/slot47/截图齐全，
+  但原版没有`video-click.lsb`时记WMP子窗口expected-limit；回调出现仍为complete。WMP点击按下点记录窗口类名/标题/进程号。
 - 已确认正常显示的4个lpm-*控制项移至Sweep，每项约4秒。
 - 真人项：host、host-functions（只到第一个文件对话框）、menu-layout、sample-start、official-save。
   host/menu使用指定页Wait，host-functions使用已知对话框；样例/官方使用下述循环规则，
@@ -113,12 +115,14 @@ transient额外检查cold/warm分支；DirectShow合成视频完成时额外要�
 第2轮WMP原生GAL为1色/0非黑像素，overlay为9色/10非黑像素，视频表面未进入该截图；
 帧统计另列，它们的complete仍只是执行完成。WMV手册边界与对照判读见`probe-notes.txt`。
 
-**精确预期限制**仅由`video-wmv`、`video-wmv-loose`以及两个`media-wait-*`声明`expectedNativeLimit=true`，不是通用跳过开关：
+**精确预期限制**仅由`video-wmv`、`video-wmv-loose`、两个`media-wait-*`以及`media-click-wmp`声明`expectedNativeLimit=true`，不是通用跳过开关：
 
-- 原始分类必须是`stopped`、尾点精确匹配该项目manifest的Movie或MovieStop页/行/类型；无新日志达到项目阈值，并因停滞强制结束。
-- exit0、已有窗口截图、该MovieStop之后声明的槽/截图仍全部缺失；停止前已经产生的作者截图是允许的部分证据；无对话框、启动失败、缺输入及采集/尾读/清单等证据错误。
-- 命中才置`status=expected-limit`、`nativeLimitMatched=true`、`failure=false`，保留`observedStatus=stopped`及原reason。
-- 崩溃、弹框、持续日志造成的超时、提前自然退出、错尾点、Movie之后缺产物均不豁免。
+- Movie/ MovieStop限制的原始分类必须是`stopped`、尾点精确匹配manifest页/行/类型、无新日志达到阈值并因停滞强制结束；
+  `media-click-wmp`则必须完整到`entry-video-wmp.lsb:2`、exit0、slot47/截图齐全、点击送达游戏进程且无`video-click.lsb`。
+- Movie/MovieStop限制要求exit0、已有窗口截图、该MovieStop之后声明的槽/截图仍全部缺失；停止前已经产生的作者截图是允许的部分证据；
+  WMP点击限制则要求完整尾点、slot47及页面截图齐全；两者都不能有对话框、启动失败、缺输入及采集/尾读/清单等证据错误。
+- 命中才置`status=expected-limit`、`nativeLimitMatched=true`、`failure=false`；Movie/MovieStop保留`observedStatus=stopped`，WMP点击保留`observedStatus=complete`。
+- 崩溃、弹框、持续日志造成的超时、提前自然退出、错尾点、Movie之后缺产物、WMP点击未送达游戏进程均不豁免。
   如果环境改善并真正完成，仍记录`complete`，不会强行变成预期限制。
 - summary新增`completeCount`、`expectedWaitCount`、`expectedNativeLimitCount`、`failureCount`；
   `expected-limit`和明确的真人等待不计失败，其它异常仍计入。`expectedNativeLimit`只表示声明，匹配次数以`nativeLimitMatched`为准。

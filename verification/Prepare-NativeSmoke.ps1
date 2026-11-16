@@ -103,7 +103,7 @@ complete必须：正确尾命令、exit=0、无意外对话框、所需槽/逻�
 官方标题须先稳定命中菜单检查点1200ms，再保存title-ready.png并采样，避免把白色过渡误判为白屏。
 transient选项现在可见；cold点(110,128)，warm点(110,164)，并核对真正的预热分支。详见probe-notes.txt。
 默认media-full-directshow和media-full-wmp运行用户套件的完整MEDIA-M2页，分别为MPG/AVI与WMP WMV。
-包含normal/overlay、暂停、MediaPlay及MovieStop淡出（Wait=FALSE后显式1300ms等待）。Sweep的media-click-*另点overlay画面，必须观察到video-click回调；media-wait-*保留Wait=TRUE停滞判别。
+包含normal/overlay、暂停、MediaPlay及MovieStop淡出（Wait=FALSE后显式1300ms等待）。Sweep的media-click-directshow点overlay并要求video-click回调；media-click-wmp记录WMP子窗口点击、完整slot47尾点和无回调的expected-limit（回调出现则complete）；media-wait-*保留Wait=TRUE停滞判别。
 旧短视频控制都在Sweep；video-wmv及video-wmv-loose保留精确的DirectShow WMV原版限制。
 默认还检查focus、input、host、visual-input的标签和反馈；请目视核对PNG后再交给用户。
 仅匹配manifest声明的精确Movie/MovieStop页行类型停滞、无弹框/崩溃/启动错误等完整特征时才记expected-limit；其它异常仍计失败，改善后完成则记complete。
