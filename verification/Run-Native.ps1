@@ -36,10 +36,11 @@ if ($ImportSave) {
 }
 $captures = Join-Path $Output 'captures'
 New-Item -ItemType Directory $captures | Out-Null
-Add-Type -Path (Join-Path $PSScriptRoot 'NativeCapture.cs')
+Add-Type -Path (Join-Path $PSScriptRoot 'NativeCapture.cs'),(Join-Path $PSScriptRoot 'NativeSmokeHost.cs')
 $exe = Join-Path $native 'Verify.exe'
 $metadata = @{ startedUtc = [DateTime]::UtcNow.ToString('O'); os = [Environment]::OSVersion.VersionString; powershell = $PSVersionTable.PSVersion.ToString();
-    executableSha256 = (Get-FileHash $exe -Algorithm SHA256).Hash; runDirectory = $native; intervalMs = $IntervalMs; seconds = $Seconds; importSave = [bool]$ImportSave }
+    executableSha256 = (Get-FileHash $exe -Algorithm SHA256).Hash; runDirectory = $native; intervalMs = $IntervalMs; seconds = $Seconds; importSave = [bool]$ImportSave;
+    launchAttempts=0;launchFailures=@();failure=$false }
 $metadata | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $Output 'host.json')
 if ($settings.instructions) { Write-Output $settings.instructions }
 elseif (Test-Path (Join-Path $Kit 'focus-variant.json')) { Write-Output 'Focus probe starts directly. After 3s, Alt+Tab away for 5s, return, then click Finish.' }
@@ -62,14 +63,35 @@ Set-Content -LiteralPath "$exe.le.config" -Encoding utf8 -Value @'
   </Profiles>
 </LEConfig>
 '@
-Start-Process -FilePath $LocaleEmulator -ArgumentList @('-run', ('"' + $exe + '"')) -WorkingDirectory $native | Out-Null
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $game = $null
-while ($clock.Elapsed.TotalSeconds -lt 30 -and !$game) {
-    $game = Get-Process -Name Verify -ErrorAction SilentlyContinue | Where-Object { $_.Path -and [string]::Equals([IO.Path]::GetFullPath($_.Path), $exe, [StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
-    if (!$game) { Start-Sleep -Milliseconds 100 }
+$job=$null;$launcher=$null;$nativeHandle=0;$launchDeadline=30000
+function Fail-NativeLaunch([string]$Message){
+    $metadata.failure=$true;$metadata.error=$Message;$metadata.endedUtc=[DateTime]::UtcNow.ToString('O');$metadata.wallMs=$clock.ElapsedMilliseconds
+    $metadata|ConvertTo-Json|Set-Content -Encoding utf8 (Join-Path $Output 'host.json')
+    if($job){$job.Dispose()};if($launcher){$launcher.Dispose()};throw $Message
 }
-if (!$game) { throw 'Native process not found after 30s. Record the LE/error dialog and return this directory.' }
+while(!$game){
+    $metadata.launchAttempts++
+    $job=[NativeSmokeJob]::new();$oldHost=$env:LM_PROBE_HOST_PID
+    try{$env:LM_PROBE_HOST_PID="$PID";$launcher=$job.Launch($LocaleEmulator,('-run "'+$exe+'"'),$native)}finally{$env:LM_PROBE_HOST_PID=$oldHost}
+    $earlyFailure=$false
+    while ($clock.ElapsedMilliseconds -lt $launchDeadline -and !$game) {
+        $game = Get-Process -Name Verify -ErrorAction SilentlyContinue | Where-Object { $_.Path -and [string]::Equals([IO.Path]::GetFullPath($_.Path), $exe, [StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
+        if(Test-Path "$native/probe-process.json"){$published=Get-Content "$native/probe-process.json" -Raw|ConvertFrom-Json;if($published.receiverPid -eq $PID){$nativeHandle=[long]$published.handle}}
+        if($nativeHandle -and [NativeSmokeHost]::Exited($nativeHandle)){$metadata.exitCode=[NativeSmokeHost]::ExitCode($nativeHandle);Fail-NativeLaunch "Native exited before window discovery (exit=$($metadata.exitCode))"}
+        if(!$game -and !$nativeHandle -and !(Test-Path "$native/dbglog.txt") -and $launcher.HasExited -and $launcher.ExitCode -ne 0){
+            $metadata.launchFailures+=@(@{attempt=$metadata.launchAttempts;exitCode=$launcher.ExitCode;elapsedMs=$clock.ElapsedMilliseconds})
+            $earlyFailure=$true;$launcher.WaitForExit();$launcher.Dispose();$launcher=$null;$job.Dispose();$job=$null
+            if($metadata.launchFailures.Count -ge 3){Fail-NativeLaunch 'Locale Emulator failed before native startup after 3 attempts.'}
+            break
+        }
+        if (!$game) { Start-Sleep -Milliseconds 100 }
+    }
+    if($game){break}
+    if($earlyFailure){continue}
+    Fail-NativeLaunch 'Native process not found after 30s. Record the LE/error dialog and return this directory.'
+}
 try { $null = $game.Handle } catch { }
 $lastHash = ''
 $lastDialogHash = ''
@@ -118,6 +140,8 @@ if (!$game.HasExited) {
     if (!$game.WaitForExit(5000)) { $game.Kill($true); $game.WaitForExit() }
 }
 if (Test-Path (Join-Path $native 'save.dat')) { Copy-Item (Join-Path $native 'save.dat') (Join-Path $Output 'native/save.dat') }
+$metadata.launcherExitCode=if($launcher){try{$null=$launcher.WaitForExit(1000);$launcher.ExitCode}catch{$null}}else{$null}
+if($job){$job.Dispose();$job=$null};if($launcher){$launcher.Dispose();$launcher=$null}
 $metadata.endedUtc = [DateTime]::UtcNow.ToString('O')
 $metadata.processExited = $game.HasExited
 $metadata | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $Output 'host.json')

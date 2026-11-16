@@ -31,6 +31,7 @@ $metadata = [ordered]@{ requestedEngine=$requestedEngine; actualEngine=$Engine; 
 $process = $null; $launcher = $null; $native = $null; $stdout = $null; $stderr = $null
 $recorder=$null;$job=$null;$driver=$null;$nativeHandle=0;$progress=$null;$closed=$false;$pending=$null;$actionsDone=@{};$dialogSeen=@{}
 $metadata.unattended=[bool]$Unattended;$metadata.actions=@();$metadata.dialogs=@();$metadata.failure=$false
+$metadata.launchAttempts=0;$metadata.launchFailures=@()
 $clock = [Diagnostics.Stopwatch]::StartNew()
 try {
     if ($RecordAudio -and !$DryRun) {
@@ -110,13 +111,28 @@ try {
 '@
         # This is the only native launch path. DryRun changes Engine above, before any native launch.
         $progress=New-NativeProgress $native
-        $job=[NativeSmokeJob]::new();$oldHost=$env:LM_PROBE_HOST_PID
-        try{$env:LM_PROBE_HOST_PID="$PID";$launcher=$job.Launch($LocaleEmulator,('-run'+' "'+$exe+'"'),$native)}finally{$env:LM_PROBE_HOST_PID=$oldHost}
-        while ($clock.Elapsed.TotalSeconds -lt [Math]::Min(30,$wallLimit) -and !$process) {
-            $process=Get-Process -Name Verify -ErrorAction SilentlyContinue | Where-Object { $_.Path -and [string]::Equals([IO.Path]::GetFullPath($_.Path),$exe,[StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
-            if(Test-Path "$native/probe-process.json"){$published=Get-Content "$native/probe-process.json" -Raw|ConvertFrom-Json;if($published.receiverPid -eq $PID){$nativeHandle=[long]$published.handle}}
-            if($nativeHandle -and [NativeSmokeHost]::Exited($nativeHandle)){$metadata.exitCode=[NativeSmokeHost]::ExitCode($nativeHandle);throw "Native exited before window discovery (exit=$($metadata.exitCode))"}
-            if (!$process) { Start-Sleep -Milliseconds 100 }
+        $launchDeadline=$clock.ElapsedMilliseconds+[Math]::Min(30000,[int]($wallLimit*1000))
+        while(!$process){
+            $metadata.launchAttempts++
+            $job=[NativeSmokeJob]::new();$oldHost=$env:LM_PROBE_HOST_PID
+            try{$env:LM_PROBE_HOST_PID="$PID";$launcher=$job.Launch($LocaleEmulator,('-run'+' "'+$exe+'"'),$native)}finally{$env:LM_PROBE_HOST_PID=$oldHost}
+            $earlyFailure=$false
+            while ($clock.ElapsedMilliseconds -lt $launchDeadline -and !$process) {
+                $process=Get-Process -Name Verify -ErrorAction SilentlyContinue | Where-Object { $_.Path -and [string]::Equals([IO.Path]::GetFullPath($_.Path),$exe,[StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
+                if(Test-Path "$native/probe-process.json"){$published=Get-Content "$native/probe-process.json" -Raw|ConvertFrom-Json;if($published.receiverPid -eq $PID){$nativeHandle=[long]$published.handle}}
+                if($nativeHandle -and [NativeSmokeHost]::Exited($nativeHandle)){$metadata.exitCode=[NativeSmokeHost]::ExitCode($nativeHandle);throw "Native exited before window discovery (exit=$($metadata.exitCode))"}
+                if(!$process -and !$nativeHandle -and !(Test-Path "$native/dbglog.txt") -and $launcher.HasExited -and $launcher.ExitCode -ne 0){
+                    $record=@{attempt=$metadata.launchAttempts;exitCode=$launcher.ExitCode;elapsedMs=$clock.ElapsedMilliseconds}
+                    $metadata.launchFailures+=@($record);$earlyFailure=$true
+                    $launcher.WaitForExit();$launcher.Dispose();$launcher=$null;$job.Dispose();$job=$null
+                    if($metadata.launchFailures.Count -ge 3){throw "Locale Emulator failed before native startup after 3 attempts."}
+                    break
+                }
+                if (!$process) { Start-Sleep -Milliseconds 100 }
+            }
+            if($process){break}
+            if($earlyFailure){continue}
+            throw '30秒内未找到原版窗口；请记录弹窗，并选择跳过或重做。'
         }
         if (!$process) { throw '30秒内未找到原版窗口；请记录弹窗，并选择跳过或重做。' }
         # The game was started by LEProc, not by us; keep a handle open so its exit code is still readable after it exits.

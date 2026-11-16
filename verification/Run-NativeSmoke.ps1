@@ -20,7 +20,7 @@ function Summary {
         expectedNativeLimitCount=@($results|Where-Object nativeLimitMatched).Count;failureCount=@($results|Where-Object failure).Count}
     Json "$out/summary.json" $summary
     @("Native smoke: dryRun=$DryRun sweep=$Sweep total=$([math]::Round($clock.Elapsed.TotalSeconds,1))s complete=$($summary.completeCount) expectedWait=$($summary.expectedWaitCount) expectedLimit=$($summary.expectedNativeLimitCount) failures=$($summary.failureCount)",@($results|ForEach-Object {
-        "$($_.id): $($_.status) $([math]::Round($_.wallMs/1000,1))s exit=$($_.exitCode) tail=$($_.tail.page):$($_.tail.line) $($_.reason) missing=$($_.missing -join ',')"
+         "$($_.id): $($_.status) $([math]::Round($_.wallMs/1000,1))s exit=$($_.exitCode) attempts=$($_.launchAttempts) launchFailures=$(@($_.launchFailures).Count) tail=$($_.tail.page):$($_.tail.line) $($_.reason) missing=$($_.missing -join ',')"
     }))|Set-Content "$out/summary.txt" -Encoding utf8
 }
 function Matches($Tail,$Point) { return $Point -and $Tail -and $Tail.page -eq $Point.page -and [int]$Tail.line -eq [int]$Point.line -and $Tail.type -eq $Point.type }
@@ -79,7 +79,7 @@ try {
     foreach($r in $plan){
         $start=$clock.ElapsedMilliseconds;$dir="$out/$($r.id)";$native="$work/$($r.id)"
         New-Item -ItemType Directory -Force "$dir/captures","$dir/saves"|Out-Null
-        $result=[ordered]@{id=$r.id;status='stopped';reason='';wallMs=0;exitCode=$null;tail=$null;missing=@();missingInputs=@();dialogs=@();captures=@();launchFailures=@();actions=@();expectedEnd=$r.end;estimateSeconds=$r.estimateSeconds;expectedWait=$false;visualReview=$r.visualReview;requiredLogPointSeen=$false;requiredLogPointsSeen=@();forbiddenLogPageSeen=$false;
+        $result=[ordered]@{id=$r.id;status='stopped';reason='';wallMs=0;exitCode=$null;tail=$null;missing=@();missingInputs=@();dialogs=@();captures=@();launchAttempts=0;launchFailures=@();actions=@();expectedEnd=$r.end;estimateSeconds=$r.estimateSeconds;expectedWait=$false;visualReview=$r.visualReview;requiredLogPointSeen=$false;requiredLogPointsSeen=@();forbiddenLogPageSeen=$false;
             expectedNativeLimit=[bool]$r.expectedNativeLimit;nativeLimitMatched=$false;observedStatus=$null;stopKind='';failure=$false}
         $process=$null;$launcher=$null;$job=$null;$map=$null;$last=$null;$closed=$false;$closedAt=$null;$readyAt=$null;$forced=$false;$nativeHandle=0;$driver=$null
         try {
@@ -108,6 +108,7 @@ try {
                     if($map.ContainsKey($key)){$map[$key]+=','+$row.type}else{$map[$key]=[string]$row.type}
                 }
             }
+            $result.launchAttempts++
             $job=[NativeSmokeJob]::new()
             $oldHost=$env:LM_PROBE_HOST_PID
             try{$env:LM_PROBE_HOST_PID="$PID";$launcher=$job.Launch($LocaleEmulator,('-run "'+$exe+'"'),$native)}finally{$env:LM_PROBE_HOST_PID=$oldHost}
@@ -181,9 +182,9 @@ try {
                 if($process -and $process.HasExited){$result.exitCode=$process.ExitCode;break}
                 if(!$process -and !$nativeHandle -and !(Test-Path $log) -and $launcher.HasExited -and $launcher.ExitCode -ne 0){
                     # Retry a failed LEProc only when no target process or LiveLog was observed.
-                    $result.launchFailures+=@(@{exitCode=$launcher.ExitCode;elapsedMs=$elapsed})
+                    $result.launchFailures+=@(@{attempt=$result.launchAttempts;exitCode=$launcher.ExitCode;elapsedMs=$elapsed})
                     if($result.launchFailures.Count -ge 3){$result.status='crash';$result.reason='Locale Emulator failed before native startup';$forced=$true;break}
-                    $job.Dispose();$launcher.WaitForExit();$launcher.Dispose();$job=[NativeSmokeJob]::new()
+                    $job.Dispose();$launcher.WaitForExit();$launcher.Dispose();$result.launchAttempts++;$job=[NativeSmokeJob]::new()
                     $oldHost=$env:LM_PROBE_HOST_PID
                     try{$env:LM_PROBE_HOST_PID="$PID";$launcher=$job.Launch($LocaleEmulator,('-run "'+$exe+'"'),$native)}finally{$env:LM_PROBE_HOST_PID=$oldHost}
                 }
@@ -314,19 +315,19 @@ try {
                 }
             }
             $result.observedStatus=$result.status
-            # Only the observed native signature is waived. Crashes, dialogs, launch failures,
-            # deadlines, wrong pages, missing inputs and incomplete post-Movie output remain failures.
+            # Only the observed native signature is waived. Crashes, dialogs, unrecovered
+            # launch failures, deadlines, wrong pages, missing inputs and incomplete post-Movie output remain failures.
             if(!$DryRun -and $r.expectedNativeLimit -and $r.nativeLimit.kind -eq 'stall' -and $result.status -eq 'stopped' -and
                 $result.stopKind -eq 'stall' -and $result.stalledMs -ge $r.stallSeconds*1000 -and $forced -and
                 (Matches $last $r.nativeLimit.point) -and $result.exitCode -eq 0 -and !$result.error -and
                 !$result.inventoryError -and !$result.tailReadError -and !$result.launcherError -and !$result.inputCleanupError -and !$result.videoFrame.error -and
-                !$result.dialogs.Count -and !$result.launchFailures.Count -and !$result.missingInputs.Count -and $result.captures.Count -and
+                !$result.dialogs.Count -and !$result.missingInputs.Count -and $result.captures.Count -and
                 $result.missing.Count -eq (@($r.slots)+@($r.images)).Count){
                 $result.status='expected-limit';$result.nativeLimitMatched=$true;$result.nativeLimit=$r.nativeLimit
             }
             if(!$DryRun -and $r.expectedNativeLimit -and $r.nativeLimit.kind -eq 'wmp-child-click' -and $result.status -eq 'complete' -and !$result.forbiddenLogPageSeen){
                 $clickDelivered=@($result.actions|Where-Object {$_.kind -eq 'click' -and $_.downWindowBelongsToGame -and $_.downWindowClass}).Count -gt 0
-                $cleanEvidence=$result.exitCode -eq 0 -and !$result.error -and !$result.inventoryError -and !$result.tailReadError -and !$result.launcherError -and !$result.inputCleanupError -and !$result.dialogs.Count -and !$result.launchFailures.Count -and !$result.missingInputs.Count
+                $cleanEvidence=$result.exitCode -eq 0 -and !$result.error -and !$result.inventoryError -and !$result.tailReadError -and !$result.launcherError -and !$result.inputCleanupError -and !$result.dialogs.Count -and !$result.missingInputs.Count
                 if($clickDelivered -and $cleanEvidence){
                     $result.status='expected-limit';$result.nativeLimitMatched=$true;$result.nativeLimit=$r.nativeLimit
                 }else{
