@@ -40,6 +40,31 @@ def check_authored_menus(script, name):
         assert hover is not None and hover != constant('PR_HOVERCOLOR', 0), f'{name}: invisible hover Menu text'
 
 
+def check_authored_controls(script, name):
+    """All synthetic text-bearing UI has explicit font/color; buttons have labels and states."""
+    kinds = {CommandType[n] for n in ('Menu', 'Button', 'Caption', 'EditNew', 'MemoNew', 'MesNew')}
+    for command in script.commands:
+        if command.type not in kinds:
+            continue
+        flags = script.command_params[int(command.type)]
+        props = {PropertyType(i + 1).name: p for i, p in
+                 zip((i for i, flag in enumerate(flags) if flag), command['components'])}
+        def constant(key):
+            p = props.get(key)
+            if p and len(p.entries) == 1 and len(p.entries[0].operands) == 1:
+                return p.entries[0].operands[0].value
+            return None
+        if constant('PR_NAME') == 'default_probe':
+            continue
+        for key in ('PR_FONTNAME', 'PR_FONTHEIGHT', 'PR_FONTCOLOR'):
+            assert props.get(key) and props[key].entries, f'{name}: {command.type.name} lacks {key}'
+        if command.type in (CommandType.EditNew, CommandType.MemoNew):
+            assert constant('PR_COLOR') is not None and constant('PR_COLOR') != constant('PR_FONTCOLOR'), f'{name}: invisible editor text'
+        if command.type == CommandType.Button:
+            assert constant('PR_TEXT'), f'{name}: blank Button label'
+            assert constant('PR_HOVERSOURCE') and constant('PR_PRESSEDSOURCE'), f'{name}: no Button hover/press feedback'
+
+
 def check_literal_root_overlaps(script, name, image_size=None):
     # Conservative authoring guard, not a native renderer: literal rectangles/GAL bounds
     # and text extents catch full-screen root occluders. Dynamic expressions, branches,

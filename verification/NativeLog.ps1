@@ -1,4 +1,31 @@
 # Shared by the full recorder and focused probes. Logs contain CP932 PChars.
+function New-NativeProgress([string]$Work) {
+    [Text.Encoding]::RegisterProvider([Text.CodePagesEncodingProvider]::Instance)
+    $map=@{}
+    $scripts=(Get-Content "$Work/command-map.json" -Raw|ConvertFrom-Json -AsHashtable).scripts
+    foreach($page in $scripts.Keys){foreach($row in $scripts[$page]){$key="$page|$($row.line)";if($map.ContainsKey($key)){$map[$key]+=','+$row.type}else{$map[$key]=$row.type}}}
+    return @{path="$Work/dbglog.txt";offset=0L;rest=[byte[]]::new(0);map=$map;tail=$null;pages=@{};changed=$false;timeline=[Collections.Generic.List[object]]::new()}
+}
+function Read-NativeProgress($Progress,[long]$ElapsedMs) {
+    $Progress.changed=$false
+    if(!(Test-Path $Progress.path)){return}
+    $file=[IO.FileStream]::new($Progress.path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+    try{
+        if($file.Length -le $Progress.offset){return}
+        $null=$file.Seek($Progress.offset,[IO.SeekOrigin]::Begin)
+        $bytes=[byte[]]::new($file.Length-$Progress.offset);$file.ReadExactly($bytes);$Progress.offset+=$bytes.Length;$Progress.changed=$true
+    }finally{$file.Dispose()}
+    $buffer=[byte[]]($Progress.rest+$bytes);$end=[Array]::LastIndexOf($buffer,[byte]10)
+    if($end -lt 0){$Progress.rest=$buffer;return}
+    $Progress.rest=[byte[]]::new($buffer.Length-$end-1);[Array]::Copy($buffer,$end+1,$Progress.rest,0,$Progress.rest.Length)
+    foreach($line in [Text.Encoding]::GetEncoding(932).GetString($buffer,0,$end+1) -split "`r?`n"){
+        if($line -match '^[0-9A-Fa-f]{8} : (?:<Event>)?(.+)\((\d+)\)$'){
+            $page=$Matches[1];$number=[int]$Matches[2]
+            if(!$Progress.pages.ContainsKey($page)){$Progress.pages[$page]=$ElapsedMs;$Progress.timeline.Add(@{page=$page;elapsedMs=$ElapsedMs;nativeTickHex=$line.Substring(0,8)})}
+            $Progress.tail=@{page=$page;line=$number;type=$Progress.map["$page|$number"];raw=$line}
+        }
+    }
+}
 function Save-NativeLogEvidence([string]$Work,[string]$Output) {
     foreach($name in 'dbglog.txt','probe-livelog.txt','probe-process.json','command-map.json') {
         $path=Join-Path $Work $name

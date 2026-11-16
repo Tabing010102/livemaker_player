@@ -13,6 +13,7 @@ from livemaker.archive import LMArchive
 from livemaker.lpb import LMProject
 from livemaker.lsb.lmscript import LMScript
 from livemaker.lsb.command import CommandType
+from livemaker.lsb.core import PropertyType
 from PIL import Image
 import livemaker.GalImagePlugin  # Register the independent GAL decoder.
 _spec = importlib.util.spec_from_file_location('component_audit', Path(__file__).with_name('component-audit.py'))
@@ -37,6 +38,53 @@ def check_stream_storage(archive):
     for name in archive.namelist():
         if Path(name).suffix.lower() in ('.ogg', '.wav', '.wma', '.mp3', '.mpg', '.mpeg', '.wmv', '.asf', '.avi'):
             assert int(archive.getinfo(name).compress_type) in (1, 2), f'Native streaming cannot consume zlib payload: {name}'
+
+
+def check_user_media(folder, archive, run):
+    run_id = run['id']
+    if run_id not in ('media-full-directshow', 'media-full-wmp', 'media-click-directshow', 'media-click-wmp'):
+        return
+    wmp = run_id.endswith('-wmp')
+    assert run['ini'] == '[Video]\r\nUseWMP=' + ('1' if wmp else '0') + '\r\n'
+    page = 'video-wmp.lsb' if wmp else 'video.lsb'
+    script = LMScript.from_file(io.BytesIO(archive.read(page)), call_name=page)
+    sources = []
+    for command in script.commands:
+        if command.type != CommandType.Movie:
+            continue
+        flags = script.command_params[int(command.type)]
+        props = {PropertyType(i + 1).name: p for i, p in zip((i for i, flag in enumerate(flags) if flag), command['components'])}
+        sources.append(props['PR_SOURCE'].entries[0].operands[0].value)
+    assert sources == (['timecode.wmv'] * 2 if wmp else ['timecode.mpg'] * 2 + ['timecode.avi'] * 2), sources
+    for kind in (CommandType.MediaPlay, CommandType.MovieStop):
+        assert sum(c.type == kind for c in script.commands) == len(sources)
+
+
+def check_guide(kit):
+    path = kit / 'scripts/guide-steps.json'
+    if not path.exists():
+        return {}
+    steps = json.loads(path.read_text(encoding='utf-8-sig'))
+    if (kit / 'guide-extra.json').exists():
+        steps += json.loads((kit / 'guide-extra.json').read_text(encoding='utf-8-sig'))
+    by_id = {s['id']: s for s in steps}
+    assert len(by_id) == len(steps)
+    plan = json.loads((kit / 'scripts/coordinator-plan.json').read_text(encoding='utf-8-sig'))
+    assert plan['estimateSeconds'] == sum(s['estimateSeconds'] for s in plan['steps']) <= 900
+    assert plan['globalSeconds'] <= 900
+    automatic = {s['id'] for s in plan['steps']}
+    for entry in plan['steps']:
+        assert set(entry['runs']) == {r['name'] for r in by_id[entry['id']]['runs']}, entry['id']
+    visual = by_id['visual-input']
+    memo = {r['name']: r for r in visual['runs'] if r.get('case') == 'memo-restore'}
+    assert memo['memo-native']['import'] == 'native/saves/save.dat' and memo['memo-player']['import'] == 'player/saves/save.dat'
+    assert all(r.get('case') != 'memo-restore' for r in by_id['restore']['runs'])
+    assert {'video', 'video-wmp'} <= {r.get('case') for r in by_id['media']['runs']}
+    assert not automatic & {'input', 'visual-input', 'media', 'midi-bank', 'midi-device', 'host', 'functions', 'multi-dpi'}
+    assert by_id['soak']['deferred']
+    human = [s for s in steps if s['id'] not in automatic and not s.get('deferred') and not s.get('optional')]
+    return {'coordinator_steps': len(automatic), 'coordinator_estimate_seconds': plan['estimateSeconds'],
+            'human_required_minutes': sum(s['minutes'] for s in human), 'human_required_steps': [s['id'] for s in human]}
 
 
 def check(kit, decoded=None):
@@ -82,6 +130,7 @@ def check(kit, decoded=None):
                     if not official:
                         _component_audit.check_rows(script, name)
                         _component_audit.check_authored_menus(script, name)
+                        _component_audit.check_authored_controls(script, name)
                         _component_audit.check_literal_root_overlaps(script, name, image_size)
                     decoded.add(key)
                 else:
@@ -216,6 +265,7 @@ def main():
         counts = check_smoke(args.kit)
     else:
         counts = check(args.kit)
+        counts.update(check_guide(args.kit))
     batches = [p for p in args.kit.rglob("*") if p.is_file() and p.suffix.lower() in (".cmd", ".bat")]
     for path in batches:
         data = path.read_bytes()
@@ -223,7 +273,7 @@ def main():
         remainder = data.replace(b"\r\n", b"")
         assert data.endswith(b"\r\n") and b"\r" not in remainder and b"\n" not in remainder, f"Batch launcher must use CRLF: {path}"
         if path.name in ("开始验证.cmd", "Start-Verification.cmd"):
-            assert data.endswith(b'set "verificationExitCode=%errorlevel%"\r\npause\r\nexit /b %verificationExitCode%\r\n'), f"Launcher must preserve exit code across final pause: {path}"
+            assert data.endswith(b'pause\r\n') and b'Coordinator' not in data, f"User launcher must end with pause and not invoke preflight: {path}"
     counts["batch_launchers"] = len(batches)
     native_types = {}
     for path in sorted(args.kit.rglob("Verify.exe")):
@@ -258,6 +308,7 @@ def check_smoke(kit):
         with LMArchive(folder / 'Verify.exe') as archive:
             check_project_links(archive)
             check_stream_storage(archive)
+            check_user_media(folder, archive, run)
             endpoint = run.get('end')
             if (run.get('slots') or run.get('images')) and endpoint and endpoint['type'] in ('Terminate', 'Exit'):
                 page = LMScript.from_file(io.BytesIO(archive.read(endpoint['page'])), call_name=endpoint['page'])
@@ -290,7 +341,7 @@ def check_smoke(kit):
             assert any(c['line'] == 0 and c['type'] == 'Movie' for c in mapping['smoke.lsb'])
             counts['expected_native_limits'].append(run['id'])
         if run['id'] == 'video-wmp':
-            assert not run['sweep'] and not run.get('expectedNativeLimit') and not run['requireVideoPixels']
+            assert run['sweep'] and not run.get('expectedNativeLimit') and not run['requireVideoPixels']
             assert run['ini'] == '[Video]\r\nUseWMP=1\r\n'
         for field in ('end', 'closeAt', 'dialogAt', 'requiredLogPoint'):
             point = run.get(field)
@@ -317,13 +368,24 @@ def check_smoke(kit):
         if run.get('video'):
             assert 'save:smoke-video.gal' in run['images']
             assert run['requireVideoPixels'] == (run['id'] not in ('video-wmp', 'video-overlay'))
+        if run.get('fullMediaPage'):
+            assert run['sweep'] == run['fullMediaClick'] and not run.get('expectedNativeLimit')
+            with LMArchive(folder / 'Verify.exe') as archive:
+                data = archive.read(run['fullMediaPage'])
+                assert hashlib.sha256(data).hexdigest() == run['fullMediaSha256']
+                page = LMScript.from_file(io.BytesIO(data), call_name=run['fullMediaPage'])
+                kinds = [c.type for c in page.commands]
+                assert kinds.count(CommandType.Movie) == (2 if run['id'].endswith('-wmp') else 4)
+                assert kinds.count(CommandType.MediaPlay) == kinds.count(CommandType.MovieStop) == kinds.count(CommandType.Movie)
+            assert run['ini'] == '[Video]\r\nUseWMP=' + ('1' if run['id'].endswith('-wmp') else '0') + '\r\n'
+            if run['fullMediaClick']:assert run['requiredLogPoint']['page'] == 'video-click.lsb'
         assert run.get('end') or run.get('observeOnly'), run['id']
         assert 0 < run['stallSeconds'] <= run['limitSeconds']
         assert run.get('dependency') is None or run['dependency'] in ids
         if run.get('seed'):
             assert hashlib.sha256((kit / run['seed']).read_bytes()).hexdigest() == run['seedSha256'].lower()
         counts[('sweep' if run['sweep'] else 'default') + '_estimate_seconds'] += run['estimateSeconds']
-    assert counts['default_estimate_seconds'] <= 300 and counts['sweep_estimate_seconds'] <= 240
+    assert counts['default_estimate_seconds'] <= 300 and counts['sweep_estimate_seconds'] <= 360
     assert set(counts['expected_native_limits']) == {'video-wmv', 'video-wmv-loose'}
     return counts
 

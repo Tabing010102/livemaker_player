@@ -1,0 +1,1 @@
+{"name":"kit-transient-cold-entry","timeoutMs":30000,"steps":[{"action":"wait","target":"Cold load"},{"action":"capture","name":"cold-choice"},{"action":"click","target":"Cold load"},{"action":"wait","slot":30},{"action":"capture","name":"transient-cold-complete"}]}

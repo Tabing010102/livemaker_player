@@ -1,4 +1,27 @@
-P6-NATIVE round 4: DirectShow WMV investigation / precise native limits / WMP reference
+P6-KIT6: full user media pages and readable/clickable user controls
+
+Current plan: 17 default / 31 Sweep; estimated 299s / 260s.
+  media-full-directshow: exact user video.lsb (MPG/AVI, UseWMP=0), slot40.
+  media-full-wmp: exact user video-wmp.lsb (WMV, UseWMP=1), slot47.
+  Both retain normal/overlay, pause/resume, MediaPlay replay and MovieStop fade.
+  All authored GAL captures plus the exit endpoint are required. Inspect window
+  captures for video/phase text; WMP GAL may omit its video surface.
+  Sweep media-click-directshow / media-click-wmp run those same pages and click
+  the first overlay at +6800ms, requiring the video-click.lsb ObjDel callback.
+  The manifest records fullMediaPage/fullMediaSha256 for source equivalence.
+
+User-page review before delivery
+  focus-continue / focus-pause: visible Finish text, tick/x/audio status; click
+  produces Finish received, then natural entry-focus Terminate after save commit.
+  input: labelled A/B/Finish; B straddles the yellow parent boundary; Event counter.
+  host: Cursor/Fade/Finish labels, hover/press state, cursor count and fade status.
+  visual-input: Map SELECT region/count below the image, Memo text/byte length,
+  Wave click count. Native smoke requires the Wave callback as well as slot36.
+  host-functions (Sweep): readable controls before the first file dialog; capture
+  the dialog and stop at that expected checkpoint. Real dialog/IME work is human.
+  Review these PNGs visually; execution completion alone is not visual approval.
+
+Retained round-4 reference details:
 
 official-sample / official-modern
   Full recompiled official entry. Original title line 8 contains six event glyphs:
@@ -23,7 +46,7 @@ transient-cold / transient-warm
   Prior eefdf96 warm reached the endpoint but actually selected the cold row.
   Round 3 ddf0164 confirmed the actual cold and warm branches both pass.
 
-video-wmp (default); video-wmv-loose / video-wmv (Sweep)
+video-wmp / video-wmv-loose / video-wmv (short controls, all in Sweep)
   Identical WMV bytes and smoke.lsb; both explicitly set Video/UseWMP=0.
   Loose: timecode.wmv exists only beside Verify.exe, absent from its VF archive.
   Archive control: timecode.wmv is VF None (1), with no loose override.
@@ -37,7 +60,7 @@ video-wmp (default); video-wmv-loose / video-wmv (Sweep)
   Static live.dll analysis found an explicit WM ASF Reader + old KeyProvider site
   and custom RGB24 renderer, unlike its MPG/AVI source path. The precise hanging
   call is not identified; do not blame RGB24, KeyProvider or all 32-bit DirectShow.
-  Default video-wmp is the confirmed native execution reference. Original WMV
+  WMP is the confirmed native execution reference. Original WMV
   bytes are retained; no new encoding has been proven to fix the original runtime.
   The manual offers optional movie archiving and the UseWMP=1 fallback; it does
   not state that every WMV must be loose. The Player uses FFmpeg on decoded bytes
@@ -52,7 +75,7 @@ Expected native limit contract
   Crash, dialog, deadline, wrong tail, natural early exit and incomplete output
   after Movie remain failures. A genuinely improved run remains complete.
   summary.json/txt count complete, expected waits, matched limits and failures.
-  Default 15 / Sweep 29; previous native wall time ~206s / ~247s (not a prediction).
+  The previous round-3 plan (15/29) took ~206s / ~247s; KIT6 has a different plan.
   build/native-dshow contains the standalone diagnostic sources and reproduction.
 
 Source provenance

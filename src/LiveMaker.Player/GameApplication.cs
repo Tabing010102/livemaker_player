@@ -49,6 +49,7 @@ public sealed record GameRunResult(VmState State, long TimeMs, long Instructions
     public IReadOnlyList<string> LocalizationChanges { get; init; } = [];
     public VmCoverageReport? Coverage { get; init; }
     public IReadOnlyList<ResourceNotice> ResourceNotices { get; init; } = [];
+    public IReadOnlyList<string> Warnings { get; init; } = [];
     public long SelectionCount { get; init; }
 }
 
@@ -283,6 +284,7 @@ public static class GameApplication
         warnings.AddRange(localization.Warnings);
         perf?.Sample(vm.Now, vm.InstructionCount, visiblePages, vm.Location?.ToString(), CacheStats, final: true);
         warnings.AddRange(translations.Report.Diagnostics.Select(w => w.ToString()));
+        foreach (var warning in vm.Diagnostics.Warnings) Console.Error.WriteLine($"Warning: {warning.Detail}");
         var result = new GameRunResult(vm.State, vm.Now, vm.InstructionCount, width, height, captures, selections, vm.Diagnostics.Errors.Select(e => e.Detail).ToArray(),
             warnings.Concat(vm.Diagnostics.Unimplemented.Select(i => i.Kind + ":" + i.Name)).Distinct(StringComparer.Ordinal).ToArray())
         {
@@ -290,6 +292,7 @@ public static class GameApplication
             Title = window.Title, Cursor = window.CursorSource, LoadedCursors = window.LoadedCursors, Fullscreen = window.Fullscreen, DpiScale = window.Dpi.X,
             LocalizationChanges = localization.Changes,
             ResourceNotices = vm.Diagnostics.ResourceNotices.ToArray(),
+            Warnings = vm.Diagnostics.Warnings.Select(e => e.Detail).ToArray(),
             SelectionCount = selectionCount,
             Coverage = vm.Coverage?.Report(VfsScriptSource.EnumeratePaths(files).Select(p => (p, scripts.Load(p))),
                 vm.Expressions.Evaluator.TextCacheHits, vm.Expressions.Evaluator.TextParseCount)

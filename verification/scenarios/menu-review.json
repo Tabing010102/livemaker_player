@@ -1,0 +1,1 @@
+{"name":"kit-menu-coordinator-review","timeoutMs":10000,"steps":[{"action":"wait","target":"menu"},{"action":"wait","ms":1200},{"action":"capture","name":"menu-ready"}]}

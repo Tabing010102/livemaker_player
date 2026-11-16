@@ -10,6 +10,7 @@ param(
     [ValidateSet('project','pause','continue')][string]$Inactive = 'project',
     [string]$SoundFont, [string]$MidiBank = 'system', [string]$FontCache, [int]$LoadSlot = -1,
     [switch]$DryRun, [switch]$AutoClick, [switch]$RecordAudio, [switch]$Automated,
+    [switch]$Unattended, [switch]$Hidden, [hashtable]$Automation=@{},
     [string]$LocaleEmulator = 'C:\Program Files (x86)\Locale.Emulator\LEProc.exe'
 )
 $ErrorActionPreference = 'Stop'
@@ -24,11 +25,12 @@ $wallSeconds=if($WallTimeoutSeconds){$WallTimeoutSeconds}elseif($Automated){240}
 $wallLimit=if($WallTimeoutSeconds){$wallTimeoutSeconds}else{$wallSeconds+5}
 $settings = @{ logicalWidth=640; logicalHeight=480; gameSource='loose' }
 if (Test-Path "$Game/recording-settings.json") { $settings = Get-Content "$Game/recording-settings.json" -Raw | ConvertFrom-Json -AsHashtable }
-if (!("NativeCapture" -as [type])) { Add-Type -Path "$PSScriptRoot/NativeCapture.cs" }
+if (!("NativeSmokeJob" -as [type])) { Add-Type -Path "$PSScriptRoot/NativeCapture.cs","$PSScriptRoot/NativeSmokeHost.cs" }
 . "$PSScriptRoot/NativeLog.ps1"
 $metadata = [ordered]@{ requestedEngine=$requestedEngine; actualEngine=$Engine; dryRun=[bool]$DryRun; automated=[bool]$Automated; case=$Case; startedUtc=[DateTime]::UtcNow.ToString('O'); seconds=$Seconds; intervalMs=$IntervalMs; inactive=$Inactive; watchdog=$false }
 $process = $null; $launcher = $null; $native = $null; $stdout = $null; $stderr = $null
-$recorder=$null
+$recorder=$null;$job=$null;$driver=$null;$nativeHandle=0;$progress=$null;$closed=$false;$pending=$null;$actionsDone=@{};$dialogSeen=@{}
+$metadata.unattended=[bool]$Unattended;$metadata.actions=@();$metadata.dialogs=@();$metadata.failure=$false
 $clock = [Diagnostics.Stopwatch]::StartNew()
 try {
     if ($RecordAudio -and !$DryRun) {
@@ -53,6 +55,7 @@ try {
         else { $arguments += @('--midi-bank',$MidiBank) }
         if ($FontCache) { $arguments += @('--font-cache',$FontCache) }
         if ($LoadSlot -ge 0) { $arguments += @('--load-slot',$LoadSlot.ToString()) }
+        if($Hidden -and !$DryRun -and !$Automated){$arguments+='--hidden'}
         if ($DryRun -or $Automated) {
             $arguments += @('--hidden','--virtual-time','--frame-ms','32')
             if ($Automated) { $arguments+='--no-audio' }
@@ -63,7 +66,7 @@ try {
                     'visual-input' { @(@{action='click';target='memo'},@{action='text';text="中文测试`n第二行"},@{action='click';target='wave_button'},@{action='click';target='finish'},@{action='wait';slot=36}) }
                     'host' { @(@{action='click';target='edit'},@{action='text';text='中文输入测试'},@{action='click';target='fade'},@{action='wait';ms=2500},@{action='capture';name='host-input'}) }
                     'focus' { @(@{action='wait';ms=3500},@{action='click';target='focus_finish'},@{action='wait';slot=27}) }
-                    'transient-load' { @(@{action='click';target='Load without creating mem'},@{action='wait';slot=30}) }
+                    'transient-load' { @(@{action='click';target='Cold load'},@{action='wait';slot=30}) }
                     default { @() }
                 }
                 if ($steps.Count) {
@@ -106,9 +109,13 @@ try {
 </LEConfig>
 '@
         # This is the only native launch path. DryRun changes Engine above, before any native launch.
-        $launcher=Start-Process $LocaleEmulator -ArgumentList @('-run',('"'+$exe+'"')) -WorkingDirectory $native -PassThru
+        $progress=New-NativeProgress $native
+        $job=[NativeSmokeJob]::new();$oldHost=$env:LM_PROBE_HOST_PID
+        try{$env:LM_PROBE_HOST_PID="$PID";$launcher=$job.Launch($LocaleEmulator,('-run'+' "'+$exe+'"'),$native)}finally{$env:LM_PROBE_HOST_PID=$oldHost}
         while ($clock.Elapsed.TotalSeconds -lt [Math]::Min(30,$wallLimit) -and !$process) {
             $process=Get-Process -Name Verify -ErrorAction SilentlyContinue | Where-Object { $_.Path -and [string]::Equals([IO.Path]::GetFullPath($_.Path),$exe,[StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
+            if(Test-Path "$native/probe-process.json"){$published=Get-Content "$native/probe-process.json" -Raw|ConvertFrom-Json;if($published.receiverPid -eq $PID){$nativeHandle=[long]$published.handle}}
+            if($nativeHandle -and [NativeSmokeHost]::Exited($nativeHandle)){$metadata.exitCode=[NativeSmokeHost]::ExitCode($nativeHandle);throw "Native exited before window discovery (exit=$($metadata.exitCode))"}
             if (!$process) { Start-Sleep -Milliseconds 100 }
         }
         if (!$process) { throw '30秒内未找到原版窗口；请记录弹窗，并选择跳过或重做。' }
@@ -116,9 +123,55 @@ try {
         try { $null=$process.Handle } catch { $metadata.handleError=$_.Exception.Message }
     }
     $lastHash=''; $lastFile=$null; $lastDialogHash=''; $lastDialogFile=$null
+    $lastProgressMs=$clock.ElapsedMilliseconds;$windowReadyMs=$null
+    if($Unattended -and !$DryRun -and $Automation.actions.Count){$driver=[NativeSmokeInput]::new($false)}
     while (!$process.HasExited -and $clock.Elapsed.TotalSeconds -lt $wallLimit) {
         $process.Refresh()
         $window=if ($Engine -eq 'Native') { [NativeCapture]::GameWindow($process.Id) } else { $process.MainWindowHandle }
+        $now=$clock.ElapsedMilliseconds
+        if($progress){Read-NativeProgress $progress $now;if($progress.changed){$lastProgressMs=$now}}
+        if($window -ne 0 -and $null -eq $windowReadyMs){$windowReadyMs=$now}
+        if($Unattended -and !$DryRun){
+            foreach($dialog in [NativeSmokeHost]::Dialogs($process.Id)){
+                $key="$($dialog.Handle)|$($dialog.Text)"
+                if($dialogSeen.ContainsKey($key)){continue};$dialogSeen[$key]=$true
+                $png="$Output/captures/dialog-$now.png";try{[IO.File]::WriteAllBytes($png,[NativeCapture]::CaptureWindow([IntPtr]$dialog.Handle))}catch{$png=$null}
+                $expected=$closed -and $Automation.closePrompt -and $dialog.Text.Contains($Automation.closePrompt)
+                $metadata.dialogs+=@{title=$dialog.Title;text=$dialog.Text;buttons=@($dialog.Buttons|ForEach-Object {@{id=$_.Id;text=$_.Text}});capture=$png;expectedClose=[bool]$expected}
+                if(!$expected){throw "Unexpected dialog: $($dialog.Title): $($dialog.Text)"}
+                $button=@($dialog.Buttons|Where-Object {$_.Id -in 1,6}|Select-Object -First 1)
+                if(!$button.Count){throw 'Close dialog has no Yes/OK button'}
+                [NativeSmokeHost]::Press($button[0].Handle)
+            }
+            if($driver){
+                $driver.Pump()
+                if($pending -and $now -ge $pending.at){
+                    switch($pending.phase){
+                        'hover' {$driver.Down($window);$pending.record.downMs=$clock.ElapsedMilliseconds;$pending.phase='down';$pending.at=$clock.ElapsedMilliseconds+100}
+                        'down' {$driver.Up();$pending.record.upMs=$clock.ElapsedMilliseconds;$pending=$null}
+                        'away' {$driver.Back($window);$pending.record.backMs=$clock.ElapsedMilliseconds;$pending=$null}
+                    }
+                }
+                for($i=0;$i -lt $Automation.actions.Count;$i++){
+                    $action=$Automation.actions[$i]
+                    $ready=$null -ne $windowReadyMs -and $now-$windowReadyMs -ge $action.delayMs
+                    if($Engine -eq 'Native' -and $action.page){$ready=$ready -and $progress.pages.ContainsKey($action.page)}
+                    if(!$actionsDone.ContainsKey($i) -and $ready -and $window -ne 0 -and !$pending){
+                        $record=@{kind=$action.kind;startMs=$now}
+                        if($action.kind -eq 'focus-away'){$driver.Focus($window);$driver.Away();$record.awayMs=$clock.ElapsedMilliseconds;$pending=@{phase='away';at=$clock.ElapsedMilliseconds+$action.durationMs;record=$record}}
+                        else{$point=$driver.Move($window,$action.x,$action.y);$record.moveMs=$clock.ElapsedMilliseconds;$record.x=$point.X;$record.y=$point.Y;$pending=@{phase='hover';at=$clock.ElapsedMilliseconds+120;record=$record}}
+                        $metadata.actions+=@($record);$actionsDone[$i]=$true
+                    }
+                }
+            }
+            if(!$closed -and $Automation.closeAfterMs -and $null -ne $windowReadyMs -and $now-$windowReadyMs -ge $Automation.closeAfterMs){
+                $png="$Output/captures/review-ready.png";[IO.File]::WriteAllBytes($png,[NativeCapture]::CaptureWindow($window))
+                $metadata.nonWhiteSamples=[NativeSmokeHost]::NonWhiteSamples($window)
+                [NativeSmokeHost]::Close($window);$closed=$true
+            }
+            $stall=if($Automation.stallSeconds){[int]$Automation.stallSeconds}else{12}
+            if($progress -and !$closed -and $now-$lastProgressMs -ge $stall*1000){$metadata.stopKind='stall';$metadata.tail=$progress.tail;throw "No new LiveLog lines for ${stall}s"}
+        }
         if (!$DryRun -and $window -ne 0) {
             try {
                 $observation=[NativeCapture]::Observe($window,$settings.logicalWidth,$settings.logicalHeight)
@@ -147,16 +200,30 @@ try {
     if ($process.ExitCode -ne 0 -or $metadata.watchdog) { throw "程序未正常结束（exit=$($process.ExitCode), watchdog=$($metadata.watchdog)）。" }
     if ($Engine -eq 'Player' -and (Test-Path "$Output/player-report.json")) {
         $report=Get-Content "$Output/player-report.json" -Raw | ConvertFrom-Json
-        if ($report.state -eq 'Faulted' -or @($report.errors).Count -gt 0) { throw 'Player报告脚本错误，请查看player-report.json。' }
+        if ($report.state -eq 'Faulted' -or @($report.errors).Count -gt 0) { throw ('Player报告脚本错误：'+($report.errors -join '; ')) }
     }
+    if($Unattended -and $Engine -eq 'Native'){
+        Read-NativeProgress $progress $clock.ElapsedMilliseconds
+        if(!$closed -and $progress.tail.type -ne 'Terminate'){throw 'Native exited before its authored Terminate endpoint'}
+        if($Automation.requiredPage -and !$progress.pages.ContainsKey($Automation.requiredPage)){throw "Required native branch missing: $($Automation.requiredPage)"}
+        if($Automation.forbiddenPage -and $progress.pages.ContainsKey($Automation.forbiddenPage)){throw "Wrong native branch observed: $($Automation.forbiddenPage)"}
+        if(!@(Get-ChildItem "$Output/captures" -Filter *.png).Count){throw 'No native window capture'}
+    }
+} catch {
+    $metadata.failure=$true;$metadata.error=$_.Exception.Message;throw
 } finally {
+    if($driver){$driver.Dispose();$metadata.cursorRestored=$true}
+    if($job){$job.Dispose()}
     if ($process -and !$process.HasExited) { $process.Kill($true); $process.WaitForExit() }
     if ($launcher -and !$launcher.HasExited) { $launcher.Kill($true); $launcher.WaitForExit() }
     if ($recorder) { $recorder.Dispose(); $recorder.Summary | ConvertTo-Json -Depth 6 | Set-Content "$Output/loopback.json" -Encoding utf8 }
     if ($stdout) { [IO.File]::WriteAllText("$Output/console.log", $stdout.GetAwaiter().GetResult()); [IO.File]::WriteAllText("$Output/stderr.log", $stderr.GetAwaiter().GetResult()) }
     if ($native -and (Test-Path "$native/save.dat")) { Copy-Item "$native/save.dat" "$Output/saves/save.dat" }
     if ($native) { Save-NativeLogEvidence $native $Output }
+    if($nativeHandle){try{$metadata.exitCode=[NativeSmokeHost]::ExitCode($nativeHandle)}finally{[NativeSmokeHost]::Release($nativeHandle)}}
+    if($progress){$metadata.tail=$progress.tail;$metadata.nativePages=@($progress.pages.Keys);$progress.timeline.ToArray()|ConvertTo-Json -Depth 6|Set-Content "$Output/native-timeline.json" -Encoding utf8}
     $metadata.endedUtc=[DateTime]::UtcNow.ToString('O'); $metadata.wallMs=$clock.ElapsedMilliseconds
     $metadata | ConvertTo-Json -Depth 8 | Set-Content "$Output/host.json" -Encoding utf8
+    if($recorder){& "$PSScriptRoot/Summarize-Loopback.ps1" -Directory $Output}
     if ($process) { $process.Dispose() }; if ($launcher) { $launcher.Dispose() }
 }

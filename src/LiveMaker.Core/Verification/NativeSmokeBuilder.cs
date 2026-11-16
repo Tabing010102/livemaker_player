@@ -43,6 +43,7 @@ public static class NativeSmokeBuilder
         {
             var xml = XDocument.Parse(Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(kit, "loose", Path.ChangeExtension(page, ".lsc")))));
             var commands = xml.Root!.Element("Command")!;
+            if ((string?)commands.Elements().Last().Attribute("Command") == "Terminate") return;
             if ((string?)commands.Elements().Last().Attribute("Command") != "Exit") throw new InvalidDataException("Expected a restore callback Exit: " + page);
             commands.Elements().Last().ReplaceWith(Wait(1200), Item("Terminate"));
             Compile(files, page, commands);
@@ -53,6 +54,8 @@ public static class NativeSmokeBuilder
             var commands = xml.Root!.Element("Command")!;
             string expected = page == "focus.lsb" ? "Exit" : "Terminate";
             if ((string?)commands.Elements().Last().Attribute("Command") != expected) throw new InvalidDataException("Unexpected smoke exit: " + page);
+            var prior = commands.Elements().Last().PreviousNode as XElement;
+            if ((string?)prior?.Attribute("Command") == "Wait" && int.TryParse(prior.Element("Time")?.Value, out int delay) && delay >= 1200) return;
             commands.Elements().Last().AddBeforeSelf(Wait(1200));
             Compile(files, page, commands);
         }
@@ -130,11 +133,13 @@ public static class NativeSmokeBuilder
             };
         }
         string[] Captures(string page) => ExtractCaptures(Path.Combine(kit, "loose", page + ".lsc"));
-        Add("automatic", "automatic", false, 108, 150, 12,
+        Add("automatic", "automatic", false, 130, 175, 12,
             VerificationCatalog.Experiments.Where(e => e.Automatic).Select(e => e.Slot).Append(0).ToArray(),
             ReadManifestImages(kit), endpoint: "automatic.lsb");
-        var visual = Add("visual-input", "visual-input", false, 5, 18, 10, [36], Captures("visual-input"));
-        Click(visual, "visual-input.lsb", 600, 120, 100); Click(visual, "visual-input.lsb", 1300, 510, 405);
+        var visual = Add("visual-input", "visual-input", false, 7, 18, 10, [36], Captures("visual-input"));
+        Click(visual, "visual-input.lsb", 600, 120, 100); Click(visual, "visual-input.lsb", 1500, 145, 345); Click(visual, "visual-input.lsb", 3200, 510, 405);
+        visual["visualReview"] = "Map SELECT count, Wave click count, readable Memo and labelled Finish; inspect before/after captures.";
+        visual["requiredLogPoint"] = Point(basic, "wave-click.lsb", CommandType.SetProp);
         foreach (var (id, slot, input, callback) in new[] { ("visual-restore", 35, 34, "visual-after"), ("cabinet-restore", 38, 37, "cab-after"), ("memo-restore", 42, 36, "visual-input-after") })
             Add(id, id, false, 7, 18, 8, [slot], Captures(callback), id == "memo-restore" ? "visual-input" : "automatic", [input],
                 files => EndCallback(files, callback + ".lsb"), callback + ".lsb");
@@ -152,7 +157,7 @@ public static class NativeSmokeBuilder
         foreach (string format in new[] { "mpg", "avi", "wmv", "rgb.avi" })
         {
             string id = "video-" + format.Replace('.', '-');
-            var r = Add(id, id, format == "wmv", 7, 14, 7, [40], ["save:smoke-video.gal"], change: files => Compile(files, "smoke.lsb", Video("timecode." + format)), endpoint: "smoke.lsb", entry: "smoke.lsb");
+            var r = Add(id, id, true, 7, 14, 7, [40], ["save:smoke-video.gal"], change: files => Compile(files, "smoke.lsb", Video("timecode." + format)), endpoint: "smoke.lsb", entry: "smoke.lsb");
             if (format == "wmv") { r["ini"] = "[Video]\r\nUseWMP=0\r\n"; r["mediaStorage"] = "archive-none"; DirectShowWmvLimit(r); }
         }
         var looseWmv = Add("video-wmv-loose", "video-wmv", true, 7, 14, 7, [40], ["save:smoke-video.gal"], change: files =>
@@ -162,8 +167,22 @@ public static class NativeSmokeBuilder
         File.WriteAllBytes(Path.Combine(output, "games", "video-wmv-loose", "native", "timecode.wmv"), basic["timecode.wmv"]);
         looseWmv["ini"] = "[Video]\r\nUseWMP=0\r\n"; looseWmv["mediaStorage"] = "loose-only";
         DirectShowWmvLimit(looseWmv);
-        var wmp = Add("video-wmp", "video-wmp", false, 7, 14, 7, [40], ["save:smoke-video.gal"], change: files => Compile(files, "smoke.lsb", Video("timecode.wmv")), endpoint: "smoke.lsb", entry: "smoke.lsb");
+        var wmp = Add("video-wmp", "video-wmp", true, 7, 14, 7, [40], ["save:smoke-video.gal"], change: files => Compile(files, "smoke.lsb", Video("timecode.wmv")), endpoint: "smoke.lsb", entry: "smoke.lsb");
         wmp["ini"] = "[Video]\r\nUseWMP=1\r\n";
+        foreach (var (id, page, slot, seconds, useWmp, click) in new[]
+        {
+            ("media-full-directshow", "video", 40, 35, false, false), ("media-full-wmp", "video-wmp", 47, 16, true, false),
+            ("media-click-directshow", "video", 40, 35, false, true), ("media-click-wmp", "video-wmp", 47, 16, true, true)
+        })
+        {
+            var r = Add(id, page, click, seconds, seconds + 12, 10, [slot], Captures(page));
+            r["ini"] = "[Video]\r\nUseWMP=" + (useWmp ? "1" : "0") + "\r\n";
+            r["fullMediaPage"] = page + ".lsb";
+            r["fullMediaClick"] = click;
+            r["fullMediaSha256"] = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(basic[page + ".lsb"]));
+            r["visualReview"] = "Exact full user MEDIA-M2 page: normal/overlay, pause, MediaPlay and MovieStop fade; inspect window frames and phase labels. WMP GAL may omit its video surface.";
+            if (click) { Click(r, page + ".lsb", 6800, 300, 220); r["requiredLogPoint"] = Point(basic, "video-click.lsb", CommandType.ObjDel); }
+        }
         Add("video-overlay", "video-overlay", true, 6, 14, 7, [40], ["save:smoke-video.gal"], change: files => Compile(files, "smoke.lsb", Video("timecode.mpg", true)), endpoint: "smoke.lsb", entry: "smoke.lsb");
         Add("video-loose", "video-loose", true, 6, 14, 7, [40], ["save:smoke-video.gal"], change: files => Compile(files, "smoke.lsb", Video("timecode.mpg")), endpoint: "smoke.lsb", entry: "smoke.lsb");
         File.WriteAllBytes(Path.Combine(output, "games", "video-loose", "native", "timecode.mpg"), basic["timecode.mpg"]);
@@ -202,17 +221,20 @@ public static class NativeSmokeBuilder
         foreach (string id in new[] { "input", "host", "host-functions", "named-cinema", "midi-listen", "midi-state", "midi-restore" })
         {
             var experiment = VerificationCatalog.Experiments.Single(e => e.Id == id);
-            bool human = id is "host" or "host-functions";
-            var r = Add(id, id, true, id == "midi-listen" ? 30 : id == "midi-state" ? 16 : 7, id == "midi-listen" ? 45 : 28, id == "midi-listen" ? 14 : 10,
+            bool human = id == "host-functions";
+            var r = Add(id, id, id is not ("host" or "input"), id == "midi-listen" ? 30 : id == "midi-state" ? 18 : id == "host" ? 9 : 7, id == "midi-listen" ? 45 : 28, id == "midi-listen" ? 14 : 10,
                 human ? [] : id == "midi-state" ? [44, 46] : [experiment.Slot], human ? [] : Captures(id), id == "midi-restore" ? "midi-state" : null, id == "midi-restore" ? [46] : [],
                 id == "midi-restore" ? files => EndCallback(files, "midi-after.lsb") : null,
                 id == "midi-restore" ? "midi-after.lsb" : null, id == "named-cinema" ? modern : runtime);
-            if (id == "input") { Click(r, "input.lsb", 500, 80, 105); Click(r, "input.lsb", 1500, 510, 405); }
+            if (id == "input") { Click(r, "input.lsb", 500, 80, 140); Click(r, "input.lsb", 1400, 270, 140); Click(r, "input.lsb", 2500, 510, 405); r["visualReview"] = "A/B/Finish labels, partial B at the yellow parent edge, event counter changes."; }
+            if (id == "host") { Click(r, "host.lsb", 500, 120, 265); Click(r, "host.lsb", 1200, 350, 265); Click(r, "host.lsb", 4300, 500, 435); r["visualReview"] = "Readable Edit, Cursor/Fade/Finish labels, cursor count and fade status updates."; }
             if (human)
             {
                 r["observeOnly"] = true; r["end"] = null; r["observePage"] = id + ".lsb"; r["expectedDialog"] = id == "host-functions";
                 if (id == "host-functions")
                 {
+                    r["observePage"] = null;
+                    r["visualReview"] = "Readable IME Edit and result Memo before the first file dialog; preserve dialog text and buttons.";
                     var dialog = LsbScript.Read(basic[id + ".lsb"], LmEncoding.Cp932).Commands.Single(c => c.Type == CommandType.VarNew && c.Get<LsbString>("Name").Text == "vk_selectopenfile_ok");
                     r["dialogAt"] = new JsonObject { ["page"] = id + ".lsb", ["line"] = dialog.LineNumber, ["type"] = "VarNew" };
                 }
@@ -222,9 +244,9 @@ public static class NativeSmokeBuilder
         menu["observeOnly"] = true; menu["observePage"] = "main.lsb"; menu["end"] = null;
         foreach (string id in new[] { "focus-continue", "focus-pause" })
         {
-            var basis = Read(Path.Combine(kit, id, "native", "Verify.exe")); CommitBeforeExit(basis, "focus.lsb");
-            var r = Add(id, "focus", true, 10, 20, 12, [27], basis: basis, endpoint: "focus.lsb");
-            r["end"] = Point(basis, "focus.lsb", CommandType.Exit); r["closeAt"] = r["end"]!.DeepClone();
+            var basis = Read(Path.Combine(kit, id, "native", "Verify.exe"));
+            var r = Add(id, "focus", false, 12, 22, 12, [27], basis: basis, endpoint: "entry-focus.lsb");
+            r["visualReview"] = "Visible Finish label, advancing ticks/audio/x status, and Finish received before natural exit.";
             ((JsonArray)r["actions"]!).Add(new JsonObject { ["page"] = "focus.lsb", ["type"] = "Wait", ["delayMs"] = 1500, ["kind"] = "focus-away", ["durationMs"] = 5000 });
             Click(r, "focus.lsb", 7500, 510, 405);
         }

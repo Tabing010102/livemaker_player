@@ -101,8 +101,8 @@ public static partial class VerificationKitBuilder
         var lpb = LpbProject.Read(payload["live.lpb"], LmEncoding.Cp932);
         if (!lpb.Write().AsSpan().SequenceEqual(payload["live.lpb"]) || lpb.InitialScript.Text != "main.lsb" || lpb.ReadFolders().Count != 1)
             throw new InvalidDataException("LPB verification failed.");
-        var focus0 = Project("focus.lsb", 0).WriteLinked(payload.Keys, [new(Text(""), 0)]);
-        var focus1 = Project("focus.lsb", 1).WriteLinked(payload.Keys, [new(Text(""), 0)]);
+        var focus0 = Project("entry-focus.lsb", 0).WriteLinked(payload.Keys, [new(Text(""), 0)]);
+        var focus1 = Project("entry-focus.lsb", 1).WriteLinked(payload.Keys, [new(Text(""), 0)]);
         var delta = Enumerable.Range(0, focus0.Length).Where(i => focus0[i] != focus1[i]).ToArray();
         if (delta.Length != 1 || focus0[delta[0]] != 0 || focus1[delta[0]] != 1) throw new InvalidDataException("Focus variants must differ by exactly the StopOnDeactive byte.");
         var variants = new[] { new VerificationFocusVariant("focus-continue", 0, delta[0]), new VerificationFocusVariant("focus-pause", 1, delta[0]) };
@@ -124,6 +124,8 @@ public static partial class VerificationKitBuilder
             { ["live.lpb"] = Project("entry-" + id + ".lsb", template.Flag3).WriteLinked(payload.Keys, [new(Text(""), 0)]) };
             // Loose-only cases remain usable for a Player baseline when the optional modern stub is absent.
             WriteVariant(Path.Combine(output, directory), caseFiles, prefix ?? options.RuntimePath, dll, log);
+            if (id is "video" or "video-wmp")
+                File.WriteAllText(Path.Combine(output, directory, "native", "game.ini"), "[Video]\r\nUseWMP=" + (id == "video-wmp" ? "1" : "0") + "\r\n", Encoding.ASCII);
             if (prefix is null) File.Delete(Path.Combine(output, directory, "native", "Verify.exe"));
             var caseAssets = assets.Select(a => a.Path == "live.lpb" ? Asset("live.lpb", caseFiles["live.lpb"], "direct experiment entry")
                 : a.Path == "runtime-prefix" && prefix is not null ? Asset("runtime-prefix", File.ReadAllBytes(prefix), "explicit runtime stub") : a).ToArray();
@@ -196,6 +198,8 @@ public static partial class VerificationKitBuilder
         Image("grid.gal", 64, 64, (x, y) => (x + y) % 2 == 0 ? ((byte)255, (byte)255, (byte)255, (byte)255) : ((byte)0, (byte)0, (byte)0, (byte)255));
         Image("dot.gal", 12, 12, (x, y) => (255, 220, 60, (byte)((x - 6) * (x - 6) + (y - 6) * (y - 6) <= 25 ? 255 : 0)));
         Image("button.gal", 110, 50, (x, y) => x < 2 || y < 2 || x >= 108 || y >= 48 ? ((byte)255, (byte)255, (byte)255, (byte)255) : ((byte)40, (byte)120, (byte)220, (byte)255));
+        Image("button-hover.gal", 110, 50, (x, y) => x < 3 || y < 3 || x >= 107 || y >= 47 ? ((byte)255, (byte)235, (byte)80, (byte)255) : ((byte)30, (byte)100, (byte)160, (byte)255));
+        Image("button-down.gal", 110, 50, (x, y) => x < 3 || y < 3 || x >= 107 || y >= 47 ? ((byte)255, (byte)255, (byte)255, (byte)255) : ((byte)20, (byte)60, (byte)100, (byte)255));
         Image("bg.gal", 640, 400, (_, _) => (255, 0, 255, 255));
         Image("atlas.gal", 48, 52, (x, y) =>
         {

@@ -26,7 +26,7 @@ internal sealed partial class VerificationScripts
         var load = new Script(); load.Add("GameLoad", ("No", "14")); load.Add("Exit", ("Calc", "TRUE")); Put("interop-load", load);
         foreach (var id in VerificationCatalog.Experiments.Select(e => e.Id).Append("automatic"))
         {
-            var entry = new Script(); entry.Call(id + ".lsb"); entry.Wait(500); entry.Add("Terminate"); Put("entry-" + id, entry);
+            var entry = new Script(); entry.Call(id + ".lsb"); entry.Wait(1200); entry.Add("Terminate"); Put("entry-" + id, entry);
         }
     }
 
@@ -160,12 +160,12 @@ internal sealed partial class VerificationScripts
         var tick = new Script(); tick.Calc("vk_save_ticks = vk_save_ticks + 1"); tick.Add("Exit", ("Calc", "TRUE")); Put("tick", tick);
         var one = new Script(); one.Var("vk_save_local", 1, "101", 2); one.Call("nested2.lsb"); one.Add("Exit", ("Calc", "TRUE")); Put("nested1", one);
         var two = new Script(); two.Var("vk_save_local", 1, "202", 2); two.Calc("PushVar(\"vk_save_value\")"); two.Calc("vk_save_value = 99"); two.Wait(300);
-        two.Var("vk_save_state_done", 1, "1"); two.Save(14, "save-state", "after-load.lsb"); two.Calc("PopVar()"); two.Add("Exit", ("Calc", "TRUE")); Put("nested2", two);
+        two.Var("vk_save_state_done", 1, "1"); two.Save(14, "save-state", "after-load.lsb"); two.Wait(1200); two.Calc("PopVar()"); two.Add("Exit", ("Calc", "TRUE")); Put("nested2", two);
         var after = new Script(); after.Calc("vk_save_loaded = 1"); after.Var("vk_interop_before_pop", 1, "vk_save_value");
         after.Calc("PopVar()"); after.Var("vk_interop_after_pop", 1, "vk_save_value"); after.Calc("PushVar(\"vk_save_value\")");
         after.Var("vk_interop_local_visible", 1, "Int(VarExists(\"vk_save_local\"))"); after.Calc("DBSetActive(\"vk_table\")"); after.Var("vk_interop_db", 1, "DBGetInt(\"value\")");
         after.Var("vk_interop_audio", 1, "GetProp(\"save_audio\", PR_INDEX)"); after.Var("vk_interop_ticks_before", 1, "vk_save_ticks"); after.Wait(300);
-        after.Var("vk_interop_ticks_after", 1, "vk_save_ticks"); after.Save(24, "interop-load observed"); after.Add("Exit", ("Calc", "TRUE")); Put("after-load", after);
+        after.Var("vk_interop_ticks_after", 1, "vk_save_ticks"); after.Save(24, "interop-load observed"); after.Wait(1200); after.Add("Terminate"); Put("after-load", after);
     }
 
     private void Effects()
@@ -206,9 +206,9 @@ internal sealed partial class VerificationScripts
 
     private void Input()
     {
-        var s = new Script(); s.Stage("INPUT: 1 drag A outside/release; 2 drag out/back; 3 click B; 4 Finish");
+        var s = new Script(); s.Stage("INPUT: drag A out/back; click both sides of B; then Finish");
         s.Var("vk_input_events", 4, Q("")); s.Var("vk_input_done", 1, "0"); s.Var("vk_input_ordinal", 1, "0"); s.Var("input_clock", 1, "@TickCount");
-        s.Box("parent", 50, 100, 150, 100, "$303030");
+        s.Box("parent", 50, 100, 250, 100, "$303030");
         s.Object("Button", "A", ("PR_PARENT", Q("parent")), ("PR_SOURCE", Q("button.gal")), ("PR_LEFT", "20"), ("PR_TOP", "20"));
         s.Object("Button", "B", ("PR_PARENT", Q("parent")), ("PR_SOURCE", Q("button.gal")), ("PR_LEFT", "180"), ("PR_TOP", "20"));
         foreach (var name in new[] { "A", "B", "parent" })
@@ -218,29 +218,47 @@ internal sealed partial class VerificationScripts
                 if (Files.ContainsKey(eventName + ".lsb")) continue;
                 var handler = new Script(); handler.Calc("vk_input_ordinal = vk_input_ordinal + 1");
                 handler.Calc("vk_input_events = vk_input_events ++ IntToStr(vk_input_ordinal) ++ \":\" ++ IntToStr(@TickCount - input_clock) ++ \":\" ++ @Sender ++ \":" + eventName + ":\" ++ ArrayToString(@ParamStr) ++ \"\\n\"");
+                handler.Set("input-status", "PR_TEXT", "\"Event #\" ++ IntToStr(vk_input_ordinal) ++ \" : \" ++ @Sender ++ \" " + eventName + "\"");
                 handler.Add("Exit", ("Calc", "TRUE")); Put(eventName, handler);
             }
         s.Object("Button", "finish", ("PR_PARENT", Q("stage")), ("PR_SOURCE", Q("button.gal")), ("PR_LEFT", "450"), ("PR_TOP", "380"), ("PR_ONNOTIFY", Q("input-finish.lsb")));
-        s.Caption("instructions", "A at (70,120); B outside parent at (230,120). Finish at (450,380).", 300);
+        s.Box("parent-edge", 300, 95, 2, 115, "$00FFFF");
+        s.Caption("instructions", "Parent ends at yellow line x=300. B straddles this edge.\r\nClick visible B at (270,140), then outside at (320,140).\r\nA=(80,140). Event counter below confirms received input.", 225);
+        s.Caption("input-status", "Event #0 : waiting for mouse input", 325);
         s.Add("Wait", ("Calc", "vk_input_done == 0"), ("Time", "0"), ("StopEvent", "FALSE")); Capture(s, "input-final", automatic: false); Finish(s, "input", 18); Put("input", s);
         var finish = new Script(); finish.Calc("vk_input_done = 1"); finish.Add("Exit", ("Calc", "TRUE")); Put("input-finish", finish);
     }
 
     private void Host()
     {
-        var s = new Script(); s.Stage("HOST: Chinese IME, move caret, DPI/fullscreen, audio. Close when done.");
+        var s = new Script(); s.Stage("HOST: Chinese IME, DPI/fullscreen, cursor and audio; Finish below");
+        s.Var("vk_host_done", 1, "0"); s.Var("vk_host_cursor_clicks", 1, "0"); s.Var("vk_host_fades", 1, "0");
         s.Object("EditNew", "edit", ("PR_PARENT", Q("stage")), ("PR_LEFT", "50"), ("PR_TOP", "130"), ("PR_WIDTH", "500"), ("PR_HEIGHT", "48"),
             ("PR_FONTHEIGHT", "28"), ("PR_TEXT", Q("Type Chinese here")), ("PR_FONTCOLOR", "$FFFFFF"));
-        s.Object("Button", "cursor", ("PR_PARENT", Q("stage")), ("PR_SOURCE", Q("button.gal")), ("PR_LEFT", "70"), ("PR_TOP", "240"), ("PR_CURSOR", Q("probe.cur")));
+        s.Object("Button", "cursor", ("PR_PARENT", Q("stage")), ("PR_SOURCE", Q("button.gal")), ("PR_LEFT", "70"), ("PR_TOP", "240"), ("PR_CURSOR", Q("probe.cur")),
+            ("PR_ONMOUSEIN", Q("host-cursor-in.lsb")), ("PR_ONMOUSEOUT", Q("host-cursor-out.lsb")), ("PR_ONNOTIFY", Q("host-cursor-click.lsb")));
         s.Object("Button", "fade", ("PR_PARENT", Q("stage")), ("PR_SOURCE", Q("button.gal")), ("PR_LEFT", "300"), ("PR_TOP", "240"), ("PR_ONNOTIFY", Q("host-fade.lsb")));
-        s.Caption("host-help", "Left button: custom cursor. Right button: fade out/in over 1 second.", 330);
-        s.Sound("host_audio", "markers.mid", true); s.Wait(300000); s.Delete("host_audio"); Finish(s, "host", 19); Put("host", s);
+        s.Caption("host-help", "Cursor: hover/click left button. Fade: hear volume out/in.\r\nF11 or Alt+Enter: fullscreen. Ctrl +/-: scale.", 305);
+        s.Caption("host-status", "Ready. Both buttons show hover/press feedback.", 355);
+        s.Object("Button", "host_finish", ("PR_PARENT", Q("stage")), ("PR_SOURCE", Q("button.gal")), ("PR_LEFT", "450"), ("PR_TOP", "410"), ("PR_ONNOTIFY", Q("host-finish.lsb")));
+        s.Sound("host_audio", "markers.mid", true); s.Add("Wait", ("Calc", "vk_host_done == 0"), ("Time", "300000"), ("StopEvent", "FALSE")); s.Delete("host_audio"); Finish(s, "host", 19); Put("host", s);
+        foreach (string phase in new[] { "in", "out", "click" })
+        {
+            var cursor = new Script();
+            if (phase == "click") cursor.Calc("vk_host_cursor_clicks = vk_host_cursor_clicks + 1");
+            cursor.Set("host-status", "PR_TEXT", Q("Cursor " + phase + "; clicks=") + " ++ IntToStr(vk_host_cursor_clicks)");
+            cursor.Add("Exit", ("Calc", "TRUE")); Put("host-cursor-" + phase, cursor);
+        }
+        var finish = new Script(); finish.Calc("vk_host_done = 1"); finish.Set("host-status", "PR_TEXT", Q("Finished - saving observations")); finish.Add("Exit", ("Calc", "TRUE")); Put("host-finish", finish);
         var fade = new Script();
+        fade.Calc("vk_host_fades = vk_host_fades + 1");
         foreach (int volume in new[] { 0, 500 })
         {
+            fade.Set("host-status", "PR_TEXT", Q(volume == 0 ? "Fade OUT: volume 500 -> 0" : "Fade IN: volume 0 -> 500"));
             fade.Add("PropMotion", ("Name", Q("volume_motion")), ("ObjName", Q("host_audio")), ("ObjProp", "PR_VOLUME"),
                 ("Value", N(volume)), ("Time", "1000"), ("MoveType", "0"), ("Paused", "FALSE")); fade.Wait(1100);
         }
+        fade.Set("host-status", "PR_TEXT", "\"Fade complete #\" ++ IntToStr(vk_host_fades) ++ \"; volume=500\"");
         fade.Add("Exit", ("Calc", "TRUE")); Put("host-fade", fade);
     }
 
@@ -270,9 +288,12 @@ internal sealed partial class VerificationScripts
         s.Var("repeat_clock", 1, "@TickCount"); s.Var("vk_repeat_events", 4, Q("")); s.Var("vk_repeat_done", 1, "0");
         s.Object("PrevMenuNew", "repeat_menu", ("PR_PARENT", Q("stage")), ("PR_SOURCE", Q("repeat.lpm")), ("PR_TOP", "70"),
             ("PR_ONSELECT", Q("repeat-select.lsb")), ("PR_ONPLAYEND", Q("repeat-end.lsb")));
+        foreach (var (label, x) in new[] { ("A", 108), ("B", 298) })
+            s.Object("Caption", "repeat-label-" + label, ("PR_PARENT", Q("stage")), ("PR_LEFT", N(x)), ("PR_TOP", "145"), ("PR_TEXT", Q(label)), ("PR_IGNOREMOUSE", "TRUE"));
         // This event is a runtime property, but not an editor PrevMenuNew constructor slot.
         s.Set("repeat_menu", "PR_ONLBTNDOWN", Q("repeat-down.lsb"));
         s.Caption("repeat-help", "A=(80,150), B=(270,150). Target repeats at +100/+200/+500ms. Finish below.", 320);
+        s.Caption("repeat-status", "Waiting for A / B confirmation", 350);
         s.Object("Button", "repeat_finish", ("PR_PARENT", Q("stage")), ("PR_SOURCE", Q("button.gal")), ("PR_LEFT", "450"), ("PR_TOP", "380"), ("PR_ONNOTIFY", Q("repeat-finish.lsb")));
         s.Add("Wait", ("Calc", "vk_repeat_done == 0"), ("Time", "0"), ("StopEvent", "FALSE"));
         Finish(s, "repeat-selection", 26); Put("repeat-selection", s);
@@ -281,6 +302,7 @@ internal sealed partial class VerificationScripts
             var handler = new Script();
             void Log(string kind) => handler.Calc("vk_repeat_events = vk_repeat_events ++ IntToStr(@TickCount - repeat_clock) ++ \":" + kind + ":\" ++ IntToStr(@StackCount) ++ \":\" ++ ArrayToString(@ParamStr) ++ \"\\n\"");
             Log(phase + "-begin");
+            handler.Set("repeat-status", "PR_TEXT", Q("Last event: " + phase + " : ") + " ++ ArrayToString(@ParamStr)");
             if (phase == "select") { handler.Wait(700); Log("select-return"); }
             handler.Add("Exit", ("Calc", "TRUE")); Put("repeat-" + phase, handler);
         }
@@ -298,13 +320,15 @@ internal sealed partial class VerificationScripts
         s.Sound("focus_audio", "markers.mid", true);
         s.Object("Timer", "focus_timer", ("PR_DELAY", "100"), ("PR_ONNOTIFY", Q("focus-tick.lsb")), ("PR_PAUSED", "FALSE"));
         s.Object("Button", "focus_finish", ("PR_PARENT", Q("stage")), ("PR_SOURCE", Q("button.gal")), ("PR_LEFT", "450"), ("PR_TOP", "380"), ("PR_ONNOTIFY", Q("focus-finish.lsb")));
+        s.Caption("focus-status", "Ticks=0; yellow square and MIDI are advancing", 335);
         s.Add("Wait", ("Calc", "vk_focus_done == 0"), ("Time", "0"), ("StopEvent", "FALSE"));
         s.Delete("focus_timer"); s.Delete("focus_audio"); s.Delete("focus_motion"); Finish(s, "focus", 27); Put("focus", s);
         var tick = new Script(); tick.Calc("vk_focus_ticks = vk_focus_ticks + 1");
+        tick.Set("focus-status", "PR_TEXT", "\"Ticks=\" ++ IntToStr(vk_focus_ticks) ++ \"  x=\" ++ IntToStr(GetProp(\"focus_marker\",PR_LEFT)) ++ \"  audio=\" ++ IntToStr(GetProp(\"focus_audio\",PR_INDEX))");
         tick.Calc("vk_focus_events = vk_focus_events ++ IntToStr(@TickCount - focus_clock) ++ \",\" ++ IntToStr(GetProp(\"focus_audio\", PR_INDEX)) ++ \",\" ++ IntToStr(Length(GetProp(\"focus_text\", PR_TEXT))) ++ \",\" ++ IntToStr(GetProp(\"focus_marker\", PR_LEFT)) ++ \"\\n\"");
         tick.Add("If", ("Calc", "vk_focus_ticks % 10 == 0")); tick.Save(27, "focus checkpoint"); tick.Commands[^1].SetAttributeValue("Indent", 1);
         tick.Add("Exit", ("Calc", "TRUE")); Put("focus-tick", tick);
-        var finish = new Script(); finish.Calc("vk_focus_done = 1"); finish.Add("Exit", ("Calc", "TRUE")); Put("focus-finish", finish);
+        var finish = new Script(); finish.Calc("vk_focus_done = 1"); finish.Set("focus-status", "PR_TEXT", Q("Finish received - saving; window will close shortly")); finish.Add("Exit", ("Calc", "TRUE")); Put("focus-finish", finish);
     }
 
     private void Captions()
@@ -346,12 +370,12 @@ internal sealed partial class VerificationScripts
         s.Stage("Saved menu - temporary background reference"); s.Box("underlay", 0, 60, 640, 400, "$804000");
         s.Object("ImgNew", "transient_background", ("PR_PARENT", Q("stage")), ("PR_SOURCE", Q("mem:__workscr.gal")));
         s.Caption("menu_label", "Temporary menu overlay; load callback removes background", 350);
-        s.Var("vk_transient_save_done", 1, "1"); s.Save(29, "transient-save", "transient-after.lsb"); s.Add("Exit", ("Calc", "TRUE")); Put("transient-save", s);
+        s.Var("vk_transient_save_done", 1, "1"); s.Save(29, "transient-save", "transient-after.lsb"); s.Wait(1200); s.Add("Exit", ("Calc", "TRUE")); Put("transient-save", s);
         var after = new Script(); after.Var("vk_transient_exists_on_load", 1, "Int(FileExists(\"mem:__workscr.gal\"))");
         after.Wait(16); Capture(after, "transient-load", false); after.Delete("transient_background");
         after.Wait(16); Capture(after, "transient-cleanup", false); after.Stage("STORY RESTORED - transient overlay removed");
         after.Box("story", 60, 100, 520, 300, "$008040"); after.Wait(16); Capture(after, "transient-story", false);
-        Finish(after, "transient-load", 30); Put("transient-after", after);
+        Finish(after, "transient-load", 30, terminate: true); Put("transient-after", after);
         var load = new Script(); load.Stage("FIX-SAVE: choose cold load or create a NEW menu first"); load.Var("transient_choice", 1, "-1");
         load.Object("Menu", "transient_mode", ("PR_PARENT", Q("stage")), ("PR_LEFT", "30"), ("PR_TOP", "90"),
             ("PR_FONTNAME", Q("Arial")), ("PR_FONTHEIGHT", "24"), ("PR_FONTCOLOR", "$FFFFFF"), ("PR_FONTHOVERCOLOR", "$00FFFF"),
@@ -389,8 +413,8 @@ internal sealed partial class VerificationScripts
         var variable = "vk_capture_" + name.Replace('-', '_'); s.Var(variable, 1, "0");
         s.Calc(variable + " = Int(SaveScreen(" + Q("save:" + name + ".gal") + ", 0, 0, FALSE, 0))");
     }
-    private static void Finish(Script s, string id, int slot)
-    { s.Var("vk_" + id.Replace('-', '_') + "_done", 1, "1"); s.Save(slot, id); s.Add("Exit", ("Calc", "TRUE")); }
+    private static void Finish(Script s, string id, int slot, bool terminate = false)
+    { s.Var("vk_" + id.Replace('-', '_') + "_done", 1, "1"); s.Save(slot, id); s.Wait(1200); if (terminate) s.Add("Terminate"); else s.Add("Exit", ("Calc", "TRUE")); }
     private static string N(int number) => number.ToString(CultureInfo.InvariantCulture);
     private static string Q(string text) => "\"" + text.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal).Replace("\r\n", "\\n", StringComparison.Ordinal) + "\"";
 
@@ -411,6 +435,20 @@ internal sealed partial class VerificationScripts
         public void Object(string kind, string name, params (string Name, object Value)[] fields)
         {
             var properties = NativeComponentProperties.ForCommand(Enum.Parse<CommandType>(kind));
+            // Authored UI must be readable independently of native/Player default colors.
+            // Keep the deliberately empty defaults probe untouched.
+            if (name != "default_probe" && kind is "Button" or "Caption" or "Menu" or "EditNew" or "MemoNew" or "MesNew")
+            {
+                void Default(string property, object value)
+                { if (properties.Contains(Enum.Parse<PropertyType>(property)) && !fields.Any(f => f.Name == property)) fields = [.. fields, (property, value)]; }
+                Default("PR_FONTNAME", Q("Arial")); Default("PR_FONTHEIGHT", "18"); Default("PR_FONTCOLOR", "$FFFFFF");
+                if (kind is "MemoNew" or "EditNew") Default("PR_COLOR", "$202020");
+                if (kind == "Button")
+                {
+                    Default("PR_TEXT", Q(name.EndsWith("finish", StringComparison.Ordinal) ? "Finish" : name switch { "wave_button" => "Wave", "cursor" => "Cursor", "fade" => "Fade", _ => name }));
+                    Default("PR_HOVERSOURCE", Q("button-hover.gal")); Default("PR_PRESSEDSOURCE", Q("button-down.gal"));
+                }
+            }
             // Explicit authoring order, not an implicit engine tie break. The defaults experiment
             // deliberately leaves priority empty and creates only one probe at a time.
             if (name != "default_probe" && properties.Contains(PropertyType.PR_PRIORITY) && !fields.Any(f => f.Name == "PR_PRIORITY"))

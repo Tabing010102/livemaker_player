@@ -1,5 +1,16 @@
 # P6-NATIVE 无人值守原版冒烟
 
+## P6-KIT6当前配置
+
+KIT6已将默认集改为**17项、预算299秒**，Sweep为**31项、预算260秒**。
+默认新增完整`media-full-directshow`/`media-full-wmp`，focus两种设置、input、host进入默认截图复核；
+visual-input要求Wave回调。旧短视频控制移至Sweep，并新增两种完整媒体点击控制。
+完整页包含暂停、overlay、MediaPlay、MovieStop淡出，与用户套件页面按SHA256核对相同。
+当前重建参数、页面签收及协调者预跑见[KIT6说明](kit6.md)。以下保留P6-NATIVE第4轮配置与历史证据，
+其中15/29项及206/247秒不代表KIT6的新实测时长。
+
+## P6-NATIVE第4轮历史配置
+
 本阶段交付可重建冒烟包。开发侧运行DryRun、I386替身、独立DirectShow诊断及离线检查；原版由协调者运行。
 当前为第4轮，保留协调者`8aa5a7c`共享日志修复和`dd5efe9`的BitBlt像素采样修复；
 调查与判读见[第4轮记录](../research/native-p6-round4.md)。

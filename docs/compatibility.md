@@ -1,5 +1,36 @@
 # 兼容性语义与证据记录
 
+<a id="comp-kit6-ui"></a>
+### COMP-KIT6-UI：验证页面反馈与原版参考边界（2026-11-16）
+
+- **套件问题确认**：旧focus/input/host等Button只有底图，无PR_TEXT；visual-input的地图/Wave回调只写日志，
+  用户无法从屏幕判断操作是否生效。KIT6统一明确合成文本控件的字体/颜色，按钮补标签及状态图，交互增加状态/计数。
+  隐藏Player已验证真实坐标命中、地图SELECT、Memo中文文本、Wave计数和Fade恢复，截图见`tmp/p6-kit6/tests/kit6-page-review/`。
+- **原版提交边界**：套件直接入口改为Call→Wait1200→Terminate，终点保存及恢复回调保留≥1200ms提交间隔；
+  focus原先以返回Exit的页直接启动，现使用有Terminate的入口。采用已在P6-NATIVE确认的时序，新增页面仍由协调者复核。
+- **MEDIA-M2参考**：MPG/AVI完整页使用DirectShow，WMV完整页单独以WMP运行；normal/overlay、暂停、重播、淡出均保留。
+  完整页及点击控制没有预期限制豁免；仅旧两个短DS WMV控制继续使用COMP-NATIVE-P6-R4的窄匹配规则。
+- **不外推**：B跨父框的绘制/命中以新页面两处坐标和日志对照为准；旧黑屏答卷不能单独证明原版裁剪语义。
+  `Length`返回编码字节长度，Memo计数明确标bytes；隐藏输入不证明真实IME候选行为。
+- **第四步开放项**：COMP-MENU-AUTO-01、soak内存、原生v202槽读取以及其它明确的Player缺陷。
+  协调者预跑照常记failed并注明已知问题，不改成成功，也不让用户反复重做；STATUS改变后的附加数据规则已由D项处理。
+
+逐条用户备注、计划与证据边界见[KIT6交付说明](verification/kit6.md)。
+
+<a id="comp-kit6-save"></a>
+### COMP-KIT6-SAVE：VM附加存档与原生槽的兼容规则（2026-11-16）
+
+- 原生槽（`GAMESAVEDATA<n>`/`STATUSSAVEDATA`）是唯一恢复依据；`LMPLAYER_VM_<n>`和`LMPLAYER_STATUS`
+  只保存Player额外的场景、栈、历史、数据库字符串等信息，并以对应原生槽最终序列化字节的SHA-256绑定。
+- 读取时若附加JSON无效、版本不支持或`NativeHash`与当前原生槽不一致，Player现在忽略该附加数据，
+  继续使用原生槽恢复，并写入warning，包含key、原因、expected/actual hash；不再因旧附加数据启动崩溃。
+  匹配时原有附加恢复路径不变。
+- 写入端现在先将槽放入`SaveDatEntry`，再对该条目实际写出的字节计算hash后写 companion，避免内存record与最终VF序列化字节之间产生绑定漂移。
+- P6-KIT5旧结果中的`sample-save/restart-player`和`play-true/player-return`均在启动阶段触发旧异常；
+  这些外部存档通过`LM_KIT6_REGRESSION_SAVES`可选测试读取，不进入仓库。因旧包日志只保留异常、未保留写入时record快照，
+  无法从历史文件证明某个具体字段先被改写；可复查的根因是旧读取端把hash mismatch当成致命格式错误，且写入端没有以最终entry bytes作明确绑定。
+- 规则不把原生槽损坏伪装成成功：原生槽本身解析失败、脚本PC越界或恢复逻辑错误仍失败；只有额外数据被丢弃并记录warning。
+
 <a id="comp-native-p6-r4"></a>
 ### COMP-NATIVE-P6-R4：WMV原版专用集成路径限制与WMP参考（2026-11-16）
 

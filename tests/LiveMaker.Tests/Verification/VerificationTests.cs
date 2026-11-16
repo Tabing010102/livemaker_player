@@ -1,3 +1,5 @@
+using System.Text;
+using System.Text.Json.Nodes;
 using LiveMaker.Core.Archive;
 using LiveMaker.Core.Formats.Gal;
 using LiveMaker.Core.Formats.Lcm;
@@ -11,6 +13,7 @@ using LiveMaker.Core.Text;
 using LiveMaker.Core.Verification;
 using LiveMaker.Core.Vm;
 using LiveMaker.Tests.TestSupport;
+using static LiveMaker.Tests.Vm.ExecutionTests;
 
 namespace LiveMaker.Tests.Verification;
 
@@ -308,6 +311,56 @@ public sealed class VerificationTests
                 Assert.Equal(1, hostVm.Expressions.Evaluator.Evaluate("vk_" + name + "_cancel_preserved").AsInt());
         }
         finally { if (Directory.Exists(kit)) Directory.Delete(kit, true); Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public void SaveSupplementMismatchIsIgnoredWithWarningAndMatchingSupplementStillRestores()
+    {
+        var word = new TpWord(); foreach (char c in "ABCD") word.Glyphs.Add(new CharacterGlyph(Str(c.ToString())) { TextSpeed = 100 });
+        var source = new MemoryScriptSource(); source.Add("main.lsb", global::LiveMaker.Tests.Vm.ExecutionTests.Text(word, true) is { } textCommand ? Script(textCommand) : throw new InvalidOperationException());
+        using var vm = new LmVm(source); vm.Start("main.lsb"); vm.Update(0); vm.Update(100); Assert.True(vm.SaveGame(0, "checkpoint"));
+
+        using (var matching = new LmVm(source))
+        {
+            matching.AttachSaves(vm.Saves!);
+            Assert.True(matching.LoadGame(0));
+            Assert.Empty(matching.Diagnostics.Warnings);
+            Assert.Equal("AB", matching.Scene.Find("message")!.TextPlayback!.VisibleText);
+        }
+
+        var companion = vm.Saves!.File.Entries.Single(e => e.Name == "LMPLAYER_VM_0");
+        var json = JsonNode.Parse(companion.Data)!.AsObject(); json["NativeHash"] = new string('0', 64);
+        companion.Data = Encoding.UTF8.GetBytes(json.ToJsonString()); companion.Record = null;
+        using var stale = new LmVm(source); stale.AttachSaves(vm.Saves);
+        Assert.True(stale.LoadGame(0));
+        var warning = Assert.Single(stale.Diagnostics.Warnings);
+        Assert.Contains("key=LMPLAYER_VM_0", warning.Detail, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("native-hash-mismatch", warning.Detail, StringComparison.Ordinal);
+        Assert.Equal("AB", stale.Scene.Find("message")!.TextPlayback!.VisibleText);
+        Assert.Empty(stale.Diagnostics.Errors);
+    }
+
+    [Fact]
+    public void OptionalKit6SaveRegressionFilesDoNotCrashOnStartupOrLoad()
+    {
+        var root = Environment.GetEnvironmentVariable("LM_KIT6_REGRESSION_SAVES");
+        if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) Assert.Skip("Set LM_KIT6_REGRESSION_SAVES to the external KIT5 save-results directory.");
+        var candidates = Directory.GetFiles(root, "save.dat", SearchOption.AllDirectories)
+            .Where(path => path.Contains("restart-player", StringComparison.OrdinalIgnoreCase) || path.Contains("player-return", StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (candidates.Length == 0) Assert.Skip("No restart-player/player-return save.dat files were found.");
+        foreach (var candidate in candidates)
+        {
+            var temp = TestArtifacts.DirectoryFor("verification/kit6-save-regression-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                File.Copy(candidate, Path.Combine(temp, "save.dat"));
+                using var files = GameFileSystem.Open(TestResources.SampleGameDirectory, saveDirectory: temp);
+                using var vm = LmVm.FromGame(files);
+                Assert.True(vm.LoadGame(0), $"Could not load external regression save: {candidate}");
+                Assert.Empty(vm.Diagnostics.Errors);
+            }
+            finally { if (Directory.Exists(temp)) Directory.Delete(temp, true); }
+        }
     }
 
     private sealed class DialogProbeHost : ISystemHost

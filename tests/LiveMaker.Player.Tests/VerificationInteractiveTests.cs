@@ -10,6 +10,84 @@ namespace LiveMaker.Player.Tests;
 public sealed class VerificationInteractiveTests
 {
     [Fact]
+    public void Kit6UserPagesHaveReadableControlsAndVisibleInputFeedback()
+    {
+        if (Environment.GetEnvironmentVariable("LM_GPU_TESTS") != "1") Assert.Skip("Set LM_GPU_TESTS=1.");
+        var sample = Environment.GetEnvironmentVariable("LM_SAMPLE_GAME");
+        if (string.IsNullOrEmpty(sample)) Assert.Skip("Set LM_SAMPLE_GAME.");
+        var evidence = TestArtifacts.DirectoryFor("kit6-page-review");
+        var kit = Path.Combine(evidence, "kit"); var prefix = Path.Combine(evidence, "runtime-prefix.bin");
+        using (var input = File.OpenRead(Path.Combine(sample, "Game.exe")))
+        { var bytes = new byte[1_977_856]; input.ReadExactly(bytes); File.WriteAllBytes(prefix, bytes); }
+        try
+        {
+            VerificationKitBuilder.Build(new(kit, prefix, sample));
+            foreach (string page in new[] { "input", "visual-input", "host", "focus" })
+            {
+                string directory = Path.Combine(evidence, page); int phase = 0; long next = 900;
+                var result = GameApplication.Execute(new(Path.Combine(kit, "cases", page, "loose"))
+                {
+                    Hidden = true, VirtualTime = true, NoAudio = true, ExitMs = 10000,
+                    SaveDirectory = Path.Combine(directory, "saves"), ScreenshotDirectory = directory,
+                    FrameDriver = frame =>
+                    {
+                        if (frame.Now < next || frame.Vm.Scene.Find("stage") is null) return;
+                        next = frame.Now + 160;
+                        var buttons = frame.Vm.Scene.DrawOrder().Where(o => o.Kind == LiveMaker.Core.Vm.SceneObjectKind.Button).ToArray();
+                        Assert.NotEmpty(buttons);
+                        Assert.All(buttons, button =>
+                        {
+                            Assert.NotEmpty(button.Get(PropertyType.PR_TEXT).AsString());
+                            Assert.Equal(0xffffff, button.Get(PropertyType.PR_FONTCOLOR).AsInt());
+                        });
+                        if (phase == 0) { frame.CaptureName = page + "-ready"; phase++; return; }
+                        var point = page switch { "input" => new Vector2(80, 140), "visual-input" => new(120, 100), "host" => new(350, 265), _ => new(510, 405) };
+                        string target = page switch { "input" => "A", "visual-input" => "map", "host" => "fade", _ => "focus_finish" };
+                        if (phase == 1)
+                        {
+                            Assert.Equal(target, frame.Presenter.HitTest(point)?.Owner.Name);
+                            frame.Input.Apply(Mouse((int)point.X, (int)point.Y)); phase++; return;
+                        }
+                        if (phase == 2) { frame.Input.Apply(Mouse((int)point.X, (int)point.Y, down: true)); phase++; return; }
+                        if (phase == 3) { frame.Input.Apply(Mouse((int)point.X, (int)point.Y, up: true)); phase++; next = frame.Now + (page == "host" ? 2400 : 300); return; }
+                        if (page == "visual-input" && phase >= 5)
+                        {
+                            if (phase == 5) { Assert.Equal("memo", frame.Presenter.HitTest(new(450, 150))?.Owner.Name); frame.Input.Apply(Mouse(450, 150, down: true)); }
+                            else if (phase == 6) frame.Input.Apply(Mouse(450, 150, up: true));
+                            else if (phase == 7) frame.Input.Apply(Mouse(450, 150) with { Text = "中文测试\n第二行" });
+                            else if (phase == 8)
+                            {
+                                Assert.Contains("中文测试", frame.Vm.Scene.Find("memo")!.Get(PropertyType.PR_TEXT).AsString(), StringComparison.Ordinal);
+                                frame.CaptureName = "memo-typed";
+                                Assert.Equal("wave_button", frame.Presenter.HitTest(new(145, 345))?.Owner.Name);
+                                frame.Input.Apply(Mouse(145, 345));
+                            }
+                            else if (phase == 9) frame.Input.Apply(Mouse(145, 345, down: true));
+                            else if (phase == 10) frame.Input.Apply(Mouse(145, 345, up: true));
+                            else { Assert.Contains("Wave clicks=1", frame.Vm.Scene.Find("wave-status")!.Get(PropertyType.PR_TEXT).AsString(), StringComparison.Ordinal); frame.CaptureName = "wave-clicked"; frame.Stop = true; }
+                            phase++; return;
+                        }
+                        string status = page switch { "input" => "input-status", "visual-input" => "map-status", "host" => "host-status", _ => "focus-status" };
+                        string text = frame.Vm.Scene.Find(status)!.Get(PropertyType.PR_TEXT).AsString();
+                        Assert.Contains(page switch { "input" => "Event #", "visual-input" => "SELECT=1", "host" => "Fade complete #1", _ => "Finish received" }, text, StringComparison.Ordinal);
+                        frame.CaptureName = page + "-feedback"; phase++; frame.Stop = page != "visual-input";
+                    }
+                });
+                Assert.Empty(result.Errors); Assert.Equal(page == "visual-input" ? 12 : 5, phase);
+                foreach (string name in new[] { page + "-ready", page + "-feedback" })
+                {
+                    var image = StandardImageCodec.Decode(File.ReadAllBytes(Path.Combine(directory, name + ".png")));
+                    int bright = 0;
+                    for (int y = 60; y < 470; y++) for (int x = 10; x < 630; x++)
+                    { int p = (y * image.Width + x) * 4; if (image.Pixels[p] > 220 && image.Pixels[p + 1] > 220 && image.Pixels[p + 2] > 220) bright++; }
+                    Assert.True(bright > 250, $"Unreadable controls: {name}");
+                }
+            }
+        }
+        finally { if (Directory.Exists(kit)) Directory.Delete(kit, true); File.Delete(prefix); }
+    }
+
+    [Fact]
     public void GeneratedTransientMenuShowsBothRowsAndSmokeCoordinatesHitTheirOwnChoices()
     {
         if (Environment.GetEnvironmentVariable("LM_GPU_TESTS") != "1") Assert.Skip("Set LM_GPU_TESTS=1.");

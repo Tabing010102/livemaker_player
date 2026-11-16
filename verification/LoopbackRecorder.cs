@@ -2,6 +2,7 @@
 // Callers explicitly opt in because loopback contains every application on the default render endpoint.
 using System;
 using System.Diagnostics;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -50,7 +51,9 @@ public sealed class VerificationLoopback : IDisposable
         public double Peak, Rms, FirstPacketWallMs;
         public bool SystemWide = true;
         public bool LevelMetricsAvailable;
+        public Level[] Seconds;
     }
+    public sealed class Level { public double StartSeconds, DurationSeconds, Peak, Rms; public long Frames; }
     private readonly string path;
     private readonly Thread thread;
     private readonly ManualResetEventSlim ready = new ManualResetEventSlim(false);
@@ -71,6 +74,7 @@ public sealed class VerificationLoopback : IDisposable
         IDevices devices = null; IDevice device = null; IAudioClient client = null; ICapture capture = null;
         IntPtr format = IntPtr.Zero; bool started = false; BinaryWriter writer = null;
         long dataStart = 0, factOffset = 0; double sumSquares = 0; long sampleCount = 0;
+        var levels = new Dictionary<long, (double Squares, double Peak)>();
         var clock = Stopwatch.StartNew(); Summary.StartedUtc = DateTime.UtcNow.ToString("O");
         try
         {
@@ -127,6 +131,9 @@ public sealed class VerificationLoopback : IDisposable
                             : !floating && Summary.Bits == 16 ? BitConverter.ToInt16(bytes, i) / 32768.0 : 0;
                         if (!double.IsFinite(value)) continue;
                         Summary.Peak = Math.Max(Summary.Peak, Math.Abs(value)); sumSquares += value * value; sampleCount++;
+                        long second = (Summary.Frames - frames + i / align) / Summary.SampleRate;
+                        levels.TryGetValue(second, out var level);
+                        levels[second] = (level.Squares + value * value, Math.Max(level.Peak, Math.Abs(value)));
                     }
                     if (writer.BaseStream.Length > 1024L * 1024 * 1024) throw new IOException("Loopback recording reached its 1 GiB limit.");
                 }
@@ -146,6 +153,15 @@ public sealed class VerificationLoopback : IDisposable
             }
             else if (writer != null) writer.Dispose();
             Summary.Rms = sampleCount == 0 ? 0 : Math.Sqrt(sumSquares / sampleCount); Summary.EndedUtc = DateTime.UtcNow.ToString("O");
+            var bins = new List<Level>();
+            if (Summary.LevelMetricsAvailable && Summary.SampleRate > 0) for (long second = 0; second * Summary.SampleRate < Summary.Frames; second++)
+            {
+                long frames = Math.Min(Summary.SampleRate, Summary.Frames - second * Summary.SampleRate);
+                levels.TryGetValue(second, out var level);
+                bins.Add(new Level { StartSeconds = second, DurationSeconds = (double)frames / Summary.SampleRate, Frames = frames,
+                    Peak = level.Peak, Rms = Math.Sqrt(level.Squares / (frames * Summary.Channels)) });
+            }
+            Summary.Seconds = bins.ToArray();
             if (format != IntPtr.Zero) Marshal.FreeCoTaskMem(format);
             foreach (object value in new object[] { capture, client, device, devices }) if (value != null) Marshal.ReleaseComObject(value);
             ready.Set();

@@ -98,14 +98,21 @@ public sealed class SaveIntegrationTests
         Assert.Equal(bytes, SaveDataCodec.Write(SaveDataCodec.ReadGame(bytes, new() { ResolveCommand = (_, _) => SaveCommandKind.Wait })));
     }
     [Fact]
-    public void HashMismatchRejectsAStaleCompanionBeforeReplacingLiveState()
+    public void HashMismatchIgnoresStaleCompanionAndLoadsTheNativeSlot()
     {
         var source = new MemoryScriptSource(); source.Add("main.lsb", Script(Wait("TRUE", 100)));
         using var vm = new LmVm(source); vm.Start("main.lsb"); vm.Update(0); vm.Scene.Create("keep", SceneObjectKind.Box);
         vm.SaveGame(0, "original");
+        vm.Scene.Create("live-only", SceneObjectKind.Box);
         vm.Saves!.File.Entries.Single(e => e.Name == "GAMESAVEDATA0").Record!["Caption"].Value = Str("edited");
-        Assert.Throws<InvalidDataException>(() => vm.LoadGame(0));
-        Assert.NotNull(vm.Scene.Find("keep")); Assert.Equal(VmState.Waiting, vm.State);
+        Assert.True(vm.LoadGame(0));
+        var warning = Assert.Single(vm.Diagnostics.Warnings);
+        Assert.Contains("key=LMPLAYER_VM_0", warning.Detail, StringComparison.Ordinal);
+        Assert.Contains("native-hash-mismatch", warning.Detail, StringComparison.Ordinal);
+        Assert.NotNull(vm.Scene.Find("keep"));
+        Assert.Null(vm.Scene.Find("live-only"));
+        Assert.Equal("edited", vm.GetSaveCaption(0));
+        Assert.Equal(VmState.Waiting, vm.State);
     }
     [Fact]
     public void EveryNativeComponentFactoryProducesAReadableVersion200Tree()

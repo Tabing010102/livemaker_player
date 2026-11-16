@@ -77,8 +77,8 @@ public sealed partial class LmVm
         if (slot < 0 || caption.Length == 0) return false;
         EnsureSaves();
         var record = CaptureGame(caption, afterLoadScript, afterLoadLabel);
-        var extra = CaptureSupplement(record, status: false);
         Saves!.Put(VmSaveStore.SlotKey(slot), record);
+        var extra = CaptureSupplement(record, status: false, Saves.Find(VmSaveStore.SlotKey(slot))!.GetBytes());
         Saves.Put(VmSaveStore.ExtraKey(slot), JsonSerializer.SerializeToUtf8Bytes(extra, VmSaveJson.Default.VmSaveSupplement));
         SaveStatus();
         Diagnostics.Emit(new(Now, "save", VmSaveStore.SlotKey(slot), Location));
@@ -125,8 +125,8 @@ public sealed partial class LmVm
                     new("CommandIndices", SaveStorage.FixedBytes, commands, commands.Length), new("PageIndices", SaveStorage.FixedBytes, pages, pages.Length));
             }).ToList();
         r["Database"].Value = m.Database(Expressions.Database, true, r.Record("Database"));
-        var extra = CaptureSupplement(r, status: true);
         Saves.Put("STATUSSAVEDATA", r);
+        var extra = CaptureSupplement(r, status: true, Saves.Find("STATUSSAVEDATA")!.GetBytes());
         Saves.Put("LMPLAYER_STATUS", JsonSerializer.SerializeToUtf8Bytes(extra, VmSaveJson.Default.VmSaveSupplement));
         Saves.Flush();
     }
@@ -322,12 +322,12 @@ public sealed partial class LmVm
         RestoreWait(frame, new(kind, state?.Fields.Any(f => f.Name == "Component") == true ? state.Text("Component") : "", remaining,
             state?.Fields.FirstOrDefault(f => f.Name is "StopEvent" or "Flag1")?.Value is byte stop && stop != 0));
     }
-    private VmSaveSupplement CaptureSupplement(SaveRecord record, bool status)
+    private VmSaveSupplement CaptureSupplement(SaveRecord record, bool status, byte[]? nativeBytes = null)
     {
         var extra = new VmSaveSupplement
         {
             BrightnessModel = 1,
-            NativeHash = Convert.ToHexStringLower(SHA256.HashData(SaveDataCodec.Write(record))),
+            NativeHash = Convert.ToHexStringLower(SHA256.HashData(nativeBytes ?? SaveDataCodec.Write(record))),
             Strings = StringFields(record).Select(f => ((LsbString)f.Value).Text).ToArray(),
             DatabaseStrings = Expressions.Database.Tables.Where(t => t.IsStatus == status).Select(t => new SavedDbStrings(t.Name,
                 t.Records.Select(row => row.Select(v => v.Type == OperandType.String ? v.AsString() : "").ToArray()).ToArray())).ToList()
@@ -362,10 +362,23 @@ public sealed partial class LmVm
     {
         if (Saves?.Find(key) is not { } entry) return null;
         VmSaveSupplement extra;
-        try { extra = JsonSerializer.Deserialize(entry.GetBytes(), VmSaveJson.Default.VmSaveSupplement) ?? throw new InvalidDataException("Empty VM save supplement."); }
-        catch (JsonException ex) { throw new InvalidDataException("Invalid VM save supplement.", ex); }
-        if (extra.Version != 1 || extra.NativeHash != Convert.ToHexStringLower(SHA256.HashData(SaveDataCodec.Write(native))))
-            throw new InvalidDataException("VM save supplement does not match the native slot.");
+        try { extra = JsonSerializer.Deserialize(entry.GetBytes(), VmSaveJson.Default.VmSaveSupplement) ?? throw new InvalidDataException("empty supplement"); }
+        catch (Exception ex) when (ex is JsonException or InvalidDataException)
+        {
+            Diagnostics.Warn(Now, $"Ignored VM save supplement key={key}; reason=invalid-json:{ex.Message}", Location);
+            return null;
+        }
+        var expected = Convert.ToHexStringLower(SHA256.HashData(SaveDataCodec.Write(native)));
+        if (extra.Version != 1)
+        {
+            Diagnostics.Warn(Now, $"Ignored VM save supplement key={key}; reason=version:{extra.Version}; expectedVersion=1", Location);
+            return null;
+        }
+        if (!string.Equals(extra.NativeHash, expected, StringComparison.OrdinalIgnoreCase))
+        {
+            Diagnostics.Warn(Now, $"Ignored VM save supplement key={key}; reason=native-hash-mismatch; expected={expected}; actual={extra.NativeHash}", Location);
+            return null;
+        }
         return extra;
     }
     private void ApplyStrings(SaveRecord r, VmSaveSupplement? extra)

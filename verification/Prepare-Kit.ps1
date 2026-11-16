@@ -14,7 +14,7 @@ $Output=[IO.Path]::GetFullPath($Output)
 if((Test-Path $Output) -and (Get-ChildItem $Output -Force)){throw 'Output must be empty.'}
 $workspace=$repo
 while(!(Test-Path "$workspace/AGENTS.md")){ $workspace=Split-Path $workspace; if(!$workspace){throw 'Workspace root not found.'} }
-$scratch="$workspace/tmp/p6-kit5"
+$scratch="$workspace/tmp/p6-kit6"
 New-Item -ItemType Directory -Force $scratch | Out-Null
 $media="$scratch/generated-media"
 $logger="$scratch/native-log/LiveLog.dll"
@@ -27,9 +27,11 @@ New-Item -ItemType Directory -Force "$Output/bin","$Output/scripts/scenarios","$
 foreach($program in 'LiveMaker.Player','LiveMaker.Cli'){ Copy-Item -Recurse "$PublishDirectory/$program" "$Output/bin/$program" }
 Copy-Item "$PSScriptRoot/*.ps1","$PSScriptRoot/*.cs","$PSScriptRoot/*.py","$PSScriptRoot/guide-steps.json" "$Output/scripts"
 Copy-Item "$PSScriptRoot/editor-component-rows.json" "$Output/scripts"
+Copy-Item "$PSScriptRoot/coordinator-plan.json" "$Output/scripts"
 Copy-Item "$PSScriptRoot/scenarios/*.json","$repo/build/scenarios/*.json" "$Output/scripts/scenarios"
-Copy-Item "$PSScriptRoot/Start-Verification.cmd" "$Output/开始验证.cmd"
-Copy-Item "$PSScriptRoot/Start-Verification.cmd" "$Output/Start-Verification.cmd"
+$launcher=([IO.File]::ReadAllText("$PSScriptRoot/Start-Verification.cmd") -replace "`r?`n","`r`n")
+if($launcher.ToCharArray()|Where-Object {[int]$_ -gt 127}){throw 'User launcher must be ASCII'}
+foreach($name in '开始验证.cmd','Start-Verification.cmd'){[IO.File]::WriteAllText("$Output/$name",$launcher,[Text.Encoding]::ASCII)}
 Copy-Item "$PSScriptRoot/先读我.txt" $Output
 Copy-Item "$repo/docs/verification/results-template.json" "$Output/scripts/results-template.json"
 $backend=Split-Path $Ffmpeg

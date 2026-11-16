@@ -73,9 +73,6 @@ public static class NativeSmokeHost
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder text, int count);
     [DllImport("user32.dll")] private static extern int GetDlgCtrlID(IntPtr window);
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
-    [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr window);
-    [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr window, IntPtr dc);
-    [DllImport("gdi32.dll")] private static extern uint GetPixel(IntPtr dc, int x, int y);
     public sealed class Button { public long Handle; public int Id; public string Text; }
     public sealed class Dialog { public long Handle; public string Class, Title, Text; public Button[] Buttons; }
     private static string Text(IntPtr window, bool type = false)

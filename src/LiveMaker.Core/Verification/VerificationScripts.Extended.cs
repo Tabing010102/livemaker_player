@@ -67,7 +67,7 @@ internal sealed partial class VerificationScripts
         s.Add("Exit", ("Calc", "TRUE")); Put("particle-modes", s);
         var after = new Script(); after.Var("vk_visual_loaded", 1, "1");
         after.Wait(16); Capture(after, "restore-0016", false); after.Wait(234); Capture(after, "restore-0250", false);
-        after.Wait(750); Capture(after, "restore-1000", false); Finish(after, "visual-restore", 35); Put("visual-after", after);
+        after.Wait(750); Capture(after, "restore-1000", false); Finish(after, "visual-restore", 35, terminate: true); Put("visual-after", after);
         var load = new Script(); load.Add("GameLoad", ("No", "34")); load.Add("Exit", ("Calc", "TRUE")); Put("visual-restore", load);
     }
 
@@ -75,23 +75,33 @@ internal sealed partial class VerificationScripts
     {
         var s = new Script(); s.Stage("VIS-M3: map edges/overlap, multiline Memo, waving button; Finish below");
         s.Var("vk_visual_input_events", 4, Q("")); s.Var("vk_visual_input_done", 1, "0"); s.Var("visual_input_clock", 1, "@TickCount");
+        s.Var("vk_visual_map_selects", 1, "0"); s.Var("vk_wave_clicks", 1, "0");
+        s.Caption("map-status", "Map: move over a region; click to count SELECT", 286);
+        s.Caption("wave-status", "Wave clicks=0", 425);
+        s.Caption("memo-status", "Memo bytes=0 (type in the right box)", 455);
         s.Object("MapImgNew", "map", ("PR_PARENT", Q("stage")), ("PR_LEFT", "20"), ("PR_TOP", "65"), ("PR_SOURCE", Q("map.gal")), ("PR_HOVERSOURCE", Q("map-hover.gal")), ("PR_MAPSOURCE", Q("regions.map")), ("PR_AUTOSCRAP", "FALSE"));
         foreach (string ev in new[] { "MAPIN", "MAPOUT", "SELECT" })
         {
             s.Set("map", "PR_ON" + ev, Q("visual-" + ev + ".lsb")); var h = new Script();
             h.Calc("vk_visual_input_events = vk_visual_input_events ++ IntToStr(@TickCount-visual_input_clock) ++ \":" + ev + ":\" ++ ArrayToString(@ParamStr) ++ \"\\n\"");
+            if (ev == "SELECT") h.Calc("vk_visual_map_selects = vk_visual_map_selects + 1");
+            h.Set("map-status", "PR_TEXT", Q("Map " + ev + " : ") + " ++ @ParamStr[0] ++ \"  SELECT=\" ++ IntToStr(vk_visual_map_selects)");
             h.Add("Exit", ("Calc", "TRUE")); Put("visual-" + ev, h);
         }
         s.Object("MemoNew", "memo", ("PR_PARENT", Q("stage")), ("PR_LEFT", "335"), ("PR_TOP", "65"), ("PR_WIDTH", "285"), ("PR_HEIGHT", "200"), ("PR_TEXT", Q("Type Chinese on several lines.\r\nSelect and scroll.")));
+        s.Object("Timer", "memo_feedback", ("PR_DELAY", "250"), ("PR_ONNOTIFY", Q("memo-feedback.lsb")), ("PR_PAUSED", "FALSE"));
+        var memo = new Script(); memo.Set("memo-status", "PR_TEXT", "\"Memo bytes=\" ++ IntToStr(Length(GetProp(\"memo\",PR_TEXT))) ++ \" - Finish saves text for the next restore\"");
+        memo.Add("Exit", ("Calc", "TRUE")); Put("memo-feedback", memo);
         s.Object("WaveNew", "wave", ("PR_PARENT", Q("stage")), ("PR_LEFT", "30"), ("PR_TOP", "300"), ("PR_WIDTH", "360"), ("PR_HEIGHT", "110"), ("PR_AMP", "24"), ("PR_WAVELEN", "100"), ("PR_DELAY", "2000"));
         s.Object("Button", "wave_button", ("PR_PARENT", Q("wave")), ("PR_SOURCE", Q("button.gal")), ("PR_LEFT", "60"), ("PR_TOP", "20"), ("PR_ONNOTIFY", Q("wave-click.lsb")));
-        var click = new Script(); click.Calc("vk_visual_input_events = vk_visual_input_events ++ \"wave-click\\n\""); click.Add("Exit", ("Calc", "TRUE")); Put("wave-click", click);
+        var click = new Script(); click.Calc("vk_visual_input_events = vk_visual_input_events ++ \"wave-click\\n\""); click.Calc("vk_wave_clicks = vk_wave_clicks + 1");
+        click.Set("wave-status", "PR_TEXT", "\"Wave clicks=\" ++ IntToStr(vk_wave_clicks) ++ \" - click received\""); click.Add("Exit", ("Calc", "TRUE")); Put("wave-click", click);
         s.Object("Button", "finish", ("PR_PARENT", Q("stage")), ("PR_SOURCE", Q("button.gal")), ("PR_LEFT", "450"), ("PR_TOP", "380"), ("PR_ONNOTIFY", Q("visual-input-finish.lsb")));
         s.Add("Wait", ("Calc", "vk_visual_input_done == 0"), ("Time", "180000"), ("StopEvent", "FALSE"));
-        s.Var("vk_memo_text", 4, "GetProp(\"memo\",PR_TEXT)"); Capture(s, "visual-input", false);
-        s.Var("vk_visual_input_saved", 1, "1"); s.Save(36, "visual-input", "visual-input-after.lsb"); s.Add("Exit", ("Calc", "TRUE")); Put("visual-input", s);
+        s.Delete("memo_feedback"); s.Var("vk_memo_text", 4, "GetProp(\"memo\",PR_TEXT)"); Capture(s, "visual-input", false);
+        s.Var("vk_visual_input_saved", 1, "1"); s.Save(36, "visual-input", "visual-input-after.lsb"); s.Wait(1200); s.Add("Exit", ("Calc", "TRUE")); Put("visual-input", s);
         var finish = new Script(); finish.Calc("vk_visual_input_done=1"); finish.Add("Exit", ("Calc", "TRUE")); Put("visual-input-finish", finish);
-        var after = new Script(); after.Wait(500); Capture(after, "memo-restored", false); after.Wait(2500); Finish(after, "memo-restore", 42); Put("visual-input-after", after);
+        var after = new Script(); after.Wait(500); Capture(after, "memo-restored", false); after.Wait(2500); Finish(after, "memo-restore", 42, terminate: true); Put("visual-input-after", after);
         var load = new Script(); load.Add("GameLoad", ("No", "36")); load.Add("Exit", ("Calc", "TRUE")); Put("memo-restore", load);
     }
 
@@ -108,11 +118,11 @@ internal sealed partial class VerificationScripts
         s.Add("Exit", ("Calc", "TRUE")); Put("cabinet-wait", s);
         var tick = new Script(); tick.Calc("vk_cab_events=vk_cab_events ++ IntToStr(@TickCount-vk_cab_clock) ++ \":begin\\n\""); tick.Wait(200);
         tick.Calc("vk_cab_events=vk_cab_events ++ IntToStr(@TickCount-vk_cab_clock) ++ \":end\\n\""); tick.Add("Exit", ("Calc", "TRUE")); Put("cab-tick", tick);
-        var snapshot = new Script(); snapshot.Delete("cab_snapshot"); snapshot.Calc("vk_cab_saved=1"); snapshot.Save(37, "cabinet suspended event", "cab-after.lsb"); snapshot.Add("Exit", ("Calc", "TRUE")); Put("cab-snapshot", snapshot);
+        var snapshot = new Script(); snapshot.Delete("cab_snapshot"); snapshot.Calc("vk_cab_saved=1"); snapshot.Save(37, "cabinet suspended event", "cab-after.lsb"); snapshot.Wait(1200); snapshot.Add("Exit", ("Calc", "TRUE")); Put("cab-snapshot", snapshot);
         var after = new Script(); after.Var("vk_cab_restore_clock", 1, "@TickCount"); after.Calc("vk_cab_events=vk_cab_events ++ \"LOAD\\n\"");
         after.Wait(2000); after.Add("LoadCabinet", ("Act", "TRUE"), ("Targets", new XElement("Item", Q("cab_message"))));
         after.Wait(350); after.Var("vk_cab_text", 4, "GetProp(\"cab_message\",PR_TEXT)"); Capture(after, "cabinet-restored", false);
-        Finish(after, "cabinet-restore", 38); Put("cab-after", after);
+        Finish(after, "cabinet-restore", 38, terminate: true); Put("cab-after", after);
         var load = new Script(); load.Add("GameLoad", ("No", "37")); load.Add("Exit", ("Calc", "TRUE")); Put("cabinet-restore", load);
     }
 
@@ -134,38 +144,56 @@ internal sealed partial class VerificationScripts
 
     private void Video()
     {
+        VideoPage("video", ["timecode.mpg", "timecode.avi"], 40, "DirectShow");
+        VideoPage("video-wmp", ["timecode.wmv"], 47, "WMP");
+        foreach (string phase in new[] { "end", "click" })
+        {
+            var h = new Script(); h.Calc("vk_video_events=vk_video_events ++ IntToStr(@TickCount-video_clock) ++ \":" + phase + "\\n\"");
+            h.Set("video-status", "PR_TEXT", Q("Event: " + phase));
+            if (phase == "click") h.Delete("video"); h.Add("Exit", ("Calc", "TRUE")); Put("video-" + phase, h);
+        }
+    }
+
+    private void VideoPage(string page, string[] sources, int slot, string backend)
+    {
         var s = new Script(); s.Stage("MEDIA-M2: timecode + 1Hz beep; normal / overlay / pause / fade");
         s.Var("vk_video_events", 4, Q("")); s.Var("video_clock", 1, "@TickCount");
-        foreach (string source in new[] { "timecode.mpg", "timecode.avi", "timecode.wmv" })
+        s.Caption("video-status", "Starting " + backend + " video", 400);
+        foreach (string source in sources)
         {
-            string id = source.Split('.')[1]; s.Title("VIDEO " + id + ": normal, then overlay; click image to delete. F11 fullscreen.");
+            string id = source.Split('.')[1]; s.Title("VIDEO " + id + " / " + backend + ": click image to delete; F11 fullscreen");
             foreach (bool overlay in new[] { false, true })
             {
+                s.Set("video-status", "PR_TEXT", Q((overlay ? "OVERLAY" : "NORMAL") + " - playing; blue block is the occlusion reference"));
                 s.Object("Movie", "video", ("PR_PARENT", Q("stage")), ("PR_SOURCE", Q(source)), ("PR_LEFT", "35"), ("PR_TOP", "80"), ("PR_ZOOMX", "384"), ("PR_ZOOMY", "384"), ("PR_OVERLAY", overlay ? "TRUE" : "FALSE"),
                     ("PR_AUTOSCRAP", "FALSE"), ("PR_REPEAT", "FALSE"), ("PR_ONPLAYEND", Q("video-end.lsb")), ("PR_ONLBTNUP", Q("video-click.lsb")));
                 s.Box("video_occluder", 80, 130, 100, 50, "$FF0000");
                 Samples(s, "video_" + id + (overlay ? "_overlay" : "_normal"), "video", 15, 100);
-                s.Set("video", "PR_PAUSED", "TRUE"); s.Wait(500); s.Set("video", "PR_PAUSED", "FALSE");
+                Capture(s, "video-" + id + (overlay ? "-overlay-playing" : "-normal-playing"), false);
+                s.Set("video-status", "PR_TEXT", Q("PAUSED for 500ms")); s.Set("video", "PR_PAUSED", "TRUE"); s.Wait(500); s.Set("video", "PR_PAUSED", "FALSE");
+                s.Set("video-status", "PR_TEXT", Q("RESUMED - waiting for end / last frame"));
                 s.Wait(2300); Capture(s, "video-" + id + (overlay ? "-overlay" : "-normal"), false);
                 s.Var("vk_video_" + id + "_" + overlay + "_exists", 1, "Int(Exists(\"video\"))");
-                s.Add("MediaPlay", ("Target", Q("video"))); s.Wait(350);
+                s.Set("video-status", "PR_TEXT", Q("MediaPlay replay, then MovieStop 1000ms fade")); s.Add("MediaPlay", ("Target", Q("video"))); s.Wait(350);
                 s.Add("MovieStop", ("Target", Q("video")), ("Time", "1000"), ("Wait", "TRUE"), ("StopEvent", "FALSE")); s.Delete("video_occluder");
             }
         }
-        foreach (string source in new[] { "tone.wma", "tone.mp3" }) { s.Sound("compressed", source, false); Samples(s, source.Replace('.', '_'), "compressed", 35, 100); s.Delete("compressed"); }
-        Finish(s, "video", 40); Put("video", s);
-        foreach (string phase in new[] { "end", "click" })
-        {
-            var h = new Script(); h.Calc("vk_video_events=vk_video_events ++ IntToStr(@TickCount-video_clock) ++ \":" + phase + "\\n\"");
-            if (phase == "click") h.Delete("video"); h.Add("Exit", ("Calc", "TRUE")); Put("video-" + phase, h);
-        }
+        if (page == "video") foreach (string source in new[] { "tone.wma", "tone.mp3" })
+        { s.Set("video-status", "PR_TEXT", Q("Listening: " + source)); s.Sound("compressed", source, false); Samples(s, source.Replace('.', '_'), "compressed", 35, 100); s.Delete("compressed"); }
+        s.Set("video-status", "PR_TEXT", Q("Completed " + backend + "; saving observations")); Finish(s, page, slot); Put(page, s);
     }
 
     private void HostFunctions()
     {
         var s = new Script(); s.Stage("HOST FUNCTIONS: confirm then cancel each dialog; only use the kit test folder");
+        s.Caption("function-status", "File dialog results appear below; IME field is in the middle.", 90);
+        s.Object("MemoNew", "host_values", ("PR_PARENT", Q("stage")), ("PR_LEFT", "40"), ("PR_TOP", "230"), ("PR_WIDTH", "550"), ("PR_HEIGHT", "200"),
+            ("PR_READONLY", "TRUE"), ("PR_COLOR", "$FFFFFF"), ("PR_FONTCOLOR", "0"), ("PR_TEXT", Q("Waiting for kit file/directory selection...")));
+        s.Object("EditNew", "ime_probe", ("PR_PARENT", Q("stage")), ("PR_LEFT", "40"), ("PR_TOP", "140"), ("PR_WIDTH", "550"), ("PR_HEIGHT", "60"), ("PR_TEXT", Q("IME test field")));
+        s.Wait(1500); // Present readable controls before the first modal dialog.
         foreach (string function in new[] { "SelectOpenFile", "SelectSaveFile", "SelectDirectory" })
         {
+            s.Set("function-status", "PR_TEXT", Q(function + ": confirm a kit path, then cancel the second dialog"));
             string id = function.ToLowerInvariant(); s.Var("vk_" + id + "_path", 4, Q(""));
             s.Var("vk_" + id + "_ok", 1, "Int(" + function + "(vk_" + id + "_path))");
             if (function == "SelectOpenFile")
@@ -178,9 +206,8 @@ internal sealed partial class VerificationScripts
             s.Var("vk_" + id + "_cancel", 1, "Int(" + function + "(vk_" + id + "_path))");
             s.Var("vk_" + id + "_cancel_preserved", 1, "Int(vk_" + id + "_path == vk_" + id + "_before_cancel)");
         }
-        s.Object("MemoNew", "host_values", ("PR_PARENT", Q("stage")), ("PR_LEFT", "40"), ("PR_TOP", "230"), ("PR_WIDTH", "550"), ("PR_HEIGHT", "200"),
-            ("PR_READONLY", "TRUE"), ("PR_COLOR", "$FFFFFF"), ("PR_FONTCOLOR", "0"), ("PR_TEXT", "vk_selectopenfile_path ++ \"\\n\" ++ vk_open_text"));
-        s.Object("EditNew", "ime_probe", ("PR_PARENT", Q("stage")), ("PR_LEFT", "40"), ("PR_TOP", "140"), ("PR_WIDTH", "550"), ("PR_HEIGHT", "60"));
+        s.Set("host_values", "PR_TEXT", "vk_selectopenfile_path ++ \"\\n\" ++ vk_open_text");
+        s.Set("function-status", "PR_TEXT", Q("Type in the IME field; record candidate/commit behavior"));
         s.Var("vk_ime_set_unfocused", 1, "Int(SetImeOpened(\"ime_probe\",TRUE))");
         s.Calc("Alert(\"Click the edit box and type Chinese. The test will continue in 30 seconds.\")"); s.Wait(15000);
         s.Var("vk_ime_get_focused", 1, "Int(GetImeOpened(\"ime_probe\"))"); s.Var("vk_ime_set_focused", 1, "Int(SetImeOpened(\"ime_probe\",TRUE))"); s.Wait(15000);

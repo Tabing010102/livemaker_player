@@ -30,7 +30,7 @@ internal sealed partial class VerificationScripts
         Samples(s, "state_pause", "midi_state", 10, 100); s.Set("midi_state", "PR_PAUSED", "FALSE");
         Samples(s, "state_continue", "midi_state", 100, 100); s.Delete("midi_state"); Finish(s, "midi-state", 44); Put("midi-state", s);
         var after = new Script(); after.Var("vk_midi_restored_index", 1, "GetProp(\"midi_state\",PR_INDEX)");
-        Samples(after, "state_restored", "midi_state", 60, 100); after.Save(45, "MIDI restored observed"); after.Add("Exit", ("Calc", "TRUE")); Put("midi-after", after);
+        Samples(after, "state_restored", "midi_state", 60, 100); after.Save(45, "MIDI restored observed"); after.Wait(1200); after.Add("Terminate"); Put("midi-after", after);
         var load = new Script(); load.Add("GameLoad", ("No", "46")); load.Add("Exit", ("Calc", "TRUE")); Put("midi-restore", load);
     }
 }

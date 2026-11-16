@@ -21,9 +21,15 @@ public sealed class VmDiagnostics
     private readonly Dictionary<(string Kind, string Name), UnimplementedItem> unimplemented = [];
     public IReadOnlyCollection<UnimplementedItem> Unimplemented => unimplemented.Values;
     public List<VmTraceEntry> Errors { get; } = [];
+    public List<VmTraceEntry> Warnings { get; } = [];
     public List<ResourceNotice> ResourceNotices { get; } = [];
     public event Action<VmTraceEntry>? Trace;
     internal void Emit(VmTraceEntry entry) => Trace?.Invoke(entry);
+    internal void Warn(long now, string detail, ScriptLocation? location = null)
+    {
+        var entry = new VmTraceEntry(now, "warning", detail, location);
+        Warnings.Add(entry); Emit(entry);
+    }
     internal void Missing(long now, string kind, string name, ScriptLocation? location)
     {
         var key = (kind, name);

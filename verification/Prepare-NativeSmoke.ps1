@@ -2,7 +2,7 @@
 param(
     [string]$Output,
     [string]$Runtime, [string]$ModernRuntime, [string]$SampleArchive, [string]$NativeDll,
-    [string]$OfficialDirectory, [string]$Ffmpeg, [string]$ReferenceKit,
+    [string]$OfficialDirectory, [string]$Ffmpeg, [string]$ReferenceKit, [string]$ScratchDirectory,
     [switch]$SkipBuild
 )
 $ErrorActionPreference='Stop'
@@ -10,7 +10,7 @@ $repo=Split-Path $PSScriptRoot
 $workspace=$repo
 while(!(Test-Path "$workspace/AGENTS.md")){$workspace=Split-Path $workspace;if(!$workspace){throw 'Workspace not found'}}
 $tmp=[IO.Path]::GetFullPath("$workspace/tmp")
-$scratch="$tmp/p6-native"
+$scratch=if($ScratchDirectory){[IO.Path]::GetFullPath($ScratchDirectory)}else{"$tmp/p6-native"}
 $sha=(& git -C $repo rev-parse --short HEAD).Trim()
 if(!$Output){$Output="$tmp/native-smoke/$sha"}
 if(!$Runtime){$Runtime="$tmp/Game_runtime.exe"}
@@ -95,11 +95,14 @@ pwsh -NoProfile -File <本目录>\Run-NativeSmoke.ps1 -Only video-mpg,video-avi,
 pwsh -NoProfile -File <本目录>\Run-NativeSmoke.ps1 -DryRun
 
 需要本机已有 PowerShell 7、.NET 10、Locale Emulator。运行器会置前台、移动光标和发送设备输入；运行期间请勿使用电脑。
-默认15项、Sweep29项；上一轮实测约206秒/247秒，当前预算见build-info.json。全局上限8分钟。-Only自动补上存档依赖。
+KIT6默认17项、Sweep31项；预算299秒/260秒，实际耗时看summary。全局上限8分钟。-Only自动补上存档依赖。
 complete必须：正确尾命令、exit=0、无意外对话框、所需槽/逻辑截图齐全且有窗口截图。
 官方标题须先稳定命中菜单检查点1200ms，再保存title-ready.png并采样，避免把白色过渡误判为白屏。
 transient选项现在可见；cold点(110,128)，warm点(110,164)，并核对真正的预热分支。详见probe-notes.txt。
-默认video-wmp作为已确认的WMV原版执行参考。Sweep保留video-wmv及video-wmv-loose，标注已知DirectShow原版限制。
+默认media-full-directshow和media-full-wmp运行用户套件的完整MEDIA-M2页，分别为MPG/AVI与WMP WMV。
+包含normal/overlay、暂停、MediaPlay及MovieStop淡出。Sweep的media-click-*另点overlay画面，必须观察到video-click回调。
+旧短视频控制都在Sweep；video-wmv及video-wmv-loose保留精确的DirectShow WMV原版限制。
+默认还检查focus、input、host、visual-input的标签和反馈；请目视核对PNG后再交给用户。
 仅匹配Movie(0)停滞、无弹框/崩溃/启动错误等完整特征时才记expected-limit；其它异常仍计失败，改善后完成则记complete。
 summary首行列出complete、expectedWait、expectedLimit和failures；每项保留observedStatus、尾行、退出码、缺少的产物。
 视频自动解码save:smoke-video.gal到logical/；DirectShow合成视频完成时必须有有效帧。WMP/overlay原生GAL未包含视频表面，另记videoFrame并保留窗口截图。
