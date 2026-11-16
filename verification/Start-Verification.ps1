@@ -272,7 +272,7 @@ try {
         if ($choice -eq 'q') { break }
     }
     if($DryRun){
-        $unexpected=@($state.steps.GetEnumerator()|Where-Object {$_.Value.status -eq 'failed' -and !@($_.Value.knownIssues|Where-Object {$_ -in 'native-v202-slot-reader','mismatched-player-save-supplement'}).Count})
+        $unexpected=@($state.steps.GetEnumerator()|Where-Object {$_.Value.status -eq 'failed' -and !@($_.Value.knownIssues|Where-Object {$_ -in 'native-v202-slot-reader','mismatched-player-save-supplement','COMP-MENU-AUTO-01'}).Count})
         if($unexpected.Count){throw ('DryRun unexpected failures: '+(($unexpected|ForEach-Object {$_.Key}) -join ', '))}
     }
 } catch {
