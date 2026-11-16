@@ -77,7 +77,8 @@ public static class VerificationComparer
             : selectedSlot == 33 ? ["save:named-before.gal", "save:named-after.gal", "save:named-chain.gal"]
             : selectedSlot == 35 ? ["save:restore-0016.gal", "save:restore-0250.gal", "save:restore-1000.gal"]
             : selectedSlot == 36 ? ["save:visual-input.gal"] : selectedSlot == 38 ? ["save:cabinet-restored.gal"]
-            : selectedSlot == 40 ? new[] { "mpg", "avi", "wmv" }.SelectMany(format => new[] { "normal", "overlay" }.Select(mode => $"save:video-{format}-{mode}.gal"))
+            : selectedSlot == 40 ? new[] { "mpg", "avi" }.SelectMany(format => new[] { "normal", "overlay" }.Select(mode => $"save:video-{format}-{mode}.gal"))
+            : selectedSlot == 47 ? new[] { "wmv" }.SelectMany(format => new[] { "normal", "overlay" }.Select(mode => $"save:video-{format}-{mode}.gal"))
             : selectedSlot == 41 ? ["save:host-functions.gal"] : selectedSlot == 42 ? ["save:memo-restored.gal"] : [];
         foreach (var key in expectedImages)
         {
