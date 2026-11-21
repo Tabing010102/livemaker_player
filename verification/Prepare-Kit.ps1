@@ -15,6 +15,7 @@ if((Test-Path $Output) -and (Get-ChildItem $Output -Force)){throw 'Output must b
 $workspace=$repo
 while(!(Test-Path "$workspace/AGENTS.md")){ $workspace=Split-Path $workspace; if(!$workspace){throw 'Workspace root not found.'} }
 $scratch=if($ScratchDirectory){[IO.Path]::GetFullPath($ScratchDirectory)}else{"$workspace/tmp/p6-kit6"}
+if(![IO.Path]::GetFullPath($scratch).StartsWith([IO.Path]::GetFullPath("$workspace/tmp")+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw "Kit scratch must be under workspace tmp: $scratch"}
 New-Item -ItemType Directory -Force $scratch | Out-Null
 $media="$scratch/generated-media"
 $logger="$scratch/native-log/LiveLog.dll"

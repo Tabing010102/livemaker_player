@@ -820,3 +820,4 @@ Hex-Rays把若干80位常量误当double；`tmp/p6-visual/vmt.py`用于只读PE/
 | sample | `132470 → 37CDC`；`16AB11..16AB6E → VMT+DC/E0` | Memo 的 ssVertical=2；左键参数减 `16BEF4/16C1A4` 计算的绝对原点，含父及 offset。 |
 | sample | `1393FC / 1394B8 / 139B73`；`13A350..13A58A` | PrevMenu 按下结束旧动画，释放匹配才确认，同 sender SELECT 防重入；原生读槽恢复三张标志表，不恢复确认动画。 |
 | sample | `62344 / 626B1` | VCL TMessageForm 创建无独立 HWND 的 TLabel 作为正文；枚举 Button 得不到它。 |
+| sample | `1394A7 → 16AA54 → 16ABE2`；`16E96A / 1788D4` | PrevMenu 处理左键按下即清已锁存的 `+D5h`，即 `@LClick` getter 读的字节；无 down 回调也执行。否则正文 idle 抢先翻页，消息工具栏在 release 前禁用。 |

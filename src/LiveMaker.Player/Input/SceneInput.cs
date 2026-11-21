@@ -9,6 +9,7 @@ public sealed partial class SceneInput(LmVm vm, ScenePresenter presenter)
 {
     private SceneHit? previous, leftCapture, rightCapture;
     private Vector2 previousMouse;
+    private Vector2? autoPointer;
     private float grabOffset;
     private long nextPointerRepeat;
     public Func<string>? ReadClipboard { get; set; }
@@ -102,7 +103,13 @@ public sealed partial class SceneInput(LmVm vm, ScenePresenter presenter)
     private void BeginPress(SceneHit hit, Vector2 point, long now)
     {
         leftCapture = hit; vm.PressControl(hit.Owner, hit.MenuIndex, hit.Part);
-        if (hit.Owner.Kind == SceneObjectKind.PreviewMenu) vm.PressPreviewItem(hit.Owner, hit.MenuIndex);
+        if (hit.Owner.Kind == SceneObjectKind.PreviewMenu)
+        {
+            // The native control consumes @LClick (+D5h) even without an OnLBtnDown handler.
+            // Otherwise the concurrent Mes idle handler advances the page and disables the toolbar before release.
+            vm.Input.LeftClick = false;
+            vm.PressPreviewItem(hit.Owner, hit.MenuIndex);
+        }
         PointerEvent(hit.Owner, PropertyType.PR_ONLBTNDOWN, point);
         nextPointerRepeat = now + Math.Max(1, vm.Input.RepeatDelayMs);
         if (hit.Part == ControlPart.Thumb)
@@ -153,10 +160,11 @@ public sealed partial class SceneInput(LmVm vm, ScenePresenter presenter)
     }
     public void AutoClick()
     {
-        if (vm.Input.LeftDown) { EndPress(new(vm.Input.MouseX, vm.Input.MouseY), true); return; }
+        if (vm.Input.LeftDown) { EndPress(autoPointer ?? new(vm.Input.MouseX, vm.Input.MouseY), true); autoPointer = null; return; }
         var target = presenter.ConfirmTarget();
         if (target is null) return;
         var point = new Vector2(target.Bounds.X + target.Bounds.Width / 2, target.Bounds.Y + target.Bounds.Height / 2);
+        autoPointer = point;
         vm.Input.MouseX = (int)point.X; vm.Input.MouseY = (int)point.Y;
         vm.Input.LeftDown = true; vm.Input.LeftClick = true;
         var hit = presenter.HitTest(point, 1);

@@ -181,7 +181,12 @@ public sealed class ControlIntegrationTests
         menu.Set(PropertyType.PR_ONSELECT, "select.lsb"); menu.Set(PropertyType.PR_ONPLAYEND, "end.lsb");
         var media = new GameMediaCache(files, LmEncoding.Cp932); var presenter = new ScenePresenter(vm, media, new(fonts, media), fonts);
         var input = new SceneInput(vm, presenter);
-        void MouseEdge(int x, bool down) { presenter.Build(); input.Apply(Mouse(new(9 - 3 + x, 17 + 70 - 4 + 5), down, !down)); vm.Update(vm.Now); }
+        void MouseEdge(int x, bool down)
+        {
+            presenter.Build(); input.Apply(Mouse(new(9 - 3 + x, 17 + 70 - 4 + 5), down, !down));
+            if (down) { Assert.False(vm.Input.LeftClick); Assert.True(vm.Input.LeftDown); }
+            vm.Update(vm.Now);
+        }
         MouseEdge(7, true); MouseEdge(7, false); MouseEdge(46, true); MouseEdge(46, false); vm.Update(800); vm.Update(801);
         Assert.Equal("down:7,5;select:A,0;end:A,0;down:46,5;end:B,1;", vm.Expressions.Evaluator.Evaluate("log").AsString());
         var b = vm.Scene.Create("button", SceneObjectKind.Button); b.Set(PropertyType.PR_TOP, 82); b.Set(PropertyType.PR_LEFT, 106);

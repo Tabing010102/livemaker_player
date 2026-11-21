@@ -11,6 +11,7 @@ $workspace=$repo
 while(!(Test-Path "$workspace/AGENTS.md")){$workspace=Split-Path $workspace;if(!$workspace){throw 'Workspace not found'}}
 $tmp=[IO.Path]::GetFullPath("$workspace/tmp")
 $scratch=if($ScratchDirectory){[IO.Path]::GetFullPath($ScratchDirectory)}else{"$tmp/p6-native"}
+if(![IO.Path]::GetFullPath($scratch).StartsWith($tmp+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw "Smoke scratch must be under workspace tmp: $scratch"}
 $sha=(& git -C $repo rev-parse --short HEAD).Trim()
 if(!$Output){$Output="$tmp/native-smoke/$sha"}
 if(!$Runtime){$Runtime="$tmp/Game_runtime.exe"}
@@ -39,14 +40,14 @@ Copy-Item $SampleArchive "$source/Game.exe" -Force;Copy-Item $NativeDll "$source
 $stage=[IO.Path]::GetFullPath($ReferenceKit)
 if(!(Test-Path "$stage/play-inputs/inputs.json")){throw "Prepare the same-commit full kit first: $stage"}
 if(!$SkipBuild){
-$media="$scratch/media"
-$mediaKey=(Get-FileHash "$PSScriptRoot/Generate-KitMedia.ps1").Hash+(Get-FileHash $Ffmpeg).Hash
-if(!(Test-Path "$media/key.txt") -or (Get-Content "$media/key.txt" -Raw).Trim() -ne $mediaKey){
-    & "$PSScriptRoot/Generate-KitMedia.ps1" -Ffmpeg $Ffmpeg -Output $media
-    $mediaKey|Set-Content "$media/key.txt" -Encoding ascii
-}
-$logger="$scratch/logger/LiveLog.dll"
-& "$PSScriptRoot/native-log/Build-LiveLog.ps1" -Output $logger|Out-Host
+    $media="$scratch/media"
+    $mediaKey=(Get-FileHash "$PSScriptRoot/Generate-KitMedia.ps1").Hash+(Get-FileHash $Ffmpeg).Hash
+    if(!(Test-Path "$media/key.txt") -or (Get-Content "$media/key.txt" -Raw).Trim() -ne $mediaKey){
+        & "$PSScriptRoot/Generate-KitMedia.ps1" -Ffmpeg $Ffmpeg -Output $media
+        $mediaKey|Set-Content "$media/key.txt" -Encoding ascii
+    }
+    $logger="$scratch/logger/LiveLog.dll"
+    & "$PSScriptRoot/native-log/Build-LiveLog.ps1" -Output $logger|Out-Host
     $stage="$scratch/build-$(Get-Date -Format yyyyMMdd-HHmmssfff)"
     & dotnet $cli build-verify-kit $stage --runtime $Runtime --modern-runtime $ModernRuntime --sample-game $source --official-dir $OfficialDirectory --media-dir $media --native-log $logger
     if($LASTEXITCODE){throw 'Native kit build failed'}

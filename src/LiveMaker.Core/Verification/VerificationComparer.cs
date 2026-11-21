@@ -192,7 +192,8 @@ public static class VerificationComparer
         var result = new Results([], new(StringComparer.OrdinalIgnoreCase)); var path = Path.Combine(directory, "save.dat");
         if (!File.Exists(path)) { errors.Add(side + " missing save.dat"); return result; }
         using var archive = VfArchive.Open(path);
-        using var files = GameFileSystem.Open(Directory.Exists(Path.Combine(kit, "loose")) ? Path.Combine(kit, "loose") : Path.Combine(kit, "native", "Verify.exe"));
+        var loose = Path.Combine(kit, "loose"); var executable = Path.Combine(kit, "native", "Verify.exe");
+        using var files = Directory.Exists(loose) ? GameFileSystem.Open(loose) : File.Exists(executable) ? GameFileSystem.Open(executable) : null;
         foreach (var entry in archive.Entries)
         {
             try
@@ -212,6 +213,7 @@ public static class VerificationComparer
 
         SaveCommandKind Resolve(string script, int pc)
         {
+            if (files is null) throw new InvalidDataException($"Cannot resolve suspended command without the game: {script}@{pc}.");
             var parsed = new LiveMaker.Core.Vm.VfsScriptSource(files, new()).Load(script);
             if ((uint)pc >= parsed.Commands.Count) return SaveCommandKind.None;
             return parsed.Commands[pc].Type switch
