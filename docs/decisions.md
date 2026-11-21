@@ -694,3 +694,9 @@ uv run --with pylivemaker tool/prepare_test_resources.py
 - 新 companion 加可选调度布局标志。仅在哈希匹配的旧 Player companion 下解释旧 caller 布局；真实原版不从临时 `BaseFrame` 虚构 caller。历史原生范围延迟到 CallHist，不因已退出局部变量破坏 GameLoad。v202 解析器接收素材轨数解析函数，格式层不自行打开 OS 文件。
 - 路线允许在指定的合法菜单选择**之前**取槽，给原版一个可交互的中章地图，而非半截确认动画；路线仍实际选择同一项。原 `interop` 非空值栈和 DB 都保留。三项独立正控必须在剧情/调用栈中取得新槽及终点；原版自读和 Player 非空栈对照单列。
 - 鼠标事件使用逻辑坐标；Memo 使用同一呈现/命中几何，平台输入继续通过 Player 的提交/预编辑接口。Win32 静态控件、VCL 绘制文字和裁区 OCR 只在验证宿主，报告标记来源，保存按钮和原图。Linux/macOS 可另接平台文本输入和对话框采集，Core 无窗口系统依赖。
+
+## D-PLATFORM-01：Linux / macOS 预留支持路径，暂不实现（2026-11-21）
+
+- 用户决定：当前只交付 Windows 版；Linux / macOS 暂不实现、不测试（本机没有 WSL），但不堵死以后的移植。
+- 约束：Core 不引入只能在 Windows 上使用的依赖。平台相关部分留在 Player 的平台层或验证宿主，包括：MIDI 发声与系统 `gm.dls` 查找（其它平台改用 `--soundfont` 或 exe 旁的 `.sf2`）、宿主对话框、IME 提交 / 预编辑、壁纸、WASAPI 回环录音、Locale Emulator 与原版验证工具。
+- 发布：`publish.ps1` 维持 Windows 目标；Native AOT 开关（P5-PERF）已评估可用，移植时再加其它 RID 与对应的平台层实现。
