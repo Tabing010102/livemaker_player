@@ -55,6 +55,7 @@ public sealed class GameIntegrationTests
         var media = new GameMediaCache(files, LmEncoding.Cp932); var text = new VmTextMeasurer(fonts, media) { OutputScale = 2 };
         var vm = new LmVm(new MemoryScriptSource(), textMeasurer: text);
         var parent = vm.Scene.Create("parent", SceneObjectKind.Box); parent.Set(PropertyType.PR_LEFT, 10); parent.Set(PropertyType.PR_TOP, 20);
+        parent.Set(PropertyType.PR_WIDTH, 20); parent.Set(PropertyType.PR_HEIGHT, 40);
         parent.Set(PropertyType.PR_ALPHA, 1); parent.Set(PropertyType.PR_CLIPWIDTH, 25); parent.Set(PropertyType.PR_CLIPHEIGHT, 25);
         var child = vm.Scene.Create("child", SceneObjectKind.Box, "parent"); child.Set(PropertyType.PR_WIDTH, 50); child.Set(PropertyType.PR_HEIGHT, 50); child.Set(PropertyType.PR_COLOR, 0xff);
         var back = vm.Scene.Create("back", SceneObjectKind.Box, SceneGraph.BackSurface); back.Set(PropertyType.PR_WIDTH, 100); back.Set(PropertyType.PR_HEIGHT, 100); back.Set(PropertyType.PR_COLOR, 0xff0000);
@@ -63,7 +64,8 @@ public sealed class GameIntegrationTests
         var screen = new RendererScreenCapture { Renderer = renderer, Presenter = presenter };
         var front = screen.Capture(100, 100, false)!; var rear = screen.Capture(20, 20, true)!;
         Assert.Equal(new byte[] { 255, 0, 0, 255 }, front.Pixels.AsSpan((21 * 100 + 11) * 4, 4).ToArray());
-        Assert.Equal(new byte[] { 0, 0, 0, 255 }, front.Pixels.AsSpan((46 * 100 + 36) * 4, 4).ToArray());
+        Assert.Equal(new byte[] { 0, 0, 0, 255 }, front.Pixels.AsSpan((21 * 100 + 30) * 4, 4).ToArray()); // parent right edge
+        Assert.Equal(new byte[] { 0, 0, 0, 255 }, front.Pixels.AsSpan((45 * 100 + 11) * 4, 4).ToArray()); // explicit clip bottom edge
         Assert.Equal(new byte[] { 0, 0, 255, 255 }, rear.Pixels.AsSpan(0, 4).ToArray());
         Assert.Equal(13, SceneInput.VirtualKey(257));
         vm.SetProperty("child", PropertyType.PR_ZOOMX, 128); Assert.Equal(.5, vm.GetProperty("child", PropertyType.PR_FLOATZOOMX).AsFloat());
