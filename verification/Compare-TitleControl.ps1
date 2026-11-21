@@ -2,7 +2,7 @@
 param([Parameter(Mandatory)][string]$Results)
 $ErrorActionPreference='Stop'
 $pack=$PSScriptRoot;$Results=(Resolve-Path $Results).Path
-Add-Type -Path "$pack/tools/LiveMaker.Core.dll"
+if(!('LiveMaker.Core.Formats.SaveDat.SaveDatFile' -as [type])){Add-Type -Path "$pack/tools/LiveMaker.Core.dll"}
 $manifest=Get-Content "$pack/smoke-manifest.json" -Raw|ConvertFrom-Json -AsHashtable
 function Snapshot($id,$path,$number){
     $run=$manifest.runs|Where-Object id -eq $id

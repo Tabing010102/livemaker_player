@@ -394,7 +394,9 @@ public static class NativeSmokeBuilder
             Compile(files, snapshot, new XElement("Command", Item("Exit", ("Calc", "Not(Exists(\"選択メニュー\"))")),
                 Item("Exit", ("Calc", "ExtractFileName(GetProp(\"選択メニュー\", PR_SOURCE)) != \"ＧＴＥタイトルメニュー.lpm\"")),
                 Item("ObjDel", ("Name", Quote("title_probe_timer"))), Item("GameSave", ("No", "54"), ("Caption", Quote("native title at Wait 71")), ("Page", mark)),
-                Item("Exit", ("Calc", "title_control_loaded != 0")), Wait(1200), Item("Terminate")));
+                // A timer event can run past GameSave before the scheduler commits it. Keep the
+                // readback branch beyond a real yield, whether the slot records the Wait or its successor.
+                Wait(1200), Item("Exit", ("Calc", "title_control_loaded != 0")), Wait(1200), Item("Terminate")));
             Compile(files, mark, new XElement("Command", Item("Calc", ("Calc", "title_control_loaded = 1")), Item("Exit", ("Calc", "TRUE"))));
         }
         var nativeTitle = Add("title-native-write", "", true, 12, 45, 12, [54], basis: official, endpoint: snapshot, change: ControlPages);

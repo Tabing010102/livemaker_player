@@ -310,11 +310,17 @@ public sealed class VerificationTests
                 File.Delete(Path.Combine(saves, "save.dat"));
                 results.Write(Path.Combine(saves, "save.dat"));
                 using var incoming = LmVm.FromGame(files, new() { TraceInstructions = true }); bool readback = false;
-                incoming.Diagnostics.Trace += e => { if (e.Kind == "cmd" && e.Location is { Script: "interop-load.lsb", Instruction: 4 }) readback = true; };
+                bool measured = false, rewrote = false;
+                incoming.Diagnostics.Trace += e =>
+                {
+                    if (e.Kind == "cmd" && e.Location is { Script: "interop-load.lsb", Instruction: 4 }) readback = true;
+                    if (e.Kind == "cmd" && e.Location is { Script: "after-load-empty.lsb", Instruction: 3 }) measured = true;
+                    if (e is { Kind: "save", Detail: "GAMESAVEDATA24" }) rewrote = true;
+                };
                 incoming.Start("entry-interop-load.lsb");
                 for (int ms = 0; ms < 6000 && incoming.State != VmState.Terminated; ms += 16) incoming.Update(ms);
                 Assert.Equal(VmState.Terminated, incoming.State); Assert.Empty(incoming.Diagnostics.Errors);
-                Assert.Equal(leg == 1, readback);
+                Assert.Equal(leg == 1, readback); Assert.True(measured); Assert.True(rewrote);
                 results = SaveDatFile.Read(Path.Combine(saves, "save.dat"), readOptions);
                 callback = results.Entries.Single(e => e.Name == "GAMESAVEDATA24").Record!;
                 Assert.Empty(callback.Records("VariableStack")); Assert.Equal("interop empty-stack return", results.GetCaption(24));
