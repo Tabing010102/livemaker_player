@@ -187,7 +187,8 @@ public sealed class VerificationInteractiveTests
             Assert.Equal("input", save.GetCaption(18)); Assert.Equal("host synthetic input", save.GetCaption(19));
             var observations = save.Entries.Single(e => e.Name == "GAMESAVEDATA18").Record!.Records("Variables");
             var events = observations.Single(v => v.Text("Name") == "vk_input_events").Record("Value").Records("Elements")[0].Text("Value");
-            Assert.Contains("A:PR_ONLBTNDOWN", events, StringComparison.Ordinal); Assert.Contains("A:PR_ONLBTNUP", events, StringComparison.Ordinal);
+            Assert.Contains("A:PR_ONMOUSEOUT", events, StringComparison.Ordinal); Assert.Contains("A:PR_ONNOTIFY", events, StringComparison.Ordinal);
+            Assert.DoesNotContain("A:PR_ONLBTNDOWN", events, StringComparison.Ordinal); Assert.DoesNotContain("A:PR_ONLBTNUP", events, StringComparison.Ordinal);
         }
         finally { if (Directory.Exists(kit)) Directory.Delete(kit, true); File.Delete(prefix); }
     }

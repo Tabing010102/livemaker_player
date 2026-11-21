@@ -49,7 +49,7 @@ public sealed partial class SceneInput(LmVm vm, ScenePresenter presenter)
         if (leftCapture is { } drag && vm.Input.LeftDown)
         {
             if (drag.Part == ControlPart.Thumb) Drag(drag, input.Mouse);
-            else if (drag.Owner.Kind is SceneObjectKind.Edit or SceneObjectKind.Memo && !input.LeftPressed)
+            else if (drag.Track is null && drag.Owner.Kind is SceneObjectKind.Edit or SceneObjectKind.Memo && !input.LeftPressed)
             {
                 var current = presenter.Hits.FirstOrDefault(h => h.Owner == drag.Owner) ?? drag;
                 drag.Owner.Control.Edit.Select(drag.Owner.Get(PropertyType.PR_TEXT).AsString(), drag.Owner.Control.Edit.Anchor, ScenePresenter.EditIndexAt(current, input.Mouse));
@@ -81,7 +81,7 @@ public sealed partial class SceneInput(LmVm vm, ScenePresenter presenter)
             {
                 vm.QueueObjectEvent(hit.Owner, input.Wheel > 0 ? PropertyType.PR_ONWHEELUP : PropertyType.PR_ONWHEELDOWN);
                 if (hit.Owner.Kind == SceneObjectKind.Menu) ScrollMenu(hit.Owner, input.Wheel > 0 ? -1 : 1);
-                if (hit.Owner.Kind == SceneObjectKind.Memo) hit.Owner.Control.Edit.ScrollY = Math.Max(0, hit.Owner.Control.Edit.ScrollY - input.Wheel * hit.Owner.Get(PropertyType.PR_FONTHEIGHT).AsInt() * 3);
+                if (hit.Owner.Kind == SceneObjectKind.Memo) ScrollMemo(hit, -input.Wheel * Math.Abs(hit.Owner.Get(PropertyType.PR_FONTHEIGHT).AsInt()) * 3);
             }
         }
         if (vm.FocusedControl is { Kind: SceneObjectKind.Edit or SceneObjectKind.Memo } edit)
@@ -93,7 +93,7 @@ public sealed partial class SceneInput(LmVm vm, ScenePresenter presenter)
                 if (vm.Input.KeysClicked.Contains(88)) vm.CommitEditText("");
             }
             if (control && vm.Input.KeysClicked.Contains(86)) vm.CommitEditText(ReadClipboard?.Invoke() ?? "");
-            else if (!control) vm.CommitEditText(input.Text);
+            else if (!control && input.Text.Length != 0) vm.CommitEditText(input.Text);
             vm.SetEditComposition(input.Composition, input.CompositionCursor);
         }
         presenter.Pressed = vm.Input.LeftDown;
@@ -102,11 +102,12 @@ public sealed partial class SceneInput(LmVm vm, ScenePresenter presenter)
     private void BeginPress(SceneHit hit, Vector2 point, long now)
     {
         leftCapture = hit; vm.PressControl(hit.Owner, hit.MenuIndex, hit.Part);
-        vm.QueueObjectEvent(hit.Owner, PropertyType.PR_ONLBTNDOWN);
+        if (hit.Owner.Kind == SceneObjectKind.PreviewMenu) vm.PressPreviewItem(hit.Owner, hit.MenuIndex);
+        PointerEvent(hit.Owner, PropertyType.PR_ONLBTNDOWN, point);
         nextPointerRepeat = now + Math.Max(1, vm.Input.RepeatDelayMs);
         if (hit.Part == ControlPart.Thumb)
             grabOffset = Axis(hit, point) - (Vertical(hit.Owner) ? hit.Bounds.Y : hit.Bounds.X);
-        else if (hit.MenuIndex >= 0) vm.ActivateMenuItem(hit.Owner.Name, hit.MenuIndex);
+        else if (hit.MenuIndex >= 0) { if (hit.Owner.Kind != SceneObjectKind.PreviewMenu) vm.ActivateMenuItem(hit.Owner.Name, hit.MenuIndex); }
         else if (hit.Track is not null) Step(hit, point);
         else if (hit.Owner.Kind is SceneObjectKind.Edit or SceneObjectKind.Memo)
         {
@@ -123,15 +124,22 @@ public sealed partial class SceneInput(LmVm vm, ScenePresenter presenter)
             vm.ReleaseControl(captured.Owner);
             if (vm.Scene.Find(captured.Owner.Name) == captured.Owner)
             {
-                vm.QueueObjectEvent(captured.Owner, PropertyType.PR_ONLBTNUP);
                 var hit = inside ? presenter.HitTest(point, 1) : null;
                 if (hit?.Owner == captured.Owner && hit.MenuIndex == captured.MenuIndex && vm.IsInputAvailable(captured.Owner))
                 {
                     if (captured.Owner.Kind == SceneObjectKind.Button) vm.ActivateButton(captured.Owner);
+                    if (captured.Owner.Kind == SceneObjectKind.PreviewMenu && captured.MenuIndex >= 0) vm.ActivateMenuItem(captured.Owner.Name, captured.MenuIndex);
                 }
+                PointerEvent(captured.Owner, PropertyType.PR_ONLBTNUP, point);
             }
         }
         leftCapture = null;
+    }
+    private void PointerEvent(SceneObject owner, PropertyType kind, Vector2 point)
+    {
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        vm.QueueObjectEvent(owner, kind, presenter.TryGetInputOrigin(owner, out var origin)
+            ? [((int)point.X - (int)origin.X).ToString(culture), ((int)point.Y - (int)origin.Y).ToString(culture)] : null);
     }
     public void Activate(SceneHit hit, Vector2 mouse)
     {
@@ -156,7 +164,7 @@ public sealed partial class SceneInput(LmVm vm, ScenePresenter presenter)
         presenter.Hover = hit; vm.HoverControl(hit.Owner, hit.MenuIndex, true, hit.Part);
         BeginPress(hit, point, vm.Now);
     }
-    private static bool Vertical(SceneObject item) => item.Kind == SceneObjectKind.Menu || item.Get(PropertyType.PR_ORIENTATION).AsInt() == 1;
+    private static bool Vertical(SceneObject item) => item.Kind is SceneObjectKind.Menu or SceneObjectKind.Memo || item.Get(PropertyType.PR_ORIENTATION).AsInt() == 1;
     private static float Axis(SceneHit hit, Vector2 point) => Vertical(hit.Owner) ? point.Y : point.X;
     private void Drag(SceneHit hit, Vector2 point)
     {
@@ -164,6 +172,7 @@ public sealed partial class SceneInput(LmVm vm, ScenePresenter presenter)
         bool vertical = Vertical(hit.Owner);
         float travel = (vertical ? track.Height : track.Width) - hit.ThumbLength;
         double fraction = travel <= 0 ? 0 : Math.Clamp((Axis(hit, point) - (vertical ? track.Y : track.X) - grabOffset) / travel, 0, 1);
+        if (hit.Owner.Kind == SceneObjectKind.Memo) { hit.Owner.Control.Edit.ScrollY = (float)fraction * hit.MaxScroll; return; }
         SetFraction(hit.Owner, fraction);
     }
     private void SetFraction(SceneObject item, double fraction)
@@ -182,12 +191,13 @@ public sealed partial class SceneInput(LmVm vm, ScenePresenter presenter)
         var item = hit.Owner;
         if (hit.Track is not { } track) return;
         bool vertical = Vertical(item);
-        double current = item.Kind == SceneObjectKind.Menu ? item.Get(PropertyType.PR_TOPINDEX).AsFloat() / Math.Max(1, item.MenuItems.Count - item.Get(PropertyType.PR_ROWCOUNT).AsInt()) : LmVm.ControlFraction(item);
+        double current = item.Kind == SceneObjectKind.Memo ? item.Control.Edit.ScrollY / Math.Max(1, hit.MaxScroll) : item.Kind == SceneObjectKind.Menu ? item.Get(PropertyType.PR_TOPINDEX).AsFloat() / Math.Max(1, item.MenuItems.Count - item.Get(PropertyType.PR_ROWCOUNT).AsInt()) : LmVm.ControlFraction(item);
         bool reversed = item.Kind != SceneObjectKind.Menu && LmVm.ControlAxisReversed(item);
         if (reversed) current = 1 - current;
         float start = vertical ? track.Y : track.X, length = vertical ? track.Height : track.Width;
         int sign = hit.Part == ControlPart.Decrease ? -1 : hit.Part == ControlPart.Increase ? 1 : Axis(hit, point) < start + (length - hit.ThumbLength) * current + hit.ThumbLength / 2 ? -1 : 1;
         bool end = hit.Part is ControlPart.Decrease or ControlPart.Increase;
+        if (item.Kind == SceneObjectKind.Memo) { ScrollMemo(hit, sign * (end ? Math.Abs(item.Get(PropertyType.PR_FONTHEIGHT).AsInt()) : item.Get(PropertyType.PR_HEIGHT).AsInt())); return; }
         if (item.Kind == SceneObjectKind.Menu) { ScrollMenu(item, sign * (end ? 1 : Math.Max(1, item.Get(PropertyType.PR_ROWCOUNT).AsInt()))); return; }
         if (item.Kind == SceneObjectKind.Slider && !end)
         {
@@ -197,6 +207,7 @@ public sealed partial class SceneInput(LmVm vm, ScenePresenter presenter)
         if (reversed) sign = -sign;
         vm.ChangeControlValue(item, (int)Math.Clamp(item.Get(PropertyType.PR_VALUE).AsInt() + sign * (long)change, int.MinValue, int.MaxValue));
     }
+    private static void ScrollMemo(SceneHit hit, float delta) => hit.Owner.Control.Edit.ScrollY = Math.Clamp(hit.Owner.Control.Edit.ScrollY + delta, 0, hit.MaxScroll);
     private void ScrollMenu(SceneObject menu, int delta) => vm.SetProperty(menu.Name, PropertyType.PR_TOPINDEX,
         Math.Clamp(menu.Get(PropertyType.PR_TOPINDEX).AsInt() + delta, 0, Math.Max(0, menu.MenuItems.Count - Math.Max(1, menu.Get(PropertyType.PR_ROWCOUNT).AsInt()))));
     public static int VirtualKey(int key) => key switch

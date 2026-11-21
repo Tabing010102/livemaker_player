@@ -29,6 +29,7 @@ public sealed class EditState
         foreach (var rune in commit.EnumerateRunes())
             if (multiline && rune.Value == 10) filtered.Append("\r\n");
             else if (!Rune.IsControl(rune) && rune.Value is not (0x2028 or 0x2029)) filtered.Append(rune);
+        if (filtered.Length == 0 && commit.Length != 0) return text;
         var value = text[..SelectionStart] + filtered + text[(SelectionStart + SelectionLength)..];
         Caret = Anchor = SelectionStart + filtered.Length;
         return value;

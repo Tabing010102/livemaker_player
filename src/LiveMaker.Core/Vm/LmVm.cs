@@ -223,6 +223,16 @@ public sealed partial class LmVm : IDisposable
     public void QueueObjectEvent(SceneObject sender, PropertyType kind, IReadOnlyList<string>? parameters = null)
     {
         var script = sender.Get(kind).AsString(); if (script.Length == 0) return;
+        if (kind is PropertyType.PR_ONLBTNDOWN or PropertyType.PR_ONLBTNUP)
+        {
+            if (sender.Kind == SceneObjectKind.Button) return;
+            if (parameters is null)
+            {
+                var (x, y) = Scene.Position(sender);
+                parameters = [(Input.MouseX - x).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    (Input.MouseY - y).ToString(System.Globalization.CultureInfo.InvariantCulture)];
+            }
+        }
         var key = kind == PropertyType.PR_ONNOTIFY && sender.Kind == SceneObjectKind.Message ? null : sender.Name + ":" + kind;
         if (key is not null && !activeEvents.Add(key)) return;
         events.Enqueue(new(script, sender.Name, kind, parameters ?? [], key, sender.TextPlayback?.Origin ?? sender.Origin ?? Location));

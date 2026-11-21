@@ -39,7 +39,7 @@ public sealed partial class LmVm
         if (item.Kind == SceneObjectKind.Button && item.Control.Hovered != inside && !item.Control.Clicked) item.Control.Animation.Restart(Now);
         item.Control.Hovered = inside; item.Control.HoverPart = part;
         if (item.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu or SceneObjectKind.MapImage)
-            SetActiveMenuItem(item, inside ? index : -1);
+            if (item.PreviewSelection is not { Complete: false }) SetActiveMenuItem(item, inside ? index : -1);
     }
     public void SetActiveMenuItem(SceneObject menu, int index)
     {

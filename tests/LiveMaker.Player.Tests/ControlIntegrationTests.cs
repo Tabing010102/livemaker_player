@@ -113,7 +113,85 @@ public sealed class ControlIntegrationTests
         input.Apply(Mouse(new(20, 25)) with { PressedKeys = [67], DownKeys = [341, 67] }); vm.Update(16);
         Assert.Equal(commit, copied); input.Apply(Mouse(new(20, 25)) with { Text = "ignored" }); Assert.Equal(commit, edit.Get(PropertyType.PR_TEXT).AsString());
     }
+    [Theory]
+    [InlineData(SceneObjectKind.Edit)]
+    [InlineData(SceneObjectKind.Memo)]
+    public void DragSelectionSurvivesInputFramesUntilThereIsACommit(SceneObjectKind kind)
+    {
+        Directory.CreateDirectory(Evidence);
+        using var files = GameFileSystem.Open(Evidence);
+        using var fonts = new FontProvider(SystemFontCatalog.ScanSystem());
+        var media = new GameMediaCache(files, LmEncoding.Cp932);
+        using var vm = new LmVm(new MemoryScriptSource()) { Files = files };
+        var edit = vm.Scene.Create("edit", kind);
+        vm.SetProperty(edit.Name, PropertyType.PR_TEXT, "abcdef");
+        edit.Set(PropertyType.PR_WIDTH, 240); edit.Set(PropertyType.PR_HEIGHT, 40);
+        var presenter = new ScenePresenter(vm, media, new(fonts, media), fonts);
+        var input = new SceneInput(vm, presenter); presenter.Build();
+        var hit = presenter.Hits.First(h => h.Owner == edit && h.Text is not null);
+        var start = hit.TextOrigin + hit.Text!.Carets[1]; var end = hit.TextOrigin + hit.Text.Carets[4];
+        input.Apply(Mouse(start, down: true)); input.Apply(Mouse(end)); input.Apply(Mouse(end, up: true));
+        input.Apply(Mouse(end) with { Composition = "拼", CompositionCursor = 1 });
+        Assert.Equal("abcdef", edit.Get(PropertyType.PR_TEXT).AsString());
+        Assert.Equal("bcd", edit.Control.Edit.SelectedText("abcdef"));
+        input.Apply(Mouse(end) with { Text = "中" });
+        Assert.Equal("a中ef", edit.Get(PropertyType.PR_TEXT).AsString());
+    }
     [DllImport("user32.dll")] private static extern nint SendMessageW(nint hwnd, uint message, nuint wParam, nint lParam);
+
+    [Fact]
+    public void MemoScrollbarScrollsOverflowWithoutSelectingOrEditingAndDisablesWhenTextFits()
+    {
+        Directory.CreateDirectory(Evidence); using var files = GameFileSystem.Open(Evidence);
+        using var fonts = new FontProvider(SystemFontCatalog.ScanSystem()); var media = new GameMediaCache(files, LmEncoding.Cp932);
+        using var vm = new LmVm(new MemoryScriptSource()) { Files = files }; var memo = vm.Scene.Create("memo", SceneObjectKind.Memo);
+        memo.Set(PropertyType.PR_WIDTH, 200); memo.Set(PropertyType.PR_HEIGHT, 85); memo.Set(PropertyType.PR_READONLY, true);
+        string text = string.Join("\r\n", Enumerable.Range(0, 25)); vm.SetProperty(memo.Name, PropertyType.PR_TEXT, text); memo.Control.Edit.Select(text, 0, 0);
+        var presenter = new ScenePresenter(vm, media, new(fonts, media), fonts); var input = new SceneInput(vm, presenter);
+        vm.FocusControl(memo.Name); presenter.Build(); var thumb = Assert.Single(presenter.Hits, h => h.Part == ControlPart.Thumb);
+        input.Apply(Mouse(Center(thumb), down: true)); input.Apply(Mouse(new(191, 65))); input.Apply(Mouse(new(191, 65), up: true));
+        presenter.Build(); float scroll = memo.Control.Edit.ScrollY; Assert.True(scroll > 150);
+        input.Apply(Mouse(new(40, 12)) with { Wheel = 1 }); presenter.Build(); Assert.InRange(memo.Control.Edit.ScrollY, 1, scroll - 1);
+        Assert.Equal(text, memo.Get(PropertyType.PR_TEXT).AsString()); Assert.Equal(0, memo.Control.Edit.SelectionLength);
+        float savedScroll = memo.Control.Edit.ScrollY;
+        Assert.True(vm.SaveGame(0, "scrolled")); Assert.True(vm.LoadGame(0)); memo = vm.Scene.Find("memo")!;
+        presenter.Build(); Assert.Equal(savedScroll, memo.Control.Edit.ScrollY);
+        vm.SetProperty(memo.Name, PropertyType.PR_TEXT, "one line"); var list = presenter.Build(); Assert.Equal(0, memo.Control.Edit.ScrollY);
+        Assert.DoesNotContain(presenter.Hits, h => h.Part == ControlPart.Thumb);
+        Assert.Contains(list.Items.OfType<SolidItem>(), item => item.Destination.Width == 17 && item.Destination.Height == 85);
+    }
+    [Fact]
+    public void PointerReportsMenuLocalCoordinatesAndInterruptsConfirmationButNotSelectionHandler()
+    {
+        var dir = Path.Combine(Evidence, Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir);
+        File.WriteAllBytes(Path.Combine(dir, "b.gal"), GalEncoder.Encode(new RgbaImage(24, 16, Enumerable.Repeat((byte)255, 24 * 16 * 4).ToArray())));
+        File.WriteAllText(Path.Combine(dir, "m.lpm"), "<PrevMenu><Version>200</Version><Button><Item><Name>A</Name><Path>b.gal</Path><SettleImagePath>b.gal</SettleImagePath></Item><Item><Name>B</Name><Left>40</Left><Path>b.gal</Path><SettleImagePath>b.gal</SettleImagePath></Item></Button></PrevMenu>");
+        using var files = GameFileSystem.Open(dir); using var fonts = new FontProvider(SystemFontCatalog.ScanSystem());
+        var source = new MemoryScriptSource();
+        void Page(string name, string xml) => source.Add(name + ".lsb", LiveMaker.Core.Formats.Lsc.LscReader.Read(System.Text.Encoding.UTF8.GetBytes("<Page><Version>200</Version><ParamType>1</ParamType><Command>" + xml + "</Command></Page>")));
+        const string wait = "<Item Command='Wait'><Calc>TRUE</Calc><Time>700</Time><StopEvent>FALSE</StopEvent></Item>";
+        Page("main", "<Item Command='VarNew' NotUpdate='1'><Name>log</Name><Type>4</Type><InitVal>\"\"</InitVal><Scope>0</Scope></Item>" + wait);
+        foreach (string name in new[] { "down", "up", "select", "end", "notify" })
+            Page(name, "<Item Command='Calc' NotUpdate='1'><Calc>log = log ++ \"" + name + ":\" ++ @ParamStr[0] ++ \",\" ++ @ParamStr[1] ++ \";\"</Calc></Item>" + (name == "select" ? wait : ""));
+        using var vm = new LmVm(source) { Files = files }; vm.Start("main.lsb"); vm.Update(0);
+        var parent = vm.Scene.Create("parent", SceneObjectKind.Box); parent.Set(PropertyType.PR_LEFT, 9); parent.Set(PropertyType.PR_TOP, 17);
+        var menu = vm.Scene.Create("menu", SceneObjectKind.PreviewMenu, parent.Name); menu.Set(PropertyType.PR_TOP, 70);
+        parent.Set(PropertyType.PR_OFFSETX, 3); menu.Set(PropertyType.PR_OFFSETY, 4);
+        vm.SetProperty(menu.Name, PropertyType.PR_SOURCE, "m.lpm"); menu.Set(PropertyType.PR_ONLBTNDOWN, "down.lsb");
+        menu.Set(PropertyType.PR_ONSELECT, "select.lsb"); menu.Set(PropertyType.PR_ONPLAYEND, "end.lsb");
+        var media = new GameMediaCache(files, LmEncoding.Cp932); var presenter = new ScenePresenter(vm, media, new(fonts, media), fonts);
+        var input = new SceneInput(vm, presenter);
+        void MouseEdge(int x, bool down) { presenter.Build(); input.Apply(Mouse(new(9 - 3 + x, 17 + 70 - 4 + 5), down, !down)); vm.Update(vm.Now); }
+        MouseEdge(7, true); MouseEdge(7, false); MouseEdge(46, true); MouseEdge(46, false); vm.Update(800); vm.Update(801);
+        Assert.Equal("down:7,5;select:A,0;end:A,0;down:46,5;end:B,1;", vm.Expressions.Evaluator.Evaluate("log").AsString());
+        var b = vm.Scene.Create("button", SceneObjectKind.Button); b.Set(PropertyType.PR_TOP, 82); b.Set(PropertyType.PR_LEFT, 106);
+        b.Set(PropertyType.PR_WIDTH, 32); b.Set(PropertyType.PR_HEIGHT, 32); b.Set(PropertyType.PR_ONLBTNDOWN, "down.lsb");
+        b.Set(PropertyType.PR_ONLBTNUP, "up.lsb"); b.Set(PropertyType.PR_ONNOTIFY, "notify.lsb"); presenter.Build();
+        input.Apply(Mouse(new(111, 93), down: true)); input.Apply(Mouse(new(111, 93), up: true)); vm.Update(803);
+        Assert.EndsWith("end:B,1;notify:,;", vm.Expressions.Evaluator.Evaluate("log").AsString(), StringComparison.Ordinal);
+        MouseEdge(46, true); MouseEdge(46, false);
+        Assert.EndsWith("down:46,5;select:B,1;", vm.Expressions.Evaluator.Evaluate("log").AsString(), StringComparison.Ordinal);
+    }
 
     [Fact]
     public void HiddenSampleSystemControlsRoundTrip()

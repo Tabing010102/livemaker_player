@@ -23,6 +23,14 @@ public sealed record PreviewSelection(int Index, string Source, IReadOnlyList<in
 
 public sealed partial class LmVm
 {
+    public void PressPreviewItem(SceneObject menu, int index)
+    {
+        if (menu.PreviewSelection is not { Complete: false } prior || menu.Get(PropertyType.PR_AUTOSCRAP).AsBool()
+            || (uint)index >= menu.MenuItems.Count || !menu.MenuItems[index].Enabled || !menu.MenuItems[index].Visible) return;
+        if (prior.Animation is { } animation) StopCinemaSounds(animation);
+        FinishPreviewSelection(menu, prior); // original dispatches the interrupted item's end before down on the new item
+        SetActiveMenuItem(menu, index);
+    }
     private void StartPreviewSelection(SceneObject menu, int index)
     {
         var button = menu.PreviewMenu?.Buttons.ElementAtOrDefault(index);
@@ -52,6 +60,10 @@ public sealed partial class LmVm
         if (!CinemaPaused(menu)) selection.ElapsedMs += Now - selection.LastUpdate;
         selection.LastUpdate = Now;
         if (selection.Cinema is { } cinema ? !cinema.Clock.IsComplete : selection.ElapsedMs < selection.FrameDelays.Sum(d => (long)d)) return;
+        FinishPreviewSelection(menu, selection);
+    }
+    private void FinishPreviewSelection(SceneObject menu, PreviewSelection selection)
+    {
         selection.Complete = true;
         if (menu.Get(PropertyType.PR_AUTOSCRAP).AsBool()) CloseMenu(menu.Name);
         else QueueObjectEvent(menu, PropertyType.PR_ONPLAYEND,

@@ -95,19 +95,32 @@ public sealed partial class ScenePresenter
                 hits.Add(new(obj, bounds, clip, i) { MapRegion = map.Regions[i] });
         }
     }
+    private sealed class MemoView { public int Caret = -1; public string Text = ""; }
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<SceneObject, MemoView> memoViews = new();
+
     private void DrawMemo(SceneObject obj, RectF bounds, RectF? clip, Action<PresentationItem> add, bool updateHits)
     {
         DrawBox(obj, bounds, add);
         var state = obj.Control.Edit; string value = obj.Get(PropertyType.PR_TEXT).AsString(); state.Select(value, state.Anchor, state.Caret);
         var style = text.Style(obj); bool focused = vm.FocusedControl == obj;
-        TextLayoutResult Layout(string s) => MemoLayout(s, style, Math.Max(1, bounds.Width - 4), obj.Get(PropertyType.PR_HALIGN).AsInt());
+        float gutter = Math.Clamp(bounds.Width, 0, 17);
+        var viewport = bounds with { Width = Math.Max(0, bounds.Width - gutter) };
+        TextLayoutResult Layout(string s) => MemoLayout(s, style, Math.Max(1, viewport.Width - 4), obj.Get(PropertyType.PR_HALIGN).AsInt());
         var committed = Layout(value); var layout = Layout(value.Insert(state.Caret, focused ? state.Composition : ""));
         int[] boundaries = StringInfo.ParseCombiningCharacters(value).Append(value.Length).ToArray();
         int index = Array.FindIndex(boundaries, b => b == state.Caret);
         Vector2 caret = committed.Carets[Math.Clamp(index, 0, committed.Carets.Count - 1)];
-        if (focused) state.ScrollY = Math.Max(0, Math.Clamp(state.ScrollY, caret.Y + style.Size - Math.Max(style.Size, bounds.Height - 4), caret.Y));
+        float pageHeight = Math.Max(1, bounds.Height - 4);
+        float extent = Math.Max(layout.Size.Y, committed.Carets[^1].Y + style.Size);
+        float maxScroll = Math.Max(0, extent - pageHeight);
+        bool seen = memoViews.TryGetValue(obj, out var view);
+        view ??= memoViews.GetOrCreateValue(obj);
+        if (focused && (seen || state.ScrollY == 0) && (view.Caret != state.Caret || view.Text != value))
+            state.ScrollY = Math.Clamp(state.ScrollY, caret.Y + style.Size - Math.Max(style.Size, pageHeight), caret.Y);
+        view.Caret = focused ? state.Caret : -1; view.Text = value;
+        state.ScrollY = Math.Clamp(state.ScrollY, 0, maxScroll);
         Vector2 origin = new(bounds.X + 2, bounds.Y + 2 - state.ScrollY);
-        var content = Intersect(clip, bounds);
+        var content = Intersect(clip, viewport);
         if (focused && state.SelectionLength > 0)
             for (int i = 0; i + 1 < boundaries.Length && i + 1 < committed.Carets.Count; i++)
                 if (boundaries[i] >= state.SelectionStart && boundaries[i] < state.SelectionStart + state.SelectionLength)
@@ -123,7 +136,31 @@ public sealed partial class ScenePresenter
             if (state.Composition.Length > 0) add(new SolidItem(new(point.X, point.Y + style.Size, SingleLine(state.Composition, style).Size.X, 1), style.Color) { Clip = content });
             if (updateHits) EditCaret = (point, style.Size);
         }
-        if (updateHits && vm.IsInputAvailable(obj)) hits.Add(new(obj, bounds, content, Text: committed, TextOrigin: origin));
+        if (updateHits && vm.IsInputAvailable(obj)) hits.Add(new(obj, viewport, content, Text: committed, TextOrigin: origin) { MaxScroll = maxScroll });
+        // TMemo uses ssVertical, including a disabled gutter when all lines fit.
+        var bar = new RectF(bounds.X + viewport.Width, bounds.Y, gutter, bounds.Height);
+        float arrow = Math.Max(0, Math.Min(gutter, bar.Height / 2));
+        var track = new RectF(bar.X, bar.Y + arrow, gutter, Math.Max(0, bar.Height - 2 * arrow));
+        float thumb = Math.Min(track.Height, Math.Max(8, track.Height * pageHeight / Math.Max(pageHeight, extent)));
+        add(new SolidItem(bar, new(240, 240, 240)));
+        foreach (bool down in new[] { false, true })
+        {
+            var button = new RectF(bar.X, down ? bar.Y + bar.Height - arrow : bar.Y, gutter, arrow);
+            for (int i = 0; i < 3 && gutter >= 6 && arrow >= 6; i++)
+                add(new SolidItem(new(button.X + gutter / 2 - i, button.Y + arrow / 2 + (down ? 1 - i : i - 1), 2 * i + 1, 1),
+                    maxScroll > 0 ? new(80, 80, 80) : new(180, 180, 180)));
+            BarHit(button, down ? ControlPart.Increase : ControlPart.Decrease);
+        }
+        if (maxScroll > 0)
+        {
+            var handle = new RectF(track.X, track.Y + (track.Height - thumb) * state.ScrollY / maxScroll, gutter, thumb);
+            add(new SolidItem(handle, new(200, 200, 200))); BarHit(track, ControlPart.TrackBefore); BarHit(handle, ControlPart.Thumb);
+        }
+        void BarHit(RectF rect, ControlPart part)
+        {
+            if (maxScroll > 0 && updateHits && vm.IsInputAvailable(obj)) hits.Add(new(obj, rect, clip)
+            { Part = part, Track = track, ThumbLength = thumb, MaxScroll = maxScroll });
+        }
     }
     private TextLayoutResult MemoLayout(string value, TextStyle style, float width, int alignment)
     {

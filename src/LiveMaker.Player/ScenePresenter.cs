@@ -21,6 +21,7 @@ public sealed record SceneHit(SceneObject Owner, RectF Bounds, RectF? Clip, int 
     public ControlPart Part { get; init; }
     public RectF? Track { get; init; }
     public float ThumbLength { get; init; }
+    public float MaxScroll { get; init; }
     public bool LinkOnly { get; init; }
     public Matrix3x2? LocalTransform { get; init; }
     public RectF? LocalBounds { get; init; }
@@ -65,6 +66,8 @@ public readonly record struct WaveHitTransform(float Top, float Amplitude, float
 public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmTextMeasurer text, FontProvider fonts)
 {
     private readonly List<SceneHit> hits = [];
+    private readonly Dictionary<SceneObject, Vector2> inputOrigins = [];
+    internal bool TryGetInputOrigin(SceneObject item, out Vector2 origin) => inputOrigins.TryGetValue(item, out origin);
     public IReadOnlyList<SceneHit> Hits => hits;
     public SceneHit? Hover { get; set; }
     public bool Pressed { get; set; }
@@ -72,7 +75,7 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
     {
         var items = new List<PresentationItem>();
         var overlays = new List<PresentationItem>();
-        if (updateHits) hits.Clear();
+        if (updateHits) { hits.Clear(); inputOrigins.Clear(); }
         if (updateHits) EditCaret = null;
         Visit(backSurface ? SceneGraph.BackSurface : "", Vector2.Zero, null);
         items.AddRange(overlays);
@@ -88,6 +91,7 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                 var local = new Vector2(N(PropertyType.PR_LEFT), N(PropertyType.PR_TOP));
                 var plus = new Vector2(N(PropertyType.PR_PLUSX), N(PropertyType.PR_PLUSY));
                 var position = origin + plus + (obj.Get(PropertyType.PR_POSZOOMED).AsBool() ? local * zoom : local) - new Vector2(N(PropertyType.PR_OFFSETX), N(PropertyType.PR_OFFSETY)) * zoom;
+                if (updateHits) inputOrigins[obj] = position;
                 var clip = inheritedClip;
                 if (N(PropertyType.PR_CLIPWIDTH) > 0 && N(PropertyType.PR_CLIPHEIGHT) > 0)
                     clip = Intersect(clip, new(position.X + N(PropertyType.PR_CLIPLEFT), position.Y + N(PropertyType.PR_CLIPTOP), N(PropertyType.PR_CLIPWIDTH), N(PropertyType.PR_CLIPHEIGHT)));
@@ -253,9 +257,14 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                             bool active = obj.Control.ActiveIndex == i;
                             if (obj.PreviewSelection is { } selection && selection.Index == i && (!selection.Complete || state.Settled))
                             {
-                                if (selection.Cinema is { } selectedCinema) AddObjectCinema(items, obj, selectedCinema, position, clip);
-                                else if (media.Image(selection.Source, selection.FrameIndex) is { } selectedImage)
-                                    Add(new SpriteItem(selectedImage, new(position.X + b.Left, position.Y + b.Top, selectedImage.Width, selectedImage.Height)));
+                                 if (selection.Cinema is { } selectedCinema) AddControlMotion(items, obj, selectedCinema, position, clip, i, updateHits);
+                                 else if (media.Image(selection.Source, selection.FrameIndex) is { } selectedImage)
+                                 {
+                                     var selectedBounds = new RectF(position.X + b.Left, position.Y + b.Top, selectedImage.Width, selectedImage.Height);
+                                     Add(new SpriteItem(selectedImage, selectedBounds));
+                                     if (updateHits && vm.IsInputAvailable(obj)) hits.Add(new(obj, selectedBounds, clip, i)
+                                     { Mask = b.Number("CapMask") != 0 ? selectedImage : null, MaskLevel = Math.Clamp(b.Number("CapMaskLevel", 128), 1, 255) });
+                                 }
                                 continue;
                             }
                             if (state.Animation.Cinema is { } stateCinema)
