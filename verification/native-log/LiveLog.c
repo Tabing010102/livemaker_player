@@ -14,6 +14,37 @@ static CRITICAL_SECTION gate;
    a game crash still leaves its last completed line in the OS file cache. */
 static int initialized, every_line;
 static DWORD pending, last_flush;
+static UINT_PTR dialog_timer;
+static HWND captured_dialog;
+
+/* TMessageForm paints a windowless TLabel; EnumChildWindows sees only its buttons.
+   Ask the form on its own UI thread to paint its client (not child HWNDs) to an EMF.
+   Retain actual text operations only: glyph indices and bitmap blits are not strings. */
+static int CALLBACK dialog_record(HDC dc, HANDLETABLE *table, const ENHMETARECORD *r, int objects, LPARAM output) {
+    const EMREXTTEXTOUTW *record; const EMRTEXT *text; int count, length; char *utf8;
+    (void)dc; (void)table; (void)objects;
+    if (r->iType!=EMR_EXTTEXTOUTW || r->nSize<sizeof(EMREXTTEXTOUTW)) return 1;
+    record=(const EMREXTTEXTOUTW *)r; text=&record->emrtext;
+    if ((text->fOptions & ETO_GLYPH_INDEX) || !text->nChars || text->nChars>8192 || text->offString>r->nSize || text->nChars>(r->nSize-text->offString)/2) return 1;
+    count=(int)text->nChars; utf8=(char *)malloc(4*count); if (!utf8) return 1;
+    length=WideCharToMultiByte(CP_UTF8,0,(const wchar_t *)((const BYTE *)r+text->offString),count,utf8,4*count,NULL,NULL);
+    if (length>0) { DWORD written; WriteFile((HANDLE)output,utf8,(DWORD)length,&written,NULL); WriteFile((HANDLE)output,"\r\n",2,&written,NULL); }
+    free(utf8); return 1;
+}
+static void CALLBACK observe_dialog(HWND unused, UINT message, UINT_PTR timer, DWORD tick) {
+    HWND window=GetActiveWindow(); wchar_t cls[64], path[MAX_PATH]; HDC dc; HENHMETAFILE emf; HANDLE file;
+    (void)unused; (void)message; (void)timer; (void)tick;
+    if (!window || !GetClassNameW(window,cls,64) || (wcscmp(cls,L"TMessageForm") && wcscmp(cls,L"TFormError"))) { captured_dialog=NULL; return; }
+    if (window==captured_dialog || !IsWindowVisible(window)) return;
+    captured_dialog=window;
+    dc=CreateEnhMetaFileW(NULL,NULL,NULL,NULL); if (!dc) return;
+    SendMessageW(window,WM_PAINT,(WPARAM)dc,0);
+    emf=CloseEnhMetaFile(dc); if (!emf) return;
+    _snwprintf(path,MAX_PATH,L"probe-dialog-%lu.txt",(unsigned long)(ULONG_PTR)window);
+    file=CreateFileW(path,GENERIC_WRITE,FILE_SHARE_READ,NULL,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
+    if (file!=INVALID_HANDLE_VALUE) { EnumEnhMetaFile(NULL,emf,dialog_record,(void *)file,NULL); CloseHandle(file); }
+    DeleteEnhMetaFile(emf);
+}
 
 static void append(HANDLE file, const char *data, DWORD length) {
     DWORD done;
@@ -80,6 +111,7 @@ EXPORT void LiveLogInit(const char *path) {
     line(header); line(path ? path : "<null path>");
     if (GetCurrentDirectoryA(sizeof(cwd),cwd)) {line("# working directory");line(cwd);}
     flush(); publish_process(beside);
+    if (GetEnvironmentVariableA("LM_PROBE_HOST_PID",policy,sizeof(policy))) dialog_timer=SetTimer(NULL,0,100,observe_dialog);
 }
 EXPORT void LiveLogWrite(const char *text) {
     if (!initialized) return;
@@ -87,6 +119,7 @@ EXPORT void LiveLogWrite(const char *text) {
 }
 EXPORT void LiveLogFinal(void) {
     if (!initialized) return;
+    if (dialog_timer) { KillTimer(NULL,dialog_timer); dialog_timer=0; }
     EnterCriticalSection(&gate); line("# LiveLogFinal"); flush();
     if (requested!=INVALID_HANDLE_VALUE) CloseHandle(requested);
     if (fixed!=INVALID_HANDLE_VALUE) CloseHandle(fixed);

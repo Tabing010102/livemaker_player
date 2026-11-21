@@ -98,7 +98,7 @@
     { "id": "approach-landing", "select": "07", "when": { "menuSource": "グラフィック\\マップ\\1013迷宮AM精霊神殿・参道.lpm" } },
     { "id": "approach-ogre", "select": "08", "when": { "menuSource": "グラフィック\\マップ\\1013迷宮AM精霊神殿・参道.lpm" } },
     { "id": "approach-demon", "select": "09", "when": { "menuSource": "グラフィック\\マップ\\1013迷宮AM精霊神殿・参道.lpm" } },
-    { "id": "approach-temple", "select": "10", "when": { "menuSource": "グラフィック\\マップ\\1013迷宮AM精霊神殿・参道.lpm" }, "slot": 15 },
+    { "id": "approach-temple", "select": "10", "when": { "menuSource": "グラフィック\\マップ\\1013迷宮AM精霊神殿・参道.lpm" }, "slot": 15, "beforeSelect": true },
     { "id": "temple-entry", "select": "01", "when": { "menuSource": "グラフィック\\マップ\\1014迷宮AN精霊神殿・内部.lpm" } },
     { "id": "supply-leave-temple", "select": "00", "when": { "menuSource": "グラフィック\\マップ\\1014迷宮AN精霊神殿・内部.lpm" } },
     { "id": "supply-leave-approach", "select": "00", "when": { "menuSource": "グラフィック\\マップ\\1013迷宮AM精霊神殿・参道.lpm" } },

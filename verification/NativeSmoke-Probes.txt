@@ -1,3 +1,10 @@
+P6-STEP4 explicit continuations (not included in the default/Sweep budgets):
+  resume-official: direct load of current Player slot0; next actual short-ending message page, then new slot50.
+  resume-sample: current Player slot0; pass the original message-end wait before the line363 Jump and new slot50.
+  resume-synthetic: load slot14; verify live timer, DB and value; return through three callers to create slot24.
+  resume-push-player, resume-push-native: same non-empty PushVar/DB contract, Player or original-generated input.
+  Errors are recorded as observed, including dialog body, source, buttons and screenshot. Returning to title is not a pass.
+
 P6-KIT6: full user media pages and readable/clickable user controls
 
 Current plan: 21 default / 33 Sweep; estimated 311s / 311s.

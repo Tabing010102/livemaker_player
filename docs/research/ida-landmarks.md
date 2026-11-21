@@ -804,3 +804,19 @@ pc37从不存在的sender读空PR_TEXT，pc38拆为空数组，pc39写SS[7]失�
 
 Hex-Rays把若干80位常量误当double；`tmp/p6-visual/vmt.py`用于只读PE/VMT地址核对，
 手册转码及验收证据均在同一任务tmp目录。具体语义和未决外观见`design/particles.md`。
+
+### P6-STEP4：两份不同运行时（2026-11-21）
+
+`p6-step4-sample` 对应 v200 游戏的 VF 前缀；`p6-step4-modern` 对应 Cinema 原版的 VF 前缀。以下为 IDA VA；哈希与槽见 [p6-step4.md](p6-step4.md)。
+
+| 数据库 | 位置 | 核对结果 |
+|---|---|---|
+| sample | `18BE50 / 18BEA4 / 18BDE0` | 写/读 counted caller 列表；pop 末项复制入工作对象再缩短列表。工作对象不自成一层。 |
+| sample | `1943DC → 1942DC`；`130984 / 155C91` | TextIns Wait 字节决定下一帧是否推进；Mes 的 OnNotify setter 同步 TpWord 事件开关，正文处理独立检查该位。 |
+| sample | `171620 / 17167x / 18C54F` | 按 sender、原生事件号查重，level=0 是待派发项；启动后有非零 level。 |
+| sample | `17E887 → 23460`；`10C3E8`；`18E324 → 628B4` | PushVar 非空流复制从头到末尾，后续还要读普通 DB；外层 catch 显示通用错误。 |
+| sample | `15AC1F / 15AD70..15AD84 / 15ADDD` | 历史变量展开查缓存，源表达式失败不贡献字符，不是读槽失败。 |
+| modern | `118BEF / 117391`；`155230 → 14EEDC`；`1C307C` | 历史组增加四个四字节字段；按素材已有轨遍历属性覆盖；COP 类型表。 |
+| sample | `132470 → 37CDC`；`16AB11..16AB6E → VMT+DC/E0` | Memo 的 ssVertical=2；左键参数减 `16BEF4/16C1A4` 计算的绝对原点，含父及 offset。 |
+| sample | `1393FC / 1394B8 / 139B73`；`13A350..13A58A` | PrevMenu 按下结束旧动画，释放匹配才确认，同 sender SELECT 防重入；原生读槽恢复三张标志表，不恢复确认动画。 |
+| sample | `62344 / 626B1` | VCL TMessageForm 创建无独立 HWND 的 TLabel 作为正文；枚举 Button 得不到它。 |

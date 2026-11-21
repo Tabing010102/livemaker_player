@@ -72,9 +72,13 @@ public static class NativeSmokeHost
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr window, StringBuilder text, int count);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder text, int count);
     [DllImport("user32.dll")] private static extern int GetDlgCtrlID(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr window, ref DialogPoint point);
+    [StructLayout(LayoutKind.Sequential)] private struct DialogPoint { public int X, Y; }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr SendMessageTimeout(IntPtr window, uint msg, UIntPtr count, StringBuilder text, uint flags, uint timeout, out UIntPtr result);
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
     public sealed class Button { public long Handle; public int Id; public string Text; }
-    public sealed class Dialog { public long Handle; public string Class, Title, Text; public Button[] Buttons; }
+    public sealed class Dialog { public long Handle; public string Class, Title, Text; public string[] StaticTexts; public Button[] Buttons; public int BodyTop, BodyBottom; }
     private static string Text(IntPtr window, bool type = false)
     {
         var text = new StringBuilder(8192);
@@ -91,15 +95,28 @@ public static class NativeSmokeHost
             string type = Text(window, true);
             if (type != "#32770" && type != "TMessageForm" && type != "TFormError") return true;
             var texts = new List<string>(); var buttons = new List<Button>();
+            GetWindowRect(window, out Rect bounds); var origin = new DialogPoint(); ClientToScreen(window, ref origin);
+            int bottom = bounds.Bottom - bounds.Top;
             EnumChildWindows(window, (child, parameter) =>
             {
-                string text = Text(child); if (text.Length > 0) texts.Add(text);
+                if (!IsWindowVisible(child)) return true;
+                string text = Text(child);
                 string cls = Text(child, true);
                 if (cls.Equals("Button", StringComparison.OrdinalIgnoreCase) || cls == "TButton" || cls == "TBitBtn")
+                {
                     buttons.Add(new Button { Handle = child.ToInt64(), Id = GetDlgCtrlID(child), Text = text });
+                    if (GetWindowRect(child, out Rect rect)) bottom = Math.Min(bottom, rect.Top - bounds.Top);
+                }
+                else if (cls.Equals("Static", StringComparison.OrdinalIgnoreCase) || cls == "TStaticText" || cls == "TLabel")
+                {
+                    var value = new StringBuilder(8192);
+                    if (SendMessageTimeout(child, 0x000D, (UIntPtr)value.Capacity, value, 2, 150, out UIntPtr length) != IntPtr.Zero && length != UIntPtr.Zero) text = value.ToString();
+                    if (text.Length > 0) texts.Add(text);
+                }
                 return true;
             }, IntPtr.Zero);
-            result.Add(new Dialog { Handle = window.ToInt64(), Class = type, Title = Text(window), Text = string.Join("\n", texts), Buttons = buttons.ToArray() });
+            result.Add(new Dialog { Handle = window.ToInt64(), Class = type, Title = Text(window), Text = string.Join("\n", texts),
+                StaticTexts = texts.ToArray(), Buttons = buttons.ToArray(), BodyTop = origin.Y - bounds.Top, BodyBottom = bottom });
             return true;
         }, IntPtr.Zero);
         return result.ToArray();
@@ -176,6 +193,9 @@ public sealed class NativeSmokeInput : IDisposable
     private Point original;
     private IntPtr focusWindow;
     private bool down;
+    private bool controlDown;
+    public void ControlDown() { if (!simulated) Send(new Input { Type = 1, Data = new InputData { Key = new KeyInput { Key = 0x11 } } }); controlDown = true; }
+    public void ControlUp() { if (controlDown && !simulated) Send(new Input { Type = 1, Data = new InputData { Key = new KeyInput { Key = 0x11, Flags = 2 } } }); controlDown = false; }
     public static int InputSize { get { return Marshal.SizeOf<Input>(); } }
     public NativeSmokeInput(bool simulate)
     {
@@ -286,6 +306,7 @@ public sealed class NativeSmokeInput : IDisposable
     { if (focusWindow != IntPtr.Zero) while (PeekMessage(out Message message, focusWindow, 0, 0, 1)) { TranslateMessage(ref message); DispatchMessage(ref message); } }
     public void Dispose()
     {
+        ControlUp();
         try { Up(); }
         finally
         {

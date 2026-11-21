@@ -6,7 +6,7 @@ param(
     [string]$SampleGame=$env:LM_SAMPLE_GAME,
     [string]$OfficialDirectory=$env:LM_OFFICIAL_DIR,
     [string]$PublishDirectory,
-    [string]$ExtraSteps
+    [string]$ExtraSteps,[string]$ScratchDirectory
 )
 $ErrorActionPreference='Stop'
 $repo=Split-Path $PSScriptRoot
@@ -14,7 +14,7 @@ $Output=[IO.Path]::GetFullPath($Output)
 if((Test-Path $Output) -and (Get-ChildItem $Output -Force)){throw 'Output must be empty.'}
 $workspace=$repo
 while(!(Test-Path "$workspace/AGENTS.md")){ $workspace=Split-Path $workspace; if(!$workspace){throw 'Workspace root not found.'} }
-$scratch="$workspace/tmp/p6-kit6"
+$scratch=if($ScratchDirectory){[IO.Path]::GetFullPath($ScratchDirectory)}else{"$workspace/tmp/p6-kit6"}
 New-Item -ItemType Directory -Force $scratch | Out-Null
 $media="$scratch/generated-media"
 $logger="$scratch/native-log/LiveLog.dll"

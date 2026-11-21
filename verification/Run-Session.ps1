@@ -147,18 +147,22 @@ try {
         $now=$clock.ElapsedMilliseconds
         if($progress){Read-NativeProgress $progress $now;if($progress.changed){$lastProgressMs=$now}}
         if($window -ne 0 -and $null -eq $windowReadyMs){$windowReadyMs=$now}
-        if($Unattended -and !$DryRun){
+        if(!$DryRun -and ($Unattended -or ($Engine -eq 'Native' -and $Case -ne 'host-functions'))){
             foreach($dialog in [NativeSmokeHost]::Dialogs($process.Id)){
                 $key="$($dialog.Handle)|$($dialog.Text)"
                 if($dialogSeen.ContainsKey($key)){continue};$dialogSeen[$key]=$true
                 $png="$Output/captures/dialog-$now.png";try{[IO.File]::WriteAllBytes($png,[NativeCapture]::CaptureWindow([IntPtr]$dialog.Handle))}catch{$png=$null}
-                $expected=$closed -and $Automation.closePrompt -and $dialog.Text.Contains($Automation.closePrompt)
-                $metadata.dialogs+=@{title=$dialog.Title;text=$dialog.Text;buttons=@($dialog.Buttons|ForEach-Object {@{id=$_.Id;text=$_.Text}});capture=$png;expectedClose=[bool]$expected}
-                if(!$expected){throw "Unexpected dialog: $($dialog.Title): $($dialog.Text)"}
+                $body=Get-NativeDialogBody $dialog $png $native
+                $expected=$closed -and $Automation.closePrompt -and $body.text.Contains($Automation.closePrompt)
+                $metadata.dialogs+=@{class=$dialog.Class;title=$dialog.Title;text=$body.text;textSource=$body.source;staticTexts=$dialog.StaticTexts;buttons=@($dialog.Buttons|ForEach-Object {@{id=$_.Id;text=$_.Text}});capture=$png;expectedClose=[bool]$expected}
+                if(!$Unattended){continue}
+                if(!$expected){throw "Unexpected dialog: $($dialog.Title): $($body.text)"}
                 $button=@($dialog.Buttons|Where-Object {$_.Id -in 1,6}|Select-Object -First 1)
                 if(!$button.Count){throw 'Close dialog has no Yes/OK button'}
                 [NativeSmokeHost]::Press($button[0].Handle)
             }
+        }
+        if($Unattended -and !$DryRun){
             if($driver){
                 $driver.Pump()
                 if($pending -and $now -ge $pending.at){

@@ -27,6 +27,7 @@ function Read-NativeProgress($Progress,[long]$ElapsedMs) {
     }
 }
 function Save-NativeLogEvidence([string]$Work,[string]$Output) {
+    if(Test-Path -LiteralPath $Work){Get-ChildItem -LiteralPath $Work -File -Filter 'probe-dialog-*.txt' | Copy-Item -Destination $Output -Force}
     foreach($name in 'dbglog.txt','probe-livelog.txt','probe-process.json','command-map.json') {
         $path=Join-Path $Work $name
         if(Test-Path -LiteralPath $path){Copy-Item -LiteralPath $path -Destination (Join-Path $Output $name) -Force}
@@ -49,4 +50,21 @@ function Save-NativeLogEvidence([string]$Work,[string]$Output) {
         }
     }
     $result|ConvertTo-Json -Depth 8|Set-Content (Join-Path $Output 'last-command.json') -Encoding utf8
+}
+function Get-NativeDialogBody($Dialog,[string]$Capture,[string]$Native) {
+    if(![string]::IsNullOrWhiteSpace($Dialog.Text)){return @{text=$Dialog.Text;source='static-control'}}
+    if($Native -and $Dialog.Class -in 'TMessageForm','TFormError'){
+        $painted=Join-Path $Native "probe-dialog-$($Dialog.Handle).txt"
+        for($i=0;$i -lt 5;$i++){
+            if(Test-Path -LiteralPath $painted){try{$value=[IO.File]::ReadAllText($painted).TrimEnd();if($value){return @{text=$value;source='painted-label'}}}catch [IO.IOException]{}}
+            Start-Sleep -Milliseconds 60
+        }
+    }
+    if(!$Capture){return @{text='';source='unavailable'}}
+    $path="$Capture.ocr.txt"
+    $psi=[Diagnostics.ProcessStartInfo]::new("$env:SystemRoot/System32/WindowsPowerShell/v1.0/powershell.exe");$psi.UseShellExecute=$false;$psi.CreateNoWindow=$true
+    foreach($arg in '-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',"$PSScriptRoot/Read-DialogPixels.ps1",'-Image',$Capture,'-Top',"$($Dialog.BodyTop)",'-Bottom',"$($Dialog.BodyBottom)",'-Output',$path){$psi.ArgumentList.Add($arg)}
+    $p=[Diagnostics.Process]::Start($psi)
+    try{if(!$p.WaitForExit(5000)){$p.Kill($true);$p.WaitForExit()};if($p.ExitCode -eq 0 -and (Test-Path $path)){$value=[IO.File]::ReadAllText($path);if($value){return @{text=$value;source='screenshot-ocr-ja'}}}}finally{$p.Dispose()}
+    return @{text='';source='unavailable'}
 }

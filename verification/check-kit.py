@@ -417,7 +417,15 @@ def check_smoke(kit):
         assert run.get('dependency') is None or run['dependency'] in ids
         if run.get('seed'):
             assert hashlib.sha256((kit / run['seed']).read_bytes()).hexdigest() == run['seedSha256'].lower()
-        counts[('sweep' if run['sweep'] else 'default') + '_estimate_seconds'] += run['estimateSeconds']
+        if run.get('onlyExplicit'):
+            assert run['id'].startswith('resume-') and (run.get('seed') or run.get('dependency')) and run['slots']
+            if run.get('seed'):
+                with LMArchive(kit / run['seed']) as seed:
+                    slot = 0 if run.get('routeSeed') else 14
+                    assert f'GAMESAVEDATA{slot}' in seed.namelist() and not set(run['slots']) & set(seed.namelist()), run['id']
+            assert run['end']['type'] == 'Terminate' and not run.get('observeOnly')
+        else:
+            counts[('sweep' if run['sweep'] else 'default') + '_estimate_seconds'] += run['estimateSeconds']
     assert counts['default_estimate_seconds'] <= 330 and counts['sweep_estimate_seconds'] <= 360
     assert set(counts['expected_native_limits']) == {'video-wmv', 'video-wmv-loose', 'media-wait-directshow', 'media-wait-wmp', 'media-click-wmp'}
     return counts

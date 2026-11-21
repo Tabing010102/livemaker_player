@@ -40,6 +40,7 @@ public sealed record PlayRoute
                 _ => false
             };
             if (!valid) throw new InvalidDataException("Invalid route action: " + step.Id);
+            if (step.BeforeSelect && (step.Action != "select" || step.Slot is null || route.Rules.Contains(step))) throw new InvalidDataException("BeforeSelect needs an ordered choice and a slot: " + step.Id);
             if (route.Rules.Contains(step) && step.Action != "select") throw new InvalidDataException("Route rules must select menu items.");
             if (step.Pattern && step.Select is { } pattern) _ = Match(pattern, "");
             if (step.When is { } when && (when.Variables is null || when.Command < 0 || when.Page < 0 ||
@@ -64,6 +65,7 @@ public sealed record RouteStep
     public string? Text { get; set; }
     public int? Key { get; set; }
     public int? Slot { get; set; }
+    public bool BeforeSelect { get; set; }
     public long? TimeoutMs { get; set; }
 }
 
@@ -194,6 +196,8 @@ public sealed class PlayRouteRunner
                 int index = candidate.Index ?? Enumerable.Range(0, items.Count).FirstOrDefault(i => candidate.Pattern
                     ? PlayRoute.Match(candidate.Select!, items[i].Name) : candidate.Select == items[i].Name, -1);
                 if (index < 0 || index >= items.Count) continue;
+                if (candidate.BeforeSelect && !vm.SaveGame(candidate.Slot!.Value, route.Name + ":" + candidate.Id))
+                { Fail("Checkpoint rejected: " + candidate.Id); return -1; }
                 pending = candidate; pendingEvent = Event(vm, candidate, menu.Name, items[index].Name, items.Select(i => i.Name).ToArray());
                 return index;
             }
@@ -220,7 +224,7 @@ public sealed class PlayRouteRunner
     private void Complete(LmVm vm, RouteStep step, string? menu, string? choice, string[] available)
     { events.Add(Event(vm, step, menu, choice, available)); Advance(step); }
     private void Advance(RouteStep step)
-    { if (step.Slot is not null) checkpoints.Add(step); NextStep++; phase = 0; stepStarted = null; }
+    { if (step.Slot is not null && !step.BeforeSelect) checkpoints.Add(step); NextStep++; phase = 0; stepStarted = null; }
     public void Fail(string reason) { Failure ??= reason; }
     public void WriteReport(string path)
     {

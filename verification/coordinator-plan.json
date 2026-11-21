@@ -10,7 +10,7 @@
       "native":{"seconds":175,"automation":{"stallSeconds":12}},"player":{"seconds":175,"hidden":true}}},
     {"id":"interop","estimateSeconds":35,"expected":"may fail: original reading Player slot14 or mismatched Player supplement; retain exact failure","runs":{"native":{},"player":{"hidden":true}}},
     {"id":"restore","estimateSeconds":40,"expected":"completed, or recorded existing Player restore failure; no visual-input dependency","runs":{"native":{},"player":{"hidden":true},"cab-native":{},"cab-player":{"hidden":true}}},
-    {"id":"cinema","estimateSeconds":20,"expected":"native complete; Player comparison may fail on native v202 slot (step-4 issue)","runs":{"native":{},"player":{"hidden":true}}},
+    {"id":"cinema","estimateSeconds":20,"expected":"both slots readable including native v202; report named clip values and three pixel comparisons","runs":{"native":{},"player":{"hidden":true}}},
     {"id":"focus","estimateSeconds":150,"recordAudio":true,"expected":"completed; compare real focus-away interval and saved tick/audio/position timeline","allRuns":{"automation":{"stallSeconds":12,"actions":[{"kind":"focus-away","page":"focus.lsb","delayMs":3000,"durationMs":5000},{"kind":"click","page":"focus.lsb","delayMs":9000,"x":510,"y":405}]}},"runs":{"native-continue":{},"native-pause":{},"project-continue":{},"project-pause":{},"pause-continue":{},"pause-pause":{},"continue-continue":{},"continue-pause":{}}},
     {"id":"transient","estimateSeconds":68,"expected":"completed; prove cold/warm branch from logs and compare three restore captures","runs":{
       "native":{"automation":{"forbiddenPage":"transient-warm.lsb","actions":[{"kind":"click","page":"transient-load.lsb","delayMs":800,"x":110,"y":128}]}},

@@ -688,3 +688,9 @@ uv run --with pylivemaker tool/prepare_test_resources.py
 - 研究续跑支持 `--route-after`，报告保留本次指令/时间与新增显示页；验收路线须另做空白完整重放。
 - 隐藏 Player 每次有虚拟/真实 timeout，进程外 watchdog 兜底。页段条件、永久标志与返回标题共同判定结局。
 - 实机反向互通仍由用户套件验证；完整复现与证据见 [playthrough.md](research/playthrough.md)。
+
+## D-P6-STEP4：按原生可恢复状态取样，分别证明解析与续行（2026-11-21）
+
+- 新 companion 加可选调度布局标志。仅在哈希匹配的旧 Player companion 下解释旧 caller 布局；真实原版不从临时 `BaseFrame` 虚构 caller。历史原生范围延迟到 CallHist，不因已退出局部变量破坏 GameLoad。v202 解析器接收素材轨数解析函数，格式层不自行打开 OS 文件。
+- 路线允许在指定的合法菜单选择**之前**取槽，给原版一个可交互的中章地图，而非半截确认动画；路线仍实际选择同一项。原 `interop` 非空值栈和 DB 都保留。三项独立正控必须在剧情/调用栈中取得新槽及终点；原版自读和 Player 非空栈对照单列。
+- 鼠标事件使用逻辑坐标；Memo 使用同一呈现/命中几何，平台输入继续通过 Player 的提交/预编辑接口。Win32 静态控件、VCL 绘制文字和裁区 OCR 只在验证宿主，报告标记来源，保存按钮和原图。Linux/macOS 可另接平台文本输入和对话框采集，Core 无窗口系统依赖。

@@ -259,7 +259,6 @@ try {
                 }
                 foreach($comparison in $record.comparisons){$path=Join-Path $current $comparison.path;if(Test-Path $path){$diagnostics+=@((Get-Content $path -Raw|ConvertFrom-Json).Errors)}}
                 $text=$diagnostics -join "`n";$record.knownIssues=@()
-                if($text.Contains('Native game snapshot version 202 is not verified')){$record.knownIssues+='native-v202-slot-reader'}
                 if($text.Contains('VM save supplement does not match the native slot')){$record.knownIssues+='mismatched-player-save-supplement'}
                 if($id -eq 'menu-layout'){$record.knownIssues+='COMP-MENU-AUTO-01'}
                 $record.endedUtc=[DateTime]::UtcNow.ToString('O'); Save-State
@@ -272,7 +271,7 @@ try {
         if ($choice -eq 'q') { break }
     }
     if($DryRun){
-        $unexpected=@($state.steps.GetEnumerator()|Where-Object {$_.Value.status -eq 'failed' -and !@($_.Value.knownIssues|Where-Object {$_ -in 'native-v202-slot-reader','mismatched-player-save-supplement','COMP-MENU-AUTO-01'}).Count})
+        $unexpected=@($state.steps.GetEnumerator()|Where-Object {$_.Value.status -eq 'failed' -and !@($_.Value.knownIssues|Where-Object {$_ -in 'mismatched-player-save-supplement','COMP-MENU-AUTO-01'}).Count})
         if($unexpected.Count){throw ('DryRun unexpected failures: '+(($unexpected|ForEach-Object {$_.Key}) -join ', '))}
     }
 } catch {

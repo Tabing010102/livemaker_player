@@ -58,7 +58,7 @@ try {
         if(!$all.ContainsKey($Id)){throw "Unknown smoke id: $Id"}
         if($selected.Add($Id) -and $all[$Id].dependency){Select-Run $all[$Id].dependency}
     }
-    if($ids.Count){foreach($id in $ids){Select-Run $id}}else{foreach($r in $manifest.runs){if([bool]$r.sweep -eq [bool]$Sweep){Select-Run $r.id}}}
+    if($ids.Count){foreach($id in $ids){Select-Run $id}}else{foreach($r in $manifest.runs){if(!$r.onlyExplicit -and [bool]$r.sweep -eq [bool]$Sweep){Select-Run $r.id}}}
     $plan=@($manifest.runs|Where-Object {$selected.Contains($_.id)})
     # DryRun validates the full plan and attachments, and never loads Win32 input/capture helpers or starts a process.
     foreach($r in $plan){
@@ -195,8 +195,9 @@ try {
                         $key="$($d.Handle)|$($d.Title)|$($d.Text)"
                         if(!$dialogs.ContainsKey($key)){
                             $png="$dir/captures/dialog-$elapsed.png";try{[IO.File]::WriteAllBytes($png,[NativeCapture]::CaptureWindow([IntPtr]$d.Handle))}catch{$png=$null}
-                            $expected=$closed -and $r.closePrompt -and $d.Text.Contains($r.closePrompt)
-                            $record=@{title=$d.Title;text=$d.Text;buttons=@($d.Buttons|ForEach-Object {@{id=$_.Id;text=$_.Text}});capture=$png;expectedClose=[bool]$expected}
+                             $body=Get-NativeDialogBody $d $png $native
+                             $expected=$closed -and $r.closePrompt -and $body.text.Contains($r.closePrompt)
+                             $record=@{class=$d.Class;title=$d.Title;text=$body.text;textSource=$body.source;staticTexts=$d.StaticTexts;buttons=@($d.Buttons|ForEach-Object {@{id=$_.Id;text=$_.Text}});capture=$png;expectedClose=[bool]$expected}
                             $result.dialogs+=@($record);$dialogs[$key]=$true
                             if($expected){
                                 $button=@($d.Buttons|Where-Object {$_.Id -in 1,6}|Select-Object -First 1)
@@ -236,14 +237,16 @@ try {
                                 $stamp=$clock.ElapsedMilliseconds;$pending.phase='down';$pending.at=$stamp+100;$pending.record.downMs=$stamp-$start
                             }
                             'down' {$driver.Up();$pending.record.upMs=$clock.ElapsedMilliseconds-$start;$pending=$null}
-                            'away' {$driver.Back($window);$pending.record.backMs=$clock.ElapsedMilliseconds-$start;$pending=$null}
+                             'away' {$driver.Back($window);$pending.record.backMs=$clock.ElapsedMilliseconds-$start;$pending=$null}
+                             'control' {$driver.ControlUp();$pending.record.upMs=$clock.ElapsedMilliseconds-$start;$pending=$null}
                         }
                     }
                     for($i=0;$i -lt $r.actions.Count;$i++){
                         $a=$r.actions[$i];$key="$($a.page)|$($a.type)"
                         if(!$actions.ContainsKey($i) -and $seen.ContainsKey($key) -and $now-$seen[$key] -ge $a.delayMs -and $window -ne 0 -and !$pending){
                             $record=@{kind=$a.kind;startMs=$now-$start;simulated=[bool]$manifest.stub}
-                            if($a.kind -eq 'focus-away'){$driver.Focus($window);$driver.Away();$stamp=$clock.ElapsedMilliseconds;$record.awayMs=$stamp-$start;$pending=@{phase='away';at=$stamp+$a.durationMs;record=$record}}
+                             if($a.kind -eq 'focus-away'){$driver.Focus($window);$driver.Away();$stamp=$clock.ElapsedMilliseconds;$record.awayMs=$stamp-$start;$pending=@{phase='away';at=$stamp+$a.durationMs;record=$record}}
+                             elseif($a.kind -eq 'hold-control'){$driver.Focus($window);$driver.ControlDown();$stamp=$clock.ElapsedMilliseconds;$record.downMs=$stamp-$start;$pending=@{phase='control';at=$stamp+$a.durationMs;record=$record}}
                             else{$point=$driver.Move($window,$a.x,$a.y);$stamp=$clock.ElapsedMilliseconds;$record.moveMs=$stamp-$start;$record.screenX=$point.X;$record.screenY=$point.Y;$pending=@{phase='hover';at=$stamp+120;record=$record}}
                             $result.actions+=@($record);$actions[$i]=$true
                         }

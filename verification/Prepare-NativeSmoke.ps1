@@ -15,11 +15,11 @@ $sha=(& git -C $repo rev-parse --short HEAD).Trim()
 if(!$Output){$Output="$tmp/native-smoke/$sha"}
 if(!$Runtime){$Runtime="$tmp/Game_runtime.exe"}
 if(!$ModernRuntime){$ModernRuntime="$tmp/p6-media/installer/app/LivePlayer.exe"}
-if(!$SampleArchive){$SampleArchive="$tmp/verify-kit/final-bed8622/sample-context/native/Verify.exe"}
-if(!$NativeDll){$NativeDll="$tmp/verify-kit/final-bed8622/native/live.dll"}
+if(!$ReferenceKit){$ReferenceKit="$tmp/verify-kit/final-$sha"}
+if(!$SampleArchive){$SampleArchive="$ReferenceKit/sample-context/native/Verify.exe"}
+if(!$NativeDll){$NativeDll="$ReferenceKit/native/live.dll"}
 if(!$OfficialDirectory){$OfficialDirectory="$tmp/official"}
 if(!$Ffmpeg){$Ffmpeg="$tmp/p6-media/ffmpeg/ffmpeg-master-latest-win64-lgpl-shared/bin/ffmpeg.exe"}
-if(!$ReferenceKit){$ReferenceKit="$tmp/verify-kit/final-bed8622"}
 foreach($path in $Runtime,$ModernRuntime,$SampleArchive,$NativeDll){
     $full=[IO.Path]::GetFullPath($path)
     if(!$full.StartsWith($tmp+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw "Native inputs must be tmp copies: $path"}
@@ -36,6 +36,9 @@ $cli="$repo/src/LiveMaker.Cli/bin/Debug/net10.0/lmplayer.dll"
 $source="$scratch/source"
 New-Item -ItemType Directory -Force $source|Out-Null
 Copy-Item $SampleArchive "$source/Game.exe" -Force;Copy-Item $NativeDll "$source/live.dll" -Force
+$stage=[IO.Path]::GetFullPath($ReferenceKit)
+if(!(Test-Path "$stage/play-inputs/inputs.json")){throw "Prepare the same-commit full kit first: $stage"}
+if(!$SkipBuild){
 $media="$scratch/media"
 $mediaKey=(Get-FileHash "$PSScriptRoot/Generate-KitMedia.ps1").Hash+(Get-FileHash $Ffmpeg).Hash
 if(!(Test-Path "$media/key.txt") -or (Get-Content "$media/key.txt" -Raw).Trim() -ne $mediaKey){
@@ -44,18 +47,23 @@ if(!(Test-Path "$media/key.txt") -or (Get-Content "$media/key.txt" -Raw).Trim() 
 }
 $logger="$scratch/logger/LiveLog.dll"
 & "$PSScriptRoot/native-log/Build-LiveLog.ps1" -Output $logger|Out-Host
-$stage=if($SkipBuild){[IO.Path]::GetFullPath($ReferenceKit)}else{"$scratch/build-$(Get-Date -Format yyyyMMdd-HHmmssfff)"}
-if(!(Test-Path "$stage/native/Verify.exe")){throw "Native kit input is missing: $stage"}
-if(!$SkipBuild){
+    $stage="$scratch/build-$(Get-Date -Format yyyyMMdd-HHmmssfff)"
     & dotnet $cli build-verify-kit $stage --runtime $Runtime --modern-runtime $ModernRuntime --sample-game $source --official-dir $OfficialDirectory --media-dir $media --native-log $logger
     if($LASTEXITCODE){throw 'Native kit build failed'}
 }
+if(!(Test-Path "$stage/native/Verify.exe")){throw "Native kit input is missing: $stage"}
 & dotnet $cli native-smoke build $stage $Output $Runtime $ModernRuntime $source
 if($LASTEXITCODE){throw 'Native smoke build failed'}
-# Reuse the frozen PLAY inputs from the previous kit for HUMAN checkpoint observations.
+# Reuse the frozen PLAY inputs from the matching kit for HUMAN checkpoint observations.
 # Their Player-generated provenance is retained; these runs do not claim load/save interoperability.
 $manifest=Get-Content "$Output/smoke-manifest.json" -Raw|ConvertFrom-Json -AsHashtable
 New-Item -ItemType Directory -Force "$Output/seeds"|Out-Null
+foreach($r in $manifest.runs|Where-Object routeSeed){
+    $info=Get-Content "$ReferenceKit/build-info.json" -Raw|ConvertFrom-Json
+    if($info.commit -ne (& git -C $repo rev-parse HEAD).Trim() -or $info.dirty){throw 'Continuation probes require a clean, same-commit full kit.'}
+    $r.seed="seeds/$($r.id).dat";$r.seedOrigin="$ReferenceKit/play-inputs/$($r.routeSeed)/save.dat";$r.seedProvenance="Current full-kit Player checkpoint $($info.commit)"
+    Copy-Item $r.seedOrigin "$Output/$($r.seed)";$r.seedSha256=(Get-FileHash "$Output/$($r.seed)").Hash
+}
 foreach($spec in @(
     @{id='sample-save';seed='sample-mid'},@{id='play-normal';seed='sample-normal'},@{id='play-true';seed='sample-true'},
     @{id='play-corrupt';seed='sample-corrupt'},@{id='play-sacrifice';seed='sample-sacrifice'},
@@ -65,14 +73,14 @@ foreach($spec in @(
     $template=if($spec.seed.StartsWith('official-')){'official-save'}else{'sample-start'}
     $r=($manifest.runs|Where-Object id -eq $template)|ConvertTo-Json -Depth 15|ConvertFrom-Json -AsHashtable
     $r.id=$spec.id;$r.seed="seeds/$($spec.seed).dat";$r.seedOrigin=$source;$r.seedSha256=(Get-FileHash $source).Hash
-    $r.seedProvenance='Frozen prior-kit Player-generated PLAY checkpoint; observe native first human wait only.'
+    $r.seedProvenance='Frozen full-kit Player-generated PLAY checkpoint; observe native first human wait only.'
     Copy-Item $source "$Output/$($r.seed)"
     $manifest.runs+=@($r)
 }
 $restart=($manifest.runs|Where-Object id -eq 'sample-start')|ConvertTo-Json -Depth 15|ConvertFrom-Json -AsHashtable
 $restart.id='sample-restart';$restart.dependency='sample-save';$restart.inputSlots=@('GAMESAVEDATA0');$manifest.runs+=@($restart)
 $manifest|ConvertTo-Json -Depth 20|Set-Content "$Output/smoke-manifest.json" -Encoding utf8
-foreach($name in 'Run-NativeSmoke.ps1','NativeSmokeHost.cs','NativeCapture.cs','NativeLog.ps1','native.le.config') {Copy-Item "$PSScriptRoot/$name" $Output}
+foreach($name in 'Run-NativeSmoke.ps1','NativeSmokeHost.cs','NativeCapture.cs','NativeLog.ps1','Read-DialogPixels.ps1','native.le.config') {Copy-Item "$PSScriptRoot/$name" $Output}
 New-Item -ItemType Directory -Force "$Output/tools","$Output/build"|Out-Null
 Copy-Item "$repo/src/LiveMaker.Cli/bin/Debug/net10.0/*" "$Output/tools" -Recurse
 Copy-Item "$PSScriptRoot/Prepare-NativeSmoke.ps1","$PSScriptRoot/Generate-KitMedia.ps1" "$Output/build"
@@ -87,7 +95,7 @@ $plan=Get-Content "$Output/smoke-manifest.json" -Raw|ConvertFrom-Json
 @{schema=1;commit=(& git -C $repo rev-parse HEAD).Trim();dirty=[bool](& git -C $repo status --porcelain);stage=$stage;
     runtime=@{path=$Runtime;sha256=(Get-FileHash $Runtime).Hash};modern=@{path=$ModernRuntime;sha256=(Get-FileHash $ModernRuntime).Hash};
     defaultEstimateSeconds=($plan.runs|Where-Object {!$_.sweep}|Measure-Object estimateSeconds -Sum).Sum;
-    sweepEstimateSeconds=($plan.runs|Where-Object sweep|Measure-Object estimateSeconds -Sum).Sum;nativeExecuted=$false}|
+    sweepEstimateSeconds=($plan.runs|Where-Object {$_.sweep -and !$_.onlyExplicit}|Measure-Object estimateSeconds -Sum).Sum;nativeExecuted=$false}|
     ConvertTo-Json -Depth 8|Set-Content "$Output/build-info.json" -Encoding utf8
 @'
 P6-NATIVE 原版参考冒烟（本机协调者）
@@ -96,6 +104,8 @@ pwsh -NoProfile -File <本目录>\Run-NativeSmoke.ps1
 pwsh -NoProfile -File <本目录>\Run-NativeSmoke.ps1 -Sweep
 pwsh -NoProfile -File <本目录>\Run-NativeSmoke.ps1 -Only video-mpg,video-avi,video-wmv,video-rgb-avi
 pwsh -NoProfile -File <本目录>\Run-NativeSmoke.ps1 -DryRun
+pwsh -NoProfile -File <本目录>\Run-NativeSmoke.ps1 -Only resume-official,resume-sample,resume-synthetic
+pwsh -NoProfile -File <本目录>\Run-NativeSmoke.ps1 -Only resume-push-player,resume-push-native
 
 需要本机已有 PowerShell 7、.NET 10、Locale Emulator。运行器会置前台、移动光标和发送设备输入；运行期间请勿使用电脑。
 KIT6默认21项、Sweep33项；预算约311秒/311秒，实际耗时看summary。全局上限8分钟。-Only自动补上存档依赖。
@@ -112,8 +122,7 @@ summary首行列出complete、expectedWait、expectedLimit和failures；每项�
 stopped中expectedWait=true表示到达明确的输入检查点；样例/官方轮询需白名单页内持续命中1200ms且至少3次。
 恢复回调及短程入口在退出前留出至少1200ms提交时间；依赖输入来自本次原版。
 focus两项用运行器的小窗口离焦5秒，再切回点Finish；每项保存actions时序并在finally恢复光标。
-Sweep的PLAY真人项沿用旧套件冻结检查点（manifest注明Player生成来源），只到首个等待点；
-这不宣称完成读档/重存/结局互通。interop-load未纳入。
+Sweep的PLAY真人项只到首个等待点。第一组resume要求读新槽、继续游戏并写出新槽50/24。第二组保留非空PushVar，出现弹窗即失败；native自读输入来自依赖automatic。按项查看dialogs.text/textSource、buttons与截图。
 结果：results-时间/summary.json、summary.txt及每项日志/存档/截图。把结果目录路径反馈协调者。
 启动时清理本包work目录内旧映像；Job关闭会结束本次程序及子进程；不会关闭其它游戏。
 重新构建：在对应分支运行 verification/Prepare-NativeSmoke.ps1；详细输入记录于build-info.json。

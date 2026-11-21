@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -8,6 +9,7 @@ using LiveMaker.Core.Formats.Lpm;
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Formats.Lsc;
 using LiveMaker.Core.Text;
+using LiveMaker.Core.Vm;
 
 namespace LiveMaker.Core.Verification;
 
@@ -334,6 +336,90 @@ public static class NativeSmokeBuilder
                 // Original editor-supplied native v138 slot, not a Player checkpoint.
                 File.Copy(Path.Combine(kit, "official-mes-control", "native-input", "save.dat"), Path.Combine(output, "games", id, "native", "save.dat"));
                 r["visualReview"] = "Original native slot present; title/Continue observation only.";
+            }
+        }
+        // Standalone continuation probes. A positive endpoint is reachable only from restored game code.
+        const string loader = "resume-load.lsb", proof = "resume-proof.lsb";
+        var loadPoint = new JsonObject { ["page"] = loader, ["line"] = 0, ["type"] = "GameLoad" };
+        void LoadAndProof(Dictionary<string, byte[]> files, int slot, int outputSlot)
+        {
+            Compile(files, loader, new XElement("Command", Item("GameLoad", ("No", slot.ToString(System.Globalization.CultureInfo.InvariantCulture))), Wait(1500), Item("Terminate")));
+            Compile(files, proof, new XElement("Command", Item("GameSave", ("No", outputSlot.ToString(System.Globalization.CultureInfo.InvariantCulture)), ("Caption", Quote("continued after GameLoad"))), Wait(1200), Item("Terminate")));
+        }
+        foreach (bool sampleGame in new[] { false, true })
+        {
+            string id = sampleGame ? "resume-sample" : "resume-official";
+            var r = Add(id, "", true, sampleGame ? 30 : 7, sampleGame ? 100 : 30, 12, [50], basis: sampleGame ? original : official,
+                entry: loader, endpoint: proof, change: files =>
+                {
+                    LoadAndProof(files, 0, 50);
+                    if (sampleGame)
+                    {
+                        // This unconditional Jump is immediately AFTER the real 終了待ち Call. No earlier PC moves.
+                        const string page = "000030CF.lsb";
+                        var script = LsbScript.Read(files[page], LmEncoding.Cp932);
+                        if (!script.Commands[322].Get<LabelReference>("Page").Page.Text.Contains("終了待ち", StringComparison.Ordinal)
+                            || script.Commands[323].Type != CommandType.Jump || script.Commands[323].LineNumber != 363) throw new InvalidDataException("Sample continuation landmark changed.");
+                        script.Commands[323].Arguments["Page"] = new LabelReference(LsbString.FromText(proof, LmEncoding.Cp932), 0);
+                        files[page] = script.Write();
+                    }
+                    else
+                    {
+                        const string idle = "ノベルシステム\\メッセージボックス\\アイドル時.lsb";
+                        const string savedIdle = "resume-original-idle.lsb";
+                        var originalIdle = LsbScript.Read(files[idle], LmEncoding.Cp932);
+                        foreach (var cmd in originalIdle.Commands)
+                            if (cmd.Arguments.GetValueOrDefault("Page") is LabelReference jump && Path.ChangeExtension(jump.Page.Text, ".lsb") == idle)
+                                cmd.Arguments["Page"] = jump with { Page = LsbString.FromText(savedIdle, LmEncoding.Cp932) };
+                        files[savedIdle] = originalIdle.Write();
+                        Compile(files, idle, new XElement("Command", Item("Jump", ("Page", proof), ("Calc", "GetProp(\"メッセージボックス\", PR_INDEX) >= 1")),
+                            Item("Jump", ("Page", "resume-original-idle.lsb"), ("Calc", "TRUE"))));
+                    }
+                });
+            r["onlyExplicit"] = true; r["routeSeed"] = sampleGame ? "sample-normal" : "official-10";
+            r["forbiddenLogPage"] = "ノベルシステム\\■リセット.lsb";
+            r["requiredLogPoints"] = new JsonArray {
+                new JsonObject { ["id"] = "load", ["point"] = loadPoint.DeepClone() },
+                new JsonObject { ["id"] = "story", ["point"] = new JsonObject { ["page"] = sampleGame ? "000030CF.lsb" : proof,
+                    ["line"] = sampleGame ? 363 : 0, ["type"] = sampleGame ? "Jump" : "GameSave" } } };
+            ((JsonArray)r["actions"]!).Add(new JsonObject { ["kind"] = "hold-control", ["page"] = loader, ["type"] = "GameLoad", ["delayMs"] = 1800, ["durationMs"] = sampleGame ? 85000 : 20000 });
+        }
+        foreach (bool pushed in new[] { false, true })
+        {
+            string id = pushed ? "resume-push-player" : "resume-synthetic";
+            var r = Add(id, "", true, 5, 18, 9, [24], entry: loader, endpoint: pushed ? "after-load.lsb" : proof, change: files =>
+            {
+                LoadAndProof(files, 14, 24);
+                var root = new XElement("Command", Item("Call", ("Page", "save-state.lsb"), ("Calc", "TRUE")));
+                if (!pushed)
+                {
+                    // Positive control: no pending PushVar at snapshot time; require the restored callback AND all three returns.
+                    var commands = XDocument.Load(Path.Combine(kit, "loose", "nested2.lsc")).Root!.Element("Command")!;
+                    commands.Elements().Where(e => e.Element("Calc")?.Value is "PushVar(\"vk_save_value\")" or "PopVar()").Remove();
+                    Compile(files, "nested2.lsb", commands);
+                    commands = XDocument.Load(Path.Combine(kit, "loose", "after-load.lsc")).Root!.Element("Command")!;
+                    commands.Elements().Where(e => e.Element("Calc")?.Value is "PopVar()" or "PushVar(\"vk_save_value\")").Remove();
+                    commands.Elements().SkipWhile(e => (string?)e.Attribute("Command") != "GameSave").Remove();
+                    commands.Add(Item("Exit", ("Calc", "TRUE")));
+                    Compile(files, "after-load.lsb", commands);
+                    root.Add(Item("Jump", ("Page", proof), ("Calc", "(vk_save_loaded == 1) & (vk_interop_db == 73) & (vk_interop_before_pop == 99) & (vk_interop_ticks_after > vk_interop_ticks_before)")));
+                }
+                root.Add(Wait(1200), Item("Terminate")); Compile(files, "resume-seed.lsb", root);
+            });
+            r["onlyExplicit"] = true; r["requiredLogPoint"] = loadPoint.DeepClone();
+            string game = Path.Combine(output, "games", id, "native", "Verify.exe");
+            using var vfs = GameFileSystem.Open(game);
+            using var vm = LmVm.FromGame(vfs); vm.AttachSaves(new(new())); vm.Start("resume-seed.lsb");
+            for (int ms = 0; ms < 6000 && vm.GetSaveCaption(14).Length == 0; ms += 16) vm.Update(ms);
+            if (vm.GetSaveCaption(14).Length == 0) throw new InvalidDataException("Player failed to create the slot14 probe input: " + id);
+            Directory.CreateDirectory(Path.Combine(output, "seeds")); string seed = "seeds/" + id + ".dat";
+            vm.Saves!.File.Write(Path.Combine(output, seed)); r["seed"] = seed;
+            r["seedSha256"] = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(output, seed))));
+            r["seedProvenance"] = "Current Player: resume-seed -> save-state -> nested1 -> nested2 GameSave14";
+            if (pushed)
+            {
+                var self = (JsonObject)r.DeepClone(); self["id"] = "resume-push-native"; self.Remove("seed"); self.Remove("seedSha256"); self.Remove("seedProvenance");
+                self["dependency"] = "automatic"; self["inputSlots"] = Array(["GAMESAVEDATA14"]); runs.Add(self);
             }
         }
         File.WriteAllText(Path.Combine(output, "smoke-manifest.json"), manifest.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));

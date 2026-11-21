@@ -61,6 +61,18 @@ public sealed class PlayRouteTests
         Assert.Equal(0, vm.Expressions.Resolve("chosen")!.Value.AsInt());
     }
     [Fact]
+    public void BeforeSelectCheckpointRestoresAnUnconsumedMapChoice()
+    {
+        using var vm = MenuVm();
+        var runner = new PlayRouteRunner(PlayRoute.Parse("""{"steps":[{"id":"map","select":"second","slot":15,"beforeSelect":true}]}"""));
+        runner.Input(vm); vm.Update(16); runner.Observe(vm);
+        Assert.True(runner.Completed); Assert.Equal(2, vm.Expressions.Resolve("chosen")!.Value.AsInt());
+        var native = vm.Saves!.File.Entries.Single(e => e.Name == "GAMESAVEDATA15").Record!;
+        Assert.Empty(native.Record("Scene").Records("PendingEvents"));
+        Assert.True(vm.LoadGame(15)); Assert.Equal(0, vm.Expressions.Resolve("chosen")!.Value.AsInt());
+        Assert.True(vm.SelectMenu("menu", 0)); vm.Update(32); Assert.Equal(1, vm.Expressions.Resolve("chosen")!.Value.AsInt());
+    }
+    [Fact]
     public void WaitingStepsHaveBoundedFailureAndDoNotCountAsSuccess()
     {
         using var vm = MenuVm();

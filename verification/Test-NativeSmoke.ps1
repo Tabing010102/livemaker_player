@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop'
 $repo=Split-Path $PSScriptRoot;$Output=[IO.Path]::GetFullPath($Output)
 if((Test-Path $Output) -and (Get-ChildItem $Output -Force)){throw 'Fresh self-test output required'}
 New-Item -ItemType Directory -Force $Output,"$Output/tools"|Out-Null
-foreach($name in 'Run-NativeSmoke.ps1','NativeSmokeHost.cs','NativeCapture.cs','NativeLog.ps1','native.le.config'){Copy-Item "$PSScriptRoot/$name" $Output}
+foreach($name in 'Run-NativeSmoke.ps1','NativeSmokeHost.cs','NativeCapture.cs','NativeLog.ps1','Read-DialogPixels.ps1','native.le.config'){Copy-Item "$PSScriptRoot/$name" $Output}
 Copy-Item "$repo/src/LiveMaker.Cli/bin/Debug/net10.0/*" "$Output/tools" -Recurse
 & $Compiler -m32 -O2 -Wall -Wextra -Werror -mwindows -o "$Output/SmokeStub.exe" "$PSScriptRoot/native-log/SmokeStub.c"
 if($LASTEXITCODE){throw 'Synthetic stub compilation failed'}
