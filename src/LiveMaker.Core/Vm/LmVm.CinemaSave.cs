@@ -62,9 +62,10 @@ public sealed partial class LmVm
         }
         else if (cinema.Motion is null)
         {
-            cinema.Frame = Math.Clamp(item.Get(PropertyType.PR_INDEX).AsInt(), 0, Math.Max(0, cinema.Timeline.DurationFrames - 1));
+            cinema.Frame = item.Get(PropertyType.PR_REWINDONLOAD).AsBool() ? 0 : Math.Clamp(item.Get(PropertyType.PR_INDEX).AsInt(), 0, Math.Max(0, cinema.Timeline.DurationFrames - 1));
             cinema.Clock.Seek(TimeSpan.FromSeconds(cinema.Frame / 60.0)); cinema.SoundCursor = cinema.Frame;
         }
+        if (saved is null && item.Get(PropertyType.PR_MUTEONLOAD).AsBool()) item.Set(PropertyType.PR_VOLUME, 0);
         cinema.LastUpdate = Now;
         EvaluateCinema(item);
         // Rebuild the currently active root tracks; never replay historical starts or completion events.

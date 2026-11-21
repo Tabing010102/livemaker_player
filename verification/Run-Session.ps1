@@ -179,7 +179,7 @@ try {
                     if(!$actionsDone.ContainsKey($i) -and $ready -and $window -ne 0 -and !$pending){
                         $record=@{kind=$action.kind;startMs=$now}
                         if($action.kind -eq 'focus-away'){$driver.Focus($window);$driver.Away();$record.awayMs=$clock.ElapsedMilliseconds;$pending=@{phase='away';at=$clock.ElapsedMilliseconds+$action.durationMs;record=$record}}
-                        else{$point=$driver.Move($window,$action.x,$action.y);$record.moveMs=$clock.ElapsedMilliseconds;$record.x=$point.X;$record.y=$point.Y;$pending=@{phase='hover';at=$clock.ElapsedMilliseconds+120;record=$record}}
+                        else{$point=$driver.Move($window,$action.x,$action.y,$settings.logicalWidth,$settings.logicalHeight,($Engine -eq 'Native'));$record.target=$point;$record.moveMs=$clock.ElapsedMilliseconds;$record.x=$point.X;$record.y=$point.Y;$pending=@{phase='hover';at=$clock.ElapsedMilliseconds+120;record=$record}}
                         $metadata.actions+=@($record);$actionsDone[$i]=$true
                     }
                 }

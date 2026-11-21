@@ -162,7 +162,11 @@ internal sealed partial class VerificationScripts
         var tick = new Script(); tick.Calc("vk_save_ticks = vk_save_ticks + 1"); tick.Add("Exit", ("Calc", "TRUE")); Put("tick", tick);
         var one = new Script(); one.Var("vk_save_local", 1, "101", 2); one.Call("nested2.lsb"); one.Add("Exit", ("Calc", "TRUE")); Put("nested1", one);
         var two = new Script(); two.Var("vk_save_local", 1, "202", 2);
+        // Freeze a real, nonzero device cursor. Both generations now sample the same bookmark;
+        // Timer and the ordinary nonempty-stack control continue to run.
+        two.Wait(350); two.Set("save_audio", "PR_PAUSED", "TRUE");
         two.Save(48, "interop empty-stack seed", "after-load-empty.lsb"); two.Wait(1200);
+        two.Set("save_audio", "PR_PAUSED", "FALSE");
         two.Calc("PushVar(\"vk_save_value\")"); two.Calc("vk_save_value = 99"); two.Wait(300);
         two.Var("vk_save_state_done", 1, "1"); two.Save(14, "save-state", "after-load.lsb"); two.Wait(1200); two.Calc("PopVar()"); two.Add("Exit", ("Calc", "TRUE")); Put("nested2", two);
         AfterLoad(false); AfterLoad(true);
@@ -170,7 +174,9 @@ internal sealed partial class VerificationScripts
 
     private void AfterLoad(bool emptyStack)
     {
-        var after = new Script(); after.Calc("vk_save_loaded = 1");
+        var after = new Script();
+        if (emptyStack) { after.Label("measure"); after.Var("interop_remeasure", 1, "0"); }
+        after.Calc("vk_save_loaded = 1");
         if (emptyStack) { after.Calc("PushVar(\"vk_save_value\")"); after.Calc("vk_save_value = 99"); }
         after.Var("vk_interop_before_pop", 1, "vk_save_value");
         after.Calc("PopVar()"); after.Var("vk_interop_after_pop", 1, "vk_save_value");
@@ -178,7 +184,14 @@ internal sealed partial class VerificationScripts
         after.Var("vk_interop_local_visible", 1, "Int(VarExists(\"vk_save_local\"))"); after.Calc("DBSetActive(\"vk_table\")"); after.Var("vk_interop_db", 1, "DBGetInt(\"value\")");
         after.Var("vk_interop_audio", 1, "GetProp(\"save_audio\", PR_INDEX)"); after.Var("vk_interop_ticks_before", 1, "vk_save_ticks"); after.Wait(300);
         after.Var("vk_interop_ticks_after", 1, "vk_save_ticks");
-        if (emptyStack) after.Save(24, "interop empty-stack return", "after-load-empty.lsb");
+        if (emptyStack)
+        {
+            // A GameLoad callback is a real Call. Return to the suspended measuring frame
+            // before repeating its observations, rather than saving inside a recursive callback.
+            var mark = new Script(); mark.Calc("interop_remeasure = 1"); mark.Add("Exit", ("Calc", "TRUE")); Put("interop-return", mark);
+            after.Save(24, "interop empty-stack return", "interop-return.lsb");
+            after.Add("Jump", ("Page", ":measure"), ("Calc", "interop_remeasure != 0"));
+        }
         else after.Save(24, "interop-load observed");
         after.Wait(1200); after.Add("Terminate"); Put(emptyStack ? "after-load-empty" : "after-load", after);
     }

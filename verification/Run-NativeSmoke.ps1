@@ -233,7 +233,8 @@ try {
                     if($driver){$driver.Pump()}
                     if($pending -and $now -ge $pending.at){
                         switch($pending.phase){
-                            'hover' {
+                             'hover' {
+                                 if($pending.captureHover){$png="$dir/captures/hover-before-down.png";[IO.File]::WriteAllBytes($png,[NativeCapture]::CaptureWindow($window));$result.captures+=@($png)}
                                 $driver.Down($window)
                                 if($manifest.stub){
                                     $pending.record.downWindowClass='<simulated>';$pending.record.downWindowTitle='';$pending.record.downWindowProcessId=0;$pending.record.downWindowBelongsToGame=$true
@@ -261,7 +262,7 @@ try {
                             $record=@{kind=$a.kind;startMs=$now-$start;simulated=[bool]$manifest.stub}
                              if($a.kind -eq 'focus-away'){$driver.Focus($window);$driver.Away();$stamp=$clock.ElapsedMilliseconds;$record.awayMs=$stamp-$start;$pending=@{phase='away';at=$stamp+$a.durationMs;record=$record}}
                              elseif($a.kind -eq 'hold-control'){$driver.Focus($window);$driver.ControlDown();$stamp=$clock.ElapsedMilliseconds;$record.downMs=$stamp-$start;$pending=@{phase='control';at=$stamp+$a.durationMs;record=$record}}
-                            else{$point=$driver.Move($window,$a.x,$a.y);$stamp=$clock.ElapsedMilliseconds;$record.moveMs=$stamp-$start;$record.screenX=$point.X;$record.screenY=$point.Y;$pending=@{phase='hover';at=$stamp+120;record=$record}}
+                             else{$point=$driver.Move($window,$a.x,$a.y,($r.logicalWidth ?? 640),($r.logicalHeight ?? 480),$true);$stamp=$clock.ElapsedMilliseconds;$record.target=$point;$record.moveMs=$stamp-$start;$record.screenX=$point.X;$record.screenY=$point.Y;$pending=@{phase='hover';at=$stamp+($a.hoverMs ?? 120);record=$record;captureHover=[bool]$a.hoverMs}}
                             $result.actions+=@($record);$actions[$i]=$true
                         }
                     }
@@ -317,11 +318,22 @@ try {
                 }
                 $result.tail=$last
                 try{$inventory=Inventory "$dir/saves/save.dat";$result.missing=@(@($r.slots)+@($r.images)|Where-Object {$_ -notin $inventory})}catch{$result.missing=@(@($r.slots)+@($r.images));$result.inventoryError=$_.Exception.Message}
+                if($null -ne $r.expectedBNotifications -and !$result.missing.Count){
+                    try{
+                        if(!('LiveMaker.Core.Formats.SaveDat.SaveDatFile' -as [type])){Add-Type -Path "$pack/tools/LiveMaker.Core.dll"}
+                        $opt=[LiveMaker.Core.Formats.SaveDat.SaveReadOptions]@{ParseGames=$false}
+                        $save=[LiveMaker.Core.Formats.SaveDat.SaveDatFile]::Read("$dir/saves/save.dat",$opt)
+                        $slot=[LiveMaker.Core.Formats.SaveDat.SaveDataCodec]::ReadGame($save.Entries.Where({$_.Name -eq $r.slots[0]})[0].Data,$opt)
+                        $result.inputEvents=$slot.Records('Variables').Where({$_.Text('Name') -eq 'vk_input_events'})[0].Record('Value').Records('Elements')[0].Text('Value')
+                        $result.bNotifications=[regex]::Matches($result.inputEvents,':B:PR_ONNOTIFY:').Count
+                    }catch{$result.inputEvidenceError=$_.Exception.Message}
+                }
                 if($r.video){try{$result.videoFrame=Video-Frame "$dir/saves/save.dat" "$dir/logical"}catch{$result.videoFrame=@{frameVisible=$false;error=$_.Exception.Message}}}
                 if(!$forced -and !$result.reason){
                     if($null -ne $result.exitCode -and $result.exitCode -ne 0){$result.status='crash';$result.reason='Nonzero native exit'}
                     elseif(!(Matches $last $r.end)){$result.reason='Exited before expected last command'}
-                    elseif($result.missing.Count){$result.reason='Endpoint reached but required native artifacts missing'}
+                     elseif($result.missing.Count){$result.reason='Endpoint reached but required native artifacts missing'}
+                     elseif($null -ne $r.expectedBNotifications -and ($result.inputEvidenceError -or $result.bNotifications -ne $r.expectedBNotifications)){$result.reason='Saved B notifications do not match the click contract'}
                     elseif($requiredPoints.Count -and (@($requiredPoints|Where-Object {$_.id -notin @($result.requiredLogPointsSeen)}).Count)){ $result.reason='Required native event callback was not observed' }
                     elseif($result.forbiddenLogPageSeen -and !$r.wmpClickProbe){$result.reason='Unexpected native branch: '+$r.forbiddenLogPage}
                     elseif($r.closeCheckpoint -and !$result.closeCheckpoint){$result.reason='Exited before the stable title checkpoint'}

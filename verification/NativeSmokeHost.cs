@@ -171,6 +171,10 @@ public sealed class NativeSmokeInput : IDisposable
     [DllImport("user32.dll", SetLastError = true)] private static extern uint SendInput(uint count, Input[] inputs, int size);
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out Point point);
     [DllImport("user32.dll", SetLastError = true)] private static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
+    private delegate bool ChildProc(IntPtr child, IntPtr data);
+    [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr window, ChildProc callback, IntPtr data);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr window, out Rect rect);
     [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr window, ref Point point);
     [DllImport("user32.dll")] private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
@@ -260,17 +264,46 @@ public sealed class NativeSmokeInput : IDisposable
         }
         finally { if (old != IntPtr.Zero) SetThreadDpiAwarenessContext(old); }
     }
-    public Point Move(IntPtr window, int x, int y)
+    public sealed class Target
+    {
+        public int X, Y, LogicalX, LogicalY, LogicalWidth, LogicalHeight, PanelX, PanelY, PanelWidth, PanelHeight, FrameX, FrameY;
+    }
+    // The Delphi form's *client* includes its toolbar. Coordinates in the manifest are pixels of the LPB canvas.
+    public static Target ProjectPoint(int px, int py, int width, int height, int logicalWidth, int logicalHeight, int x, int y)
+    {
+        if (width <= 0 || height <= 0 || logicalWidth <= 0 || logicalHeight <= 0 || (uint)x >= logicalWidth || (uint)y >= logicalHeight)
+            throw new ArgumentOutOfRangeException("Invalid game canvas or point");
+        double scale = Math.Min(width / (double)logicalWidth, height / (double)logicalHeight);
+        return new Target { LogicalX=x, LogicalY=y, LogicalWidth=logicalWidth, LogicalHeight=logicalHeight,
+            PanelX=px, PanelY=py, PanelWidth=width, PanelHeight=height,
+            X=px+(int)Math.Floor((width-logicalWidth*scale)/2+(x+0.5)*scale), Y=py+(int)Math.Floor((height-logicalHeight*scale)/2+(y+0.5)*scale) };
+    }
+    public Target Move(IntPtr window, int x, int y, int logicalWidth, int logicalHeight, bool native)
     {
         Focus(window);
-        if (simulated) return new Point { X = x, Y = y };
+        if (simulated) return ProjectPoint(0, 0, logicalWidth, logicalHeight, logicalWidth, logicalHeight, x, y);
         IntPtr old = SetThreadDpiAwarenessContext(new IntPtr(-4));
         try
         {
-            if (!GetClientRect(window, out Rect r) || r.Right <= 0 || r.Bottom <= 0) throw new InvalidOperationException("No client area for input");
-            var point = new Point { X = x * r.Right / 640, Y = y * r.Bottom / 480 };
-            if (!ClientToScreen(window, ref point) || !SetCursorPos(point.X, point.Y)) throw new Win32Exception();
-            return point;
+            IntPtr panel = window;
+            if (native)
+            {
+                panel = IntPtr.Zero; long largest = 0;
+                EnumChildWindows(window, (child, data) => {
+                    if (!IsWindowVisible(child) || !GetClientRect(child, out Rect client)) return true;
+                    var cls = new StringBuilder(128); GetClassName(child, cls, cls.Capacity);
+                    long area = (long)client.Right * client.Bottom;
+                    if (cls.ToString() == "TBasePanel" && area > largest) { panel = child; largest = area; }
+                    return true;
+                }, IntPtr.Zero);
+                if (panel == IntPtr.Zero) throw new InvalidOperationException("No visible TBasePanel for native canvas input");
+            }
+            var origin = new Point();
+            if (!GetClientRect(panel, out Rect r) || !ClientToScreen(panel, ref origin)) throw new Win32Exception();
+            var target = ProjectPoint(origin.X, origin.Y, r.Right, r.Bottom, logicalWidth, logicalHeight, x, y);
+            if (GetWindowRect(window, out Rect frame)) { target.FrameX = target.X - frame.Left; target.FrameY = target.Y - frame.Top; }
+            if (!SetCursorPos(target.X, target.Y)) throw new Win32Exception();
+            return target;
         }
         finally { if (old != IntPtr.Zero) SetThreadDpiAwarenessContext(old); }
     }

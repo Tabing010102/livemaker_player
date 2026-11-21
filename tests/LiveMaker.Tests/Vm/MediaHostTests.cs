@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using LiveMaker.Core.Archive;
 using LiveMaker.Core.Expressions;
 using LiveMaker.Core.Formats.Lsb;
+using LiveMaker.Core.Formats.SaveDat;
 using LiveMaker.Core.Text;
 using LiveMaker.Core.Vm;
 using LiveMaker.Media;
@@ -14,6 +15,28 @@ namespace LiveMaker.Tests.Vm;
 
 public sealed class MediaHostTests
 {
+    [Fact]
+    public void NativeInteropSoundResumesTheRecordedCursorBeforeAnyScriptUpdate()
+    {
+        string? kit = Environment.GetEnvironmentVariable("LM_STEP4B_NATIVE_KIT");
+        if (string.IsNullOrEmpty(kit)) Assert.Skip("Set LM_STEP4B_NATIVE_KIT to the returned 73566ba kit.");
+        string input = Path.Combine(kit, "results/steps/interop/20261121-164646820/native/saves/save.dat");
+        string saves = TestArtifacts.DirectoryFor("native-audio-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            File.Copy(input, Path.Combine(saves, "save.dat"));
+            using var files = GameFileSystem.Open(Path.Combine(kit, "loose"), saveDirectory: saves);
+            using var vm = LmVm.FromGame(files);
+            var slot = SaveDataCodec.ReadGame(vm.Saves!.File.Entries.Single(e => e.Name == "GAMESAVEDATA24").Data!, new());
+            var sound = slot.Record("Scene").Records("NonVisualComponents").Single(c => c.Text("Name") == "save_audio");
+            int index = sound.Get<int>("Index"); Assert.True(index > 0);
+            Assert.True(vm.LoadGame(24)); Assert.True(vm.GetProperty("save_audio", PropertyType.PR_PLAYING).AsBool());
+            Assert.Equal(index, vm.GetProperty("save_audio", PropertyType.PR_INDEX).AsInt());
+            vm.Update(50); Assert.Equal(index + 50, vm.GetProperty("save_audio", PropertyType.PR_INDEX).AsInt());
+        }
+        finally { Directory.Delete(saves, true); }
+    }
+
     [Fact]
     public void MixerHostUsesMillisecondsForSeekPauseRepeatAndFade()
     {

@@ -300,6 +300,10 @@ public sealed class VerificationTests
 
             // Both directions run the actual interop entry. Discard Player-only state before each load.
             Assert.Empty(results.Entries.Single(e => e.Name == "GAMESAVEDATA48").Record!.Records("VariableStack"));
+            var seed = results.Entries.Single(e => e.Name == "GAMESAVEDATA48").Record!;
+            var sound = seed.Record("Scene").Records("NonVisualComponents").Single(c => c.Text("Name") == "save_audio");
+            int bookmark = sound.Get<int>("Index"); Assert.True(bookmark > 0);
+            Assert.Equal(0, sound.Get<byte>("PlayState")); Assert.Equal(1, sound.Get<byte>("Native_02C"));
             for (var leg = 0; leg < 2; leg++)
             {
                 results.Entries.RemoveAll(e => e.Name.StartsWith("LMPLAYER_", StringComparison.Ordinal));
@@ -314,6 +318,8 @@ public sealed class VerificationTests
                 results = SaveDatFile.Read(Path.Combine(saves, "save.dat"), readOptions);
                 callback = results.Entries.Single(e => e.Name == "GAMESAVEDATA24").Record!;
                 Assert.Empty(callback.Records("VariableStack")); Assert.Equal("interop empty-stack return", results.GetCaption(24));
+                Assert.Equal(seed.Record("Project").Records("Frames").Count + 1, callback.Record("Project").Records("Frames").Count);
+                Assert.Equal(bookmark, Observe("vk_interop_audio"));
                 Assert.Equal(99, Observe("vk_interop_before_pop")); Assert.Equal(41, Observe("vk_interop_after_pop")); Assert.Equal(73, Observe("vk_interop_db"));
                 Assert.True(Observe("vk_interop_ticks_after") > Observe("vk_interop_ticks_before"));
             }

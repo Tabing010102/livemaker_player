@@ -104,6 +104,7 @@ public static class NativeSmokeBuilder
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!); File.WriteAllBytes(path, bytes);
             }
             var end = endpoint ?? "entry-" + sourceCase + ".lsb";
+            var settings = LpbProject.Read(files["live.lpb"], LmEncoding.Cp932);
             var r = new JsonObject
             {
                 ["id"] = id, ["game"] = "games/" + id + "/native", ["sweep"] = sweep,
@@ -114,7 +115,8 @@ public static class NativeSmokeBuilder
                 ["slots"] = Array(slots.Select(n => "GAMESAVEDATA" + n)), ["images"] = Array(images ?? []),
                 ["dependency"] = dependency, ["inputSlots"] = Array((inputSlots ?? []).Select(n => "GAMESAVEDATA" + n)),
                 ["end"] = files.ContainsKey(end) && LsbScript.Read(files[end], LmEncoding.Cp932).Commands.Any(c => c.Type == CommandType.Terminate) ? Point(files, end, CommandType.Terminate) : null,
-                ["actions"] = new JsonArray(), ["closePrompt"] = LpbProject.Read(files["live.lpb"], LmEncoding.Cp932).ExitPrompt.Text
+                ["actions"] = new JsonArray(), ["closePrompt"] = settings.ExitPrompt.Text,
+                ["logicalWidth"] = settings.Width, ["logicalHeight"] = settings.Height
             };
             runs.Add(r); return r;
         }
@@ -303,7 +305,7 @@ public static class NativeSmokeBuilder
                 human ? [] : id == "midi-state" ? [44, 46] : [experiment.Slot], human ? [] : Captures(id), id == "midi-restore" ? "midi-state" : null, id == "midi-restore" ? [46] : [],
                 id == "midi-restore" ? files => EndCallback(files, "midi-after.lsb") : null,
                 id == "midi-restore" ? "midi-after.lsb" : null, id == "named-cinema" ? modern : runtime);
-            if (id == "input") { Click(r, "input.lsb", 500, 80, 140); Click(r, "input.lsb", 1400, 270, 140); Click(r, "input.lsb", 2100, 320, 140); Click(r, "input.lsb", 3200, 510, 405); r["visualReview"] = "B is cut at x=300. Slot18: exactly one B:PR_ONNOTIFY for the two clicks."; }
+            if (id == "input") { Click(r, "input.lsb", 500, 80, 140); Click(r, "input.lsb", 1400, 270, 140); Click(r, "input.lsb", 2100, 320, 140); Click(r, "input.lsb", 3200, 510, 405); r["expectedBNotifications"] = 1; r["visualReview"] = "B is cut at x=300. Slot18: exactly one B:PR_ONNOTIFY for the two clicks."; }
             if (id == "host") { Click(r, "host.lsb", 500, 120, 265); Click(r, "host.lsb", 1200, 350, 265); Click(r, "host.lsb", 4300, 500, 435); r["visualReview"] = "Readable Edit, Cursor/Fade/Finish labels, cursor count and fade status updates."; }
             if (human)
             {
@@ -357,16 +359,51 @@ public static class NativeSmokeBuilder
         }
 
         const string titleMenu = "ノベルシステム\\プレビューメニュー\\■選択実行.lsb";
-        var title = Add("resume-official-title", "", true, 6, 25, 10, [51], basis: official, entry: loader, endpoint: proof, change: files =>
+        var title = Add("resume-official-title", "", true, 26, 45, 12, [51], basis: official, entry: loader, endpoint: proof, change: files =>
         {
             LoadAndProof(files, 0, 51);
             Redirect(files, "0000006D.lsb", 41, 41, CommandType.Jump, "00000001.lsb", proof);
         });
-        title["onlyExplicit"] = true; title["routeSeed"] = "official-23"; PollingCheckpoint(title, false, "actionCheckpoint");
-        title["requiredLogPoints"] = new JsonArray(Required("load", loadPoint), Required("ready", Landmark(titleMenu, 71, "Wait")),
-            Required("selection", Landmark(titleMenu, 100, "Calc")), Required("new-game", Landmark("0000006D.lsb", 41, "Jump")));
-        title["actions"] = new JsonArray(new JsonObject { ["kind"] = "click", ["page"] = titleMenu, ["type"] = "Wait", ["line"] = 71,
-            ["delayMs"] = 0, ["afterCheckpoint"] = true, ["x"] = 320, ["y"] = 283 });
+        void TitleSelection(JsonObject run, int delay)
+        {
+            run["onlyExplicit"] = true; PollingCheckpoint(run, false, "actionCheckpoint");
+            run["requiredLogPoints"] = new JsonArray(Required("load", loadPoint), Required("ready", Landmark(titleMenu, 71, "Wait")),
+                Required("hover", Landmark(titleMenu, 88, "If")), Required("click", Landmark(titleMenu, 92, "If")),
+                Required("selection", Landmark(titleMenu, 100, "Calc")), Required("new-game", Landmark("0000006D.lsb", 41, "Jump")));
+            run["actions"] = new JsonArray(new JsonObject { ["kind"] = "click", ["page"] = titleMenu, ["type"] = "Wait", ["line"] = 71,
+                ["delayMs"] = delay, ["afterCheckpoint"] = true, ["hoverMs"] = 800, ["x"] = 320, ["y"] = 283 });
+        }
+        title["routeSeed"] = "official-23"; TitleSelection(title, 22000); // Sample the background after the old ~20s disappearance.
+        var waitTitle = (JsonObject)title.DeepClone(); waitTitle["id"] = "resume-title-wait"; waitTitle["generatedSlot"] = 57; runs.Add(waitTitle);
+
+        // Independent A/B: the stock title constructs its own Cinema and menu. Arm a one-shot
+        // timer at the caller's original line 57; neither the menu PCs nor its parameters change.
+        const string arm = "title-arm.lsb", snapshot = "title-snapshot.lsb", mark = "title-reenter.lsb";
+        void ControlPages(Dictionary<string, byte[]> files)
+        {
+            LoadAndProof(files, 54, 56); Redirect(files, "0000006D.lsb", 41, 41, CommandType.Jump, "00000001.lsb", proof);
+            var caller = LsbScript.Read(files["0000006D.lsb"], LmEncoding.Cp932); var old = caller.Commands[57];
+            if (old.LineNumber != 57 || old.Type != CommandType.Calc || !old.Get<LiveParser>("Calc").Render().Contains("選択実行中", StringComparison.Ordinal))
+                throw new InvalidDataException("Title control arming landmark changed");
+            var command = LscReader.Read(Encoding.UTF8.GetBytes(new XElement("Page", new XElement("Version", 200), new XElement("ParamType", 1),
+                new XElement("Command", Item("Call", ("Page", arm), ("Calc", "TRUE")))).ToString())).Commands.Single();
+            command.LineNumber = old.LineNumber; caller.Commands[57] = command; files["0000006D.lsb"] = caller.Write();
+            Compile(files, arm, new XElement("Command", Item("Calc", ("Calc", "選択実行中 = TRUE")),
+                Item("VarNew", ("Name", "title_control_loaded"), ("Type", "1"), ("InitVal", "0"), ("Scope", "0")),
+                Item("Timer", ("PR_NAME", Quote("title_probe_timer")), ("PR_DELAY", "3500"), ("PR_ONNOTIFY", Quote(snapshot)), ("PR_PAUSED", "FALSE")), Item("Exit", ("Calc", "TRUE"))));
+            Compile(files, snapshot, new XElement("Command", Item("Exit", ("Calc", "Not(Exists(\"選択メニュー\"))")),
+                Item("Exit", ("Calc", "ExtractFileName(GetProp(\"選択メニュー\", PR_SOURCE)) != \"ＧＴＥタイトルメニュー.lpm\"")),
+                Item("ObjDel", ("Name", Quote("title_probe_timer"))), Item("GameSave", ("No", "54"), ("Caption", Quote("native title at Wait 71")), ("Page", mark)),
+                Item("Exit", ("Calc", "title_control_loaded != 0")), Wait(1200), Item("Terminate")));
+            Compile(files, mark, new XElement("Command", Item("Calc", ("Calc", "title_control_loaded = 1")), Item("Exit", ("Calc", "TRUE"))));
+        }
+        var nativeTitle = Add("title-native-write", "", true, 12, 45, 12, [54], basis: official, endpoint: snapshot, change: ControlPages);
+        nativeTitle["onlyExplicit"] = true;
+        nativeTitle["requiredLogPoints"] = new JsonArray(Required("ready", Landmark(titleMenu, 71, "Wait")), Required("save", Landmark(snapshot, 3, "GameSave")));
+        ((JsonArray)nativeTitle["actions"]!).Add(new JsonObject { ["page"] = "0000006D.lsb", ["type"] = "TextIns", ["delayMs"] = 1500, ["kind"] = "click", ["x"] = 620, ["y"] = 460 });
+        var nativeRead = Add("resume-native-title", "", true, 7, 35, 12, [56], basis: official, entry: loader, endpoint: proof,
+            dependency: "title-native-write", inputSlots: [54], change: ControlPages);
+        TitleSelection(nativeRead, 0);
 
         const string story = "000030CF.lsb", portrait = "resume-portrait.lsb";
         var trueEnding = Add("resume-true-portrait", "", true, 40, 120, 40, [52], ["save:true-portrait.gal"], basis: original, entry: loader, endpoint: portrait, change: files =>
@@ -382,12 +419,12 @@ public static class NativeSmokeBuilder
                 Item("GameSave", ("No", "52"), ("Caption", Quote("post-credits portrait"))), Wait(1200), Item("Terminate")));
         });
         trueEnding["onlyExplicit"] = true; trueEnding["routeSeed"] = "sample-true";
-        trueEnding["requiredLogPoints"] = new JsonArray(Required("load", loadPoint), Required("equipment", Landmark("00003C9E.lsb", 7, "Exit")),
+        trueEnding["requiredLogPoints"] = new JsonArray(Required("load", loadPoint), Required("true-choice", Landmark(story, 471, "Calc")), Required("equipment", Landmark("00003C9E.lsb", 7, "Exit")),
             Required("credits", Landmark(story, 523, "TextIns")), Required("ruins", Landmark(story, 567, "TextIns")), Required("pose", Landmark(portrait, 4, "GameSave")));
         trueEnding["captureAt"] = Landmark(portrait, 4, "GameSave");
         trueEnding["actions"] = new JsonArray(new JsonObject { ["kind"] = "hold-control", ["page"] = loader, ["type"] = "GameLoad", ["delayMs"] = 300, ["durationMs"] = 6000 },
-            new JsonObject { ["kind"] = "click", ["page"] = "ノベルシステム\\選択メニュー\\■選択実行.lsb", ["type"] = "While", ["line"] = 48, ["delayMs"] = 1200, ["x"] = 400, ["y"] = 273 },
-            new JsonObject { ["kind"] = "hold-control", ["page"] = story, ["type"] = "Calc", ["line"] = 418, ["delayMs"] = 100, ["durationMs"] = 95000 });
+            new JsonObject { ["kind"] = "click", ["page"] = "ノベルシステム\\選択メニュー\\■選択実行.lsb", ["type"] = "While", ["line"] = 48, ["delayMs"] = 1200, ["hoverMs"] = 600, ["x"] = 400, ["y"] = 273 },
+            new JsonObject { ["kind"] = "hold-control", ["page"] = story, ["type"] = "Calc", ["line"] = 471, ["delayMs"] = 100, ["durationMs"] = 95000 });
 
         var nested = Add("clip-nested", "input", true, 6, 20, 10, [53], Captures("input"), change: files =>
         {
@@ -406,6 +443,7 @@ public static class NativeSmokeBuilder
         Click(nested, "input.lsb", 600, 260, 110); Click(nested, "input.lsb", 1300, 297, 110); Click(nested, "input.lsb", 2000, 320, 110);
         Click(nested, "input.lsb", 2700, 260, 95); Click(nested, "input.lsb", 3500, 510, 405);
         nested["visualReview"] = "Nested negative offsets. B paint x=[240,295), y>=100. Slot53: only the first two of four clicks should notify B; compare BitBlt and saved GAL.";
+        nested["expectedBNotifications"] = 2;
         foreach (bool sampleGame in new[] { false, true })
         {
             string id = sampleGame ? "resume-sample" : "resume-official";

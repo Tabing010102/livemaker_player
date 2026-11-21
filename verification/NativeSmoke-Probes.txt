@@ -1,12 +1,18 @@
 P6-STEP4B probes:
-  resume-official-title: stable 71 Wait for >=1200ms, before-selection.png, click New Game,
-    selection line100, title branch line41, new slot51, resume-proof Terminate and exit 0.
+  resume-official-title: slot23 creates the menu from official callee PC0; resume-title-wait loads the
+    same route at suspended Wait71 (slot57). Hold past 22s: sunset and all six choices must remain.
+    before-selection.png, 800ms hover, hover-before-down.png, lines 88/92/100, title 41, slot51, Terminate/0.
+  title-native-write: fresh stock title, timer saves slot54 while caller is at Wait71, title-snapshot(6) Terminate/0.
+  resume-native-title: import 54, return from callback, hover/click and branch as above, new slot56, Terminate/0.
+    Compare-TitleControl.ps1 -Results <results-directory> writes both native scene trees and a field diff.
   resume-true-portrait: hold Ctrl, select the first ending choice, continue past 3C9E and the credits;
-    genuine 30CF(567) ruins/Elza/expression events, endpoint.png + save:true-portrait.gal,
+    first branch 30CF(471), genuine 30CF(567) ruins/Elza/expression events, endpoint.png + save:true-portrait.gal,
     new slot52, resume-portrait Terminate and exit 0. Inspect body/hair vs face separately.
   clip-nested (Sweep): x240..294 visible, no B above y100. Compare the four device clicks
     in order: inside, paint-clipped only, outside outer right, outside outer top. Inspect B callbacks
-    in new slot53; require input-final.gal, entry-input Terminate and exit 0.
+    in new slot53 (2; regular input slot18: 1); require input-final.gal, entry-input Terminate and exit 0.
+  All clicks use the LPB canvas inside the visible TBasePanel; result.actions.target includes screen,
+    panel and captured-window coordinates. resume-true-portrait-feedback uses the archived reported slot if present.
 
 P6-STEP4 explicit continuations (not included in the default/Sweep budgets):
   resume-official: direct load of current Player slot0; next actual short-ending message page, then new slot50.

@@ -44,7 +44,7 @@ public sealed partial class LmVm
                 ? Clone(old) : SaveDataCodec.CreateComponent((byte)item.Kind, version);
             m.Set(r, "Name", item.Name);
             foreach (var (field, property) in NativePropertyMap(item))
-                if (MapsProperty(item, field) && item.Properties.ContainsKey(property))
+                if (item.Properties.ContainsKey(property))
                 {
                     if (property is PropertyType.PR_IGNOREMOUSE or PropertyType.PR_PARTMOTION or PropertyType.PR_FONTSTYLE) r[field].Value = checked((byte)item.Get(property).AsInt());
                     else m.Set(r, field, version < 200 && field is "ZoomX" or "ZoomY" ? item.Get(property).AsFloat() * 256 : item.Get(property));
@@ -53,7 +53,8 @@ public sealed partial class LmVm
             {
                 m.Set(r, "Script", item.Get(PropertyType.PR_ONNOTIFY)); m.Set(r, "Interval", item.Get(PropertyType.PR_DELAY));
             }
-            if (item.Kind is SceneObjectKind.Sound or SceneObjectKind.Movie)
+            if (item.Kind == SceneObjectKind.Sound) CaptureNativeSound(item, r);
+            if (item.Kind == SceneObjectKind.Movie)
             {
                 m.Set(r, "Index", (int)MediaHost(item).GetPlayback(item.Name).PositionMs);
                 m.Set(r, "PlayState", MediaHost(item).GetPlayback(item.Name).Playing);
@@ -116,7 +117,7 @@ public sealed partial class LmVm
             var detail = details?.GetValueOrDefault(r.Text("Name"));
             var item = Scene.Create(r.Text("Name"), (SceneObjectKind)(r.Get<byte>("Type") & 0x7f), detail?.Parent ?? parent);
             foreach (var (field, property) in NativePropertyMap(item))
-                if (MapsProperty(item, field) && r.Fields.FirstOrDefault(f => f.Name == field) is { } value)
+                if (r.Fields.FirstOrDefault(f => f.Name == field) is { } value)
                     item.Set(property, property is PropertyType.PR_IGNOREMOUSE or PropertyType.PR_PARTMOTION or PropertyType.PR_FONTSTYLE ? (int)(byte)value.Value :
                         value.Storage == SaveStorage.Int32 && field is "ZoomX" or "ZoomY" ? Value(value).AsFloat() / 256 : Value(value));
             if (item.Kind == SceneObjectKind.Timer)
@@ -154,7 +155,7 @@ public sealed partial class LmVm
                     var host = MediaHost(item);
                     host.SetVolume(item.Name, item.Get(PropertyType.PR_VOLUME).AsFloat() / 1000, item.Get(PropertyType.PR_BALANCE).AsFloat() / 10000);
                     host.SetRepeat(item.Name, item.Get(PropertyType.PR_REPEAT).AsBool(), audio.RepeatPositionMs);
-                    if (audio.Playing || item.Kind == SceneObjectKind.Movie && audio.Paused) host.Play(item.Name, item.Get(PropertyType.PR_REPEAT).AsBool(), Now);
+                    if (audio.Playing || audio.Paused) host.Play(item.Name, item.Get(PropertyType.PR_REPEAT).AsBool(), Now);
                     host.Seek(item.Name, audio.PositionMs, Now);
                     host.SetPaused(item.Name, audio.Paused || detail.Suspended, Now);
                 }
@@ -162,6 +163,7 @@ public sealed partial class LmVm
             else
             {
                 item.NextTimerTick = Now + item.Get(PropertyType.PR_DELAY).AsInt();
+                if (item.Kind == SceneObjectKind.Sound) RestoreNativeSound(item, r);
                 RestoreNativeMovie(item, r);
                 if (item.Kind == SceneObjectKind.Menu) item.MenuItems.AddRange(EventGlyph.SplitParameters(item.Get(PropertyType.PR_TEXT).AsString()).Select((n, index) => new MenuItem(n, originalIndex: index)));
                 if (item.Kind == SceneObjectKind.PreviewMenu) RestoreNativePreviewItems(item, r);

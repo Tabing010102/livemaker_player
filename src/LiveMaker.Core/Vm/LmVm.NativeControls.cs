@@ -28,9 +28,21 @@ public sealed partial class LmVm
         ("Native_0CC", PropertyType.PR_ONIDLE), ("Native_0D0", PropertyType.PR_ONMAPIN),
         ("Native_0D4", PropertyType.PR_ONMAPOUT), ("Native_0D8", PropertyType.PR_ONPLAYEND)
     ];
-    private static IEnumerable<(string Field, PropertyType Property)> NativePropertyMap(SceneObject item) => NativeProperties
+    private static readonly (string Field, PropertyType Property)[] NativeCinemaProperties =
+    [
+        ("Native_0D0", PropertyType.PR_REPEAT), ("Native_0D1", PropertyType.PR_PAUSED), ("Native_0D2", PropertyType.PR_AUTOSCRAP),
+        ("Native_0E4", PropertyType.PR_VOLUME), ("Native_0E8", PropertyType.PR_REWINDONLOAD), ("Native_0E9", PropertyType.PR_MUTEONLOAD)
+    ];
+    private static readonly (string Field, PropertyType Property)[] NativeSoundProperties =
+    [
+        ("Native_024", PropertyType.PR_REPEAT), ("Native_044", PropertyType.PR_AUTOSCRAP), ("Native_02C", PropertyType.PR_PAUSED),
+        ("Native_030", PropertyType.PR_VOLUME), ("Native_034", PropertyType.PR_BALANCE), ("Native_028", PropertyType.PR_REPEATPOS),
+        ("Native_048", PropertyType.PR_ONPLAYEND), ("Native_04E", PropertyType.PR_REWINDONLOAD), ("Native_04F", PropertyType.PR_MUTEONLOAD)
+    ];
+    private static IEnumerable<(string Field, PropertyType Property)> NativePropertyMap(SceneObject item) => NativeProperties.Where(p => MapsProperty(item, p.Field))
         .Concat(NonVisual(item) ? [] : NativeControlProperties)
         .Concat(item.Kind == SceneObjectKind.PreviewMenu ? NativePreviewProperties : [])
+        .Concat(item.Kind == SceneObjectKind.Sound ? NativeSoundProperties : item.Kind == SceneObjectKind.Cinema ? NativeCinemaProperties : [])
         .Concat(NativeVisualProperties(item.Kind));
 
     private static void RestoreNativePreviewItems(SceneObject item, SaveRecord record)

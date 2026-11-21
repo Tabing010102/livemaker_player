@@ -381,6 +381,8 @@ def check_smoke(kit):
             point = required['point']
             assert required.get('id') and any(c['line'] == point['line'] and c['type'] == point['type'] for c in mapping[point['page']]), (run['id'], required.get('id'))
         for action in run.get('actions', []):
+            if action['kind'] == 'click':
+                assert 0 <= action['x'] < run['logicalWidth'] and 0 <= action['y'] < run['logicalHeight']
             if 'line' in action:
                 assert any(c['line'] == action['line'] and c['type'] == action['type'] for c in mapping[action['page']]), (run['id'], action)
         for checkpoint in [run.get('observeCheckpoint'), run.get('closeCheckpoint'), run.get('actionCheckpoint')]:
@@ -421,7 +423,10 @@ def check_smoke(kit):
         if run.get('seed'):
             assert hashlib.sha256((kit / run['seed']).read_bytes()).hexdigest() == run['seedSha256'].lower()
         if run.get('onlyExplicit'):
-            assert run['id'].startswith('resume-') and (run.get('seed') or run.get('dependency')) and run['slots']
+            if run['id'] == 'title-native-write':
+                assert run['sourcePolicy'] == 'official' and not run.get('seed') and not run.get('dependency') and run['slots'] == ['GAMESAVEDATA54']
+            else:
+                assert run['id'].startswith('resume-') and (run.get('seed') or run.get('dependency')) and run['slots']
             if run.get('seed'):
                 with LMArchive(kit / run['seed']) as seed:
                     slot = 0 if run.get('routeSeed') else 14

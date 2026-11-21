@@ -707,3 +707,7 @@ uv run --with pylivemaker tool/prepare_test_resources.py
 - 用户决定：当前只交付 Windows 版；Linux / macOS 暂不实现、不测试（本机没有 WSL），但不堵死以后的移植。
 - 约束：Core 不引入只能在 Windows 上使用的依赖。平台相关部分留在 Player 的平台层或验证宿主，包括：MIDI 发声与系统 `gm.dls` 查找（其它平台改用 `--soundfont` 或 exe 旁的 `.sf2`）、宿主对话框、IME 提交 / 预编辑、壁纸、WASAPI 回环录音、Locale Emulator 与原版验证工具。
 - 发布：`publish.ps1` 维持 Windows 目标；Native AOT 开关（P5-PERF）已评估可用，移植时再加其它 RID 与对应的平台层实现。
+
+### P6-STEP4B：分开保存发行标题和直接恢复对照
+
+发行槽23放在官方预览菜单页 PC0；等候中的菜单另存57，与原版自写54对照。不从“看得见”倒推“可接收输入”。interop 保存两代同一暂停音乐书签；读档标记回调立即返回后再测，保留真实调用深度、Push/Pop、DB 和 Timer。见 [证据](research/p6-step4b.md#73566ba-原版复测与第二轮修订)。

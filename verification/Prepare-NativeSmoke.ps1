@@ -2,7 +2,7 @@
 param(
     [string]$Output,
     [string]$Runtime, [string]$ModernRuntime, [string]$SampleArchive, [string]$NativeDll,
-    [string]$OfficialDirectory, [string]$Ffmpeg, [string]$ReferenceKit, [string]$ScratchDirectory,
+    [string]$OfficialDirectory, [string]$Ffmpeg, [string]$ReferenceKit, [string]$ScratchDirectory, [string]$PortraitReference,
     [switch]$SkipBuild
 )
 $ErrorActionPreference='Stop'
@@ -63,7 +63,25 @@ foreach($r in $manifest.runs|Where-Object routeSeed){
     $info=Get-Content "$ReferenceKit/build-info.json" -Raw|ConvertFrom-Json
     if($info.commit -ne (& git -C $repo rev-parse HEAD).Trim() -or $info.dirty){throw 'Continuation probes require a clean, same-commit full kit.'}
     $r.seed="seeds/$($r.id).dat";$r.seedOrigin="$ReferenceKit/play-inputs/$($r.routeSeed)/save.dat";$r.seedProvenance="Current full-kit Player checkpoint $($info.commit)"
-    Copy-Item $r.seedOrigin "$Output/$($r.seed)";$r.seedSha256=(Get-FileHash "$Output/$($r.seed)").Hash
+    if($r.generatedSlot){
+        $inputInfo=Get-Content "$ReferenceKit/play-inputs/inputs.json" -Raw|ConvertFrom-Json|Where-Object id -eq $r.routeSeed
+        $r.seedOrigin=Join-Path $ReferenceKit $inputInfo.generatedSave
+        & dotnet $cli verify-select-slot $r.seedOrigin "$Output/$($r.seed)" --slot $r.generatedSlot |Out-Null
+        if($LASTEXITCODE){throw "Cannot select diagnostic slot $($r.generatedSlot)"}
+    }else{Copy-Item $r.seedOrigin "$Output/$($r.seed)"}
+    $r.seedSha256=(Get-FileHash "$Output/$($r.seed)").Hash
+}
+# Keep the originally reported portrait test reproducible when a general native writer fix
+# changes the newly generated route slot. Both probes run exactly the same executable.
+if(!$PortraitReference){$PortraitReference="$tmp/verify-kit/final-73566ba/play-inputs/sample-true/save.dat"}
+if(Test-Path -LiteralPath $PortraitReference -PathType Leaf){
+    Add-Type -Path "$repo/src/LiveMaker.Cli/bin/Debug/net10.0/LiveMaker.Core.dll"
+    $old=[LiveMaker.Core.Formats.SaveDat.SaveDatFile]::Read($PortraitReference,[LiveMaker.Core.Formats.SaveDat.SaveReadOptions]@{ParseGames=$false})
+    $digest=[Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData($old.Entries.Where({$_.Name -eq 'GAMESAVEDATA0'})[0].Data))
+    if($digest -ne '65229c97182575cc6350488f4bf68cfe290bc36cd322fc0c3e33e142245d767a'){throw 'Portrait reference does not contain the reported native slot'}
+    $r=($manifest.runs|Where-Object id -eq 'resume-true-portrait')|ConvertTo-Json -Depth 20|ConvertFrom-Json -AsHashtable
+    $r.id='resume-true-portrait-feedback';$r.seed="seeds/$($r.id).dat";$r.seedOrigin=$PortraitReference;$r.seedProvenance="73566ba reported native GAMESAVEDATA0: $digest"
+    Copy-Item -LiteralPath $PortraitReference -Destination "$Output/$($r.seed)";$r.seedSha256=(Get-FileHash "$Output/$($r.seed)").Hash;$manifest.runs+=@($r)
 }
 foreach($spec in @(
     @{id='sample-save';seed='sample-mid'},@{id='play-normal';seed='sample-normal'},@{id='play-true';seed='sample-true'},
@@ -81,7 +99,7 @@ foreach($spec in @(
 $restart=($manifest.runs|Where-Object id -eq 'sample-start')|ConvertTo-Json -Depth 15|ConvertFrom-Json -AsHashtable
 $restart.id='sample-restart';$restart.dependency='sample-save';$restart.inputSlots=@('GAMESAVEDATA0');$manifest.runs+=@($restart)
 $manifest|ConvertTo-Json -Depth 20|Set-Content "$Output/smoke-manifest.json" -Encoding utf8
-foreach($name in 'Run-NativeSmoke.ps1','NativeSmokeHost.cs','NativeCapture.cs','NativeLog.ps1','Read-DialogPixels.ps1','native.le.config') {Copy-Item "$PSScriptRoot/$name" $Output}
+foreach($name in 'Run-NativeSmoke.ps1','Compare-TitleControl.ps1','NativeSmokeHost.cs','NativeCapture.cs','NativeLog.ps1','Read-DialogPixels.ps1','native.le.config') {Copy-Item "$PSScriptRoot/$name" $Output}
 New-Item -ItemType Directory -Force "$Output/tools","$Output/build"|Out-Null
 Copy-Item "$repo/src/LiveMaker.Cli/bin/Debug/net10.0/*" "$Output/tools" -Recurse
 Copy-Item "$PSScriptRoot/Prepare-NativeSmoke.ps1","$PSScriptRoot/Generate-KitMedia.ps1" "$Output/build"
@@ -108,6 +126,7 @@ pwsh -NoProfile -File <本目录>\Run-NativeSmoke.ps1 -DryRun
 pwsh -NoProfile -File <本目录>\Run-NativeSmoke.ps1 -Only resume-official,resume-sample,resume-synthetic
 pwsh -NoProfile -File <本目录>\Run-NativeSmoke.ps1 -Only resume-push-player,resume-push-native
 pwsh -NoProfile -File <本目录>\Run-NativeSmoke.ps1 -Only resume-official-title,resume-true-portrait,clip-nested,input
+pwsh -NoProfile -File <本目录>\Run-NativeSmoke.ps1 -Only resume-title-wait,resume-native-title
 
 需要本机已有 PowerShell 7、.NET 10、Locale Emulator。运行器会置前台、移动光标和发送设备输入；运行期间请勿使用电脑。
 默认及Sweep预计用时见build-info.json，实际耗时看summary。全局上限8分钟；-Only自动补上存档依赖。

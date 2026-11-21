@@ -836,3 +836,5 @@ Hex-Rays把若干80位常量误当double；`tmp/p6-visual/vmt.py`用于只读PE/
 | sample | `1393FC / 1394B8 / 139B73`；`13A350..13A58A` | PrevMenu 按下结束旧动画，释放匹配才确认，同 sender SELECT 防重入；原生读槽恢复三张标志表，不恢复确认动画。 |
 | sample | `62344 / 626B1` | VCL TMessageForm 创建无独立 HWND 的 TLabel 作为正文；枚举 Button 得不到它。 |
 | sample | `1394A7 → 16AA54 → 16ABE2`；`16E96A / 1788D4` | PrevMenu 处理左键按下即清已锁存的 `+D5h`，即 `@LClick` getter 读的字节；无 down 回调也执行。否则正文 idle 抢先翻页，消息工具栏在 release 前禁用。 |
+
+P6-STEP4B 第二轮：本轮 `idb_list` 为空，没有开新 worker。下列为同一份 sample PE 的只读静态查证，非本轮 IDA 在线标注：`135FB4/135FBC` 是 Cinema VMT+3C8/3CC 的 Repeat getter/setter（+D0）；`136718/1367DC` 序列化/恢复。声音 `1352ED…135349` 写 INDEX 和模式，`1354A8…135527` 应用 MUTE/REWIND、恢复目标位置与模式，`134818…134B39` 区分正常、淡入/淡出与停止。`1360A0…13617A` 的 Cinema hit 遍历普通具名子控件，跳过以字节1开头的内部轨，不能以背景 ignore=1 推断子菜单必不收鼠标。
