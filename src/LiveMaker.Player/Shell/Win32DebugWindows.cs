@@ -59,7 +59,7 @@ internal sealed unsafe partial class Win32DebugWindows : IDebugWindows
             ready.Set();
             while (GetMessageW(out var msg, 0, 0, 0) > 0)
             {
-                if (msg.Id == KeyDown && msg.W == 0x7b && GetKeyState(0x11) < 0 && GetKeyState(0x10) < 0)
+                if (msg.Id == KeyDown && msg.W == 0x72 && GetKeyState(0x11) < 0) // Ctrl+F3
                 { if ((msg.L & (1 << 30)) == 0) ChangeVisibility(); continue; }
                 if (msg.Id == KeyDown && msg.W == 13 && (msg.Window == input || msg.Window == value || msg.Window == list))
                 {

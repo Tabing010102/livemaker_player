@@ -45,8 +45,8 @@ internal sealed class GameDebugger : IDisposable
 
     public PlayerInput BetweenFrames(PlayerInput input)
     {
-        const int key = (int)KeyboardKey.F12;
-        if (interactive && input.PressedKeys.Contains(key) && input.DownKeys.Any(k => k is 341 or 345) && input.DownKeys.Any(k => k is 340 or 344))
+        const int key = (int)KeyboardKey.F3; // F12 is raylib's own screenshot key, even with modifiers.
+        if (interactive && input.PressedKeys.Contains(key) && input.DownKeys.Any(k => k is 341 or 345))
         { Toggle(); swallowKey = true; }
         session?.RunPending();
         if (!swallowKey) return input;

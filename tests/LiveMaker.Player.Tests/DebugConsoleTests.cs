@@ -32,7 +32,7 @@ public sealed class DebugConsoleTests
         var lines = File.ReadAllLines(path, new UTF8Encoding(false, true));
         Assert.Equal(11, lines.Length); Assert.All(lines, line => Assert.Matches(@"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} [+-]\d\d:\d\d \[(ERROR|WARN|INFO|DEBUG|TRACE)\] \[\w+\] ", line));
         Assert.EndsWith("[INFO] [Player] 日本", lines[0], StringComparison.Ordinal); Assert.EndsWith("[INFO] [Player] 中文", lines[1], StringComparison.Ordinal);
-        Assert.Contains("[WARN] [Save] warning: Ignored VM save supplement key=abc at 日本語.lsb:17 [pc=4]", lines[3], StringComparison.Ordinal);
+        Assert.Contains("[WARN] [Save] Warning: Ignored VM save supplement key=abc at 日本語.lsb:17 [pc=4]", lines[3], StringComparison.Ordinal);
         Assert.Contains("[WARN] [Audio] unimpl:audio", lines[5], StringComparison.Ordinal); Assert.Contains("[ERROR] [VM] line at", lines[7], StringComparison.Ordinal);
         Assert.Contains("failure", errors.ToString(), StringComparison.Ordinal); Assert.DoesNotContain("failure", terminal.ToString(), StringComparison.Ordinal);
     }
@@ -51,6 +51,9 @@ public sealed class DebugConsoleTests
         Assert.True((await Run("set \"台 詞\" \"日 本\\\"語\\\" C:\\名\"")).Success);
         Assert.Equal("日 本\"語\" C:\\名", store.Find("台 詞")!.Variable.Get().AsString());
         Assert.True((await Run("set \"台 詞\" \"\"")).Success); Assert.Equal("", store.Find("台 詞")!.Variable.Get().AsString());
+        var snapshot = queue.Inspect(new("台 詞")); session.RunPending();
+        var multiline = queue.Set(Assert.Single((await snapshot).Rows), "中文\r\n日本語"); session.RunPending();
+        Assert.Equal("global:台 詞: \"\" → \"中文\\r\\n日本語\"", (await multiline).Text);
         Assert.False((await Run("set speed \"2")).Success); Assert.False((await Run("set speed NaN")).Success);
         Assert.False((await Run("set speed 1,5")).Success); Assert.True((await Run("set speed -1.25e2")).Success);
         Assert.Equal(-125, store.Find("speed")!.Variable.Get().AsFloat()); Assert.True((await Run("set on TRUE")).Success);

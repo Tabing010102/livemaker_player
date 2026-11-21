@@ -1,6 +1,6 @@
 # 调试控制台和变量修改器（Windows Player）
 
-启动游戏时加 `--debug-console`，或在游戏窗口按 **Ctrl + Shift + F12**。在控制台底部输入 `vars` 并按回车，会打开独立的变量修改器。两个工具都可以点 **×** 关闭；游戏继续运行，之后可用同一快捷键或命令重新打开。
+启动游戏时加 `--debug-console`，或在游戏窗口按 **Ctrl + F3**。在控制台底部输入 `vars` 并按回车，会打开独立的变量修改器。两个工具都可以点 **×** 关闭；游戏继续运行，之后可用同一快捷键或命令重新打开。
 
 ```powershell
 .\LiveMaker.Player.exe 'D:\Games\MyGame\Game.exe' --debug-console --log-level debug --timeout-ms 0

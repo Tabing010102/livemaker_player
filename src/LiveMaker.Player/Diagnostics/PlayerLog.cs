@@ -98,6 +98,12 @@ public sealed class PlayerLog(TextWriter? file = null, TextWriter? stdout = null
             "dispatch" or "batch" => (LogLevel.Trace, LogSource.VM),
             _ => (LogLevel.Warn, LogSource.VM)
         };
-        Write(level, source, $"{entry.Kind}: {entry.Detail}" + (entry.Location is null ? "" : $" at {entry.Location}"));
+        string message = entry.Kind switch
+        {
+            "warning" => "Warning: " + entry.Detail,
+            "unimpl:resource" => $"Missing resource '{entry.Detail}' requested",
+            _ => $"{entry.Kind}: {entry.Detail}"
+        };
+        Write(level, source, message + (entry.Location is null ? "" : $" at {entry.Location}"));
     }
 }

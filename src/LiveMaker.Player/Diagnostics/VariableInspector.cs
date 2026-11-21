@@ -151,8 +151,14 @@ internal sealed class VariableInspector(LmVm vm)
         if (cell.Field is { Type: OperandType.String } field && vm.Expressions.Bytes.Length(text) > field.ByteLength)
             throw new FormatException($"Field exceeds its {field.ByteLength}-byte limit.");
         reference.Set(value);
-        return $"{row.Address}: {row.Value} → {Get(row.Address).Value}";
+        return $"{row.Address}: {Audit(row)} → {Audit(Get(row.Address))}";
     }
+
+    // An empty or multiline string must still produce one unambiguous edit record in the console/file.
+    private static string Audit(VariableRow row) => row.Type != nameof(OperandType.String) ? row.Value : "\"" + row.Value
+        .Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal)
+        .Replace("\r", "\\r", StringComparison.Ordinal).Replace("\n", "\\n", StringComparison.Ordinal).ReplaceLineEndings("\\n")
+        .Replace("\0", "\\0", StringComparison.Ordinal).Replace("\t", "\\t", StringComparison.Ordinal) + "\"";
 
     private static LmValue Parse(OperandType type, string text) => type switch
     {

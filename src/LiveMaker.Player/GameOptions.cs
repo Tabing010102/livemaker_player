@@ -102,7 +102,7 @@ public static class PlayerCommandLine
         new("--font-atlas-mb", "N", "Font atlas budget in MiB (default 32). Recycled between frames.", (o,v) => o with { FontAtlasBudgetBytes = checked(Long(v) * 1024 * 1024) }),
         new("--font-cache", "DIR", "Persistent font index directory (default save-dir/cache).", (o,v) => o with { FontCacheDirectory = v }),
         new("--coverage", null, "Include execution coverage with full corpus denominators in the JSON result.", (o,_) => o with { CollectCoverage = true }),
-        new("--debug-console", null, "Open the developer console (Windows, interactive only; Ctrl+Shift+F12, or LM_DEBUG_CONSOLE=1).", (o,_) => o with { DebugConsole = true }),
+        new("--debug-console", null, "Open the developer console (Windows, interactive only; Ctrl+F3, or LM_DEBUG_CONSOLE=1).", (o,_) => o with { DebugConsole = true }),
         new("--log-level", "LEVEL", "Developer console minimum: trace, debug, info (default), warn, error. File retains all levels.", (o,v) => o with { ConsoleLevel = PlayerLog.ParseName<LogLevel>(v!) }),
         new("--log", "FILE", "UTF-8 application log; default in LocalAppData.", (o,v) => o with { Log = v })
     ];
