@@ -58,6 +58,41 @@ public sealed class TextHistoryTests
         Assert.Equal(3, vm.HistoryCount); Assert.Empty(vm.Diagnostics.Errors);
     }
     [Fact]
+    public void NativeHistoryUsesSavedExpansionOrSkipsExpiredVariableWithoutLosingAdjacentText()
+    {
+        var word = new TpWord(); word.Glyphs.Add(new VariableGlyph(false) { Expression = Str("expired") });
+        word.Glyphs.Add(new CharacterGlyph(Str("!"))); word.Glyphs.Add(new VariableGlyph(false) { Expression = Str("cached") });
+        var scripts = new MemoryScriptSource(); scripts.Add("main.lsb", Script(ExecutionTests.Text(word, true)));
+        using var vm = new LmVm(scripts, new() { InstantText = true });
+        vm.Expressions.Variables.Declare("expired", OperandType.String, VariableScope.Global, () => "old");
+        vm.Expressions.Variables.Declare("cached", OperandType.String, VariableScope.Global, () => "current");
+        vm.Start("main.lsb"); vm.Update(0); vm.Update(1); vm.AdvanceText(vm.Scene.Find("message")!); vm.Update(2);
+        vm.SaveGame(0, "history"); var store = vm.Saves!; store.File.Entries.RemoveAll(e => e.Name == "LMPLAYER_VM_0");
+        var slot = store.File.Entries.Single(e => e.Name == "GAMESAVEDATA0").Record!;
+        slot.Records("Variables").RemoveAll(v => v.Text("Name") == "expired");
+        var range = Assert.Single(Assert.Single(slot.Records("Histories")).Records("Formats")).Records("Entries")[0];
+        range["Extra"].Value = Str("cached=historical\r\n");
+        using var fresh = new LmVm(scripts); fresh.AttachSaves(store); Assert.True(fresh.LoadGame(0));
+        var view = fresh.Scene.Create("view", SceneObjectKind.Message); fresh.ShowHistory(view.Name, 0, 1);
+        Assert.Equal("!historical", view.TextPlayback!.VisibleText); Assert.Empty(fresh.Diagnostics.Errors);
+    }
+    [Theory]
+    [InlineData("play-normal")]
+    [InlineData("play-true")]
+    public void FeedbackNativeResaveCanContinueIntoEndingText(string step)
+    {
+        string? kit = Environment.GetEnvironmentVariable("LM_STEP4_FEEDBACK_KIT");
+        if (string.IsNullOrEmpty(kit)) Assert.Skip("Set LM_STEP4_FEEDBACK_KIT for native slot1.");
+        string run = Directory.GetDirectories(Path.Combine(kit, "results", "steps", step)).Single();
+        using var files = LiveMaker.Core.Archive.GameFileSystem.Open(Path.Combine(kit, "sample-context/native/Verify.exe"));
+        using var vm = LmVm.FromGame(files, new() { InstantText = true });
+        vm.AttachSaves(new(new(), gameDirectory: Path.Combine(run, "native/saves")));
+        Assert.True(vm.LoadGame(1)); int shown = 0;
+        vm.Diagnostics.Trace += e => { if (e.Kind == "page" && e.Location?.Script == "000030CF.lsb") shown++; };
+        for (int ms = 0; ms <= 3000 && shown == 0; ms += 16) { if (ms % 160 == 0) vm.AutoInput(); vm.Update(ms); }
+        Assert.Empty(vm.Diagnostics.Errors); Assert.True(shown > 0);
+    }
+    [Fact]
     public void NegativeWaitIgnoresZeroRateButMinusOneSkipsItAndFadeDelaysTheEndEvent()
     {
         var word = new TpWord(); word.Glyphs.Add(new CharacterGlyph(Str("A")) { TextSpeed = unchecked((uint)-100) }); word.Glyphs.Add(new CharacterGlyph(Str("B")));

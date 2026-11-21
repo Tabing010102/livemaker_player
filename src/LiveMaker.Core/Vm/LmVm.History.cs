@@ -88,7 +88,7 @@ public sealed partial class LmVm
             {
                 if (text.Glyphs.Count == 0) scroll = pixels ? index - top : 0;
                 else { text.Glyphs.Add(new ReturnGlyph(TextBreak.Line)); if (!pixels && !cutBreak) text.Glyphs.Add(new ReturnGlyph(TextBreak.Line)); }
-                AppendHistoryWord(text, entry);
+                AppendHistoryWord(text, entry.NativeExpansion is null ? entry : ExpandNativeHistory(entry));
             }
             top += entry.Height;
         }
@@ -128,19 +128,21 @@ public sealed partial class LmVm
                 if (range.Text("Name").Length > 0) path = range.Text("Name");
                 if (path.Length == 0) continue;
                 int command = range.Get<int>("Native_008"), start = range.Get<int>("Native_00C"), end = range.Get<int>("Native_010");
-                var script = scripts.Load(path);
-                if ((uint)command >= script.Commands.Count || script.Commands[command].Text is not { } source) continue;
-                if (end < 0) end = source.Glyphs.Count - 1;
-                if (start < 0 || end >= source.Glyphs.Count || end < start) throw new InvalidDataException("Native history range is outside its source.");
-                var word = new TpWord { Version = source.Version, UnicodeCharacters = source.UnicodeCharacters };
-                word.Decorators.AddRange(source.Decorators); word.Conditions.AddRange(source.Conditions); word.Links.AddRange(source.Links);
-                word.Glyphs.AddRange(source.Glyphs.Skip(start).Take(end - start + 1).Where(g => g is not EventGlyph && g is not ReturnGlyph { Kind: not TextBreak.Line }));
-                var owner = new SceneObject("", SceneObjectKind.Message, 0); historyFormats[group.Text("Name")].Apply(owner);
-                var display = TextPlayback.Display(this, owner, word);
-                var rich = display.HistoryWord(); var frozen = TextPlayback.Display(this, owner, rich);
-                historyEntries.Add(new(group.Text("Name"), frozen.VisibleText, path, command,
-                    source.Glyphs.Take(start).Count(g => g is ReturnGlyph { Kind: TextBreak.Page or TextBreak.Clear }), 0)
-                { RichText = rich.Write(true), SourceStart = start, SourceEnd = end, Height = range.Get<int>("Native_014") });
+                historyEntries.Add(new(group.Text("Name"), "", path, command, 0, 0)
+                { NativeExpansion = range.Text("Extra"), SourceStart = start, SourceEnd = end, Height = range.Get<int>("Native_014") });
             }
+    }
+    private VmHistoryEntry ExpandNativeHistory(VmHistoryEntry entry)
+    {
+        var script = scripts.Load(entry.Script);
+        if ((uint)entry.Command >= script.Commands.Count || script.Commands[entry.Command].Text is not { } source) return entry;
+        int start = entry.SourceStart, end = entry.SourceEnd < 0 ? source.Glyphs.Count - 1 : entry.SourceEnd;
+        if (start < 0 || end >= source.Glyphs.Count || end < start) throw new InvalidDataException("Native history range is outside its source.");
+        var word = new TpWord { Version = source.Version, UnicodeCharacters = source.UnicodeCharacters };
+        word.Decorators.AddRange(source.Decorators); word.Conditions.AddRange(source.Conditions); word.Links.AddRange(source.Links);
+        word.Glyphs.AddRange(source.Glyphs.Skip(start).Take(end - start + 1).Where(g => g is not EventGlyph && g is not ReturnGlyph { Kind: not TextBreak.Line }));
+        var owner = new SceneObject("", SceneObjectKind.Message, 0); historyFormats[entry.Group].Apply(owner);
+        var display = TextPlayback.Display(this, owner, word, nativeExpansion: entry.NativeExpansion);
+        return entry with { RichText = display.HistoryWord().Write(true) };
     }
 }

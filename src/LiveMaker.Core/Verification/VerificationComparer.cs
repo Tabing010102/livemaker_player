@@ -192,13 +192,15 @@ public static class VerificationComparer
         var result = new Results([], new(StringComparer.OrdinalIgnoreCase)); var path = Path.Combine(directory, "save.dat");
         if (!File.Exists(path)) { errors.Add(side + " missing save.dat"); return result; }
         using var archive = VfArchive.Open(path);
+        using var files = GameFileSystem.Open(Directory.Exists(Path.Combine(kit, "loose")) ? Path.Combine(kit, "loose") : Path.Combine(kit, "native", "Verify.exe"));
         foreach (var entry in archive.Entries)
         {
             try
             {
                 var bytes = archive.Read(entry, verifyChecksum: true);
                 if (SaveDatFile.TryGetSlotNumber(entry.Name, out var slot))
-                    result.Slots.Add(slot, SaveDataCodec.ReadGame(bytes, new SaveReadOptions { ResolveCommand = Resolve }));
+                    result.Slots.Add(slot, SaveDataCodec.ReadGame(bytes, new SaveReadOptions { ResolveCommand = Resolve,
+                        ResolveTrackCount = source => SaveCinemaTracks.Count(files, source, LiveMaker.Core.Text.LmEncoding.Cp932) }));
                 else if (entry.Name.Equals("STATUSSAVEDATA", StringComparison.OrdinalIgnoreCase)) result.Status = SaveDataCodec.ReadStatus(bytes);
                 else if (entry.Name.StartsWith("save:", StringComparison.OrdinalIgnoreCase) && entry.Name.EndsWith(".gal", StringComparison.OrdinalIgnoreCase))
                     result.Images.Add(entry.Name, GalDecoder.Decode(bytes).Frames[0].Composite);
@@ -210,7 +212,6 @@ public static class VerificationComparer
 
         SaveCommandKind Resolve(string script, int pc)
         {
-            using var files = GameFileSystem.Open(Directory.Exists(Path.Combine(kit, "loose")) ? Path.Combine(kit, "loose") : Path.Combine(kit, "native", "Verify.exe"));
             var parsed = new LiveMaker.Core.Vm.VfsScriptSource(files, new()).Load(script);
             if ((uint)pc >= parsed.Commands.Count) return SaveCommandKind.None;
             return parsed.Commands[pc].Type switch

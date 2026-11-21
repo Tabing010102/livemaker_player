@@ -201,6 +201,48 @@ public sealed class SaveIntegrationTests
         Assert.Equal("最新😀", fresh.Expressions.Database.Find("global")!.Records[0][1].AsString());
     }
     [Fact]
+    public void NativeReturnListOwnsCalleeResultAndIgnoresLastPoppedScratch()
+    {
+        var source = new MemoryScriptSource();
+        source.Add("main.lsb", Script(Variable("answer", OperandType.Integer, VariableScope.Global, "0"), Call("sub.lsb", "answer"), Calc("answer = answer + 1")));
+        source.Add("sub.lsb", Script(Calc("@Result = 41"), Wait("TRUE", 10)));
+        using var vm = new LmVm(source); vm.Start("main.lsb"); vm.Update(0); vm.SaveGame(0, "test");
+        var store = vm.Saves!; store.File.Entries.RemoveAll(e => e.Name == "LMPLAYER_VM_0");
+        var project = store.File.Entries.Single(e => e.Name == "GAMESAVEDATA0").Record!.Record("Project");
+        var caller = Assert.Single(project.Records("Frames")); Assert.Equal("main.lsb", caller.Text("Script")); Assert.Equal(2, caller.Get<int>("PC"));
+        Assert.Equal(1, caller.Get<byte>("ResultType")); Assert.Equal(41, caller.Record("Result").Records("Elements")[0].Get<int>("Value"));
+        project.Record("BaseFrame")["Script"].Value = Str("not-a-live-page.lsb");
+        using var fresh = new LmVm(source); fresh.AttachSaves(store); Assert.True(fresh.LoadGame(0));
+        Assert.Equal(1, fresh.StackDepth); fresh.Update(11); Assert.Equal(42, fresh.Expressions.Evaluator.Evaluate("answer").AsInt());
+    }
+    [Fact]
+    public void SuspendedTextWaitAndGlyphNotificationSurviveNativeStream()
+    {
+        var source = new MemoryScriptSource(); var word = new TpWord(); word.Glyphs.Add(new EventGlyph(Str("MESEND")));
+        source.Add("main.lsb", Script(Call("sub.lsb", ""))); source.Add("sub.lsb", Script(ExecutionTests.Text(word, true)));
+        using var vm = new LmVm(source); var mes = vm.Scene.Create("message", SceneObjectKind.Message);
+        mes.Set(PropertyType.PR_ONNOTIFY, "notify.lsb"); mes.Set(PropertyType.PR_ONPLAYSTART, "started.lsb");
+        vm.Start("main.lsb"); vm.Update(0);
+        var slot = SaveDataCodec.ReadGame(SaveDataCodec.Write(vm.CaptureGame()), new() { ResolveCommand = (_, _) => SaveCommandKind.TextIns });
+        Assert.Equal(1, slot.Record("Project").Record("CommandState").Get<byte>("Flag0"));
+        var scene = slot.Record("Scene"); Assert.Equal(1, scene.Record("Base0").Records("Children")[0].Record("TextPlayback").Get<byte>("Native_080"));
+        var queued = Assert.Single(scene.Records("PendingEvents")); Assert.Equal(101, queued.Get<byte>("EventType")); Assert.Equal(0, queued.Get<int>("CallDepth"));
+        mes.Set(PropertyType.PR_ONNOTIFY, ""); Assert.Equal(0, vm.CaptureGame().Record("Scene").Record("Base0").Records("Children")[0].Record("TextPlayback").Get<byte>("Native_080"));
+    }
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(1, 0)]
+    public void SuspendedNativeTextWaitFlagDecidesIfNextCommandCanRun(byte flag, int expected)
+    {
+        var word = new TpWord(); word.Glyphs.Add(new CharacterGlyph(Str("a")));
+        var scripts = new MemoryScriptSource(); scripts.Add("main.lsb", Script(Variable("done", OperandType.Integer, VariableScope.Global, "0"), ExecutionTests.Text(word, true), Calc("done = 1")));
+        using var vm = new LmVm(scripts); vm.Start("main.lsb"); vm.Update(0); vm.SaveGame(2, "native");
+        var store = vm.Saves!; store.File.Entries.RemoveAll(e => e.Name == "LMPLAYER_VM_2");
+        store.File.Entries.Single(e => e.Name == "GAMESAVEDATA2").Record!.Record("Project").Record("CommandState")["Flag0"].Value = flag;
+        using var fresh = new LmVm(scripts); fresh.AttachSaves(store); Assert.True(fresh.LoadGame(2)); fresh.Update(0);
+        Assert.Equal(expected, fresh.Expressions.Evaluator.Evaluate("done").AsInt());
+    }
+    [Fact]
     public void TextResumeDoesNotReplayEventsAndHistoryContainsResolvedNameNewline()
     {
         var text = new TpWord();

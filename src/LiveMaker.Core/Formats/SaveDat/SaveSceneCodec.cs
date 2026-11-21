@@ -1,4 +1,5 @@
 using LiveMaker.Core.Formats.Lsb;
+using LiveMaker.Core.Cinema;
 
 namespace LiveMaker.Core.Formats.SaveDat;
 
@@ -40,6 +41,7 @@ internal sealed partial class SaveStreamReader
             case 2:
                 Fields(r, "iiissbbsbb", "Native_0C0 Native_0C4 Native_0C8 Native_0CC Source Native_0D4 Native_0D5 Native_0D8 Native_0DC Native_0A0");
                 if (version >= 140) Fields(r, "ii", "Native_0E0 Native_0E4");
+                TrackOverrides(r);
                 break;
             case 3:
                 Images(r);
@@ -49,6 +51,7 @@ internal sealed partial class SaveStreamReader
                 break;
             case 4:
                 Fields(r, "sbbbssibibb", "Source Native_0D0 Native_0D1 Native_0D2 Native_0D4 Native_0D8 Index Native_0E8 Native_0E4 Native_0E9 Native_0DC");
+                TrackOverrides(r);
                 break;
             case 5: case 11:
                 Fields(r, "bssibiib", "Native_3DC Text FontName FontSize FontStyle FontColor Native_2E4 Native_28C");
@@ -68,6 +71,7 @@ internal sealed partial class SaveStreamReader
                 Scale(r, "Rotation"); Scale(r, "ZoomX");
                 Fields(r, "sssbbsb", "Text Native_114 Source Native_11C Native_11D Native_120 Native_124");
                 Scale(r, "ZoomY");
+                TrackOverrides(r);
                 break;
             case 12:
                 Menu(r);
@@ -95,6 +99,7 @@ internal sealed partial class SaveStreamReader
             case 20:
                 CustomImages(r);
                 Fields(r, "iissii", "Native_178 Native_17C Source Native_180 Native_184 Native_188");
+                TrackOverrides(r);
                 break;
             case 21: case 22:
                 Fields(r, "sssiiiiibbssssbi", "Source ThumbSource TrackSource Native_0CC Native_0D0 Native_0D4 Native_12C Native_0D8 Native_0DC Native_0DD Native_0E0 Native_124 Native_128 Native_130 Native_134 Native_44C");
@@ -156,6 +161,31 @@ internal sealed partial class SaveStreamReader
     {
         CustomImages(r);
         Fields(r, "bbsss", "Native_174 Native_175 Source Native_17C Native_180");
+        TrackOverrides(r);
+    }
+
+    private void TrackOverrides(SaveRecord r)
+    {
+        if (version < 202) return;
+        var source = r.Text("Source");
+        var tracks = Build("CinemaTracks", group =>
+        {
+            if (!SaveCinemaTracks.HasTrackStream(source)) return;
+            var count = options.ResolveTrackCount?.Invoke(source) ?? throw new InvalidDataException($"Supply the v202 cinema track count for '{source}'.");
+            if (count < 0 || count > (data.Length - position) / 4) throw new InvalidDataException("Invalid v202 cinema track count.");
+            for (int i = 0; i < count; i++) List(group, i.ToString(System.Globalization.CultureInfo.InvariantCulture), () => Build("ClipOverride", item =>
+            {
+                var property = (CinemaProperty)I(item, "Property");
+                switch (SaveCinemaTracks.Storage(property))
+                {
+                    case SaveStorage.Byte: B(item, "Value"); break;
+                    case SaveStorage.String: S(item, "Value"); break;
+                    case SaveStorage.FixedBytes: X(item, "Value", 8); break;
+                    case SaveStorage.Int32: I(item, "Value"); break;
+                }
+            }), 5);
+        });
+        R(r, "CinemaTracks", tracks);
     }
 
     private void Parser(SaveRecord r, string name)
@@ -242,5 +272,6 @@ internal sealed partial class SaveStreamReader
         Fields(r, "iiiiiiiii", "Native_03C TpWord_004 TpWord_090 TpWord_094 TpWord_018 TpWord_014 TpWord_028 Native_030 Native_034");
         List(r, "Formats", HistoryFormat);
         S(r, "Extra");
+        if (version >= 201) Fields(r, "iiii", "TpWord_0AC TpWord_0A8 Group_024 Group_028");
     });
 }

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using LiveMaker.Core.Expressions;
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Formats.SaveDat;
 
@@ -64,7 +65,7 @@ public sealed partial class TextPlayback
     public double NextGlyphAt { get; private set; }
     public float Opacity(int token, long now, int delay) => token >= GlyphIndex ? 0 :
         DisplayOnly || delay <= 0 || !revealedAt.TryGetValue(token, out var time) ? 1 : (float)Math.Clamp((now - time) / delay, 0, 1);
-    internal void Prepare(LmVm vm, SceneObject owner)
+    internal void Prepare(LmVm vm, SceneObject owner, string? nativeExpansion = null)
     {
         if (pages.Count > 0) return;
         for (var i = 0; i < Text.Glyphs.Count; i++)
@@ -73,8 +74,18 @@ public sealed partial class TextPlayback
             if (glyph.Condition >= 0 && glyph.Condition < Text.Conditions.Count && !vm.Expressions.Evaluator.Evaluate(Text.Conditions[glyph.Condition].Target.Text).AsBool()) continue;
             if (glyph is VariableGlyph variable)
             {
-                var value = variable.CompiledExpression is { } compiled ? vm.Expressions.Evaluator.Evaluate(compiled).AsString()
-                    : vm.Expressions.Evaluator.Evaluate(variable.Expression?.Text ?? "").AsString();
+                string expression = variable.Expression?.Text ?? "";
+                string? value = null;
+                if (nativeExpansion is { Length: > 0 } && expression.Length != 0)
+                {
+                    var prefix = expression + "=";
+                    var cached = EventGlyph.SplitParameters(nativeExpansion).FirstOrDefault(s => s.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+                    if (cached is not null) value = cached[prefix.Length..].Replace('\x01', '\r');
+                }
+                try { value ??= variable.CompiledExpression is { } compiled ? vm.Expressions.Evaluator.Evaluate(compiled).AsString()
+                        : vm.Expressions.Evaluator.Evaluate(expression).AsString(); }
+                catch (ExpressionEvaluationException) when (nativeExpansion is not null && variable.Expression is not null)
+                { continue; } // TWdOpeVar's source-expression failure emits no characters (15AD70).
                 if (variable.IsHistory) Add(i, glyph, value);
                 else
                 {
@@ -101,10 +112,10 @@ public sealed partial class TextPlayback
         }
         LayoutRevision++;
     }
-    internal static TextPlayback Display(LmVm vm, SceneObject owner, TpWord text, int scrollY = 0, int viewHeight = 0)
+    internal static TextPlayback Display(LmVm vm, SceneObject owner, TpWord text, int scrollY = 0, int viewHeight = 0, string? nativeExpansion = null)
     {
         var result = new TextPlayback(text, new("", 0, 0), false, vm.Now);
-        result.Prepare(vm, owner); result.pages.Clear(); result.pages.Add(new(0, result.prepared.Count));
+        result.Prepare(vm, owner, nativeExpansion); result.pages.Clear(); result.pages.Add(new(0, result.prepared.Count));
         result.DisplayOnly = true; result.Playing = false; result.ScrollY = scrollY; result.ViewHeight = viewHeight;
         result.GlyphIndex = result.prepared.Count;
         foreach (var token in result.prepared)

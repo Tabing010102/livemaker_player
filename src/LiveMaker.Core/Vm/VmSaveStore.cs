@@ -41,10 +41,10 @@ public sealed class VmSaveStore
     internal static string SlotKey(int slot) => "GAMESAVEDATA" + slot.ToString(CultureInfo.InvariantCulture);
     internal static string ExtraKey(int slot) => "LMPLAYER_VM_" + slot.ToString(CultureInfo.InvariantCulture);
     internal SaveDatEntry? Find(string key) => File.Entries.FirstOrDefault(e => string.Equals(e.Name, key, StringComparison.OrdinalIgnoreCase));
-    internal SaveRecord? ReadSlot(int slot, Func<string, int, SaveCommandKind> resolver)
+    internal SaveRecord? ReadSlot(int slot, Func<string, int, SaveCommandKind> resolver, Func<string, int> trackCount)
     {
         var entry = Find(SlotKey(slot));
-        return entry is null ? null : entry.Record ??= SaveDataCodec.ReadGame(entry.Data, options with { ResolveCommand = resolver });
+        return entry is null ? null : entry.Record ??= SaveDataCodec.ReadGame(entry.Data, options with { ResolveCommand = resolver, ResolveTrackCount = trackCount });
     }
     public string GetCaption(int slot)
     {

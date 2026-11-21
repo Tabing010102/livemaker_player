@@ -57,6 +57,7 @@ internal sealed class VmSaveSupplement
 {
     public int Version { get; set; } = 1;
     public int? BrightnessModel { get; set; }
+    public int? NativeSchedulerLayout { get; set; }
     public string NativeHash { get; set; } = "";
     public string[] Strings { get; set; } = [];
     public List<SavedDbStrings> DatabaseStrings { get; set; } = [];

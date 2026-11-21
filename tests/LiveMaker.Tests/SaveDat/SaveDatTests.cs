@@ -1,4 +1,5 @@
 using System.Text;
+using LiveMaker.Core.Cinema;
 using LiveMaker.Core.Archive;
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Formats.SaveDat;
@@ -9,6 +10,52 @@ namespace LiveMaker.Tests.SaveDat;
 
 public sealed class SaveDatTests
 {
+    [Fact]
+    public void Version202TracksHaveNoOuterCountAndUsePropertySpecificWireTypes()
+    {
+        var game = SaveDataCodec.CreateGame(); game["Version"].Value = 202;
+        var component = SaveDataCodec.CreateComponent(4, 202); component["Source"].Value = LsbString.FromText("two.lcm", LmEncoding.Cp932);
+        game.Record("Scene").Record("Base0").Records("Children").Add(component);
+        var history = SaveDataCodec.CreateHistory(202); game.Records("Histories").Add(history);
+        string[] newFields = ["TpWord_0AC", "TpWord_0A8", "Group_024", "Group_028"];
+        for (int i = 0; i < newFields.Length; i++) history[newFields[i]].Value = 631 + i;
+        using var wire = new MemoryStream(); using var w = new BinaryWriter(wire, Encoding.ASCII, true);
+        w.Write(4); w.Write((int)CinemaProperty.COP_STARTX); w.Write(-71); w.Write((int)CinemaProperty.COP_BACKSIDE); w.Write((byte)1);
+        w.Write((int)CinemaProperty.COP_ENDANGLE); w.Write(1.75); w.Write((int)CinemaProperty.COP_NAME); w.Write(3); w.Write("new"u8);
+        w.Write(0); // the second track has no overrides
+        component.Record("CinemaTracks").Fields.Add(new("fixture", SaveStorage.FixedBytes, wire.ToArray(), (int)wire.Length));
+        var bytes = SaveDataCodec.Write(game); Assert.Throws<InvalidDataException>(() => SaveDataCodec.ReadGame(bytes));
+        var parsed = SaveDataCodec.ReadGame(bytes, new() { ResolveTrackCount = path => { Assert.Equal("two.lcm", path); return 2; } });
+        var tracks = parsed.Record("Scene").Record("Base0").Records("Children")[0].Record("CinemaTracks");
+        var props = tracks.Records("0"); Assert.Equal(-71, props[0].Get<int>("Value")); Assert.Equal(1.75, BitConverter.ToDouble(props[2].Get<byte[]>("Value")));
+        Assert.Equal("new", props[3].Text("Value")); Assert.Empty(tracks.Records("1")); Assert.Equal(bytes, SaveDataCodec.Write(parsed));
+        Assert.Equal([631, 632, 633, 634], newFields.Select(parsed.Records("Histories")[0].Get<int>).ToArray());
+    }
+    [Fact]
+    public void FeedbackCinemaSlotRebuildsEveryByteAndKeepsPerInstanceChanges()
+    {
+        var kit = Environment.GetEnvironmentVariable("LM_STEP4_FEEDBACK_KIT"); if (string.IsNullOrEmpty(kit)) Assert.Skip("Set LM_STEP4_FEEDBACK_KIT for the native capture.");
+        var path = Path.Combine(kit, "results/steps/cinema/20261117-030446782/native/saves/save.dat");
+        using var archive = VfArchive.Open(path); var bytes = archive.Read("GAMESAVEDATA33");
+        var slot = SaveDataCodec.ReadGame(bytes, new() { ResolveTrackCount = name => LiveMaker.Core.Formats.Lcm.LcmReader.Read(File.ReadAllBytes(Path.Combine(kit, "loose", name))).Tracks.Count });
+        Assert.Equal(bytes, SaveDataCodec.Write(slot));
+        var stage = slot.Record("Scene").Record("Base0").Records("Children").Single(c => c.Text("Name") == "stage");
+        var a = stage.Records("Children").Single(c => c.Text("Name") == "cinema_a").Record("CinemaTracks");
+        var b = stage.Records("Children").Single(c => c.Text("Name") == "cinema_b").Record("CinemaTracks");
+        Assert.Contains(a.Fields.SelectMany(f => (List<SaveRecord>)f.Value), p => p.Get<int>("Property") == (int)CinemaProperty.COP_NAME && p.Text("Value") == "renamed");
+        Assert.All(b.Fields, f => Assert.Empty((List<SaveRecord>)f.Value));
+        using var files = GameFileSystem.Open(Path.Combine(kit, "loose"));
+        using var vm = LiveMaker.Core.Vm.LmVm.FromGame(files); var store = new LiveMaker.Core.Vm.VmSaveStore(new());
+        store.File.Entries.Add(new() { Name = "GAMESAVEDATA33", Data = bytes }); vm.AttachSaves(store); Assert.True(vm.LoadGame(33));
+        Assert.Equal("renamed", vm.Scene.Find("cinema_a")!.Cinema!.Timeline.Document.Tracks[0].Name);
+        Assert.Equal("chara", vm.Scene.Find("cinema_b")!.Cinema!.Timeline.Document.Tracks[0].Name);
+        vm.SetProperty("cinema_b", PropertyType.PR_SOURCE, "color.gal");
+        var fresh = vm.Scene.Create("another", LiveMaker.Core.Vm.SceneObjectKind.Cinema); vm.SetProperty(fresh.Name, PropertyType.PR_SOURCE, "named.lcm");
+        var written = SaveDataCodec.ReadGame(SaveDataCodec.Write(vm.CaptureGame()), new() { ResolveTrackCount = _ => 2 });
+        Assert.Equal(202, written.Get<int>("Version"));
+        Assert.All(written.Record("Scene").Record("Base0").Records("Children").Single(c => c.Text("Name") == "another").Record("CinemaTracks").Fields,
+            f => Assert.Empty((List<SaveRecord>)f.Value));
+    }
     [Fact]
     public void OfficialSaveParsesEveryByteAndRebuildsIdentically()
     {

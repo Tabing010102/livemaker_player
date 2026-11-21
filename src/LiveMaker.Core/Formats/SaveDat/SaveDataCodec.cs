@@ -5,7 +5,7 @@ using LiveMaker.Core.Formats.Lsb;
 
 namespace LiveMaker.Core.Formats.SaveDat;
 
-/// <summary>Native Status103 and game snapshot v138/v200 codecs.</summary>
+/// <summary>Native Status103 and game snapshot v138/v200/v202 codecs.</summary>
 public static class SaveDataCodec
 {
     /// <summary>Creates schema-complete v200 records with empty collections and zero/default fields.</summary>
@@ -14,7 +14,7 @@ public static class SaveDataCodec
     public static SaveRecord CreateComponent(byte type, int version = 200, bool tagged = true) =>
         new SaveStreamReader(default, new(), create: true).NewComponent(type, version, tagged);
     public static SaveRecord CreateFrame() => new SaveStreamReader(default, new(), create: true).NewFrame();
-    public static SaveRecord CreateHistory() => new SaveStreamReader(default, new(), create: true).NewHistory();
+    public static SaveRecord CreateHistory(int version = 200) => new SaveStreamReader(default, new(), create: true).NewHistory(version);
     public static SaveRecord ReadStatus(ReadOnlyMemory<byte> data, SaveReadOptions? options = null) =>
         new SaveStreamReader(data, options ?? new()).ReadStatus();
 
@@ -184,7 +184,7 @@ internal sealed partial class SaveStreamReader(ReadOnlyMemory<byte> data, SaveRe
     }
 
     internal SaveRecord NewFrame() => Stack();
-    internal SaveRecord NewHistory() => History();
+    internal SaveRecord NewHistory(int targetVersion) { version = targetVersion; return History(); }
 
     internal SaveRecord ReadStatus()
     {
@@ -214,8 +214,8 @@ internal sealed partial class SaveStreamReader(ReadOnlyMemory<byte> data, SaveRe
         var result = Build("Game", r =>
         {
             version = I(r, "Version");
-            if (version is not (138 or 200))
-                throw new NotSupportedException($"Native game snapshot version {version} is not verified (supported: 138, 200).");
+            if (version is not (138 or 200 or 202))
+                throw new NotSupportedException($"Native game snapshot version {version} is not verified (supported: 138, 200, 202).");
             Fields(r, "ssi", "Caption AfterLoadScript AfterLoadLabel");
             R(r, "Scene", Scene());
             List(r, "Histories", History);

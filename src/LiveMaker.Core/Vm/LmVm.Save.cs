@@ -15,6 +15,8 @@ public sealed record VmHistoryEntry(string Group, string Text, string Script, in
     public int LayoutPages { get; init; } = 1;
     public int SourceStart { get; init; }
     public int SourceEnd { get; init; }
+    // Non-null for a native range: it is laid out by CallHist, not by GameLoad.
+    public string? NativeExpansion { get; init; }
 }
 public sealed record VmReadMark(string Script, int Command, int Page);
 
@@ -88,7 +90,7 @@ public sealed partial class LmVm
     {
         if (slot < 0) return false;
         EnsureSaves();
-        if (Saves!.ReadSlot(slot, ResolveSaveCommand) is not { } saved) return false;
+        if (Saves!.ReadSlot(slot, ResolveSaveCommand, path => SaveCinemaTracks.Count(Files, path, Expressions.Encoding.GameEncoding)) is not { } saved) return false;
         var record = Clone(saved);
         var extra = ReadSupplement(VmSaveStore.ExtraKey(slot), record);
         ApplyStrings(record, extra);
@@ -188,6 +190,7 @@ public sealed partial class LmVm
     private SaveRecord CaptureProject()
     {
         var m = Mapper; var r = SaveDataCodec.CreateGame().Record("Project");
+        m.Set(r, "WaitMode", 2); // initial event-dispatch level (TProject +30h)
         if (Current is { } current)
         {
             m.Set(r, "Script", current.Path); m.Set(r, "PC", current.Pc - (current.Wait is null ? 0 : 1));
@@ -195,19 +198,29 @@ public sealed partial class LmVm
             r["Parameters"].Value = m.StringList(current.Parameters.Values.Select(v => v.AsString()));
             if (current.Wait is not null) r.Fields.Add(R("CommandState", CaptureCommand(current.Wait)));
         }
-        if (frames.Count > 1) r["BaseFrame"].Value = CaptureFrame(frames[0]);
-        r["Frames"].Value = frames.Skip(1).Take(Math.Max(0, frames.Count - 2)).Select(CaptureFrame).ToList();
+        // BaseFrame is the native stack's last-popped scratch object, not a return address.
+        // Only the counted list is popped. Each entry owns the *callee's* typed @Result.
+        r["Frames"].Value = frames.Zip(frames.Skip(1), CaptureFrame).ToList();
         return r;
     }
-    private SaveRecord CaptureFrame(Frame frame)
+    private SaveRecord CaptureFrame(Frame frame, Frame callee)
     {
         var m = Mapper; var r = SaveDataCodec.CreateFrame();
         m.Set(r, "Script", frame.Path); m.Set(r, "PC", frame.Pc - (frame.Wait is null ? 0 : 1));
         m.Set(r, "Suspended", frame.Wait is not null); m.Set(r, "Sender", frame.Sender);
         r["Parameters"].Value = m.StringList(frame.Parameters.Values.Select(v => v.AsString()));
         if (frame.Wait is not null) r["CommandStateBytes"].Value = SaveDataCodec.Write(CaptureCommand(frame.Wait));
-        r["ResultType"].Value = (byte)frame.Result.Type;
-        r.Fields.Add(R("Result", m.Parameter(frame.ResultValues)));
+        if (frame.Pc > 0 && frame.Pc <= frame.Script.Commands.Count)
+            m.Set(r, "Flag1C", ContinuesWithoutUpdate(frame.Script.Commands[frame.Pc - 1]));
+        var type = callee.Script.ParamType;
+        if (!callee.IsEvent && !callee.IsAfterLoad && type is >= 1 and <= 4)
+        {
+            var result = new LmVariable((OperandType)type);
+            if (callee.ResultValues.IsArray) result.Resize(callee.ResultValues.Dimensions.ToArray());
+            for (int i = 0; i < result.Count; i++) result.Set(callee.ResultValues.Get(i), i);
+            r["ResultType"].Value = type;
+            r.Fields.Add(R("Result", m.Parameter(result)));
+        }
         return r;
     }
     private SaveRecord CaptureCommand(WaitState wait)
@@ -220,7 +233,7 @@ public sealed partial class LmVm
         else
         {
             if (kind is SaveCommandKind.TextIns or SaveCommandKind.MovieStop) r.Fields.Add(m.S("Component", wait.Target));
-            r.Fields.AddRange([B("Flag0", false), B("Flag1", wait.StopEvents)]);
+            r.Fields.AddRange([B("Flag0", kind == SaveCommandKind.TextIns), B("Flag1", wait.StopEvents)]);
         }
         return r;
     }
@@ -228,7 +241,9 @@ public sealed partial class LmVm
     {
         var project = r.Record("Project");
         var savedFrames = new List<SaveRecord>();
-        if (project.Record("BaseFrame").Text("Script").Length != 0) savedFrames.Add(project.Record("BaseFrame"));
+        // Pre-step4 Player companions used the scratch record for the oldest caller.
+        bool legacyFrames = extra is { NativeSchedulerLayout: null } && project.Record("BaseFrame").Text("Script").Length != 0;
+        if (legacyFrames) savedFrames.Add(project.Record("BaseFrame"));
         savedFrames.AddRange(project.Records("Frames"));
         if (project.Text("Script").Length != 0) savedFrames.Add(project);
         if (savedFrames.Count > Options.MaximumStackDepth) throw new InvalidDataException("Saved stack exceeds VM limit.");
@@ -238,7 +253,27 @@ public sealed partial class LmVm
             var path = f.Text("Script"); var script = scripts.Load(path); var suspended = f.Get<byte>("Suspended") != 0;
             var pc = f.Get<int>("PC") + (suspended ? 1 : 0);
             if ((uint)pc > script.Commands.Count) throw new InvalidDataException("Saved PC is outside the script.");
-            var frame = new Frame(path, script, pc, f.Records("Parameters").Select(p => p.Text("Value")).ToArray(), f.Text("Sender"), detail?.ResultVariable ?? "", detail?.EventKey, detail?.IsEvent ?? false);
+            var caller = i > 0 ? savedFrames[i - 1] : null;
+            var resultTarget = "";
+            if (detail is null && caller is not null && caller.Get<byte>("ResultType") != 0 && caller.Get<byte>("Suspended") == 0)
+            {
+                // A native frame's +10h field is process-local. Recover the destination from Call.
+                var commands = scripts.Load(caller.Text("Script")).Commands;
+                var call = caller.Get<int>("PC") - 1;
+                if ((uint)call < commands.Count && commands[call].Type == CommandType.Call)
+                    resultTarget = commands[call].Get<LsbString>("Result").Text;
+            }
+            var frame = new Frame(path, script, pc, f.Records("Parameters").Select(p => p.Text("Value")).ToArray(), f.Text("Sender"), detail?.ResultVariable ?? resultTarget, detail?.EventKey,
+                detail?.IsEvent ?? (caller?.Get<byte>("ResultType") == 0 && f.Text("Sender").Length != 0));
+            if (detail is null && caller is not null && caller.Get<byte>("ResultType") != 0)
+            {
+                var value = caller.Record("Result"); var elements = value.Records("Elements");
+                frame.Result = LmValue.Default((OperandType)(caller.Get<byte>("ResultType") & 0x7f));
+                var dimensions = value.Records("Dimensions");
+                if (dimensions.Count > 0) frame.ResultValues.Resize(dimensions.Select(d => d.Get<int>("Value")).ToArray());
+                if (elements.Count != frame.ResultValues.Count) throw new InvalidDataException("Saved result dimensions do not match its elements.");
+                for (int j = 0; j < elements.Count; j++) frame.ResultValues.Set(Value(elements[j]["Value"]), j);
+            }
             if (detail is not null)
             {
                 frame.IsAfterLoad = detail.IsAfterLoad;
@@ -272,7 +307,10 @@ public sealed partial class LmVm
         for (var i = 0; i < queue.Count; i++)
         {
             var evt = queue[i]; var detail = extra?.Events.ElementAtOrDefault(i);
-            events.Enqueue(new(evt.Text("Script"), evt.Text("Sender"), (PropertyType)evt.Get<byte>("EventType"), evt.Records("Parameters").Select(p => p.Text("Value")).ToArray(), detail?.Key, detail?.Origin));
+            // Only zero-level records are pending; native also keeps currently running handlers in this list.
+            if (extra is null && evt.Get<int>("CallDepth") != 0) continue;
+            var kind = (PropertyType)(evt.Get<byte>("EventType") + (extra is { NativeSchedulerLayout: null } ? 0 : 1));
+            events.Enqueue(new(evt.Text("Script"), evt.Text("Sender"), kind, evt.Records("Parameters").Select(p => p.Text("Value")).ToArray(), detail?.Key, detail?.Origin));
             if (detail?.Key is { } key) activeEvents.Add(key);
         }
         if (extra is not null)
@@ -318,6 +356,7 @@ public sealed partial class LmVm
         var state = native.Fields.FirstOrDefault(f => f.Name == "CommandState")?.Value as SaveRecord;
         if (state is null && native.Fields.FirstOrDefault(f => f.Name == "CommandStateBytes")?.Value is byte[] bytes)
             state = SaveDataCodec.ReadCommandState(bytes, CommandKind(kind));
+        if (kind == CommandType.TextIns && state?.Get<byte>("Flag0") == 0) return;
         long? remaining = kind == CommandType.Wait && state is not null && state.Get<int>("Duration") > 0 ? state.Get<int>("Duration") : null;
         RestoreWait(frame, new(kind, state?.Fields.Any(f => f.Name == "Component") == true ? state.Text("Component") : "", remaining,
             state?.Fields.FirstOrDefault(f => f.Name is "StopEvent" or "Flag1")?.Value is byte stop && stop != 0));
@@ -327,6 +366,7 @@ public sealed partial class LmVm
         var extra = new VmSaveSupplement
         {
             BrightnessModel = 1,
+            NativeSchedulerLayout = 1,
             NativeHash = Convert.ToHexStringLower(SHA256.HashData(nativeBytes ?? SaveDataCodec.Write(record))),
             Strings = StringFields(record).Select(f => ((LsbString)f.Value).Text).ToArray(),
             DatabaseStrings = Expressions.Database.Tables.Where(t => t.IsStatus == status).Select(t => new SavedDbStrings(t.Name,
@@ -408,7 +448,7 @@ public sealed partial class LmVm
         {
             var g = historyEntries.Where(h => h.Group.Equals(name, StringComparison.OrdinalIgnoreCase));
             var original = templates.FirstOrDefault(t => t.Text("Name") == name);
-            var r = original is null ? SaveDataCodec.CreateHistory() : Clone(original); m.Set(r, "Name", name);
+            var r = original is null ? SaveDataCodec.CreateHistory(gameTemplate?.Get<int>("Version") ?? 200) : Clone(original); m.Set(r, "Name", name);
             var format = historyFormats.GetValueOrDefault(name);
             if (format is not null)
             {
@@ -421,7 +461,7 @@ public sealed partial class LmVm
                 new("Timestamp", SaveStorage.FixedBytes, BitConverter.GetBytes(h.Timestamp), 8))).ToList();
             r["Formats"].Value = g.Where(h => h.Script.Length > 0).Select(h => m.Record("HistoryFormat",
                 L("Entries", [m.Record("FormatEntry", m.S("Name", h.Script), I("Native_008", h.Command), I("Native_00C", h.SourceStart),
-                    I("Native_010", h.SourceEnd), I("Native_014", h.Height), m.S("Extra", ""))]), I("CurrentIndex", h.Height))).ToList();
+                     I("Native_010", h.SourceEnd), I("Native_014", h.Height), m.S("Extra", h.NativeExpansion ?? ""))]), I("CurrentIndex", h.Height))).ToList();
             return r;
         }).ToList();
     }

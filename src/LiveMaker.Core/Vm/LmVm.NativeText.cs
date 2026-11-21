@@ -56,6 +56,8 @@ public sealed partial class LmVm
         var mapper = Mapper;
         foreach (var (field, property) in NativeMessageProperties) mapper.Set(record, field, owner.Get(property));
         foreach (var (field, property) in NativeWordProperties) mapper.Set(record.Record("TextPlayback"), field, owner.Get(property));
+        // TLiveMes.SetOnNotify also sets TpWord+80h. Loading restores the fields independently.
+        mapper.Set(record.Record("TextPlayback"), "Native_080", owner.Get(PropertyType.PR_ONNOTIFY).AsString().Length != 0);
         var data = record.Record("MessageData"); data["Pages"].Value = new List<SaveRecord>();
         foreach (var name in new[] { "CommandIndices", "PageIndices", "Timestamps" })
             data.Fields[data.Fields.FindIndex(f => f.Name == name)] = new(name, SaveStorage.FixedBytes, Array.Empty<byte>(), 0);

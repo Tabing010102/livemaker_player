@@ -1,9 +1,43 @@
 using LiveMaker.Core.Formats.Lsb;
+using LiveMaker.Core.Formats.SaveDat;
+using LiveMaker.Core.Cinema;
+using System.Buffers.Binary;
 
 namespace LiveMaker.Core.Vm;
 
 public sealed partial class LmVm
 {
+    private void RestoreNativeCinemaTracks(SceneObject item, SaveRecord record)
+    {
+        if (item.Cinema is null || record.Fields.FirstOrDefault(f => f.Name == "CinemaTracks")?.Value is not SaveRecord group) return;
+        for (int i = 0; i < group.Fields.Count; i++)
+            foreach (var change in (List<SaveRecord>)group.Fields[i].Value)
+            {
+                var v = change["Value"];
+                ApplyCinemaClipProperty(item, i, (CinemaProperty)change.Get<int>("Property"), v.Storage == SaveStorage.FixedBytes
+                    ? BinaryPrimitives.ReadDoubleLittleEndian((byte[])v.Value) : NativeSaveMapper.Value(v));
+            }
+    }
+    private void CaptureNativeCinemaTracks(SceneObject item, SaveRecord record)
+    {
+        if (record.Fields.FirstOrDefault(f => f.Name == "CinemaTracks")?.Value is not SaveRecord group) return;
+        group.Fields.Clear();
+        var source = record.Text("Source");
+        if (!SaveCinemaTracks.HasTrackStream(source)) return;
+        var cinema = item.Cinema;
+        int count = cinema?.Timeline.Document.Tracks.Count ?? SaveCinemaTracks.Count(Files, source, Expressions.Encoding.GameEncoding);
+        var m = Mapper;
+        for (int i = 0; i < count; i++)
+            group.Fields.Add(NativeSaveMapper.L(i.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                cinema?.ClipOverrides.Where(p => p.Key.Track == i).Select(p => m.Record("ClipOverride", NativeSaveMapper.I("Property", (int)p.Key.Property),
+                    SaveCinemaTracks.Storage(p.Key.Property) switch
+                    {
+                        SaveStorage.Byte => NativeSaveMapper.B("Value", p.Value.AsBool()),
+                        SaveStorage.String => m.S("Value", p.Value.AsString()),
+                        SaveStorage.FixedBytes => new("Value", SaveStorage.FixedBytes, BitConverter.GetBytes(p.Value.AsFloat()), 8),
+                        _ => NativeSaveMapper.I("Value", p.Value.AsInt())
+                    })) ?? []));
+    }
     private static SavedCinema? CaptureCinema(SceneCinema? cinema) => cinema is null ? null : new(
         cinema.Clock.Position.Ticks, cinema.Frame, cinema.Clock.IsComplete, cinema.HasLooped,
         cinema.Anchor.X, cinema.Anchor.Y, cinema.SoundCursor)

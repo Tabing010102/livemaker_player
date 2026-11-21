@@ -59,6 +59,7 @@ public sealed partial class LmVm
                 m.Set(r, "PlayState", MediaHost(item).GetPlayback(item.Name).Playing);
             }
             if (item.Kind == SceneObjectKind.Cinema && item.Cinema is { } cinema) m.Set(r, "Index", (int)cinema.Frame);
+            CaptureNativeCinemaTracks(item, r);
             if (item.PropertyMotion is { } motion) CaptureNativePropertyMotion(r, item, motion);
             CaptureNativeVisual(item, r);
             if (r.Fields.Any(f => f.Name == "Children"))
@@ -91,7 +92,7 @@ public sealed partial class LmVm
         scene["NonVisualComponents"].Value = Scene.Objects.Where(o => NonVisual(o) || o.Kind != SceneObjectKind.Cabinet && o.Parent.Length > 0 && o.Parent != SceneGraph.BackSurface && Scene.Find(o.Parent) is null)
             .OrderBy(o => o.Order).Select(Capture).ToList();
         scene["PendingEvents"].Value = events.Select(e => m.Record("Event", m.S("Script", e.Script), m.S("Sender", e.Sender),
-            new("EventType", SaveStorage.Byte, checked((byte)e.Kind)), I("CallDepth", StackDepth), L("Parameters", m.StringList(e.Parameters)))).ToList();
+            new("EventType", SaveStorage.Byte, checked((byte)((int)e.Kind - 1))), I("CallDepth", 0), L("Parameters", m.StringList(e.Parameters)))).ToList();
         m.Set(scene, "FocusedComponent", FocusedControl?.Name ?? "");
         return scene;
     }
@@ -165,6 +166,7 @@ public sealed partial class LmVm
                 if (item.Kind == SceneObjectKind.Menu) item.MenuItems.AddRange(EventGlyph.SplitParameters(item.Get(PropertyType.PR_TEXT).AsString()).Select((n, index) => new MenuItem(n, originalIndex: index)));
                 if (item.Kind == SceneObjectKind.PreviewMenu) RestoreNativePreviewItems(item, r);
             }
+            if (detail is null) RestoreNativeCinemaTracks(item, r);
             RestoreCinema(item, detail?.Cinema);
             RestorePropertyMotion(item, r, detail?.PropertyMotion);
             RestoreVisual(item, r, detail?.Visual);

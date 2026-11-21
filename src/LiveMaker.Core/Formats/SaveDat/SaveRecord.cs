@@ -46,5 +46,7 @@ public sealed record SaveReadOptions
     /// when the active project is suspended. Counted snapshots in return frames may remain byte blobs.
     /// </summary>
     public Func<string, int, SaveCommandKind>? ResolveCommand { get; init; }
+    /// <summary>v202 stores one override list per source LCM/LMT track, without a track count in the slot.</summary>
+    public Func<string, int>? ResolveTrackCount { get; init; }
     public int MaximumDepth { get; init; } = 128;
 }
