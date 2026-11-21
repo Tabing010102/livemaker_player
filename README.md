@@ -26,6 +26,8 @@ Run `LiveMaker.Player/LiveMaker.Player.exe <game.exe|directory>` from the
 published package. No .NET runtime installation is required. The Player is a
 Windows GUI executable; application output/errors go to
 `%LOCALAPPDATA%/LiveMakerPlayer/logs/player.log`, or `--log FILE`.
+For a live Windows debug console, press **Ctrl+Shift+F12** or pass `--debug-console`.
+Type `vars` to inspect and edit VM variables in a separate window. [调试控制台与变量修改器](docs/debug-console.md)
 `lmplayer.exe help` lists the CLI's archive, image, script, trace and VNTT commands.
 Game resources and the optional MIDI SoundFont are supplied separately.
 

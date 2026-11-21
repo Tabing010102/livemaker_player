@@ -405,18 +405,18 @@ public sealed partial class LmVm
         try { extra = JsonSerializer.Deserialize(entry.GetBytes(), VmSaveJson.Default.VmSaveSupplement) ?? throw new InvalidDataException("empty supplement"); }
         catch (Exception ex) when (ex is JsonException or InvalidDataException)
         {
-            Diagnostics.Warn(Now, $"Ignored VM save supplement key={key}; reason=invalid-json:{ex.Message}", Location);
+            Diagnostics.Warn(Now, $"Ignored VM save supplement key={key}; reason=invalid-json:{ex.Message}", Location, "Save");
             return null;
         }
         var expected = Convert.ToHexStringLower(SHA256.HashData(SaveDataCodec.Write(native)));
         if (extra.Version != 1)
         {
-            Diagnostics.Warn(Now, $"Ignored VM save supplement key={key}; reason=version:{extra.Version}; expectedVersion=1", Location);
+            Diagnostics.Warn(Now, $"Ignored VM save supplement key={key}; reason=version:{extra.Version}; expectedVersion=1", Location, "Save");
             return null;
         }
         if (!string.Equals(extra.NativeHash, expected, StringComparison.OrdinalIgnoreCase))
         {
-            Diagnostics.Warn(Now, $"Ignored VM save supplement key={key}; reason=native-hash-mismatch; expected={expected}; actual={extra.NativeHash}", Location);
+            Diagnostics.Warn(Now, $"Ignored VM save supplement key={key}; reason=native-hash-mismatch; expected={expected}; actual={extra.NativeHash}", Location, "Save");
             return null;
         }
         return extra;

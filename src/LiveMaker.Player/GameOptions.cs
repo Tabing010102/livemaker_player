@@ -1,4 +1,5 @@
 using System.Globalization;
+using LiveMaker.Player.Diagnostics;
 using LiveMaker.Player.Overlay;
 
 namespace LiveMaker.Player;
@@ -37,6 +38,14 @@ public sealed record GameOptions(string Game)
     public string? Report { get; init; }
     public bool CollectCoverage { get; init; }
     public string? Log { get; init; }
+    public bool DebugConsole { get; init; } = Environment.GetEnvironmentVariable("LM_DEBUG_CONSOLE") == "1";
+    public LogLevel ConsoleLevel { get; init; } = LogLevel.Info;
+    /// <summary>Optional command port for an embedding host. A supplied port is always headless.</summary>
+    public DebugCommandQueue? DebugCommands { get; init; }
+    public bool AllowsDeveloperWindows => !Hidden && !VirtualTime && !AutoClick && Scenario is null && Report is null &&
+        ScreenshotDirectory is null && ScreenshotMs is null && CaptureTimesMs.Count == 0 && ExitAfterPages == 0 &&
+        Frames == int.MaxValue && WallTimeoutMs == 0 && ExitMs is 0 or 60000 && !CollectCoverage && PerfLog is null && LocalizationActions.Count == 0 &&
+        FrameDriver is null && FrameObserver is null && DebugCommands is null;
     public string? PerfLog { get; init; }
     public int PerfIntervalMs { get; init; } = 5000;
     public long ImageBudgetBytes { get; init; } = Media.GameMediaCache.DefaultBudgetBytes;
@@ -93,6 +102,8 @@ public static class PlayerCommandLine
         new("--font-atlas-mb", "N", "Font atlas budget in MiB (default 32). Recycled between frames.", (o,v) => o with { FontAtlasBudgetBytes = checked(Long(v) * 1024 * 1024) }),
         new("--font-cache", "DIR", "Persistent font index directory (default save-dir/cache).", (o,v) => o with { FontCacheDirectory = v }),
         new("--coverage", null, "Include execution coverage with full corpus denominators in the JSON result.", (o,_) => o with { CollectCoverage = true }),
+        new("--debug-console", null, "Open the developer console (Windows, interactive only; Ctrl+Shift+F12, or LM_DEBUG_CONSOLE=1).", (o,_) => o with { DebugConsole = true }),
+        new("--log-level", "LEVEL", "Developer console minimum: trace, debug, info (default), warn, error. File retains all levels.", (o,v) => o with { ConsoleLevel = PlayerLog.ParseName<LogLevel>(v!) }),
         new("--log", "FILE", "UTF-8 application log; default in LocalAppData.", (o,v) => o with { Log = v })
     ];
     public static string Help => "LiveMaker.Player <Game.exe|directory> [options]\n" +

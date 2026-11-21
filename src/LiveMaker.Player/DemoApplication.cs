@@ -6,6 +6,7 @@ using LiveMaker.Core.Imaging;
 using LiveMaker.Media.Audio;
 using LiveMaker.Media.Text;
 using LiveMaker.Player.Audio;
+using LiveMaker.Player.Diagnostics;
 using LiveMaker.Player.Presentation;
 using Raylib_cs;
 
@@ -13,7 +14,7 @@ namespace LiveMaker.Player;
 
 public static class DemoApplication
 {
-    public static int Run(string[] args)
+    public static int Run(string[] args, PlayerLog? log = null)
     {
         if (args.Length == 0 || args.Contains("--help", StringComparer.Ordinal))
         {
@@ -28,7 +29,7 @@ public static class DemoApplication
                 """);
             return 0;
         }
-        try { return Execute(args); }
+        try { using var rayLog = log is null ? null : new RaylibLog(log); return Execute(args); }
         catch (Exception exception) { Console.Error.WriteLine(exception.Message); return 1; }
     }
 

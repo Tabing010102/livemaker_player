@@ -5,7 +5,10 @@ public sealed record ScriptLocation(string Script, int Instruction, uint Line)
     public override string ToString() => $"{Script}:{Line} [pc={Instruction}]";
 }
 public sealed record VmTraceEntry(long TimeMs, string Kind, string Detail, ScriptLocation? Location = null,
-    string? Sender = null, int? Page = null);
+    string? Sender = null, int? Page = null)
+{
+    public string? Source { get; init; }
+}
 public sealed record ResourceNotice(string Kind, string Source, long TimeMs, ScriptLocation? Location);
 public sealed record VmFrameStatus(string Script, int NextInstruction, string? WaitKind, string? WaitTarget, long? Deadline, bool Event,
     string? WaitExpression, string[] Parameters);
@@ -25,9 +28,9 @@ public sealed class VmDiagnostics
     public List<ResourceNotice> ResourceNotices { get; } = [];
     public event Action<VmTraceEntry>? Trace;
     internal void Emit(VmTraceEntry entry) => Trace?.Invoke(entry);
-    internal void Warn(long now, string detail, ScriptLocation? location = null)
+    internal void Warn(long now, string detail, ScriptLocation? location = null, string? source = null)
     {
-        var entry = new VmTraceEntry(now, "warning", detail, location);
+        var entry = new VmTraceEntry(now, "warning", detail, location) { Source = source };
         Warnings.Add(entry); Emit(entry);
     }
     internal void Missing(long now, string kind, string name, ScriptLocation? location)
@@ -49,7 +52,8 @@ public sealed class VmOptions
     public bool InstantText { get; init; }
     public DateTime CalendarEpoch { get; init; } = new(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
     public uint RandomSeed { get; init; } = 0x4c4d3301;
-    public bool TraceInstructions { get; init; }
+    /// <summary>May also be toggled by the host on the VM thread between updates.</summary>
+    public bool TraceInstructions { get; set; }
     public bool CollectCoverage { get; init; }
 }
 

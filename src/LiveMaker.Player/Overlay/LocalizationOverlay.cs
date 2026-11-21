@@ -24,6 +24,7 @@ public sealed class LocalizationOverlay
     private readonly string[] fontNames;
     private readonly Dictionary<string, string?> selectedFonts = new(StringComparer.OrdinalIgnoreCase);
     private readonly Queue<LocalizationAction> actions;
+    private readonly Action<string> diagnostic;
     private IReadOnlyList<AvailableLanguage> languages;
     private string signature = "";
     private long nextPoll;
@@ -39,9 +40,10 @@ public sealed class LocalizationOverlay
     public List<string> Warnings { get; } = [];
 
     public LocalizationOverlay(TranslationSession session, GameFileSystem files, LmVm vm, FontProvider fonts, VmTextMeasurer text,
-        SystemFontCatalog catalog, string? initialFont = null, IEnumerable<LocalizationAction>? actions = null)
+        SystemFontCatalog catalog, string? initialFont = null, IEnumerable<LocalizationAction>? actions = null, Action<string>? diagnostic = null)
     {
         this.session = session; this.files = files; this.vm = vm; this.fonts = fonts; this.text = text;
+        this.diagnostic = diagnostic ?? Console.Error.WriteLine;
         languages = session.Discover();
         fontNames = new[] { "Microsoft YaHei", "SimHei", "SimSun", "MS Gothic", "Noto Sans CJK SC" }
             .Concat(catalog.Faces.Select(f => f.Face.Names.First())).Where(n => catalog.Find(n) is not null).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -122,20 +124,20 @@ public sealed class LocalizationOverlay
             Changes.Add($"{vm.Now}ms {action}={value ?? ""}; {status}");
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or ArgumentException or InvalidOperationException)
-        { status = ex.Message; Warnings.Add("l10n: " + ex.Message); }
+        { status = ex.Message; Warn("l10n: " + ex.Message); }
     }
     private void ApplyFont()
     {
         fonts.SetFallbacks(session.Package?.Manifest.Fonts ?? []);
-        fonts.LoadPixelFonts(files, vm.Expressions.Encoding.GameEncoding, Warnings.Add);
+        fonts.LoadPixelFonts(files, vm.Expressions.Encoding.GameEncoding, Warn);
         text.FontOverride = selectedFonts.GetValueOrDefault(session.Language ?? "") ?? session.Package?.Manifest.Fonts.FirstOrDefault();
         vm.ReflowLocalizedText();
     }
     private void CollectWarnings()
     {
-        foreach (var diagnostic in session.Report.Diagnostics.Select(d => d.ToString()))
-            if (!Warnings.Contains(diagnostic, StringComparer.Ordinal)) { Warnings.Add(diagnostic); Console.Error.WriteLine(diagnostic); }
+        foreach (var entry in session.Report.Diagnostics) Warn(entry.ToString());
     }
+    private void Warn(string message) { if (!Warnings.Contains(message, StringComparer.Ordinal)) { Warnings.Add(message); diagnostic(message); } }
     private void CycleLanguage(int direction)
     {
         var choices = new string?[] { null }.Concat(languages.Select(l => l.Language)).ToArray();

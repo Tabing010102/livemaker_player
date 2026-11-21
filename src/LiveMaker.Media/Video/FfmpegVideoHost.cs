@@ -115,7 +115,8 @@ public sealed class FfmpegVideoHost(FfmpegBackend backend, MixerAudioHost audio)
                     next++;
                 }
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or System.ComponentModel.Win32Exception or InvalidOperationException) { }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or System.ComponentModel.Win32Exception or InvalidOperationException)
+            { if (!cancellation.IsCancellationRequested) backend.Diagnostic?.Invoke(ex.Message); }
             finally { pipe?.Dispose(); }
         }
         public void Dispose()

@@ -9,17 +9,9 @@ public sealed partial class LmVm
     private ValueReference? ResolveSystem(string name)
     {
         var normalized = name.ToUpperInvariant();
-        if (normalized == "@RESULT")
-        {
-            var frame = Current;
-            return new(() => frame?.Result ?? LmValue.Empty, value => { if (frame is not null) frame.Result = value; }, frame?.ResultValues);
-        }
+        if (normalized == "@RESULT") return ResultReference(Current);
         if (normalized == "@ACTIVECOMPO") return new(() => FocusedControl?.Name ?? "", value => FocusControl(value.AsString()));
-        if (normalized == "@PARAMSTR")
-        {
-            var variable = Current?.Parameters ?? new LmVariable(OperandType.String);
-            return new(() => variable.Get(), variable: variable, element: indices => new(() => variable.Get(indices.Count > 0 ? indices[0] : 0)));
-        }
+        if (normalized == "@PARAMSTR") return ParameterReference(Current);
         if (normalized is "@KEYPUSH" or "@KEYCLICK" or "@KEYREPEAT")
         {
             var keys = normalized == "@KEYPUSH" ? Input.KeysDown : normalized == "@KEYCLICK" ? Input.KeysClicked : Input.KeysRepeated;
@@ -49,6 +41,13 @@ public sealed partial class LmVm
             return new(() => systemValues.GetValueOrDefault(name, normalized is "@CURSOR" or "@ACTIVECOMPO" or "@MIDIPORT" or "@SELSTR" ? LmValue.Empty : LmValue.Zero), v => systemValues[name] = v);
         ReportUnimplemented("sysvar", name);
         return new(() => systemValues.GetValueOrDefault(name, LmValue.Zero), v => systemValues[name] = v);
+    }
+    private static ValueReference ResultReference(Frame? frame) =>
+        new(() => frame?.Result ?? LmValue.Empty, value => { if (frame is not null) frame.Result = value; }, frame?.ResultValues);
+    private static ValueReference ParameterReference(Frame? frame)
+    {
+        var variable = frame?.Parameters ?? new LmVariable(OperandType.String);
+        return new(() => variable.Get(), variable: variable, element: indices => new(() => variable.Get(indices.Count > 0 ? indices[0] : 0)));
     }
     private LmValue? InvokeHostFunction(CalcFunction function, IReadOnlyList<FunctionArgument> arguments)
     {

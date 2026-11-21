@@ -38,8 +38,9 @@ public static class MidiBank
         return result;
     }
 
-    public static MidiBankResult Load(MidiBankOptions options, Action<string>? log = null)
+    public static MidiBankResult Load(MidiBankOptions options, Action<string>? log = null, Action<string>? warning = null)
     {
+        warning ??= log;
         long started = Stopwatch.GetTimestamp();
         foreach (var candidate in Candidates(options))
         {
@@ -55,10 +56,10 @@ public static class MidiBank
                 return result;
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException or ArgumentException or OverflowException)
-            { log?.Invoke($"MIDI bank unavailable: '{candidate.Path}': {ex.Message}"); }
+            { warning?.Invoke($"MIDI bank unavailable: '{candidate.Path}': {ex.Message}"); }
         }
-        log?.Invoke(options.Mode == "none" ? "MIDI is silent: bank source disabled (--midi-bank none); playback clock remains active."
-            : "MIDI is silent: no usable bank. Set --soundfont FILE.sf2 / LM_SOUNDFONT, install soundfonts/*.sf2, or use Windows gm.dls. Playback clock remains active.");
+        if (options.Mode == "none") log?.Invoke("MIDI is silent: bank source disabled (--midi-bank none); playback clock remains active.");
+        else warning?.Invoke("MIDI is silent: no usable bank. Set --soundfont FILE.sf2 / LM_SOUNDFONT, install soundfonts/*.sf2, or use Windows gm.dls. Playback clock remains active.");
         return new(null, null, "none", Stopwatch.GetElapsedTime(started).TotalMilliseconds);
     }
 }

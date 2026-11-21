@@ -1,4 +1,5 @@
 using System.Text;
+using LiveMaker.Player.Diagnostics;
 
 namespace LiveMaker.Player;
 
@@ -16,18 +17,20 @@ public static class PlayerEntry
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
             using var writer = new StreamWriter(path, append: false, new UTF8Encoding(false)) { AutoFlush = true };
-            Console.SetOut(new TeeWriter(originalOut, writer)); Console.SetError(new TeeWriter(originalError, writer));
-            try { return args.Contains("--demo", StringComparer.Ordinal) ? DemoApplication.Run(args) : GameApplication.Run(args); }
+            var log = new PlayerLog(writer, originalOut, originalError);
+            Console.SetOut(log.Writer(LogLevel.Info, LogSource.Player)); Console.SetError(log.Writer(LogLevel.Error, LogSource.Player));
+            try { return args.Contains("--demo", StringComparer.Ordinal) ? DemoApplication.Run(args, log) : GameApplication.Run(args, log); }
             catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
-            finally { Console.SetOut(originalOut); Console.SetError(originalError); }
+            finally
+            {
+                try { Console.Out.Flush(); Console.Error.Flush(); }
+                finally
+                {
+                    Console.SetOut(originalOut); Console.SetError(originalError);
+                    log.Complete(); // A background MIDI load may still be finishing after an early startup error.
+                }
+            }
         }
         catch (Exception ex) { originalError.WriteLine($"Cannot open player log '{path}': {ex}"); return 1; }
-    }
-    private sealed class TeeWriter(TextWriter terminal, TextWriter log) : TextWriter
-    {
-        public override Encoding Encoding => Encoding.UTF8;
-        public override void Write(char value) { terminal.Write(value); log.Write(value); }
-        public override void Write(string? value) { terminal.Write(value); log.Write(value); }
-        public override void WriteLine(string? value) { terminal.WriteLine(value); log.WriteLine(value); }
     }
 }

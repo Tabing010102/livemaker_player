@@ -20,6 +20,7 @@ public sealed class FfmpegBackend : IDisposable
     private readonly Dictionary<string, FfmpegAsset> assets = new(StringComparer.Ordinal);
     public bool Available => ffmpeg is not null && ffprobe is not null;
     public string? LastError { get; private set; }
+    public Action<string>? Diagnostic { get; init; }
 
     public FfmpegBackend(string cacheDirectory, string? executable = null, string? probeExecutable = null)
     {
@@ -43,7 +44,7 @@ public sealed class FfmpegBackend : IDisposable
     }
     public FfmpegAsset? Prepare(ReadOnlyMemory<byte> bytes)
     {
-        if (!Available) { LastError = "Optional ffmpeg/ffprobe backend is unavailable."; return null; }
+        if (!Available) { ReportError("Optional ffmpeg/ffprobe backend is unavailable."); return null; }
         string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes.Span));
         if (assets.TryGetValue(hash, out var cached)) return cached;
         Directory.CreateDirectory(directory);
@@ -73,8 +74,9 @@ public sealed class FfmpegBackend : IDisposable
             assets.Add(hash, asset); LastError = null; return asset;
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or TimeoutException or System.ComponentModel.Win32Exception or JsonException)
-        { LastError = ex.Message; File.Delete(path); return null; }
+        { ReportError(ex.Message); File.Delete(path); return null; }
     }
+    private void ReportError(string message) { if (LastError != message) Diagnostic?.Invoke(message); LastError = message; }
     public AudioClip Audio(FfmpegAsset asset)
     {
         long frames = checked((long)Math.Ceiling(asset.Info.DurationMs * 48));

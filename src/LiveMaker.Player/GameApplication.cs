@@ -55,7 +55,7 @@ public sealed record GameRunResult(VmState State, long TimeMs, long Instructions
 
 public static class GameApplication
 {
-    public static int Run(string[] args)
+    public static int Run(string[] args, PlayerLog? log = null)
     {
         if (args.Length == 0 || args.Any(a => a is "--help" or "-h"))
         {
@@ -65,15 +65,17 @@ public static class GameApplication
         try
         {
             var options = PlayerCommandLine.Parse(args);
-            var result = Execute(options);
+            var result = Execute(options, log);
             Console.WriteLine(PlayerReports.Serialize(result));
             return result.State == VmState.Faulted || result.Scenario is { Status: not "passed" } || options.ExitAfterPages > result.Captures.Count(c => c.Kind == "page") ? 1 : 0;
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
     }
-    public static GameRunResult Execute(GameOptions options)
+    public static GameRunResult Execute(GameOptions options, PlayerLog? log = null)
     {
         PlayerCommandLine.Validate(options);
+        log ??= new PlayerLog(stdout: Console.Out, stderr: Console.Error);
+        using var rayLog = new RaylibLog(log);
         var totalClock = Stopwatch.StartNew();
         using var perf = options.PerfLog is null ? null : new PerformanceLog(options.PerfLog, options.PerfIntervalMs);
         double stageStart = 0;
@@ -86,13 +88,15 @@ public static class GameApplication
         var encoding = new LmEncoding(options.Encoding);
         var saveDirectory = options.SaveDirectory ?? VmSaveStore.DefaultDirectory(options.Game);
         using var files = GameFileSystem.Open(options.Game, options.Language, saveDirectory, encoding: encoding.GameEncoding, translationsDirectory: options.TranslationsDirectory);
-        var midiBank = Task.Run(() => MidiBank.Load(new(options.MidiBank, options.SoundFont, AppContext.BaseDirectory, files.GameDirectory), Console.WriteLine).Font);
+        var midiBank = Task.Run(() => MidiBank.Load(new(options.MidiBank, options.SoundFont, AppContext.BaseDirectory, files.GameDirectory),
+            line => log.Write(LogLevel.Info, LogSource.Audio, line), warning => log.Write(LogLevel.Warn, LogSource.Audio, warning)).Font);
         var project = VmProjectLoader.Load(files, encoding);
         var scripts = new VfsScriptSource(files, encoding);
         var translations = new TranslationSession(files, scripts, encoding);
         translations.Select(options.Language);
         Startup("vfs-project-translations");
         var warnings = new List<string>();
+        void ResourceWarning(string warning) { warnings.Add(warning); log.Write(LogLevel.Warn, LogSource.Resource, warning); }
         int width = project?.Width ?? 800, height = project?.Height ?? 600;
         var initialSize = WindowSizing.Size(width, height, options.Scale);
         using var window = new PlayerWindow(width, height, options.Width > 0 ? options.Width : initialSize.Width, options.Height > 0 ? options.Height : initialSize.Height,
@@ -102,15 +106,17 @@ public static class GameApplication
         bool pauseInactive = FocusPolicy.PauseOnInactive(options, files, encoding);
         Startup("window");
         var fontCatalog = SystemFontCatalog.ScanSystem(Path.Combine(options.FontCacheDirectory ?? Path.Combine(saveDirectory, "cache"), "fonts-v1.json"));
+        foreach (var message in fontCatalog.Diagnostics) log.Write(LogLevel.Debug, LogSource.Resource, message);
         Startup("font-catalog");
         using var fonts = new FontProvider(fontCatalog, translations.Package?.Manifest.Fonts);
-        fonts.LoadPixelFonts(files, encoding.GameEncoding, warnings.Add);
+        fonts.LoadPixelFonts(files, encoding.GameEncoding, ResourceWarning);
         using var renderer = new PresentationRenderer(width, height, window.FramebufferWidth, window.FramebufferHeight, fonts)
             { TextureBudgetBytes = options.TextureBudgetBytes, FontAtlasBudgetBytes = options.FontAtlasBudgetBytes };
         var media = new GameMediaCache(files, encoding.GameEncoding, options.ImageBudgetBytes);
         media.ImageInvalidated = renderer.Invalidate;
         var text = new VmTextMeasurer(fonts, media, options.Font ?? translations.Package?.Manifest.Fonts.FirstOrDefault()) { OutputScale = renderer.Viewport.Scale };
-        using var backend = new LiveMaker.Media.Video.FfmpegBackend(Path.Combine(saveDirectory, "cache"));
+        using var backend = new LiveMaker.Media.Video.FfmpegBackend(Path.Combine(saveDirectory, "cache"))
+            { Diagnostic = message => log.Write(LogLevel.Warn, LogSource.Media, message) };
         using var audio = new MixerAudioHost(new AudioMixer(), options.SoundFont, options.VirtualTime || options.NoAudio, options.AudioBudgetBytes, backend, midiBank);
         using var video = new LiveMaker.Media.Video.FfmpegVideoHost(backend, audio);
         using var output = audio.VirtualClock ? null : new RaylibAudioOutput(audio.Mixer);
@@ -120,15 +126,22 @@ public static class GameApplication
         var system = new PlayerSystemHost(files, saveDirectory, encoding, window, capture,
             interactive: !options.Hidden && !options.VirtualTime && options.Scenario is null);
         using var vm = new LmVm(scripts, new() { CollectCoverage = options.CollectCoverage }, encoding: encoding, textMeasurer: text, audio: audio, screenCapture: capture, system: system, video: video) { Files = files };
+        // Subscribe before AttachSaves/LoadGame: an invalid STATUS or slot supplement reports here.
+        vm.Diagnostics.Trace += entry =>
+        {
+            if (entry.Kind is not ("dispatch" or "batch") || vm.Options.TraceInstructions) log.VmEntry(entry);
+        };
         vm.AttachSaves(new(encoding, saveDirectory, files.GameDirectory));
         if (project is not null) vm.LoadProject(project);
         vm.Start(project?.InitialScript.Text ?? "ゲームメイン.lsb");
         if (options.LoadSlot is { } slot && !vm.LoadGame(slot)) throw new InvalidDataException($"Save slot {slot} is unavailable.");
         vm.Expressions.Resolve("@FullScr")!.Set(window.Fullscreen);
         if (options.LoadSlot is not null) translations.Reload(vm);
+        using var debugger = new GameDebugger(options, vm, log);
         var presenter = new ScenePresenter(vm, media, text, fonts); capture.Presenter = presenter;
         var input = new SceneInput(vm, presenter) { ReadClipboard = Raylib.GetClipboardText_, WriteClipboard = Raylib.SetClipboardText };
-        var localization = new LocalizationOverlay(translations, files, vm, fonts, text, fontCatalog, options.Font, options.LocalizationActions);
+        var localization = new LocalizationOverlay(translations, files, vm, fonts, text, fontCatalog, options.Font, options.LocalizationActions,
+            warning => log.Write(LogLevel.Warn, LogSource.Resource, warning));
         media.Diagnostic = vm.ReportMissingResource;
         var pages = new Queue<(VmTraceEntry Entry, PresentationList Scene, IReadOnlyList<ScenarioControl> Controls)>();
         int visiblePages = 0;
@@ -137,7 +150,6 @@ public static class GameApplication
         long selectionCount = 0;
         vm.Diagnostics.Trace += entry =>
         {
-            if (entry.Kind == "unimpl:resource") Console.Error.WriteLine($"Missing resource '{entry.Detail}' requested at {entry.Location}.");
             if (entry.Kind == "choice")
             {
                 selectionCount++;
@@ -174,7 +186,7 @@ public static class GameApplication
             bool limit = exitMs > 0 && now > exitMs || wallTimeout > 0 && totalClock.ElapsedMilliseconds >= wallTimeout;
             if (limit && scenario is null) break;
             renderer.BeginFrame();
-            var actual = window.ReadInput();
+            var actual = debugger.BetweenFrames(window.ReadInput());
             bool wasFullscreen = window.Fullscreen;
             actual = window.ApplyShortcuts(actual);
             if (wasFullscreen != window.Fullscreen) vm.Expressions.Resolve("@FullScr")!.Set(window.Fullscreen);
@@ -207,7 +219,7 @@ public static class GameApplication
             var scene = localization.Compose(presenter.Build(), presenter);
             string cursorSource = localization.BlocksGameInput ? "" : presenter.Hover?.Owner.Get(PropertyType.PR_CURSOR).AsString() ?? "";
             if (cursorSource.Length == 0) cursorSource = vm.Expressions.Resolve("@Cursor")!.Value.AsString();
-            window.SetCursorSource(cursorSource, path => files.ReadAllBytes(path), warnings.Add);
+            window.SetCursorSource(cursorSource, path => files.ReadAllBytes(path), ResourceWarning);
             if (!localization.BlocksGameInput && presenter.EditCaret is { } caret) window.SetTextCaret(caret.Position, caret.Height);
             window.SetTextInput(localization.BlocksGameInput ? null : vm.FocusedControl);
             if (vm.Flip is { } flip && !ReferenceEquals(flip, lastFlip))
@@ -284,7 +296,6 @@ public static class GameApplication
         warnings.AddRange(localization.Warnings);
         perf?.Sample(vm.Now, vm.InstructionCount, visiblePages, vm.Location?.ToString(), CacheStats, final: true);
         warnings.AddRange(translations.Report.Diagnostics.Select(w => w.ToString()));
-        foreach (var warning in vm.Diagnostics.Warnings) Console.Error.WriteLine($"Warning: {warning.Detail}");
         var result = new GameRunResult(vm.State, vm.Now, vm.InstructionCount, width, height, captures, selections, vm.Diagnostics.Errors.Select(e => e.Detail).ToArray(),
             warnings.Concat(vm.Diagnostics.Unimplemented.Select(i => i.Kind + ":" + i.Name)).Distinct(StringComparer.Ordinal).ToArray())
         {
