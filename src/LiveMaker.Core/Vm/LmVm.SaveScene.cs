@@ -21,6 +21,13 @@ public sealed partial class LmVm
     private static bool NonVisual(SceneObject o) => o.Kind is SceneObjectKind.Sound or SceneObjectKind.Timer || (int)o.Kind is 7 or 26;
     private static bool MapsProperty(SceneObject item, string field) => !NonVisual(item) || field is not
         ("Native_018" or "Native_01C" or "Native_020" or "Native_024" or "Native_028" or "Native_02C" or "Native_030");
+    // The two physical roots retain their names; +44h selects the logical front after a Flip.
+    private static (SaveRecord Front, SaveRecord Back) NativeSurfaces(SaveRecord scene) => scene.Get<int>("Native_044") switch
+    {
+        0 => (scene.Record("Base0"), scene.Record("Base1")),
+        1 => (scene.Record("Base1"), scene.Record("Base0")),
+        var n => throw new InvalidDataException($"Invalid active scene surface: {n}")
+    };
     private static IEnumerable<SaveRecord> NativeComponents(SaveRecord scene)
     {
         foreach (var root in new[] { scene.Record("Base0"), scene.Record("Base1") }.Concat(scene.Records("NonVisualComponents")))
@@ -88,8 +95,9 @@ public sealed partial class LmVm
             m.Set(root, "Name", name); m.Set(root, "Native_020", Width); m.Set(root, "Native_024", Height); m.Set(root, "Native_030", true);
         }
         var cabinets = Scene.Objects.Where(o => o.Kind == SceneObjectKind.Cabinet && o.Parent.Length > 0 && o.Parent != SceneGraph.BackSurface && Scene.Find(o.Parent) is null);
-        scene.Record("Base0")["Children"].Value = Scene.Children("").Where(o => !NonVisual(o)).Concat(cabinets).Select(Capture).ToList();
-        scene.Record("Base1")["Children"].Value = Scene.Children(SceneGraph.BackSurface).Where(o => !NonVisual(o)).Select(Capture).ToList();
+        var (front, back) = NativeSurfaces(scene);
+        front["Children"].Value = Scene.Children("").Where(o => !NonVisual(o)).Concat(cabinets).Select(Capture).ToList();
+        back["Children"].Value = Scene.Children(SceneGraph.BackSurface).Where(o => !NonVisual(o)).Select(Capture).ToList();
         scene["NonVisualComponents"].Value = Scene.Objects.Where(o => NonVisual(o) || o.Kind != SceneObjectKind.Cabinet && o.Parent.Length > 0 && o.Parent != SceneGraph.BackSurface && Scene.Find(o.Parent) is null)
             .OrderBy(o => o.Order).Select(Capture).ToList();
         scene["PendingEvents"].Value = events.Select(e => m.Record("Event", m.S("Script", e.Script), m.S("Sender", e.Sender),
@@ -108,8 +116,9 @@ public sealed partial class LmVm
             if (r.Fields.FirstOrDefault(f => f.Name == "Children")?.Value is List<SaveRecord> children)
                 foreach (var child in children) Walk(child, r.Text("Name"));
         }
-        foreach (var r in scene.Record("Base0").Records("Children")) Walk(r, "");
-        foreach (var r in scene.Record("Base1").Records("Children")) Walk(r, SceneGraph.BackSurface);
+        var (front, back) = NativeSurfaces(scene);
+        foreach (var r in front.Records("Children")) Walk(r, "");
+        foreach (var r in back.Records("Children")) Walk(r, SceneGraph.BackSurface);
         foreach (var r in scene.Records("NonVisualComponents")) Walk(r, "\x03");
         var details = extra?.Objects.ToDictionary(o => o.Name, StringComparer.OrdinalIgnoreCase);
         foreach (var (r, parent) in records.OrderBy(p => details?.GetValueOrDefault(p.Record.Text("Name"))?.Order ?? 0))

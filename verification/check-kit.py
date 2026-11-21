@@ -319,6 +319,10 @@ def check_smoke(kit):
             check_stream_storage(archive)
             check_user_media(folder, archive, run)
             endpoint = run.get('end')
+            if run['id'] == 'title-native-write':
+                assert endpoint == {'page': 'ノベルシステム\\■終了時.lsb', 'type': 'Calc', 'line': 0}
+                endpoint = next(p['point'] for p in run['requiredLogPoints'] if p['id'] == 'terminate')
+                assert endpoint == {'page': 'title-snapshot.lsb', 'type': 'Terminate', 'line': 7}
             if (run.get('slots') or run.get('images')) and endpoint and endpoint['type'] in ('Terminate', 'Exit'):
                 page = LMScript.from_file(io.BytesIO(archive.read(endpoint['page'])), call_name=endpoint['page'])
                 index = next(i for i, c in enumerate(page.commands) if c.LineNo == endpoint['line'] and c.type.name == endpoint['type'])
@@ -431,7 +435,14 @@ def check_smoke(kit):
                 with LMArchive(kit / run['seed']) as seed:
                     slot = 0 if run.get('routeSeed') else 14
                     assert f'GAMESAVEDATA{slot}' in seed.namelist() and not set(run['slots']) & set(seed.namelist()), run['id']
-            assert run['end']['type'] == 'Terminate' and not run.get('observeOnly')
+                    if run.get('nativeSeedSha256'):
+                        assert hashlib.sha256(seed.read('GAMESAVEDATA0')).hexdigest() == run['nativeSeedSha256']
+            if run['id'] != 'title-native-write': assert run['end']['type'] == 'Terminate'
+            assert not run.get('observeOnly')
+            if run['id'] in ('resume-true-portrait','resume-true-portrait-feedback','resume-portrait-missing-idle'):
+                negative = run['id'] == 'resume-portrait-missing-idle'
+                assert run['portraitExpectation'] == ('eyes-only' if negative else 'whole') and run['slots'] == ['GAMESAVEDATA52']
+                assert ('portrait-idle' in {p['id'] for p in required_points}) != negative
         else:
             counts[('sweep' if run['sweep'] else 'default') + '_estimate_seconds'] += run['estimateSeconds']
     assert counts['default_estimate_seconds'] <= 330 and counts['sweep_estimate_seconds'] <= 360

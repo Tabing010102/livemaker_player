@@ -1,5 +1,7 @@
 # P6-STEP4B：c41dec2 实机反馈
 
+**后续已定位 F4**：以下早期“因果未证实”的记录为历史结论。见[099caed 原版槽52与单字段反事实](p6-step4b-portrait.md)。
+
 输入是 `tmp/verify-kit/final-c41dec2`（只读）。协调者的索引与原版执行序列在 `tmp/coord/feedback-20261121-c41dec2/`；本轮离线提取在 `tmp/p6-step4b/`。以下原版实测来自已有用户/协调者记录。构建者只运行 Player。
 
 ## F1：完成的是当前页，而非整份消息

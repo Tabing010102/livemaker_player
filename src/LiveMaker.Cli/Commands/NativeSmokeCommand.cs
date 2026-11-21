@@ -11,13 +11,18 @@ public sealed class NativeSmokeCommand : ICliCommand
 {
     public string Name => "native-smoke";
     public string Description => "Build short native reference processes or read their save inventory; never run native code.";
-    public string Usage => "lmplayer native-smoke build KIT OUTPUT RUNTIME MODERN SAMPLE | inventory SAVE [OUTPUT] | frames SAVE OUTPUT | fixture SAVE";
+    public string Usage => "lmplayer native-smoke build KIT OUTPUT RUNTIME MODERN SAMPLE | inventory SAVE [OUTPUT] | frames SAVE OUTPUT | portrait SAVE GAME CANVAS_PNG OUTPUT | fixture SAVE";
     public int Execute(CommandContext context, string[] arguments)
     {
         try
         {
             if (arguments.Length == 6 && arguments[0] == "build")
                 NativeSmokeBuilder.Build(arguments[1], arguments[2], arguments[3], arguments[4], arguments[5]);
+            else if (arguments.Length == 5 && arguments[0] == "portrait")
+            {
+                var report = NativePortraitEvidence.Inspect(arguments[1], arguments[2], arguments[3], arguments[4]);
+                File.WriteAllText(Path.Combine(arguments[4], "portrait.json"), report.ToJsonString(new() { WriteIndented = true }));
+            }
             else if (arguments.Length == 2 && arguments[0] == "fixture")
             {
                 var save = new SaveDatFile();

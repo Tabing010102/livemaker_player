@@ -39,14 +39,16 @@ function Inventory($Save) {
 function Stop-Work {
     foreach($p in [NativeSmokeHost]::ProcessesUnder($work)) {try {if(!$p.HasExited){$p.Kill($true);$p.WaitForExit(3000)|Out-Null}}finally{$p.Dispose()}}
 }
-function Video-Frame($Save,$Directory) {
+function Read-FrameEvidence($Save,$Directory,$Game,$Canvas) {
     if(!(Test-Path $Save)){return @{present=$false;frameVisible=$false}}
     $toolJob=$null;$toolProcess=$null
     try {
         $toolJob=[NativeSmokeJob]::new()
-        $toolProcess=$toolJob.Launch((Get-Command dotnet -CommandType Application).Source,('"'+"$pack/tools/lmplayer.dll"+'" native-smoke frames "'+$Save+'" "'+$Directory+'"'),$pack)
-        if(!$toolProcess.WaitForExit(10000) -or $toolProcess.ExitCode){throw 'Native GAL inspection failed'}
-        return Get-Content "$Directory/frames.json" -Raw|ConvertFrom-Json -AsHashtable
+        $argsText=if($Canvas){'portrait "'+$Save+'" "'+$Game+'" "'+$Canvas+'" "'+$Directory+'"'}else{'frames "'+$Save+'" "'+$Directory+'"'}
+        $toolProcess=$toolJob.Launch((Get-Command dotnet -CommandType Application).Source,('"'+"$pack/tools/lmplayer.dll"+'" native-smoke '+$argsText),$pack)
+        if(!$toolProcess.WaitForExit(15000) -or $toolProcess.ExitCode){throw 'Native frame inspection failed'}
+        $report=if($Canvas){'portrait.json'}else{'frames.json'}
+        return Get-Content (Join-Path $Directory $report) -Raw|ConvertFrom-Json -AsHashtable
     } finally {if($toolJob){$toolJob.Dispose()};if($toolProcess){$toolProcess.Dispose()}}
 }
 try {
@@ -220,8 +222,9 @@ try {
                         try{$png="$dir/captures/$('{0:D8}' -f $elapsed).png";[IO.File]::WriteAllBytes($png,[NativeCapture]::CaptureWindow($window));$result.captures+=@($png)}catch{ }
                         $captureAt=$now
                     }
-                    if($window -ne 0 -and $null -ne $sampleAt -and $now-$sampleAt -ge 100 -and !$result.pointCapture){
-                        $png="$dir/captures/endpoint.png";[IO.File]::WriteAllBytes($png,[NativeCapture]::CaptureWindow($window));$result.pointCapture=$png;$result.captures+=@($png)
+                     if($window -ne 0 -and $null -ne $sampleAt -and $now-$sampleAt -ge 100 -and !$result.pointCapture){
+                         $png="$dir/captures/endpoint.png";[IO.File]::WriteAllBytes($png,[NativeCapture]::CaptureWindow($window));$result.pointCapture=$png;$result.captures+=@($png)
+                         if($r.portraitExpectation){$canvas="$dir/captures/endpoint-canvas.png";[IO.File]::WriteAllBytes($canvas,[NativeCapture]::Capture([NativeSmokeInput]::GamePanel($window)));$result.canvasCapture=$canvas}
                     }
                     if($r.observeOnly -and $last.type -eq 'Wait' -and ($r.observeAnyWait -or $last.page -eq $r.observePage) -and $now-$progressAt -gt 1200){
                         $result.reason='Expected human-input checkpoint';$result.expectedWait=$true;$forced=$true;break
@@ -328,7 +331,8 @@ try {
                         $result.bNotifications=[regex]::Matches($result.inputEvents,':B:PR_ONNOTIFY:').Count
                     }catch{$result.inputEvidenceError=$_.Exception.Message}
                 }
-                if($r.video){try{$result.videoFrame=Video-Frame "$dir/saves/save.dat" "$dir/logical"}catch{$result.videoFrame=@{frameVisible=$false;error=$_.Exception.Message}}}
+                if($r.video){try{$result.videoFrame=Read-FrameEvidence "$dir/saves/save.dat" "$dir/logical"}catch{$result.videoFrame=@{frameVisible=$false;error=$_.Exception.Message}}}
+                if($r.portraitExpectation -and $result.canvasCapture){try{$result.portrait=Read-FrameEvidence "$dir/saves/save.dat" "$dir/logical" $exe $result.canvasCapture}catch{$result.portrait=@{observation='inconclusive';error=$_.Exception.Message}}}
                 if(!$forced -and !$result.reason){
                     if($null -ne $result.exitCode -and $result.exitCode -ne 0){$result.status='crash';$result.reason='Nonzero native exit'}
                     elseif(!(Matches $last $r.end)){$result.reason='Exited before expected last command'}
@@ -338,7 +342,8 @@ try {
                     elseif($result.forbiddenLogPageSeen -and !$r.wmpClickProbe){$result.reason='Unexpected native branch: '+$r.forbiddenLogPage}
                     elseif($r.closeCheckpoint -and !$result.closeCheckpoint){$result.reason='Exited before the stable title checkpoint'}
                     elseif($r.actionCheckpoint -and !$result.actionCheckpoint){$result.reason='Selection did not start at the stable menu checkpoint'}
-                    elseif($r.captureAt -and !$result.pointCapture){$result.reason='Missing endpoint window capture'}
+                     elseif($r.captureAt -and !$result.pointCapture){$result.reason='Missing endpoint window capture'}
+                     elseif($r.portraitExpectation -and $result.portrait.observation -ne $r.portraitExpectation){$result.reason='Portrait contract failed: expected '+$r.portraitExpectation+'; inspect slot layers, logical GAL and endpoint canvas'}
                     elseif($r.requireVideoPixels -and !$result.videoFrame.frameVisible){$result.reason='Native save:smoke-video.gal has no usable video frame'}
                     elseif($r.visualReview -and $result.Contains('nonWhiteSamples') -and $result.nonWhiteSamples -lt 400){$result.reason='Title is blank/mostly white; visual reference rejected'}
                     elseif($result.exitCode -eq 0 -and !$result.missingInputs.Count -and $result.captures.Count){$result.status='complete'}

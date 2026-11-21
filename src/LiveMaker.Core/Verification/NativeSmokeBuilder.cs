@@ -401,7 +401,9 @@ public static class NativeSmokeBuilder
         }
         var nativeTitle = Add("title-native-write", "", true, 12, 45, 12, [54], basis: official, endpoint: snapshot, change: ControlPages);
         nativeTitle["onlyExplicit"] = true;
-        nativeTitle["requiredLogPoints"] = new JsonArray(Required("ready", Landmark(titleMenu, 71, "Wait")), Required("save", Landmark(snapshot, 3, "GameSave")));
+        nativeTitle["requiredLogPoints"] = new JsonArray(Required("ready", Landmark(titleMenu, 71, "Wait")), Required("save", Landmark(snapshot, 3, "GameSave")),
+            Required("terminate", nativeTitle["end"]!.AsObject()));
+        nativeTitle["end"] = Point(official, "ノベルシステム\\■終了時.lsb", CommandType.Calc); // The untouched LPB runs this after Terminate.
         ((JsonArray)nativeTitle["actions"]!).Add(new JsonObject { ["page"] = "0000006D.lsb", ["type"] = "TextIns", ["delayMs"] = 1500, ["kind"] = "click", ["x"] = 620, ["y"] = 460 });
         var nativeRead = Add("resume-native-title", "", true, 7, 35, 12, [56], basis: official, entry: loader, endpoint: proof,
             dependency: "title-native-write", inputSlots: [54], change: ControlPages);
@@ -421,8 +423,10 @@ public static class NativeSmokeBuilder
                 Item("GameSave", ("No", "52"), ("Caption", Quote("post-credits portrait"))), Wait(1200), Item("Terminate")));
         });
         trueEnding["onlyExplicit"] = true; trueEnding["routeSeed"] = "sample-true";
+        trueEnding["portraitExpectation"] = "whole";
         trueEnding["requiredLogPoints"] = new JsonArray(Required("load", loadPoint), Required("true-choice", Landmark(story, 471, "Calc")), Required("equipment", Landmark("00003C9E.lsb", 7, "Exit")),
-            Required("credits", Landmark(story, 523, "TextIns")), Required("ruins", Landmark(story, 567, "TextIns")), Required("pose", Landmark(portrait, 4, "GameSave")));
+            Required("credits", Landmark(story, 523, "TextIns")), Required("ruins", Landmark(story, 567, "TextIns")), Required("pose", Landmark(portrait, 4, "GameSave")),
+            Required("portrait-idle", Landmark("000000FD.lsb", 34, "VarNew")));
         trueEnding["captureAt"] = Landmark(portrait, 4, "GameSave");
         trueEnding["actions"] = new JsonArray(new JsonObject { ["kind"] = "hold-control", ["page"] = loader, ["type"] = "GameLoad", ["delayMs"] = 300, ["durationMs"] = 6000 },
             new JsonObject { ["kind"] = "click", ["page"] = "ノベルシステム\\選択メニュー\\■選択実行.lsb", ["type"] = "While", ["line"] = 48, ["delayMs"] = 1200, ["hoverMs"] = 600, ["x"] = 400, ["y"] = 273 },

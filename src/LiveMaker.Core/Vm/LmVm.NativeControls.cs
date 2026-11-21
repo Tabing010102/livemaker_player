@@ -39,9 +39,13 @@ public sealed partial class LmVm
         ("Native_030", PropertyType.PR_VOLUME), ("Native_034", PropertyType.PR_BALANCE), ("Native_028", PropertyType.PR_REPEATPOS),
         ("Native_048", PropertyType.PR_ONPLAYEND), ("Native_04E", PropertyType.PR_REWINDONLOAD), ("Native_04F", PropertyType.PR_MUTEONLOAD)
     ];
+    // Component 8 is TLiveImages: VMT+74/+78 read/write its Idle page at +180h.
+    // Derived classes such as TLiveButton override the accessor with a different field.
+    private static readonly (string Field, PropertyType Property)[] NativeImageProperties = [("Native_180", PropertyType.PR_ONIDLE)];
     private static IEnumerable<(string Field, PropertyType Property)> NativePropertyMap(SceneObject item) => NativeProperties.Where(p => MapsProperty(item, p.Field))
         .Concat(NonVisual(item) ? [] : NativeControlProperties)
         .Concat(item.Kind == SceneObjectKind.PreviewMenu ? NativePreviewProperties : [])
+        .Concat(item.Kind == SceneObjectKind.Image ? NativeImageProperties : [])
         .Concat(item.Kind == SceneObjectKind.Sound ? NativeSoundProperties : item.Kind == SceneObjectKind.Cinema ? NativeCinemaProperties : [])
         .Concat(NativeVisualProperties(item.Kind));
 

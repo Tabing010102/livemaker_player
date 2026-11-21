@@ -278,6 +278,19 @@ public sealed class NativeSmokeInput : IDisposable
             PanelX=px, PanelY=py, PanelWidth=width, PanelHeight=height,
             X=px+(int)Math.Floor((width-logicalWidth*scale)/2+(x+0.5)*scale), Y=py+(int)Math.Floor((height-logicalHeight*scale)/2+(y+0.5)*scale) };
     }
+    public static IntPtr GamePanel(IntPtr window)
+    {
+        IntPtr panel = IntPtr.Zero; long largest = 0;
+        EnumChildWindows(window, (child, data) => {
+            if (!IsWindowVisible(child) || !GetClientRect(child, out Rect client)) return true;
+            var cls = new StringBuilder(128); GetClassName(child, cls, cls.Capacity);
+            long area = (long)client.Right * client.Bottom;
+            if (cls.ToString() == "TBasePanel" && area > largest) { panel = child; largest = area; }
+            return true;
+        }, IntPtr.Zero);
+        if (panel == IntPtr.Zero) throw new InvalidOperationException("No visible TBasePanel for native canvas");
+        return panel;
+    }
     public Target Move(IntPtr window, int x, int y, int logicalWidth, int logicalHeight, bool native)
     {
         Focus(window);
@@ -285,19 +298,7 @@ public sealed class NativeSmokeInput : IDisposable
         IntPtr old = SetThreadDpiAwarenessContext(new IntPtr(-4));
         try
         {
-            IntPtr panel = window;
-            if (native)
-            {
-                panel = IntPtr.Zero; long largest = 0;
-                EnumChildWindows(window, (child, data) => {
-                    if (!IsWindowVisible(child) || !GetClientRect(child, out Rect client)) return true;
-                    var cls = new StringBuilder(128); GetClassName(child, cls, cls.Capacity);
-                    long area = (long)client.Right * client.Bottom;
-                    if (cls.ToString() == "TBasePanel" && area > largest) { panel = child; largest = area; }
-                    return true;
-                }, IntPtr.Zero);
-                if (panel == IntPtr.Zero) throw new InvalidOperationException("No visible TBasePanel for native canvas input");
-            }
+            IntPtr panel = native ? GamePanel(window) : window;
             var origin = new Point();
             if (!GetClientRect(panel, out Rect r) || !ClientToScreen(panel, ref origin)) throw new Win32Exception();
             var target = ProjectPoint(origin.X, origin.Y, r.Right, r.Bottom, logicalWidth, logicalHeight, x, y);

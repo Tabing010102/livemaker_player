@@ -31,6 +31,28 @@ public sealed class SaveIntegrationTests
         var directory = Path.Combine(Environment.GetEnvironmentVariable("LM_TEST_OUTPUT") ?? Path.Combine(root?.FullName ?? throw new InvalidOperationException("Workspace not found."), "tmp", "p4-saveint"), "saveint", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory); return directory;
     }
+
+    [Fact]
+    public void NativeBaseOneResumesImageIdleAndResavesTheSamePhysicalFront()
+    {
+        var scripts = new MemoryScriptSource(); scripts.Add("main.lsb", Script(Wait("TRUE", 5000)));
+        scripts.Add("idle.lsb", Script(Calc("hits = hits + 1")));
+        using var original = new LmVm(scripts); original.Start("main.lsb"); original.Update(0);
+        original.Expressions.Variables.Declare("hits", OperandType.Integer, VariableScope.Global, () => 0);
+        original.Scene.Create("rear", SceneObjectKind.Image, SceneGraph.BackSurface);
+        original.Scene.Create("driver", SceneObjectKind.Image).Set(PropertyType.PR_ONIDLE, "idle.lsb");
+        var slot = original.CaptureGame(); var scene = slot.Record("Scene");
+        var first = scene.Record("Base0")["Children"]; var second = scene.Record("Base1")["Children"];
+        (first.Value, second.Value) = (second.Value, first.Value); scene["Native_044"].Value = 1;
+        Assert.Equal("idle.lsb", scene.Record("Base1").Records("Children").Single().Text("Native_180"));
+        var store = new VmSaveStore(new()); store.File.Entries.Add(new() { Name = "GAMESAVEDATA52", Data = SaveDataCodec.Write(slot) });
+        using var vm = new LmVm(scripts); vm.AttachSaves(store); Assert.True(vm.LoadGame(52));
+        Assert.True(vm.Scene.InPrimary(vm.Scene.Find("driver")!)); Assert.False(vm.Scene.InPrimary(vm.Scene.Find("rear")!));
+        vm.Update(16); vm.Update(32); Assert.True(vm.Expressions.Evaluator.Evaluate("hits").AsInt() > 0);
+        Assert.True(vm.SaveGame(3, "round trip")); var saved = store.File.Entries.Single(e => e.Name == "GAMESAVEDATA3").Record!.Record("Scene");
+        Assert.Equal(1, saved.Get<int>("Native_044")); Assert.Equal("rear", saved.Record("Base0").Records("Children").Single().Text("Name"));
+        Assert.Equal("idle.lsb", saved.Record("Base1").Records("Children").Single().Text("Native_180"));
+    }
     [Fact]
     public void CabinetMovesLiveObjectsAndFreezesTimerAcrossSaveLoad()
     {

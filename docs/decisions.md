@@ -711,3 +711,7 @@ uv run --with pylivemaker tool/prepare_test_resources.py
 ### P6-STEP4B：分开保存发行标题和直接恢复对照
 
 发行槽23放在官方预览菜单页 PC0；等候中的菜单另存57，与原版自写54对照。不从“看得见”倒推“可接收输入”。interop 保存两代同一暂停音乐书签；读档标记回调立即返回后再测，保留真实调用深度、Push/Pop、DB 和 Timer。见 [证据](research/p6-step4b.md#73566ba-原版复测与第二轮修订)。
+
+### P6-STEP4B：F4 保留作者脚本的显隐决定
+
+通用 type8 图像读写 Idle 字段、按物理活动面读写对象树。不要在读档或片尾强制显示某个角色。以未改动的原回传作为阴性，只替换一个原生字段的副本与正式新路线作为双阳性；保存逻辑图/画布像素与结构判据。见[证据](research/p6-step4b-portrait.md)。

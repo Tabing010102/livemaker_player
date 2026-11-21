@@ -71,17 +71,18 @@ foreach($r in $manifest.runs|Where-Object routeSeed){
     }else{Copy-Item $r.seedOrigin "$Output/$($r.seed)"}
     $r.seedSha256=(Get-FileHash "$Output/$($r.seed)").Hash
 }
-# Keep the originally reported portrait test reproducible when a general native writer fix
-# changes the newly generated route slot. Both probes run exactly the same executable.
+# Same archive and inputs: an exact old missing-Idle negative and its single-native-field positive.
 if(!$PortraitReference){$PortraitReference="$tmp/verify-kit/final-73566ba/play-inputs/sample-true/save.dat"}
 if(Test-Path -LiteralPath $PortraitReference -PathType Leaf){
-    Add-Type -Path "$repo/src/LiveMaker.Cli/bin/Debug/net10.0/LiveMaker.Core.dll"
-    $old=[LiveMaker.Core.Formats.SaveDat.SaveDatFile]::Read($PortraitReference,[LiveMaker.Core.Formats.SaveDat.SaveReadOptions]@{ParseGames=$false})
-    $digest=[Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData($old.Entries.Where({$_.Name -eq 'GAMESAVEDATA0'})[0].Data))
-    if($digest -ne '65229c97182575cc6350488f4bf68cfe290bc36cd322fc0c3e33e142245d767a'){throw 'Portrait reference does not contain the reported native slot'}
+    if(!('LiveMaker.Core.Verification.NativePortraitEvidence' -as [type])){Add-Type -Path "$repo/src/LiveMaker.Cli/bin/Debug/net10.0/LiveMaker.Core.dll"}
     $r=($manifest.runs|Where-Object id -eq 'resume-true-portrait')|ConvertTo-Json -Depth 20|ConvertFrom-Json -AsHashtable
-    $r.id='resume-true-portrait-feedback';$r.seed="seeds/$($r.id).dat";$r.seedOrigin=$PortraitReference;$r.seedProvenance="73566ba reported native GAMESAVEDATA0: $digest"
-    Copy-Item -LiteralPath $PortraitReference -Destination "$Output/$($r.seed)";$r.seedSha256=(Get-FileHash "$Output/$($r.seed)").Hash;$manifest.runs+=@($r)
+    $currentSeed=Join-Path $Output $r.seed
+    $r.id='resume-true-portrait-feedback';$r.seed="seeds/$($r.id).dat";$r.seedOrigin=$PortraitReference
+    $r.nativeSeedSha256=[LiveMaker.Core.Verification.NativePortraitEvidence]::MakePairedSeed($PortraitReference,$currentSeed,"$Output/$($r.game)/Verify.exe","$Output/$($r.seed)")
+    $r.seedProvenance='73566ba native slot; copy only the HPMP image Idle string from the new route; omit companions';$r.seedSha256=(Get-FileHash "$Output/$($r.seed)").Hash;$manifest.runs+=@($r)
+    $control=$r|ConvertTo-Json -Depth 20|ConvertFrom-Json -AsHashtable;$control.id='resume-portrait-missing-idle';$control.seed="seeds/$($control.id).dat";$control.portraitExpectation='eyes-only'
+    $control.requiredLogPoints=@($control.requiredLogPoints|Where-Object id -ne 'portrait-idle');$control.seedProvenance='Unchanged 73566ba feedback negative control';$control.nativeSeedSha256=[LiveMaker.Core.Verification.NativePortraitEvidence]::FeedbackHash
+    Copy-Item -LiteralPath $PortraitReference -Destination "$Output/$($control.seed)";$control.seedSha256=(Get-FileHash "$Output/$($control.seed)").Hash;$manifest.runs+=@($control)
 }
 foreach($spec in @(
     @{id='sample-save';seed='sample-mid'},@{id='play-normal';seed='sample-normal'},@{id='play-true';seed='sample-true'},
@@ -127,6 +128,7 @@ pwsh -NoProfile -File <本目录>\Run-NativeSmoke.ps1 -Only resume-official,resu
 pwsh -NoProfile -File <本目录>\Run-NativeSmoke.ps1 -Only resume-push-player,resume-push-native
 pwsh -NoProfile -File <本目录>\Run-NativeSmoke.ps1 -Only resume-official-title,resume-true-portrait,clip-nested,input
 pwsh -NoProfile -File <本目录>\Run-NativeSmoke.ps1 -Only resume-title-wait,resume-native-title
+pwsh -NoProfile -File <本目录>\Run-NativeSmoke.ps1 -Only resume-true-portrait,resume-true-portrait-feedback,resume-portrait-missing-idle,title-native-write,resume-native-title
 
 需要本机已有 PowerShell 7、.NET 10、Locale Emulator。运行器会置前台、移动光标和发送设备输入；运行期间请勿使用电脑。
 默认及Sweep预计用时见build-info.json，实际耗时看summary。全局上限8分钟；-Only自动补上存档依赖。
