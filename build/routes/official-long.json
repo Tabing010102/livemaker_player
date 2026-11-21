@@ -34,6 +34,6 @@
     { "id": "long-ending-start", "action": "wait", "when": { "script": "00000048.lsb", "command": 43, "page": 0 }, "slot": 20 },
     { "id": "long-ending-last-page", "action": "wait", "when": { "script": "00000048.lsb", "command": 43, "page": 55 }, "slot": 21 },
     { "id": "credits", "action": "wait", "when": { "component": "キャラ", "source": "グラフィック\\エンディング\\エンディング.lcm" }, "slot": 22 },
-    { "id": "title-after-long", "action": "stop", "when": { "component": "選択メニュー", "source": "グラフィック\\タイトル\\ＧＴＥタイトルメニュー.lpm" }, "slot": 23 }
+    { "id": "title-after-long", "action": "stop", "when": { "component": "選択メニュー", "source": "グラフィック\\タイトル\\ＧＴＥタイトルメニュー.lpm", "script": "ノベルシステム\\プレビューメニュー\\■選択実行.lsb", "waitPc": 66 }, "slot": 23 }
   ]
 }

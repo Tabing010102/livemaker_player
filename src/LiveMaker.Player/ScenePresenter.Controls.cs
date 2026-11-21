@@ -45,7 +45,7 @@ public sealed partial class ScenePresenter
             for (float x = x0; x < bounds.X + bounds.Width && count < 100000; x += image.Width, count++)
                 add(new SpriteItem(image, new(x, y, image.Width, image.Height)) { Clip = bounds });
     }
-    private void DrawMenu(SceneObject obj, RectF initial, RectF? clip, Action<PresentationItem> add, bool updateHits)
+    private RectF DrawMenu(SceneObject obj, RectF initial, RectF? clip, Action<PresentationItem> add, bool updateHits)
     {
         int N(PropertyType p) => obj.Get(p).AsInt();
         var style = text.Style(obj);
@@ -98,6 +98,7 @@ public sealed partial class ScenePresenter
             var area = new RectF(inner.X + inner.Width - scrollWidth, inner.Y + my, scrollWidth, Math.Max(0, inner.Height - 2 * my));
             DrawMenuScroll(obj, area, content, top, rows, visible.Length, add, updateHits);
         }
+        return bounds;
     }
     private void DrawMenuScroll(SceneObject obj, RectF area, RectF? clip, int top, int rows, int count, Action<PresentationItem> add, bool updateHits)
     {

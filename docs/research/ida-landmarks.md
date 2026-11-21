@@ -1,5 +1,20 @@
 # LiveMaker 3 样例运行时 IDA 地图
 
+### P6-STEP4B：已完成页、挂起 Flip、父几何与显式 clip
+
+沿用既有 IDA 样例库地标；指派的 `p6-step4-sample` worker 已退出，这次新指令段用相同 SHA-256 的 `tmp/Game_runtime.exe` 离线复核。未新开 IDB。保存的汇编在 `tmp/p6-step4b/*.asm`。
+
+| 样例 VA | 核实内容 |
+|---|---|
+| `155B7A..155BB1`、`15655C/1565E4` | 列递增，到行尾清列、递增行并与行数比较；页头单独保存 `+48h` 完成位，见 P4-TEXT |
+| `1926DD/19270C`、`192D1C/192D70` | Flip 分别取 StopEvent/Delete 到 `+4Ch/+4Dh`；存取 `live100` 后两个单字节 |
+| `192B9F..192C43`、`16FEB4/170000` | 完成路径以当前 `scene+44h XOR 1` 作新活动面；Delete 时枚举旧面非 Cabinet 子树销毁 |
+| `16CB76..16CCA1`、`16A678` | 当前 surface scissor ∩ 父 VMT+70 几何矩形 ∩ 子显式 clip，逐个调用 VMT+5EC 绘制，恢复上层 scissor |
+| `16B744..16B7CA`、`16CA58/16CA98/16CAD8/16CB18` | 正宽高启用 clip；`+80/+84/+88/+8C` 是 clip left/top/width/height，左上相对于绝对原点 |
+| `16A3B4`、`16BEF4/16C1A4` | 基类几何矩形取绝对左/上、宽/高；普通 X 路径 `16C0B6..16C194` 取带 zoom 的 offset、父原点与 plus；Y 对应路径同形 |
+| `16CDB0..16CE3B`、`CE6D4` | 矩形左上含、右下不含；父几何未命中即返回，否则逆序递归，未调用显式 clip 函数 |
+| `1227A0`、`1245AA..1245EA`、`1360DB/138268` | Image/Button 有旋转外包矩形，先查后代再查自身遮罩；Cinema/PrevMenu 专门命中也先查本控件几何 |
+
 核实日期：2026-11-16。整理自工作区 `tmp/notes/ida-landmarks.md`（P0-S3）。
 Q1/Q13 的证据链见 [事件与表达式研究](ida-q1-q13.md)；兼容性结论见
 [`compatibility.md`](../compatibility.md)。本页保留定位信息，不把尚未分析的入口当作语义结论。

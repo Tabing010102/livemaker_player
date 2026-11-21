@@ -93,6 +93,56 @@ public sealed class TextHistoryTests
         Assert.Empty(vm.Diagnostics.Errors); Assert.True(shown > 0);
     }
     [Fact]
+    public void MisalignedNativeGlyphStreamWarnsAndRestoresReadablePageWithoutReplayingEvents()
+    {
+        var word = new TpWord(); word.Glyphs.Add(new CharacterGlyph(Str("A")) { TextSpeed = 100 });
+        word.Glyphs.Add(new EventGlyph(Str("already-applied"))); word.Glyphs.Add(new CharacterGlyph(Str("B")));
+        var scripts = new MemoryScriptSource(); scripts.Add("main.lsb", Script(ExecutionTests.Text(word, true)));
+        using var vm = new LmVm(scripts); vm.Start("main.lsb"); vm.Update(0); vm.Update(1); vm.SaveGame(0, "partial");
+        var store = vm.Saves!; store.File.Entries.RemoveAll(e => e.Name == "LMPLAYER_VM_0");
+        var message = store.File.Entries.Single(e => e.Name == "GAMESAVEDATA0").Record!.Record("Scene").Record("Base0").Records("Children").Single();
+        // A partial page whose row cannot exist on this host, with an event after the saved cursor.
+        message["GlyphStateBytes"].Value = NativeGlyphState.Write([new(0, 99, 1, false, "", [255, 0])], LmEncoding.Cp932);
+        using var fresh = new LmVm(scripts); fresh.AttachSaves(store); Assert.True(fresh.LoadGame(0));
+        var text = fresh.Scene.Find("message")!.TextPlayback!;
+        Assert.Equal("AB", text.VisibleText); Assert.True(text.AtPageBoundary);
+        Assert.Contains(fresh.Diagnostics.Warnings, w => w.Detail.Contains("Row outside", StringComparison.Ordinal) && w.Location?.Script == "main.lsb");
+        fresh.Update(1000); Assert.Equal(0, fresh.HistoryCount); Assert.Empty(fresh.Diagnostics.Errors);
+    }
+    [Theory]
+    [InlineData("play-official-10", 39)]
+    [InlineData("play-official-20", 43)]
+    public void Step4bNativeOfficialResaveRestoresMessageAndContinuesWithEnter(string step, int pc)
+    {
+        string? kit = Environment.GetEnvironmentVariable("LM_STEP4B_FEEDBACK_KIT");
+        if (string.IsNullOrEmpty(kit)) Assert.Skip("Set LM_STEP4B_FEEDBACK_KIT for the native official resaves.");
+        string input = Directory.GetFiles(Path.Combine(kit, "results", "steps", step), "imported-save.dat", SearchOption.AllDirectories)
+            .Single(p => new DirectoryInfo(Path.GetDirectoryName(p)!).Name == "player-return");
+        string saves = TestArtifacts.DirectoryFor(step + "-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            File.Copy(input, Path.Combine(saves, "save.dat"));
+            using var files = GameFileSystem.Open(Path.Combine(kit, "official-mes-control/loose"), saveDirectory: saves);
+            using var vm = LmVm.FromGame(files, new() { InstantText = true });
+            Assert.True(vm.LoadGame(1)); var text = vm.Scene.Find("メッセージボックス")!.TextPlayback!;
+            Assert.Equal(pc, text.Origin.Instruction); Assert.True(text.AtPageBoundary);
+            Assert.Equal("成夫\n「そんじゃ帰るか。今日はゴメンな。めちゃくちゃ疲れただろ。今度埋め合わせするよ」", text.VisibleText);
+            Assert.DoesNotContain(vm.Diagnostics.Warnings, w => w.Detail.Contains("Native glyph layout", StringComparison.Ordinal));
+            for (int ms = 0; ms <= 3000; ms += 16)
+            {
+                if (ms == 1600) { vm.Input.KeysDown.Add(13); vm.Input.KeysClicked.Add(13); }
+                if (ms == 1664) vm.Input.KeysDown.Remove(13);
+                vm.Update(ms);
+            }
+            Assert.Equal(1, text.PageIndex); Assert.StartsWith("ネルネ\n", text.VisibleText, StringComparison.Ordinal);
+            string continued = text.VisibleText;
+            Assert.True(vm.SaveGame(2, "continued")); Assert.True(vm.LoadGame(2));
+            Assert.Equal(continued, vm.Scene.Find("メッセージボックス")!.TextPlayback!.VisibleText);
+            Assert.Empty(vm.Diagnostics.Errors);
+        }
+        finally { Directory.Delete(saves, true); }
+    }
+    [Fact]
     public void NegativeWaitIgnoresZeroRateButMinusOneSkipsItAndFadeDelaysTheEndEvent()
     {
         var word = new TpWord(); word.Glyphs.Add(new CharacterGlyph(Str("A")) { TextSpeed = unchecked((uint)-100) }); word.Glyphs.Add(new CharacterGlyph(Str("B")));

@@ -47,7 +47,7 @@ public sealed partial class LmVm
             if ((uint)command >= script.Commands.Count || script.Commands[command].Text is not { } word)
                 throw new InvalidDataException($"Native text source is not TextIns: {path} [pc={command}].");
             var owner = new SceneObject(component.Text("Name"), SceneObjectKind.Message, 0); ReadNativeMessage(owner, component);
-            result.Add(owner.Name, TextPlayback.RestoreNative(staged, owner, word, new(path, command, script.Commands[command].LineNumber), bytes, component.Get<int>("PageIndex")));
+            result.Add(owner.Name, TextPlayback.RestoreNative(staged, owner, word, new(path, command, script.Commands[command].LineNumber), bytes, component.Get<int>("PageIndex"), Diagnostics));
         }
         return result;
     }

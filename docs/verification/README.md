@@ -195,7 +195,7 @@ Compress-Archive -Path "$run\native\save.dat", "$run\captures", "$run\frames.jso
 | lpm / 16 | BGFile为整块洋红，按钮只有普通图；普通/选中/禁用各截图。观察BGFile是否运行期可见，空状态是否仍显示普通图。 | COMP-UI-01/02；P4-C08 |
 | defaults / 17 | 22种可视/媒体/计时组件只给Name，读18种属性，逐类存逗号序列。顺序见下一节。若原版拒绝某种无源组件，保留报错即可。 | research/phase4/components.md §9 |
 | input / 18 | 真人操作见下节；记录 ordinal、相对tick、sender、事件属性、ParamStr。 | COMP-UI-03 |
-| interop-load / 24 | 独立运行目录导入新播放器slot14，菜单选 Load player slot 14。读取后的观测保存slot24。 | COMP-SAVEINT-01 |
+| interop-load / 24 | 独立目录导入本轮 automatic 的空栈槽48，菜单选 Load empty-stack save；Player 再读原版新存的槽24。 | COMP-SAVEINT-01、COMP-STEP4B |
 | host / 19 | 新播放器可见窗口：中文IME、DPI、全屏、光标和设备听感；清单见§7。 | COMP-UI-03、design/player.md |
 | pause-fade / 25 | 2秒合成WAV；目标500ms请求1秒MovieStop淡出、600ms暂停、2600ms恢复；按100ms目标间隔记录实际elapsed、INDEX、PLAYING、Exists。看暂停期对象是否被淡出删除。 | P4-ACC §7.2 |
 | repeat-selection / 26 | 标题式双项PrevMenu、两帧各500ms的确认GAL；记录down/ONSELECT开始及返回/ONPLAYEND、StackCount与相对tick。真人按A/B/A/B快速连选后点Finish。 | P4-ACC §7.1 |
@@ -248,10 +248,10 @@ pwsh -NoProfile -File verification/Run-Native.ps1 -Kit $kit `
   -Output "$ws\tmp\p6-kit\native-interop" -ImportSave "$ws\tmp\p6-kit\player-a\player\save.dat"
 ```
 
-选择 **Load player slot 14**。套件保留输入副本 `imported-save.dat`。
+选择 **Load empty-stack save**。从槽48进入回调，套件保留输入副本 `imported-save.dat`。
 读档回调记录 `vk_interop_before_pop`（99）、`after_pop`（应41）、`db`（应73）、音频位置、等待前后的Timer计数，写slot24。
 `vk_interop_local_visible` 在读档回调的新调用帧里用VarExists检查局部可见性，不直接读取不可见变量。
-历史缺函数版本生成的文件不含完整探针状态；请使用 P6-FUNC 或之后版本重建播放器 slot14，再做原版互通。
+请用本轮 automatic 的槽48。原槽14中的非空 PushVar 保留给 `resume-push-{player,native}` 两个专门对照。
 
 原版→播放器：复制原版 `save.dat` 到一个新的播放器存档目录，使用：
 
@@ -260,7 +260,7 @@ $import = "$ws\tmp\p6-kit\player-from-native"
 New-Item -ItemType Directory $import
 Copy-Item "$run\native\save.dat" "$import\save.dat"
 dotnet run --no-build --project src/LiveMaker.Player -- "$kit\loose" --hidden --virtual-time `
-  --load-slot 14 --save-dir $import --timeout-ms 180000 --wall-timeout-ms 210000 --soundfont $env:LM_SOUNDFONT `
+  --load-slot 24 --save-dir $import --timeout-ms 180000 --wall-timeout-ms 210000 --soundfont $env:LM_SOUNDFONT `
   --log "$import\player.log" --report "$import\player-report.json"
 ```
 

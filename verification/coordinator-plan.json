@@ -8,7 +8,7 @@
       "player":{"automated":true,"scenario":"menu-review.json"}}},
     {"id":"automatic","estimateSeconds":285,"recordAudio":true,"expected":"completed with required slots/images; pixel/random differences remain in comparison report","runs":{
       "native":{"seconds":175,"automation":{"stallSeconds":12}},"player":{"seconds":175,"hidden":true}}},
-    {"id":"interop","estimateSeconds":35,"expected":"may fail: original reading Player slot14 or mismatched Player supplement; retain exact failure","runs":{"native":{},"player":{"hidden":true}}},
+    {"id":"interop","estimateSeconds":35,"expected":"native loads automatic Player slot48; Player reads native slot24; both empty-stack callbacks observe 99/41, DB=73 and advancing timer","runs":{"native":{},"player":{"hidden":true}}},
     {"id":"restore","estimateSeconds":40,"expected":"completed, or recorded existing Player restore failure; no visual-input dependency","runs":{"native":{},"player":{"hidden":true},"cab-native":{},"cab-player":{"hidden":true}}},
     {"id":"cinema","estimateSeconds":20,"expected":"both slots readable including native v202; report named clip values and three pixel comparisons","runs":{"native":{},"player":{"hidden":true}}},
     {"id":"focus","estimateSeconds":150,"recordAudio":true,"expected":"completed; compare real focus-away interval and saved tick/audio/position timeline","allRuns":{"automation":{"stallSeconds":12,"actions":[{"kind":"focus-away","page":"focus.lsb","delayMs":3000,"durationMs":5000},{"kind":"click","page":"focus.lsb","delayMs":9000,"x":510,"y":405}]}},"runs":{"native-continue":{},"native-pause":{},"project-continue":{},"project-pause":{},"pause-continue":{},"pause-pause":{},"continue-continue":{},"continue-pause":{}}},

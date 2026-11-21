@@ -43,8 +43,8 @@ public sealed record PlayRoute
             if (step.BeforeSelect && (step.Action != "select" || step.Slot is null || route.Rules.Contains(step))) throw new InvalidDataException("BeforeSelect needs an ordered choice and a slot: " + step.Id);
             if (route.Rules.Contains(step) && step.Action != "select") throw new InvalidDataException("Route rules must select menu items.");
             if (step.Pattern && step.Select is { } pattern) _ = Match(pattern, "");
-            if (step.When is { } when && (when.Variables is null || when.Command < 0 || when.Page < 0 ||
-                (when.Command is not null || when.Page is not null) && when.Script is null || when.Source is not null && when.Component is null))
+            if (step.When is { } when && (when.Variables is null || when.Command < 0 || when.Page < 0 || when.WaitPc < 0 ||
+                (when.Command is not null || when.Page is not null || when.WaitPc is not null) && when.Script is null || when.Source is not null && when.Component is null))
                 throw new InvalidDataException("Invalid route condition: " + step.Id);
         }
         if (route.Steps[..^1].Any(s => s.Action == "stop")) throw new InvalidDataException("Only the last route step may stop.");
@@ -74,6 +74,8 @@ public sealed record RouteCondition
     public string? Script { get; set; }
     public int? Command { get; set; }
     public int? Page { get; set; }
+    /// <summary>PC of a suspended Wait on the current frame, independent of message-source Command/Page.</summary>
+    public int? WaitPc { get; set; }
     public string? Menu { get; set; }
     public string? MenuSource { get; set; }
     public string? HasChoice { get; set; }
@@ -93,7 +95,8 @@ public sealed record RouteCondition
                 if (!vm.Scene.Objects.Any(o => vm.Scene.InPrimary(o) && o.TextPlayback is { } t && same(t.Origin.Script) &&
                     (Command is null || t.Origin.Instruction == Command) && (Page is null || t.PageIndex == Page))) return false;
             }
-            else if (!vm.GetExecutionStack().Any(f => same(f.Script))) return false;
+            else if (WaitPc is null && !vm.GetExecutionStack().Any(f => same(f.Script))) return false;
+            if (WaitPc is { } pc && !(vm.GetExecutionStack().LastOrDefault() is { WaitKind: "Wait" } top && same(top.Script) && top.NextInstruction - 1 == pc)) return false;
         }
         if (Component is not null && (vm.Scene.Find(Component) is not { } component || !vm.Scene.InPrimary(component) ||
             !component.Get(PropertyType.PR_VISIBLE).AsBool() || Source is not null && component.Get(PropertyType.PR_SOURCE).AsString() != Source)) return false;
@@ -189,6 +192,8 @@ public sealed class PlayRouteRunner
         finally { vm.Diagnostics.Trace -= Accepted; }
         int Choose(SceneObject menu, IReadOnlyList<MenuItem> items)
         {
+            // A menu can already be on the front surface while the opening Flip is suspended.
+            if (step.Action is "wait" or "stop" && step.When is { WaitPc: not null } waiting && waiting.Component == menu.Name) return -1;
             var candidates = new[] { step }.Concat(route.Rules);
             foreach (var candidate in candidates)
             {

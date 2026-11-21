@@ -23,7 +23,9 @@ internal sealed partial class VerificationScripts
         foreach (var experiment in VerificationCatalog.Experiments.Where(e => e.Automatic)) all.Call(experiment.Id + ".lsb");
         all.Calc("vk_done = 1"); all.Title("DONE - zip the results directory (save.dat and captures).");
         all.Save(0, "COMPLETE " + VerificationCatalog.KitId); all.Wait(5000); all.Add("Terminate"); Put("automatic", all);
-        var load = new Script(); load.Add("GameLoad", ("No", "14")); load.Add("Exit", ("Calc", "TRUE")); Put("interop-load", load);
+        var load = new Script(); load.Add("Jump", ("Page", ":readback"), ("Calc", "GetSaveCaption(24) == \"interop empty-stack return\""));
+        load.Add("GameLoad", ("No", "48")); load.Add("Exit", ("Calc", "TRUE"));
+        load.Label("readback"); load.Add("GameLoad", ("No", "24")); load.Add("Exit", ("Calc", "TRUE")); Put("interop-load", load);
         foreach (var id in VerificationCatalog.Experiments.Select(e => e.Id).Append("automatic"))
         {
             var entry = new Script(); entry.Call(id + ".lsb"); entry.Wait(1200); entry.Add("Terminate"); Put("entry-" + id, entry);
@@ -159,13 +161,26 @@ internal sealed partial class VerificationScripts
         s.Add("Exit", ("Calc", "TRUE")); Put("save-state", s);
         var tick = new Script(); tick.Calc("vk_save_ticks = vk_save_ticks + 1"); tick.Add("Exit", ("Calc", "TRUE")); Put("tick", tick);
         var one = new Script(); one.Var("vk_save_local", 1, "101", 2); one.Call("nested2.lsb"); one.Add("Exit", ("Calc", "TRUE")); Put("nested1", one);
-        var two = new Script(); two.Var("vk_save_local", 1, "202", 2); two.Calc("PushVar(\"vk_save_value\")"); two.Calc("vk_save_value = 99"); two.Wait(300);
+        var two = new Script(); two.Var("vk_save_local", 1, "202", 2);
+        two.Save(48, "interop empty-stack seed", "after-load-empty.lsb"); two.Wait(1200);
+        two.Calc("PushVar(\"vk_save_value\")"); two.Calc("vk_save_value = 99"); two.Wait(300);
         two.Var("vk_save_state_done", 1, "1"); two.Save(14, "save-state", "after-load.lsb"); two.Wait(1200); two.Calc("PopVar()"); two.Add("Exit", ("Calc", "TRUE")); Put("nested2", two);
-        var after = new Script(); after.Calc("vk_save_loaded = 1"); after.Var("vk_interop_before_pop", 1, "vk_save_value");
-        after.Calc("PopVar()"); after.Var("vk_interop_after_pop", 1, "vk_save_value"); after.Calc("PushVar(\"vk_save_value\")");
+        AfterLoad(false); AfterLoad(true);
+    }
+
+    private void AfterLoad(bool emptyStack)
+    {
+        var after = new Script(); after.Calc("vk_save_loaded = 1");
+        if (emptyStack) { after.Calc("PushVar(\"vk_save_value\")"); after.Calc("vk_save_value = 99"); }
+        after.Var("vk_interop_before_pop", 1, "vk_save_value");
+        after.Calc("PopVar()"); after.Var("vk_interop_after_pop", 1, "vk_save_value");
+        if (!emptyStack) after.Calc("PushVar(\"vk_save_value\")");
         after.Var("vk_interop_local_visible", 1, "Int(VarExists(\"vk_save_local\"))"); after.Calc("DBSetActive(\"vk_table\")"); after.Var("vk_interop_db", 1, "DBGetInt(\"value\")");
         after.Var("vk_interop_audio", 1, "GetProp(\"save_audio\", PR_INDEX)"); after.Var("vk_interop_ticks_before", 1, "vk_save_ticks"); after.Wait(300);
-        after.Var("vk_interop_ticks_after", 1, "vk_save_ticks"); after.Save(24, "interop-load observed"); after.Wait(1200); after.Add("Terminate"); Put("after-load", after);
+        after.Var("vk_interop_ticks_after", 1, "vk_save_ticks");
+        if (emptyStack) after.Save(24, "interop empty-stack return", "after-load-empty.lsb");
+        else after.Save(24, "interop-load observed");
+        after.Wait(1200); after.Add("Terminate"); Put(emptyStack ? "after-load-empty" : "after-load", after);
     }
 
     private void Effects()

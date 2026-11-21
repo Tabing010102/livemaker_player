@@ -107,9 +107,10 @@ pwsh -NoProfile -File <本目录>\Run-NativeSmoke.ps1 -Only video-mpg,video-avi,
 pwsh -NoProfile -File <本目录>\Run-NativeSmoke.ps1 -DryRun
 pwsh -NoProfile -File <本目录>\Run-NativeSmoke.ps1 -Only resume-official,resume-sample,resume-synthetic
 pwsh -NoProfile -File <本目录>\Run-NativeSmoke.ps1 -Only resume-push-player,resume-push-native
+pwsh -NoProfile -File <本目录>\Run-NativeSmoke.ps1 -Only resume-official-title,resume-true-portrait,clip-nested,input
 
 需要本机已有 PowerShell 7、.NET 10、Locale Emulator。运行器会置前台、移动光标和发送设备输入；运行期间请勿使用电脑。
-KIT6默认21项、Sweep33项；预算约311秒/311秒，实际耗时看summary。全局上限8分钟。-Only自动补上存档依赖。
+默认及Sweep预计用时见build-info.json，实际耗时看summary。全局上限8分钟；-Only自动补上存档依赖。
 complete必须：正确尾命令、exit=0、无意外对话框、所需槽/逻辑截图齐全且有窗口截图。
 官方标题须先稳定命中菜单检查点1200ms，再保存title-ready.png并采样，避免把白色过渡误判为白屏。
 transient选项现在可见；cold点(110,128)，warm点(110,164)，并核对真正的预热分支。详见probe-notes.txt。

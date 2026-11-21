@@ -157,24 +157,31 @@ public sealed partial class TextPlayback
         result.Playing = false; result.AtPageBoundary = true; result.pageReported = true;
         return result;
     }
-    internal static TextPlayback RestoreNative(LmVm vm, SceneObject owner, TpWord word, ScriptLocation origin, byte[] bytes, int pageIndex)
+    internal static TextPlayback RestoreNative(LmVm vm, SceneObject owner, TpWord word, ScriptLocation origin, byte[] bytes, int pageIndex, VmDiagnostics diagnostics)
     {
         try { return RestoreNativeCompleted(vm, owner, word, origin, bytes, pageIndex); }
         catch (InvalidDataException) { }
         var result = new TextPlayback(word, origin, true, vm.Now); result.Prepare(vm, owner);
-        var native = NativeGlyphState.Read(bytes, result.pages.Select(p => result.NativeNodes(p).Count()).ToArray(), vm.Expressions.Encoding.GameEncoding);
-        if ((uint)pageIndex >= native.Count) throw new InvalidDataException("Native message page index is outside its layout.");
-        result.SetPage(pageIndex, vm.Now); var page = result.pages[pageIndex]; var state = native[pageIndex];
-        var rows = vm.TextMeasurer.RowStarts(new(word, result.prepared, owner, page.Start, page.End));
-        if (state.Row > rows.Count) throw new InvalidDataException("Native glyph row is outside the rebuilt layout.");
-        int cursor = state.Row == rows.Count ? page.End : rows[state.Row];
-        int column = 0, source = -1;
-        while (cursor < page.End && column < state.Column)
+        result.SetPage(Math.Clamp(pageIndex, 0, result.pages.Count - 1), vm.Now);
+        var page = result.pages[result.PageIndex];
+        NativeGlyphPage state;
+        int cursor;
+        try
         {
-            if (result.prepared[cursor].SourceIndex != source) { column++; source = result.prepared[cursor].SourceIndex; }
-            cursor++;
+            var native = NativeGlyphState.Read(bytes, result.pages.Select(p => result.NativeNodes(p).Count()).ToArray(), vm.Expressions.Encoding.GameEncoding);
+            if ((uint)pageIndex >= native.Count) throw new InvalidDataException("Page index outside the rebuilt layout.");
+            state = native[pageIndex];
+            // TWdPage+48h is the completion flag of THIS page. Future pages need not be complete,
+            // and the past-the-last-row cursor belongs to the native runtime's own line breaks.
+            cursor = state.Reported ? page.End : ResolveCursor();
         }
-        if (column != state.Column) throw new InvalidDataException("Native glyph column is outside the rebuilt layout.");
+        catch (InvalidDataException ex)
+        {
+            diagnostics.Warn(vm.Now, $"Native glyph layout for '{owner.Name}', saved page {pageIndex}: {ex.Message} Displaying rebuilt page {result.PageIndex} at its boundary.", origin);
+            result.RestoreVisible(page.End);
+            result.pageReported = result.AtPageBoundary = true; result.Playing = false;
+            return result; // Don't replay already-applied text events or duplicate history on load.
+        }
         result.RestoreVisible(cursor); result.pageReported = state.Reported; result.Playing = !state.Reported;
         result.AtPageBoundary = state.Reported; result.pendingNativeEvents = state.PendingEvents;
         int delay = Math.Max(0, owner.Get(PropertyType.PR_DELAY).AsInt());
@@ -187,6 +194,21 @@ public sealed partial class TextPlayback
                 result.fadeUntil = Math.Max(result.fadeUntil, time + delay);
             }
         return result;
+
+        int ResolveCursor()
+        {
+            var rows = vm.TextMeasurer.RowStarts(new(word, result.prepared, owner, page.Start, page.End));
+            if (state.Row > rows.Count) throw new InvalidDataException("Row outside the rebuilt layout.");
+            int start = state.Row == rows.Count ? page.End : rows[state.Row];
+            int end = state.Row + 1 < rows.Count ? rows[state.Row + 1] : page.End;
+            for (int col = 0; col < state.Column; col++)
+            {
+                if (start == end) throw new InvalidDataException("Column outside the rebuilt row.");
+                int source = result.prepared[start++].SourceIndex;
+                while (start < end && result.prepared[start].SourceIndex == source) start++;
+            }
+            return start;
+        }
     }
     private IEnumerable<PlayedGlyph> NativeNodes(TextPage page) => prepared.Skip(page.Start).Take(page.End - page.Start)
         .Where(p => HasNativeState(p.Glyph)).DistinctBy(p => p.SourceIndex);

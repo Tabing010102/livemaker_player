@@ -1,0 +1,11 @@
+{
+  "name": "restored-official-title-is-operable",
+  "steps": [
+    { "action": "load", "slot": 0 },
+    { "action": "wait", "ms": 1500, "targets": ["はじめから", "ＣＧモード", "シーン回想"] },
+    { "action": "capture", "name": "restored-title-ready" },
+    { "action": "click", "target": "ＣＧモード" },
+    { "action": "wait", "target": "CGモードメニュー" },
+    { "action": "capture", "name": "restored-title-cg" }
+  ]
+}

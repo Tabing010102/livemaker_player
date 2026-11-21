@@ -372,7 +372,7 @@ def check_smoke(kit):
         if run['id'] == 'video-wmp':
             assert run['sweep'] and not run.get('expectedNativeLimit') and not run['requireVideoPixels']
             assert run['ini'] == '[Video]\r\nUseWMP=1\r\n'
-        for field in ('end', 'closeAt', 'dialogAt', 'requiredLogPoint'):
+        for field in ('end', 'closeAt', 'dialogAt', 'requiredLogPoint', 'captureAt'):
             point = run.get(field)
             if point:
                 assert any(c['line'] == point['line'] and c['type'] == point['type'] for c in mapping[point['page']]), (run['id'], field)
@@ -380,7 +380,10 @@ def check_smoke(kit):
         for required in required_points:
             point = required['point']
             assert required.get('id') and any(c['line'] == point['line'] and c['type'] == point['type'] for c in mapping[point['page']]), (run['id'], required.get('id'))
-        for checkpoint in [run.get('observeCheckpoint'), run.get('closeCheckpoint')]:
+        for action in run.get('actions', []):
+            if 'line' in action:
+                assert any(c['line'] == action['line'] and c['type'] == action['type'] for c in mapping[action['page']]), (run['id'], action)
+        for checkpoint in [run.get('observeCheckpoint'), run.get('closeCheckpoint'), run.get('actionCheckpoint')]:
             if not checkpoint:
                 continue
             point = checkpoint['point']

@@ -68,7 +68,7 @@ public sealed partial class ScenePresenter
             { Clip = clip, Alpha = alpha, Brightness = brightness, Rotation = (float)sample.Angle, RotationOrigin = pivot * new Vector2((float)sample.ZoomX, (float)sample.ZoomY) });
         }
     }
-    private void DrawMap(List<PresentationItem> items, SceneObject obj, Vector2 position, RectF? clip, int alpha, float brightness, bool updateHits)
+    private void DrawMap(List<PresentationItem> items, SceneObject obj, Vector2 position, RectF? clip, RectF? hitClip, int alpha, float brightness, bool updateHits)
     {
         var image = media.Image(obj.Get(PropertyType.PR_SOURCE).AsString(), obj.Get(PropertyType.PR_INDEX).AsInt());
         if (image is null) return;
@@ -90,9 +90,9 @@ public sealed partial class ScenePresenter
         }
         if (updateHits && vm.IsInputAvailable(obj))
         {
-            hits.Add(new(obj, bounds, clip));
+            hits.Add(new(obj, bounds, hitClip));
             for (int i = map.Regions.Count - 1; i >= 0; i--)
-                hits.Add(new(obj, bounds, clip, i) { MapRegion = map.Regions[i] });
+                hits.Add(new(obj, bounds, hitClip, i) { MapRegion = map.Regions[i] });
         }
     }
     private sealed class MemoView { public int Caret = -1; public string Text = ""; }

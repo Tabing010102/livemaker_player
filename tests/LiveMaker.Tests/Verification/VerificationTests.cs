@@ -298,6 +298,26 @@ public sealed class VerificationTests
             int Observe(string name) => callback.Records("Variables").Single(v => v.Text("Name") == name).Record("Value").Records("Elements")[0].Get<int>("Value");
             Assert.Equal(99, Observe("vk_interop_before_pop")); Assert.Equal(41, Observe("vk_interop_after_pop")); Assert.Equal(73, Observe("vk_interop_db"));
 
+            // Both directions run the actual interop entry. Discard Player-only state before each load.
+            Assert.Empty(results.Entries.Single(e => e.Name == "GAMESAVEDATA48").Record!.Records("VariableStack"));
+            for (var leg = 0; leg < 2; leg++)
+            {
+                results.Entries.RemoveAll(e => e.Name.StartsWith("LMPLAYER_", StringComparison.Ordinal));
+                File.Delete(Path.Combine(saves, "save.dat"));
+                results.Write(Path.Combine(saves, "save.dat"));
+                using var incoming = LmVm.FromGame(files, new() { TraceInstructions = true }); bool readback = false;
+                incoming.Diagnostics.Trace += e => { if (e.Kind == "cmd" && e.Location is { Script: "interop-load.lsb", Instruction: 4 }) readback = true; };
+                incoming.Start("entry-interop-load.lsb");
+                for (int ms = 0; ms < 6000 && incoming.State != VmState.Terminated; ms += 16) incoming.Update(ms);
+                Assert.Equal(VmState.Terminated, incoming.State); Assert.Empty(incoming.Diagnostics.Errors);
+                Assert.Equal(leg == 1, readback);
+                results = SaveDatFile.Read(Path.Combine(saves, "save.dat"), readOptions);
+                callback = results.Entries.Single(e => e.Name == "GAMESAVEDATA24").Record!;
+                Assert.Empty(callback.Records("VariableStack")); Assert.Equal("interop empty-stack return", results.GetCaption(24));
+                Assert.Equal(99, Observe("vk_interop_before_pop")); Assert.Equal(41, Observe("vk_interop_after_pop")); Assert.Equal(73, Observe("vk_interop_db"));
+                Assert.True(Observe("vk_interop_ticks_after") > Observe("vk_interop_ticks_before"));
+            }
+
             var hostSaves = Path.Combine(root, "host-saves");
             using var hostFiles = GameFileSystem.Open(Path.Combine(kit, "loose"), saveDirectory: hostSaves);
             hostFiles.SetTranslationOverride("unicode.txt", [0xef, 0xbb, 0xbf, .. System.Text.Encoding.UTF8.GetBytes("中文测试\r\nsecond")]);

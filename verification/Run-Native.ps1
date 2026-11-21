@@ -44,7 +44,7 @@ $metadata = @{ startedUtc = [DateTime]::UtcNow.ToString('O'); os = [Environment]
 $metadata | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $Output 'host.json')
 if ($settings.instructions) { Write-Output $settings.instructions }
 elseif (Test-Path (Join-Path $Kit 'focus-variant.json')) { Write-Output 'Focus probe starts directly. After 3s, Alt+Tab away for 5s, return, then click Finish.' }
-else { Write-Output 'Select Run automatic suite (or Load player slot 14 for interop). Keep the game unobscured and not minimized.' }
+else { Write-Output 'Select Run automatic suite (or Load empty-stack save for interop). Keep the game unobscured and not minimized.' }
 # Only this user-operated script launches the original runtime.
 # LEProc -run only uses the per-application profile beside the exe; without it LE opens LEGUI instead of the game.
 Set-Content -LiteralPath "$exe.le.config" -Encoding utf8 -Value @'

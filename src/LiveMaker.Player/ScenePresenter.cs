@@ -77,11 +77,11 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
         var overlays = new List<PresentationItem>();
         if (updateHits) { hits.Clear(); inputOrigins.Clear(); }
         if (updateHits) EditCaret = null;
-        Visit(backSurface ? SceneGraph.BackSurface : "", Vector2.Zero, null);
+        Visit(backSurface ? SceneGraph.BackSurface : "", Vector2.Zero, null, null);
         items.AddRange(overlays);
         return new(items);
 
-        void Visit(string parent, Vector2 origin, RectF? inheritedClip)
+        void Visit(string parent, Vector2 origin, RectF? inheritedClip, RectF? hitClip)
         {
             foreach (var obj in vm.Scene.Children(parent))
             {
@@ -104,10 +104,10 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                 if (obj.Kind == SceneObjectKind.Fire) bounds = bounds with { Width = N(PropertyType.PR_ORIGWIDTH) * zoom.X, Height = N(PropertyType.PR_ORIGHEIGHT) * zoom.Y };
                 if (obj.Kind == SceneObjectKind.Wave)
                 {
-                    if (updateHits && vm.IsInputAvailable(obj) && HasMouseEvents(obj)) hits.Add(new(obj, bounds, clip));
+                    if (updateHits && vm.IsInputAvailable(obj) && HasMouseEvents(obj)) hits.Add(new(obj, bounds, hitClip));
                     int firstHit = hits.Count;
                     int first = items.Count;
-                    Visit(obj.Name, position, Intersect(clip, bounds));
+                    Visit(obj.Name, position, Intersect(clip, bounds), Intersect(hitClip, bounds));
                     var children = items.GetRange(first, items.Count - first); items.RemoveRange(first, items.Count - first);
                     float phase = (float)((obj.Visual?.ElapsedMs ?? 0) % Math.Max(1, N(PropertyType.PR_DELAY))) * MathF.Tau / Math.Max(1, N(PropertyType.PR_DELAY));
                     items.Add(new WaveItem(new(children), bounds, N(PropertyType.PR_AMP), N(PropertyType.PR_WAVELEN), phase) { Clip = clip });
@@ -128,7 +128,7 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                 }
                 void Hit(RectF rect, int index = -1, TextLayoutResult? layout = null, Vector2 textOrigin = default)
                 {
-                    if (updateHits && vm.IsInputAvailable(obj)) hits.Add(new(obj, rect, clip, index, layout, textOrigin)
+                    if (updateHits && vm.IsInputAvailable(obj)) hits.Add(new(obj, rect, hitClip, index, layout, textOrigin)
                     {
                         Mask = obj.Get(PropertyType.PR_CAPTUREMASK).AsBool() ? hitImage : null, MaskLevel = Math.Clamp(N(PropertyType.PR_CAPMASKLEVEL), 1, 255),
                         FlipX = N(PropertyType.PR_FLIPH) != 0, FlipY = N(PropertyType.PR_FLIPV) != 0,
@@ -138,7 +138,7 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                 string source = obj.Get(PropertyType.PR_SOURCE).AsString();
                 bool hover = Hover?.Owner == obj;
                 bool controlMotion = obj.Kind == SceneObjectKind.Button && obj.Control.Animation.Cinema is not null;
-                if (controlMotion) AddControlMotion(items, obj, obj.Control.Animation.Cinema!, origin + plus, inheritedClip, -1, updateHits);
+                if (controlMotion) AddControlMotion(items, obj, obj.Control.Animation.Cinema!, origin + plus, inheritedClip, hitClip, -1, updateHits);
                 else if (obj.Cinema is { } cinema && obj.Kind != SceneObjectKind.Button)
                     AddObjectCinema(items, obj, cinema, cinema.Motion is null ? position : origin + plus, cinema.Motion is null ? clip : inheritedClip);
                 else switch (obj.Kind)
@@ -150,9 +150,9 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                             Add(new SpriteItem(fireImage, bounds) { TextureRevision = fire.Revision });
                         break;
                     case SceneObjectKind.MapImage:
-                        DrawMap(items, obj, position, clip, alpha, brightness, updateHits); break;
+                        DrawMap(items, obj, position, clip, hitClip, alpha, brightness, updateHits); break;
                     case SceneObjectKind.Memo:
-                        DrawMemo(obj, bounds, clip, Add, updateHits); break;
+                        DrawMemo(obj, bounds, hitClip, Add, updateHits); break;
                     case SceneObjectKind.Box:
                         if (source.Length > 0 && !source.StartsWith('$')) Sprite(source);
                         else DrawBox(obj, bounds, Add);
@@ -196,10 +196,12 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                         if (HasMouseEvents(obj)) Hit(bounds);
                         break;
                     case SceneObjectKind.Edit:
-                        DrawEdit(obj, bounds, clip, Add, updateHits);
+                        DrawEdit(obj, bounds, hitClip, Add, updateHits);
                         break;
                     case SceneObjectKind.Slider: case SceneObjectKind.Scrollbar: case SceneObjectKind.Gauge:
-                        DrawNumeric(obj, position, clip, Add, updateHits);
+                        DrawNumeric(obj, position, hitClip, Add, updateHits);
+                        var numericSize = vm.GetControlSize(obj);
+                        bounds = bounds with { Width = numericSize.Width, Height = numericSize.Height };
                         break;
                     case SceneObjectKind.CgCaption:
                         var caption = CgCaptionLayout.Create(obj);
@@ -225,7 +227,7 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                             * Matrix3x2.CreateTranslation(position + new Vector2(N(PropertyType.PR_OFFSETX), N(PropertyType.PR_OFFSETY)) * zoom);
                         captionTransform = Matrix3x2.CreateTranslation(-N(PropertyType.PR_OFFSETX), -N(PropertyType.PR_OFFSETY)) * captionTransform;
                         Add(new TextItem(captionText, Vector2.Zero) { Transform = captionTransform });
-                        Hit(new(position.X, position.Y, width * zoom.X, height * zoom.Y));
+                        bounds = new(position.X, position.Y, width * zoom.X, height * zoom.Y); Hit(bounds);
                         break;
                     case SceneObjectKind.Message:
                         var layout = text.Layout(obj);
@@ -245,11 +247,13 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                             hits[^1] = hits[^1] with { LinkOnly = true };
                         break;
                     case SceneObjectKind.Menu:
-                        DrawMenu(obj, bounds, clip, Add, updateHits);
+                        bounds = DrawMenu(obj, bounds, hitClip, Add, updateHits);
                         break;
                     case SceneObjectKind.PreviewMenu:
                         var menu = media.Menu(source);
                         if (menu is null) break;
+                        clip = Intersect(clip, bounds); // LPM items are native children of the menu.
+                        var menuHitClip = Intersect(hitClip, bounds);
                         for (int i = 0; i < menu.Buttons.Count && i < obj.MenuItems.Count; i++)
                         {
                             var state = obj.MenuItems[i]; if (!state.Visible) continue;
@@ -257,24 +261,24 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                             bool active = obj.Control.ActiveIndex == i;
                             if (obj.PreviewSelection is { } selection && selection.Index == i && (!selection.Complete || state.Settled))
                             {
-                                 if (selection.Cinema is { } selectedCinema) AddControlMotion(items, obj, selectedCinema, position, clip, i, updateHits);
-                                 else if (media.Image(selection.Source, selection.FrameIndex) is { } selectedImage)
-                                 {
-                                     var selectedBounds = new RectF(position.X + b.Left, position.Y + b.Top, selectedImage.Width, selectedImage.Height);
-                                     Add(new SpriteItem(selectedImage, selectedBounds));
-                                     if (updateHits && vm.IsInputAvailable(obj)) hits.Add(new(obj, selectedBounds, clip, i)
-                                     { Mask = b.Number("CapMask") != 0 ? selectedImage : null, MaskLevel = Math.Clamp(b.Number("CapMaskLevel", 128), 1, 255) });
-                                 }
+                                if (selection.Cinema is { } selectedCinema) AddControlMotion(items, obj, selectedCinema, position, clip, menuHitClip, i, updateHits);
+                                else if (media.Image(selection.Source, selection.FrameIndex) is { } selectedImage)
+                                {
+                                    var selectedBounds = new RectF(position.X + b.Left, position.Y + b.Top, selectedImage.Width, selectedImage.Height);
+                                    Add(new SpriteItem(selectedImage, selectedBounds));
+                                    if (updateHits && vm.IsInputAvailable(obj)) hits.Add(new(obj, selectedBounds, menuHitClip, i)
+                                    { Mask = b.Number("CapMask") != 0 ? selectedImage : null, MaskLevel = Math.Clamp(b.Number("CapMaskLevel", 128), 1, 255) });
+                                }
                                 continue;
                             }
                             if (state.Animation.Cinema is { } stateCinema)
-                            { AddControlMotion(items, obj, stateCinema, position, clip, i, updateHits); continue; }
+                            { AddControlMotion(items, obj, stateCinema, position, clip, menuHitClip, i, updateHits); continue; }
                             string imageSource = ControlVisual.ItemSource(b, state, active);
                             var image = media.Image(ControlVisual.Relative(source, imageSource), state.Animation.Frame);
                             if (image is null) continue;
                             var rect = new RectF(position.X + b.Left, position.Y + b.Top, image.Width, image.Height);
                             Add(new SpriteItem(image, rect));
-                            if (updateHits && vm.IsInputAvailable(obj)) hits.Add(new(obj, rect, clip, i)
+                            if (updateHits && vm.IsInputAvailable(obj)) hits.Add(new(obj, rect, menuHitClip, i)
                             { Mask = b.Number("CapMask") != 0 ? image : null, MaskLevel = Math.Clamp(b.Number("CapMaskLevel", 128), 1, 255) });
                             var preview = media.Image(ControlVisual.Relative(source, ControlVisual.PreviewSource(b, state, active)), state.Animation.Frame);
                             if (preview is not null) Add(new SpriteItem(preview, new(position.X + b.PreviewLeft, position.Y + b.PreviewTop, preview.Width, preview.Height)));
@@ -282,11 +286,28 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                         break;
                 }
                 if (obj.Kind == SceneObjectKind.Button && !controlMotion || obj.Kind is SceneObjectKind.Box or SceneObjectKind.Image or SceneObjectKind.Tile or SceneObjectKind.Fire or SceneObjectKind.Particle && HasMouseEvents(obj)) Hit(bounds);
-                Visit(obj.Name, position, clip);
+                var childBounds = bounds;
+                if (obj.Kind is SceneObjectKind.Button or SceneObjectKind.Image or SceneObjectKind.Caption)
+                {
+                    float radians = (float)obj.Get(PropertyType.PR_FLOATANGLE).AsFloat();
+                    if (radians != 0) childBounds = RotatedBounds(bounds, radians, position + new Vector2(N(PropertyType.PR_OFFSETX), N(PropertyType.PR_OFFSETY)) * zoom);
+                }
+                // Native VMT+70 gates both traversals. PR_CLIP* narrows the paint scissor only.
+                Visit(obj.Name, position, Intersect(clip, childBounds), Intersect(hitClip, childBounds));
             }
         }
     }
     private Vector2 lastMouse;
+    private static RectF RotatedBounds(RectF rect, float radians, Vector2 pivot)
+    {
+        var rotation = Matrix3x2.CreateRotation(radians, pivot);
+        var a = Vector2.Transform(new(rect.X, rect.Y), rotation);
+        var b = Vector2.Transform(new(rect.X + rect.Width, rect.Y), rotation);
+        var c = Vector2.Transform(new(rect.X, rect.Y + rect.Height), rotation);
+        var d = b + c - a;
+        var min = Vector2.Min(Vector2.Min(a, b), Vector2.Min(c, d)); var max = Vector2.Max(Vector2.Max(a, b), Vector2.Max(c, d));
+        return new(min.X, min.Y, max.X - min.X, max.Y - min.Y);
+    }
     public SceneHit? HitTest(Vector2 point, int button = 0)
     {
         lastMouse = point;

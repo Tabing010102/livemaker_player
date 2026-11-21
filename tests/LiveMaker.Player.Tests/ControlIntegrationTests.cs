@@ -44,7 +44,7 @@ public sealed class ControlIntegrationTests
         using var fonts = new FontProvider(SystemFontCatalog.ScanSystem());
         var media = new GameMediaCache(files, LmEncoding.Cp932); var text = new VmTextMeasurer(fonts, media);
         var vm = new LmVm(new MemoryScriptSource()) { Files = files };
-        var parent = vm.Scene.Create("parent", SceneObjectKind.Box); parent.Set(PropertyType.PR_CLIPWIDTH, 35); parent.Set(PropertyType.PR_CLIPHEIGHT, 30);
+        var parent = vm.Scene.Create("parent", SceneObjectKind.Box); parent.Set(PropertyType.PR_WIDTH, 35); parent.Set(PropertyType.PR_HEIGHT, 30);
         var button = vm.Scene.Create("button", SceneObjectKind.Button, parent.Name);
         vm.SetProperty(button.Name, PropertyType.PR_SOURCE, "mem:mask.gal");
         button.Set(PropertyType.PR_LEFT, 10); button.Set(PropertyType.PR_TOP, 10); button.Set(PropertyType.PR_WIDTH, 40); button.Set(PropertyType.PR_HEIGHT, 10); button.Set(PropertyType.PR_CAPTUREMASK, true);
@@ -63,6 +63,28 @@ public sealed class ControlIntegrationTests
         input.Apply(Mouse(new(500, 55), up: true)); Assert.False(slider.Control.Held);
     }
 
+    [Fact]
+    public void DescendantsIntersectAncestorBoundsAndOptionalPaintClipInScreenCoordinates()
+    {
+        Directory.CreateDirectory(Evidence); using var files = GameFileSystem.Open(Evidence);
+        using var fonts = new FontProvider(SystemFontCatalog.ScanSystem()); var media = new GameMediaCache(files, LmEncoding.Cp932);
+        using var vm = new LmVm(new MemoryScriptSource()) { Files = files };
+        var outer = vm.Scene.Create("outer", SceneObjectKind.Box);
+        outer.Set(PropertyType.PR_LEFT, 104); outer.Set(PropertyType.PR_OFFSETX, 4); outer.Set(PropertyType.PR_TOP, 100);
+        outer.Set(PropertyType.PR_WIDTH, 200); outer.Set(PropertyType.PR_HEIGHT, 100);
+        var inner = vm.Scene.Create("inner", SceneObjectKind.Box, outer.Name);
+        inner.Set(PropertyType.PR_LEFT, 100); inner.Set(PropertyType.PR_OFFSETX, -5); inner.Set(PropertyType.PR_TOP, -10);
+        inner.Set(PropertyType.PR_WIDTH, 160); inner.Set(PropertyType.PR_HEIGHT, 70);
+        inner.Set(PropertyType.PR_CLIPLEFT, 10); inner.Set(PropertyType.PR_CLIPWIDTH, 60); inner.Set(PropertyType.PR_CLIPHEIGHT, 100);
+        var button = vm.Scene.Create("B", SceneObjectKind.Button, inner.Name); button.Set(PropertyType.PR_SOURCE, "$112233");
+        button.Set(PropertyType.PR_WIDTH, 180); button.Set(PropertyType.PR_HEIGHT, 90);
+        var presenter = new ScenePresenter(vm, media, new(fonts, media), fonts);
+        Assert.Equal(new RectF(215, 100, 60, 60), presenter.Build().Items.OfType<SolidItem>().Last().Clip);
+        Assert.Same(button, presenter.HitTest(new(299, 140))?.Owner); // explicit clip crops paint only
+        Assert.Null(presenter.HitTest(new(300, 140))); Assert.Null(presenter.HitTest(new(270, 160)));
+        inner.Set(PropertyType.PR_CLIPHEIGHT, 0);
+        Assert.Equal(new RectF(205, 100, 95, 60), presenter.Build().Items.OfType<SolidItem>().Last().Clip);
+    }
     [Fact]
     public void MenuRowsUseStableHitIndicesAndNineSliceRepeatsPixels()
     {
@@ -165,7 +187,7 @@ public sealed class ControlIntegrationTests
     {
         var dir = Path.Combine(Evidence, Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir);
         File.WriteAllBytes(Path.Combine(dir, "b.gal"), GalEncoder.Encode(new RgbaImage(24, 16, Enumerable.Repeat((byte)255, 24 * 16 * 4).ToArray())));
-        File.WriteAllText(Path.Combine(dir, "m.lpm"), "<PrevMenu><Version>200</Version><Button><Item><Name>A</Name><Path>b.gal</Path><SettleImagePath>b.gal</SettleImagePath></Item><Item><Name>B</Name><Left>40</Left><Path>b.gal</Path><SettleImagePath>b.gal</SettleImagePath></Item></Button></PrevMenu>");
+        File.WriteAllText(Path.Combine(dir, "m.lpm"), "<PrevMenu><Version>200</Version><Width>64</Width><Height>16</Height><Button><Item><Name>A</Name><Path>b.gal</Path><SettleImagePath>b.gal</SettleImagePath></Item><Item><Name>B</Name><Left>40</Left><Path>b.gal</Path><SettleImagePath>b.gal</SettleImagePath></Item></Button></PrevMenu>");
         using var files = GameFileSystem.Open(dir); using var fonts = new FontProvider(SystemFontCatalog.ScanSystem());
         var source = new MemoryScriptSource();
         void Page(string name, string xml) => source.Add(name + ".lsb", LiveMaker.Core.Formats.Lsc.LscReader.Read(System.Text.Encoding.UTF8.GetBytes("<Page><Version>200</Version><ParamType>1</ParamType><Command>" + xml + "</Command></Page>")));
@@ -175,6 +197,7 @@ public sealed class ControlIntegrationTests
             Page(name, "<Item Command='Calc' NotUpdate='1'><Calc>log = log ++ \"" + name + ":\" ++ @ParamStr[0] ++ \",\" ++ @ParamStr[1] ++ \";\"</Calc></Item>" + (name == "select" ? wait : ""));
         using var vm = new LmVm(source) { Files = files }; vm.Start("main.lsb"); vm.Update(0);
         var parent = vm.Scene.Create("parent", SceneObjectKind.Box); parent.Set(PropertyType.PR_LEFT, 9); parent.Set(PropertyType.PR_TOP, 17);
+        parent.Set(PropertyType.PR_WIDTH, 160); parent.Set(PropertyType.PR_HEIGHT, 120);
         var menu = vm.Scene.Create("menu", SceneObjectKind.PreviewMenu, parent.Name); menu.Set(PropertyType.PR_TOP, 70);
         parent.Set(PropertyType.PR_OFFSETX, 3); menu.Set(PropertyType.PR_OFFSETY, 4);
         vm.SetProperty(menu.Name, PropertyType.PR_SOURCE, "m.lpm"); menu.Set(PropertyType.PR_ONLBTNDOWN, "down.lsb");

@@ -15,6 +15,8 @@ public sealed partial class LmVm
         ("Native_068", PropertyType.PR_ONRBTNUP), ("Native_06C", PropertyType.PR_ONWHEELDOWN),
         ("Native_070", PropertyType.PR_ONWHEELUP), ("Native_074", PropertyType.PR_IGNOREMOUSE),
         ("Native_078", PropertyType.PR_CURSOR), ("Native_0A1", PropertyType.PR_HANDLEKEY),
+        ("Native_080", PropertyType.PR_CLIPLEFT), ("Native_084", PropertyType.PR_CLIPTOP),
+        ("Native_088", PropertyType.PR_CLIPWIDTH), ("Native_08C", PropertyType.PR_CLIPHEIGHT),
         ("Native_0A4", PropertyType.PR_ONKEYDOWN), ("Native_0A8", PropertyType.PR_ONKEYUP),
         ("Native_0AC", PropertyType.PR_ONKEYREPEAT), ("Native_0B0", PropertyType.PR_ONFOCUSIN),
         ("Native_0B4", PropertyType.PR_ONFOCUSOUT)

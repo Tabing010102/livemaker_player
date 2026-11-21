@@ -45,8 +45,13 @@ public sealed class VerificationInteractiveTests
                         if (phase == 0) { frame.CaptureName = page + "-ready"; phase++; return; }
                         var point = page switch { "input" => new Vector2(80, 140), "visual-input" => new(120, 100), "host" => new(350, 265), _ => new(510, 405) };
                         string target = page switch { "input" => "A", "visual-input" => "map", "host" => "fade", _ => "focus_finish" };
-                        if (phase == 1)
-                        {
+                         if (phase == 1)
+                         {
+                            if (page == "input")
+                            {
+                                Assert.Equal("B", frame.Presenter.HitTest(new(270, 140), 1)?.Owner.Name);
+                                Assert.NotEqual("B", frame.Presenter.HitTest(new(320, 140), 1)?.Owner.Name);
+                            }
                             Assert.Equal(target, frame.Presenter.HitTest(point)?.Owner.Name);
                             frame.Input.Apply(Mouse((int)point.X, (int)point.Y)); phase++; return;
                         }
@@ -145,7 +150,7 @@ public sealed class VerificationInteractiveTests
         var sample = Environment.GetEnvironmentVariable("LM_SAMPLE_GAME");
         if (string.IsNullOrEmpty(sample)) Assert.Skip("Set LM_SAMPLE_GAME.");
         var evidence = TestArtifacts.DirectoryFor("verification-interactive-" + Guid.NewGuid().ToString("N"));
-        var kit = Path.GetFullPath(Path.Combine(sample, "..", "..", "tmp", "verify-kit", "interactive-" + Guid.NewGuid().ToString("N")));
+        var kit = Path.Combine(evidence, "kit");
         var prefix = Path.Combine(evidence, "runtime-prefix.bin");
         using (var input = File.OpenRead(Path.Combine(sample, "Game.exe")))
         { var bytes = new byte[1_977_856]; input.ReadExactly(bytes); File.WriteAllBytes(prefix, bytes); }

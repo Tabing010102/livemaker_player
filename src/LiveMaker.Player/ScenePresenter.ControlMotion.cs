@@ -9,7 +9,7 @@ namespace LiveMaker.Player;
 
 public sealed partial class ScenePresenter
 {
-    private void AddControlMotion(List<PresentationItem> items, SceneObject owner, SceneCinema cinema, Vector2 origin, RectF? clip, int index, bool updateHits)
+    private void AddControlMotion(List<PresentationItem> items, SceneObject owner, SceneCinema cinema, Vector2 origin, RectF? clip, RectF? hitClip, int index, bool updateHits)
     {
         AddObjectCinema(items, owner, cinema, origin, clip);
         if (!updateHits || !vm.IsInputAvailable(owner)) return;
@@ -28,8 +28,8 @@ public sealed partial class ScenePresenter
         var definition = index >= 0 ? owner.PreviewMenu?.Buttons.ElementAtOrDefault(index) : null;
         bool mask = definition is null ? owner.Get(PropertyType.PR_CAPTUREMASK).AsBool() : definition.Number("CapMask") != 0;
         int level = definition?.Number("CapMaskLevel", 128) ?? owner.Get(PropertyType.PR_CAPMASKLEVEL).AsInt();
-        if (pose.Clip is { } c) clip = Intersect(clip, new(origin.X + c.X, origin.Y + c.Y, c.Width, c.Height));
-        hits.Add(new(owner, bounds, clip, index) { LocalTransform = transform, LocalBounds = new(0, 0, width, height), Mask = mask ? pixels : null,
+        if (pose.Clip is { } c) hitClip = Intersect(hitClip, new(origin.X + c.X, origin.Y + c.Y, c.Width, c.Height));
+        hits.Add(new(owner, bounds, hitClip, index) { LocalTransform = transform, LocalBounds = new(0, 0, width, height), Mask = mask ? pixels : null,
             MaskLevel = Math.Clamp(level, 1, 255), FlipX = pose.FlipX, FlipY = pose.FlipY });
     }
 }

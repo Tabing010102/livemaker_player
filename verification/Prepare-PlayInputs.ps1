@@ -108,7 +108,7 @@ foreach($case in @(
     $compare=@(@{reference='native';player='player-return';slot=1;allVariables=$true;game=$case.game})
     $compare+=@{reference='native';player='restart-native';slot=0;allVariables=$true;game=$case.game}
     $baseline=if($case.input -in 'sample-normal','sample-true'){"#play-inputs/$($case.input)/baseline/save.dat"}else{"#play-inputs/$($case.input)/save.dat"}
-    $scenarioName=switch($case.input){'official-10'{'official-ending-short'};'official-20'{'official-ending-long'};'official-23'{'play-load-first'};default{"sample-ending-$($case.input.Substring(7))"}}
+    $scenarioName=switch($case.input){'official-10'{'official-ending-short'};'official-20'{'official-ending-long'};'official-23'{'play-official-title'};default{"sample-ending-$($case.input.Substring(7))"}}
     $scenarioPath=if($case.input -eq 'official-23'){"$Repository/verification/scenarios/$scenarioName.json"}else{"$Repository/build/scenarios/$scenarioName.json"}
     $scenario=Get-Content $scenarioPath -Raw | ConvertFrom-Json -AsHashtable
     foreach($action in $scenario.steps){if($action.action -eq 'load'){$action.slot=0}}

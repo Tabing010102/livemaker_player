@@ -122,6 +122,8 @@ public static class NativeSmokeBuilder
         {
             ((JsonArray)r["actions"]!).Add(new JsonObject { ["page"] = page, ["type"] = "Wait", ["delayMs"] = delay, ["kind"] = "click", ["x"] = x, ["y"] = y });
         }
+        static JsonObject Landmark(string page, int line, string type) => new() { ["page"] = page, ["line"] = line, ["type"] = type };
+        static JsonObject Required(string id, JsonObject point) => new() { ["id"] = id, ["point"] = point.DeepClone() };
         void PollingCheckpoint(JsonObject r, bool isSample, string field = "observeCheckpoint")
         {
             string page = isSample ? "ノベルシステム\\選択メニュー\\■選択実行.lsb" : "ノベルシステム\\プレビューメニュー\\■選択実行.lsb";
@@ -301,7 +303,7 @@ public static class NativeSmokeBuilder
                 human ? [] : id == "midi-state" ? [44, 46] : [experiment.Slot], human ? [] : Captures(id), id == "midi-restore" ? "midi-state" : null, id == "midi-restore" ? [46] : [],
                 id == "midi-restore" ? files => EndCallback(files, "midi-after.lsb") : null,
                 id == "midi-restore" ? "midi-after.lsb" : null, id == "named-cinema" ? modern : runtime);
-            if (id == "input") { Click(r, "input.lsb", 500, 80, 140); Click(r, "input.lsb", 1400, 270, 140); Click(r, "input.lsb", 2500, 510, 405); r["visualReview"] = "A/B/Finish labels, partial B at the yellow parent edge, event counter changes."; }
+            if (id == "input") { Click(r, "input.lsb", 500, 80, 140); Click(r, "input.lsb", 1400, 270, 140); Click(r, "input.lsb", 2100, 320, 140); Click(r, "input.lsb", 3200, 510, 405); r["visualReview"] = "B is cut at x=300. Slot18: exactly one B:PR_ONNOTIFY for the two clicks."; }
             if (id == "host") { Click(r, "host.lsb", 500, 120, 265); Click(r, "host.lsb", 1200, 350, 265); Click(r, "host.lsb", 4300, 500, 435); r["visualReview"] = "Readable Edit, Cursor/Fade/Finish labels, cursor count and fade status updates."; }
             if (human)
             {
@@ -346,6 +348,64 @@ public static class NativeSmokeBuilder
             Compile(files, loader, new XElement("Command", Item("GameLoad", ("No", slot.ToString(System.Globalization.CultureInfo.InvariantCulture))), Wait(1500), Item("Terminate")));
             Compile(files, proof, new XElement("Command", Item("GameSave", ("No", outputSlot.ToString(System.Globalization.CultureInfo.InvariantCulture)), ("Caption", Quote("continued after GameLoad"))), Wait(1200), Item("Terminate")));
         }
+        void Redirect(Dictionary<string, byte[]> files, string page, int pc, int line, CommandType type, string from, string to)
+        {
+            var script = LsbScript.Read(files[page], LmEncoding.Cp932); var cmd = script.Commands[pc];
+            if (cmd.LineNumber != line || cmd.Type != type || cmd.Get<LabelReference>("Page").Page.Text != from)
+                throw new InvalidDataException($"Continuation landmark changed: {page}@{pc}");
+            cmd.Arguments["Page"] = new LabelReference(LsbString.FromText(to, LmEncoding.Cp932), 0); files[page] = script.Write();
+        }
+
+        const string titleMenu = "ノベルシステム\\プレビューメニュー\\■選択実行.lsb";
+        var title = Add("resume-official-title", "", true, 6, 25, 10, [51], basis: official, entry: loader, endpoint: proof, change: files =>
+        {
+            LoadAndProof(files, 0, 51);
+            Redirect(files, "0000006D.lsb", 41, 41, CommandType.Jump, "00000001.lsb", proof);
+        });
+        title["onlyExplicit"] = true; title["routeSeed"] = "official-23"; PollingCheckpoint(title, false, "actionCheckpoint");
+        title["requiredLogPoints"] = new JsonArray(Required("load", loadPoint), Required("ready", Landmark(titleMenu, 71, "Wait")),
+            Required("selection", Landmark(titleMenu, 100, "Calc")), Required("new-game", Landmark("0000006D.lsb", 41, "Jump")));
+        title["actions"] = new JsonArray(new JsonObject { ["kind"] = "click", ["page"] = titleMenu, ["type"] = "Wait", ["line"] = 71,
+            ["delayMs"] = 0, ["afterCheckpoint"] = true, ["x"] = 320, ["y"] = 283 });
+
+        const string story = "000030CF.lsb", portrait = "resume-portrait.lsb";
+        var trueEnding = Add("resume-true-portrait", "", true, 40, 120, 40, [52], ["save:true-portrait.gal"], basis: original, entry: loader, endpoint: portrait, change: files =>
+        {
+            LoadAndProof(files, 0, 52);
+            // The 3C9E equipment helper returns BEFORE the credits. Let the authored text/events
+            // paint the ruins and both actors; suspend only message advancement once this exact pose exists.
+            Redirect(files, story, 509, 568, CommandType.Call, "ノベルシステム\\メッセージボックス\\終了待ち.lsb", portrait);
+            Compile(files, portrait, new XElement("Command",
+                Item("Wait", ("Calc", "(ExtractFileName(GetProp(\"NPC1\", PR_SOURCE)) != \"エルザ通常憂い.gal\") | (ExtractFileName(GetProp(\"表情\", PR_SOURCE)) != \"立ち【表情普】とまどい.gal\")"), ("Time", "0"), ("StopEvent", "FALSE")),
+                Item("SetProp", ("ObjName", Quote("メッセージボックス")), ("ObjProp", "PR_TEXTPAUSED"), ("Value", "TRUE")), Wait(1000),
+                Item("Calc", ("Calc", "SaveScreen(\"save:true-portrait.gal\",0,0,FALSE,0)")),
+                Item("GameSave", ("No", "52"), ("Caption", Quote("post-credits portrait"))), Wait(1200), Item("Terminate")));
+        });
+        trueEnding["onlyExplicit"] = true; trueEnding["routeSeed"] = "sample-true";
+        trueEnding["requiredLogPoints"] = new JsonArray(Required("load", loadPoint), Required("equipment", Landmark("00003C9E.lsb", 7, "Exit")),
+            Required("credits", Landmark(story, 523, "TextIns")), Required("ruins", Landmark(story, 567, "TextIns")), Required("pose", Landmark(portrait, 4, "GameSave")));
+        trueEnding["captureAt"] = Landmark(portrait, 4, "GameSave");
+        trueEnding["actions"] = new JsonArray(new JsonObject { ["kind"] = "hold-control", ["page"] = loader, ["type"] = "GameLoad", ["delayMs"] = 300, ["durationMs"] = 6000 },
+            new JsonObject { ["kind"] = "click", ["page"] = "ノベルシステム\\選択メニュー\\■選択実行.lsb", ["type"] = "While", ["line"] = 48, ["delayMs"] = 1200, ["x"] = 400, ["y"] = 273 },
+            new JsonObject { ["kind"] = "hold-control", ["page"] = story, ["type"] = "Calc", ["line"] = 418, ["delayMs"] = 100, ["durationMs"] = 95000 });
+
+        var nested = Add("clip-nested", "input", true, 6, 20, 10, [53], Captures("input"), change: files =>
+        {
+            var commands = XDocument.Load(Path.Combine(kit, "loose", "input.lsc")).Root!.Element("Command")!;
+            var outer = commands.Elements().Single(e => e.Element("PR_NAME")?.Value == Quote("parent"));
+            var inner = new XElement(outer); outer.AddAfterSelf(inner);
+            outer.SetElementValue("PR_LEFT", "40"); outer.SetElementValue("PR_OFFSETX", "-10");
+            inner.SetElementValue("PR_NAME", Quote("inner")); inner.SetElementValue("PR_PARENT", Quote("parent"));
+            inner.SetElementValue("PR_LEFT", "180"); inner.SetElementValue("PR_TOP", "-12"); inner.SetElementValue("PR_OFFSETX", "-5");
+            inner.SetElementValue("PR_WIDTH", "180"); inner.SetElementValue("PR_HEIGHT", "80"); inner.SetElementValue("PR_CLIPLEFT", "5"); inner.SetElementValue("PR_CLIPWIDTH", "55"); inner.SetElementValue("PR_CLIPHEIGHT", "100");
+            var b = commands.Elements().Single(e => e.Element("PR_NAME")?.Value == Quote("B"));
+            b.SetElementValue("PR_PARENT", Quote("inner")); b.SetElementValue("PR_LEFT", "-15"); b.SetElementValue("PR_TOP", "-5");
+            commands.Elements().Single(e => (string?)e.Attribute("Command") == "GameSave").SetElementValue("No", "53");
+            Compile(files, "input.lsb", commands);
+        });
+        Click(nested, "input.lsb", 600, 260, 110); Click(nested, "input.lsb", 1300, 297, 110); Click(nested, "input.lsb", 2000, 320, 110);
+        Click(nested, "input.lsb", 2700, 260, 95); Click(nested, "input.lsb", 3500, 510, 405);
+        nested["visualReview"] = "Nested negative offsets. B paint x=[240,295), y>=100. Slot53: only the first two of four clicks should notify B; compare BitBlt and saved GAL.";
         foreach (bool sampleGame in new[] { false, true })
         {
             string id = sampleGame ? "resume-sample" : "resume-official";

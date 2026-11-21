@@ -119,7 +119,8 @@ try {
             foreach($required in @($r.requiredLogPoints)){
                 if($required -and $required.point){$requiredPoints+=@(@{id=[string]$required.id;point=$required.point})}
             }
-            $checkpoint=if($r.closeCheckpoint){$r.closeCheckpoint}else{$r.observeCheckpoint}
+            $sampleAt=$null
+            $checkpoint=if($r.closeCheckpoint){$r.closeCheckpoint}elseif($r.actionCheckpoint){$r.actionCheckpoint}else{$r.observeCheckpoint}
             if($r.actions.Count){$driver=[NativeSmokeInput]::new([bool]$manifest.stub)}
             while($true){
                 $now=$clock.ElapsedMilliseconds;$elapsed=$now-$start
@@ -161,7 +162,11 @@ try {
                             if($line -match '^[0-9A-Fa-f]{8} : (?:<Event>)?(.+)\((\d+)\)$'){
                                 $page=$Matches[1];$n=[int]$Matches[2]
                                 $last=@{page=$page;line=$n;type=$map["$page|$n"];raw=$line}
-                                $key="$page|$($last.type)";if(!$seen.ContainsKey($key)){$seen[$key]=$now}
+                                 foreach($type in ($last.type -split ',')){
+                                     $key="$page|$type";if(!$seen.ContainsKey($key)){$seen[$key]=$now}
+                                     $lineKey="$key|$n";if(!$seen.ContainsKey($lineKey)){$seen[$lineKey]=$now}
+                                 }
+                                 if($null -eq $sampleAt -and (Checkpoint-Hit $last $r.captureAt)){$sampleAt=$now}
                                 if((Matches $last $r.closeAt) -and $null -eq $readyAt){$readyAt=$now}
                                 if(Checkpoint-Hit $last $r.requiredLogPoint){$result.requiredLogPointSeen=$true}
                                 foreach($required in $requiredPoints){
@@ -215,6 +220,9 @@ try {
                         try{$png="$dir/captures/$('{0:D8}' -f $elapsed).png";[IO.File]::WriteAllBytes($png,[NativeCapture]::CaptureWindow($window));$result.captures+=@($png)}catch{ }
                         $captureAt=$now
                     }
+                    if($window -ne 0 -and $null -ne $sampleAt -and $now-$sampleAt -ge 100 -and !$result.pointCapture){
+                        $png="$dir/captures/endpoint.png";[IO.File]::WriteAllBytes($png,[NativeCapture]::CaptureWindow($window));$result.pointCapture=$png;$result.captures+=@($png)
+                    }
                     if($r.observeOnly -and $last.type -eq 'Wait' -and ($r.observeAnyWait -or $last.page -eq $r.observePage) -and $now-$progressAt -gt 1200){
                         $result.reason='Expected human-input checkpoint';$result.expectedWait=$true;$forced=$true;break
                     }
@@ -242,8 +250,14 @@ try {
                         }
                     }
                     for($i=0;$i -lt $r.actions.Count;$i++){
-                        $a=$r.actions[$i];$key="$($a.page)|$($a.type)"
-                        if(!$actions.ContainsKey($i) -and $seen.ContainsKey($key) -and $now-$seen[$key] -ge $a.delayMs -and $window -ne 0 -and !$pending){
+                         $a=$r.actions[$i];$key="$($a.page)|$($a.type)"
+                         if($null -ne $a.line){$key+="|$($a.line)"}
+                         if($a.afterCheckpoint -and !$checkpointReady){continue}
+                         if(!$actions.ContainsKey($i) -and $seen.ContainsKey($key) -and $now-$seen[$key] -ge $a.delayMs -and $window -ne 0 -and !$pending){
+                             if($a.afterCheckpoint){
+                                 $png="$dir/captures/before-selection.png";[IO.File]::WriteAllBytes($png,[NativeCapture]::CaptureWindow($window));$result.captures+=@($png)
+                                 $result.actionCheckpoint=@{hits=$checkpointHits;stableMs=$checkpointLast-$checkpointStart;point=$checkpoint.point;capture=$png}
+                             }
                             $record=@{kind=$a.kind;startMs=$now-$start;simulated=[bool]$manifest.stub}
                              if($a.kind -eq 'focus-away'){$driver.Focus($window);$driver.Away();$stamp=$clock.ElapsedMilliseconds;$record.awayMs=$stamp-$start;$pending=@{phase='away';at=$stamp+$a.durationMs;record=$record}}
                              elseif($a.kind -eq 'hold-control'){$driver.Focus($window);$driver.ControlDown();$stamp=$clock.ElapsedMilliseconds;$record.downMs=$stamp-$start;$pending=@{phase='control';at=$stamp+$a.durationMs;record=$record}}
@@ -311,6 +325,8 @@ try {
                     elseif($requiredPoints.Count -and (@($requiredPoints|Where-Object {$_.id -notin @($result.requiredLogPointsSeen)}).Count)){ $result.reason='Required native event callback was not observed' }
                     elseif($result.forbiddenLogPageSeen -and !$r.wmpClickProbe){$result.reason='Unexpected native branch: '+$r.forbiddenLogPage}
                     elseif($r.closeCheckpoint -and !$result.closeCheckpoint){$result.reason='Exited before the stable title checkpoint'}
+                    elseif($r.actionCheckpoint -and !$result.actionCheckpoint){$result.reason='Selection did not start at the stable menu checkpoint'}
+                    elseif($r.captureAt -and !$result.pointCapture){$result.reason='Missing endpoint window capture'}
                     elseif($r.requireVideoPixels -and !$result.videoFrame.frameVisible){$result.reason='Native save:smoke-video.gal has no usable video frame'}
                     elseif($r.visualReview -and $result.Contains('nonWhiteSamples') -and $result.nonWhiteSamples -lt 400){$result.reason='Title is blank/mostly white; visual reference rejected'}
                     elseif($result.exitCode -eq 0 -and !$result.missingInputs.Count -and $result.captures.Count){$result.status='complete'}

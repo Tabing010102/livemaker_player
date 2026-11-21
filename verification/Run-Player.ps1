@@ -53,7 +53,7 @@ foreach ($mode in 'interop', 'cold', 'warm') {
     $loadArgs = @($player, (Join-Path $Kit 'loose'), '--save-dir', (Join-Path $directory 'saves'),
         '--captures', (Join-Path $directory 'captures'), '--report', (Join-Path $directory 'report.json'),
         '--log', (Join-Path $directory 'player.log'), '--coverage', '--timeout-ms', '15000', '--wall-timeout-ms', '120000')
-    if ($mode -eq 'interop') { $loadArgs += @('--hidden', '--virtual-time', '--load-slot', '14') }
+    if ($mode -eq 'interop') { $loadArgs += @('--hidden', '--virtual-time', '--load-slot', '48') }
     elseif ($mode -eq 'cold') { $loadArgs += @('--hidden', '--virtual-time', '--load-slot', '29') }
     else { $loadArgs += @('--scenario', (Join-Path $PSScriptRoot 'scenarios/transient-warm.json')) }
     if ($SoundFont) { $loadArgs += @('--soundfont', $SoundFont) }
