@@ -100,7 +100,7 @@ public static class GameApplication
         int width = project?.Width ?? 800, height = project?.Height ?? 600;
         var initialSize = WindowSizing.Size(width, height, options.Scale);
         using var window = new PlayerWindow(width, height, options.Width > 0 ? options.Width : initialSize.Width, options.Height > 0 ? options.Height : initialSize.Height,
-            options.Hidden, string.IsNullOrWhiteSpace(project?.ProjectName.Text) ? "LiveMaker Player" : project.ProjectName.Text);
+            options.Hidden, project?.ProjectName.Text);
         if (options.Width == 0 && options.Height == 0) window.SetScale(options.Scale);
         window.SetFullscreen(options.Fullscreen);
         bool pauseInactive = FocusPolicy.PauseOnInactive(options, files, encoding);
@@ -172,6 +172,7 @@ public static class GameApplication
         Startup("vm-initialization-blank-frame");
         double startupMs = totalClock.Elapsed.TotalMilliseconds;
         GameFrame? lastFrame = null;
+        var perfTitle = PerformanceTitle.Create(options, window.Caption, () => new(vm.Project?.ProjectName.Text, vm.InstructionCount, vm.State, vm.Location));
         Dictionary<string, CacheStatistics> CacheStats() => new() { ["images"] = media.Statistics, ["textures"] = renderer.TextureStatistics, ["audio"] = audio.Statistics,
             ["fontAtlases"] = renderer.FontAtlasStatistics, ["fontFaces"] = fonts.Statistics, ["renderTargets"] = renderer.RenderTargetStatistics };
         for (int frame = 0; frame < options.Frames && !window.ShouldClose; frame++)
@@ -187,6 +188,7 @@ public static class GameApplication
             if (limit && scenario is null) break;
             renderer.BeginFrame();
             var actual = debugger.BetweenFrames(window.ReadInput());
+            if (perfTitle is not null) actual = perfTitle.FilterInput(actual);
             bool wasFullscreen = window.Fullscreen;
             actual = window.ApplyShortcuts(actual);
             if (wasFullscreen != window.Fullscreen) vm.Expressions.Resolve("@FullScr")!.Set(window.Fullscreen);
@@ -213,7 +215,7 @@ public static class GameApplication
             if (options.AutoClick && !localization.BlocksGameInput && now >= nextClick) { input.AutoClick(); nextClick = now + options.ClickMs; }
             renderer.Resize(window.FramebufferWidth, window.FramebufferHeight); text.OutputScale = renderer.Viewport.Scale;
             Stage("input");
-            if (!paused) vm.Update(now);
+            if (!paused) { vm.Update(now); perfTitle?.VmUpdated(); }
             Stage("vm");
             window.SetFullscreen(vm.Expressions.Resolve("@FullScr")!.Value.AsBool());
             var scene = localization.Compose(presenter.Build(), presenter);
@@ -235,7 +237,10 @@ public static class GameApplication
             // Scripted runs can update without swapping every frame. Captures always render the current scene.
             if (scenario is null || frame % 4 == 0 || scripted.CaptureName is not null || scripted.Stop ||
                 captureTimes.TryPeek(out var due) && now >= due || options.ScreenshotMs is { } shot && now >= shot)
+            {
                 renderer.Render(TimeSpan.FromMilliseconds(now));
+                perfTitle?.Presented(vm.Project?.ProjectName.Text);
+            }
             Stage("render-and-present");
             if (scenario is null && !titleTaken && presenter.ConfirmTarget() is { MenuIndex: >= 0 } && (vm.Flip?.Progress(now) ?? 1) >= 1)
             {

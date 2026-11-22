@@ -47,6 +47,7 @@ public sealed record GameOptions(string Game)
         Frames == int.MaxValue && WallTimeoutMs == 0 && ExitMs is 0 or 60000 && !CollectCoverage && PerfLog is null && LocalizationActions.Count == 0 &&
         FrameDriver is null && FrameObserver is null && DebugCommands is null;
     public string? PerfLog { get; init; }
+    public PerformancePage PerfTitle { get; init; }
     public int PerfIntervalMs { get; init; } = 5000;
     public long ImageBudgetBytes { get; init; } = Media.GameMediaCache.DefaultBudgetBytes;
     public long TextureBudgetBytes { get; init; } = Presentation.TextureCache.DefaultBudgetBytes;
@@ -95,6 +96,9 @@ public static class PlayerCommandLine
         new("--scenario", "FILE", "Run bounded JSON scenario; implies hidden virtual mode.", (o,v) => o with { Scenario = v, Hidden = true, VirtualTime = true, NoAudio = true }),
         new("--report", "FILE", "Write JSON result (scenario requires this).", (o,v) => o with { Report = v }),
         new("--perf-log", "FILE", "Write optional performance JSON lines.", (o,v) => o with { PerfLog = v }),
+        new("--perf-title", "off|1|2|3", "Initial performance title: off, frames, VM or runtime (interactive only; F4 cycles).",
+            (o,v) => o with { PerfTitle = v switch { "off" or "0" => PerformancePage.Off, "1" => PerformancePage.Frames, "2" => PerformancePage.Vm,
+                "3" => PerformancePage.Runtime, _ => throw new ArgumentException("--perf-title expects off, 1, 2 or 3.") } }),
         new("--perf-interval-ms", "N", "Performance sampling interval (default 5000).", (o,v) => o with { PerfIntervalMs = Int(v) }),
         new("--image-cache-mb", "N", "Decoded image budget in MiB (default 256). Live scene references are pinned.", (o,v) => o with { ImageBudgetBytes = checked(Long(v) * 1024 * 1024) }),
         new("--texture-cache-mb", "N", "GPU texture budget in MiB (default 256).", (o,v) => o with { TextureBudgetBytes = checked(Long(v) * 1024 * 1024) }),
@@ -131,6 +135,7 @@ public static class PlayerCommandLine
             o.AutoClickAfterMs < 0 || o.Width < 0 || o.Height < 0 || o.ScreenshotMs < 0 || o.LoadSlot < 0 || o.CaptureTimesMs.Any(t => t < 0))
             throw new ArgumentOutOfRangeException(nameof(o), "Times, counts and sizes must be nonnegative; frame/click intervals and frame count must be positive.");
         if (!WindowSizing.Scales.Contains(o.Scale)) throw new ArgumentException("Unsupported --scale.");
+        if (!Enum.IsDefined(o.PerfTitle)) throw new ArgumentException("Unsupported performance title page.");
         if (o.Inactive is not ("project" or "pause" or "continue")) throw new ArgumentException("Invalid --inactive policy.");
         if (o.Scenario is not null && (o.Report is null || o.ScreenshotDirectory is null))
             throw new ArgumentException("--scenario requires --report and --captures.");

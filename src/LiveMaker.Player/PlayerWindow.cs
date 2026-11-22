@@ -28,18 +28,19 @@ public sealed class PlayerWindow : IDisposable
     public bool Focused => Raylib.IsWindowFocused();
     public bool Fullscreen => Raylib.IsWindowState(ConfigFlags.BorderlessWindowMode);
     public Vector2 Dpi => Raylib.GetWindowScaleDPI();
-    public string Title { get; }
+    internal WindowCaption Caption { get; }
+    public string Title => Caption.GameTitle;
     public string CursorSource => OperatingSystem.IsWindows() ? cursor?.Source ?? "" : "";
     public int LoadedCursors => OperatingSystem.IsWindows() ? cursor?.LoadedCount ?? 0 : 0;
     public unsafe nint Handle => (nint)Raylib.GetWindowHandle();
 
-    public PlayerWindow(int logicalWidth, int logicalHeight, int width, int height, bool hidden = false, string title = "LiveMaker Player")
+    public PlayerWindow(int logicalWidth, int logicalHeight, int width, int height, bool hidden = false, string? title = null)
     {
         _ = Viewport.Fit(logicalWidth, logicalHeight, width, height);
         LogicalWidth = logicalWidth; LogicalHeight = logicalHeight;
-        Title = title;
+        Caption = new(title, Raylib.SetWindowTitle);
         Raylib.SetConfigFlags(ConfigFlags.ResizableWindow | ConfigFlags.HighDpiWindow | ConfigFlags.AlwaysRunWindow | (hidden ? ConfigFlags.HiddenWindow : 0));
-        Raylib.InitWindow(width, height, title);
+        Raylib.InitWindow(width, height, Title);
         if (!Raylib.IsWindowReady()) throw new InvalidOperationException("Window initialization failed.");
         try { if (OperatingSystem.IsWindows()) { textInput = new(Handle); cursor = new(Handle); } }
         catch { if (OperatingSystem.IsWindows()) textInput?.Dispose(); Raylib.CloseWindow(); throw; }

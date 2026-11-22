@@ -3,6 +3,12 @@
 本文件记录工程选择、依据、验证结果与后续修改条件。运行时语义及证据记录在
 [`compatibility.md`](compatibility.md)。日期使用核实日期，不把待研究事项写成已确认结论。
 
+## D-P6-PERF-01：F4 分页性能标题（2026-11-22）
+
+- 仅在 `AllowsDeveloperWindows` 允许的交互窗口处理普通 F4；吞掉该次按下直到释放，与 F6–F10 一样不触发游戏的“任意键”处理。带修饰键的 F4 不占用，尤其是手册明确用于退出的 Alt+F4。已核范围见 [COMP-REL-01](compatibility.md#comp-rel-01窗口标题自定义光标与离焦设置)。
+- 帧、VM、进程数据分三页，切页重用最新完整样本，不把按键间隔当采样周期。`WindowCaption` 分开保存游戏标题和诊断后缀，同一帧合成一次；不从操作系统读回或拆解标题。沿用 Raylib-cs 8.1 的 `InitWindow(string)` / `SetWindowTitle(string)`：两者先 `ToUtf8Buffer()`，不依赖 ANSI 代码页，也不把诊断文字写回 `@Title`。
+- 在 Player 的实际 `Update` 和呈现位置计数，复用 `InstructionCount`、`State`、`Location`；不打开 coverage、逐指令 trace 或枚举执行栈。真实单调时钟独立于游戏时间。一秒采一组 .NET GC / `Process` 计数，既不强制 GC 也不开后台线程。1% low 保存最近 600 个完整呈现间隔；环形缓冲与排序副本首次开启时分配，P99 每秒只算一次。关闭时不读时钟、进程计数或建立帧历史。自动化不创建采样器。指标口径见[用户说明](debug-console.md#f4性能标题)。
+
 ## D-P6-DEBUG-01：独立调试窗口与帧间命令（2026-11-22）
 
 - 选择**同进程的两个 Win32 顶层窗口，共用专属消息线程**。Unicode Rich Edit 显示带色日志，系统编辑框/列表显示 CJK 并支持 IME。工具不属于游戏的 raylib framebuffer，也没有 `AllocConsole` 的进程关闭事件；`WM_CLOSE` 隐藏对应 HWND，只有游戏退出才回收窗口/线程。没有额外 exe、IPC 端点、第三方依赖或新的许可证；沿用 `net10.0`、裁剪与 Native AOT 发布配置。

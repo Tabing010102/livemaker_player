@@ -1067,7 +1067,8 @@
 ### COMP-REL-01：窗口标题、自定义光标与离焦设置
 
 - 标题取工程标题，依据手册 `option1.html`「タイトル」；LPB `ProjectName` 和 LPR `[Setting] Title`
-  为已读取字段。`@FullScr` 可读写，依据 `calc.html:402–408`。可信等级：确认。
+  为已读取字段。`@Title` 只读（`calc.html:392–398`），`@FullScr` 可读写（`calc.html:402–408`）。可信等级：确认。
+- `faq_project.html`「実行時に終了できない」明确用 **Alt+F4** 退出；在 Shift_JIS 手册正文中未找到普通 F4 的默认操作。用 `script-map --show-text` 核查样例归档 261 个脚本、官方 mes-control 81 个 LSC 及其验证包的 81 个 LSB，另对照 ADV-TYPE1 的 91 个 LSC：`@KeyPush/Click/Repeat` 的显式索引只用 13、17、27、32、38、40、256、257，没有 115。未见 `@KeyDown[115]`、非空 `PR_ONKEYUP` 或 `PR_ONKEYDOWN` 中针对 115 的判断；消息框用 `IndexOfStr(@ParamStr, 27)` 检查 Esc。样例 `00000C78:00000C83`、`00000CBB:00000CC2`、`00000FC3:00000FC6` 收到任意按下均置 `キー入力=1`。结论限于这些脚本：没有**专用** F4 绑定，不推断其它游戏一定不用它。
 - `@Cursor` 指定默认光标文件，组件设置优先；依据 `calc.html:476–482` 和组件 `PR_CURSOR` 表项。
   样例 `ノベルシステム/システムメニュー/初期化.lsb` 直接设为 `ノベルシステム\\画像\\hand.cur`，
   官方 ADV-TYPE1 同名 `.lsc` 一致；存读档和其它系统菜单也引用该文件。可信等级：确认。

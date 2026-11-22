@@ -66,6 +66,8 @@ real-sample validation boundary documented in [lft.md](docs/formats/lft.md).
 
 F11 or Alt+Enter toggles borderless fullscreen. Ctrl+Plus/Minus changes the
 window scale (50%, 75%, 100%, 150%, 200%). Escape belongs to the game's own UI.
+**F4** cycles the title bar through frame statistics (including 1% low FPS), VM, .NET runtime, and back to the game title.
+Pages refresh once per second in interactive play; Alt+F4 still closes the window. [性能指标说明](docs/debug-console.md#f4性能标题)
 F6 opens the localization panel; F7 cycles languages, F8 fonts, F9 reloads
 translations, and F10 toggles layout bounds. These keys are reserved by the overlay.
 The initial title comes from the project; logical coordinates and letterboxing
@@ -85,7 +87,7 @@ The options below use milliseconds and zero-based save slots/menu indices.
 | Automation | `--hidden`, `--virtual-time`, `--frame-ms N`, `--auto-click`, `--click-interval-ms N`, `--auto-click-after-ms N` |
 | Captures | `--captures DIR`, `--capture-at-ms N,N,...`, `--stop-after-pages N`, `--screenshot-ms N` |
 | Scenario/report | `--scenario FILE`, `--l10n-actions FILE.json`, `--report FILE`, `--coverage`, `--log FILE` |
-| Performance | `--perf-log FILE.jsonl`, `--perf-interval-ms N` (default 5000), `--font-cache DIR` |
+| Performance | `--perf-title off\|1\|2\|3` (interactive only), `--perf-log FILE.jsonl`, `--perf-interval-ms N` (default 5000), `--font-cache DIR` |
 | Cache budgets (MiB) | `--image-cache-mb 256`, `--texture-cache-mb 256`, `--audio-cache-mb 128`, `--font-atlas-mb 32` |
 
 Legacy spellings remain supported: `--exit-ms`, `--frames`, `--click-ms`,

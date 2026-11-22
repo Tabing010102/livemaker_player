@@ -12,5 +12,6 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Raylib-cs" />
+    <InternalsVisibleTo Include="LiveMaker.Player.Tests" />
   </ItemGroup>
 </Project>
