@@ -115,7 +115,8 @@ public sealed partial class ScenePresenter
         float maxScroll = Math.Max(0, extent - pageHeight);
         bool seen = memoViews.TryGetValue(obj, out var view);
         view ??= memoViews.GetOrCreateValue(obj);
-        if (focused && (seen || state.ScrollY == 0) && (view.Caret != state.Caret || view.Text != value))
+        // On first layout, even a restored zero offset is a viewport chosen independently of the caret.
+        if (focused && (seen || !state.HasVerticalViewport) && (view.Caret != state.Caret || view.Text != value))
             state.ScrollY = Math.Clamp(state.ScrollY, caret.Y + style.Size - Math.Max(style.Size, pageHeight), caret.Y);
         view.Caret = focused ? state.Caret : -1; view.Text = value;
         state.ScrollY = Math.Clamp(state.ScrollY, 0, maxScroll);

@@ -854,3 +854,15 @@ F4 回传第三轮（同一 sample PE，只读；会话列表仍空）：type8 `
 | `134EC4→135664`, `1337FC→13453C` | Sound/Movie 设置音量转百分之一 dB；只有 Sound 的 `TMidiItem` (`199634`) 有另一分支 |
 | `19CA20→live.dll:10002A40→100048B0` | Ogg setter 透传到缓冲区 `SetVolume`（`100048E0`, VMT `+3C`）；音量已是衰减值 |
 | `19EB70→liveVideoSetVol(100023B0)`, `19F1BC→E55C0` | DirectShow 视频适配器传递 volume；WM 视频对象对属性 `0x13` 写同一转换值。不能套用现代 WMP 的 0–100 用户界面比例。 |
+
+### P6-STEP4D：Memo 焦点与 v200 保存流
+
+`cases/memo-restore/native/Verify.exe` 的运行时前缀和 `tmp/Game_runtime.exe` 相同（SHA-256 `6ADBAC58…1598EF79`）。以下是只读 PE/VMT 核对，无 IDA 会话。
+
+| VA | 用途 |
+|---|---|
+| `16DF28 / 132320 / 132E8C` | VMT `+88h` 键盘 getter：普通控件（含 Button）读实例 `+A1h`；TLiveEdit/TLiveMemo 直接返回 1。 |
+| `16D59D / 16D952` | 控件基类保存/载入直接访问 `+A1h` 原始字节，不经上述 getter。 |
+| `132970 / 132ADC` | TLiveMemo 写/读，先基类，再暂停、正文、字体、样式、颜色、只读、对齐、通知和 IME。`132B38` 将正文送 `VMT+244h`；没有光标、选区或视口字段。 |
+| `13257C / 132924→36F70` | 暂停反转后设置 VCL Enabled；只读 setter 对 EDIT 发送 `EM_SETREADONLY` (`CFh`)。 |
+| `132E74→171198 / 171238 / 1712A9→132E90` | VCL 聚焦通知更新场景 `+964h` 活动控件，设置焦点时调用 Memo 的 `+680h`，可见且启用时聚焦底层窗口。 |

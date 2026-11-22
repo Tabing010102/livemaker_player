@@ -56,10 +56,10 @@ public sealed partial class LmVm
                 m.Set(r.Record("TextPlayback"), "Native_038", true);
             m.Set(r, "Name", item.Name);
             foreach (var (field, property) in NativePropertyMap(item))
-                if (item.Properties.ContainsKey(property))
+                if (item.Properties.TryGetValue(property, out var stored))
                 {
-                    if (property is PropertyType.PR_IGNOREMOUSE or PropertyType.PR_PARTMOTION or PropertyType.PR_FONTSTYLE) r[field].Value = checked((byte)item.Get(property).AsInt());
-                    else m.Set(r, field, version < 200 && field is "ZoomX" or "ZoomY" ? item.Get(property).AsFloat() * 256 : item.Get(property));
+                    if (property is PropertyType.PR_IGNOREMOUSE or PropertyType.PR_PARTMOTION or PropertyType.PR_FONTSTYLE) r[field].Value = checked((byte)stored.AsInt());
+                    else m.Set(r, field, version < 200 && field is "ZoomX" or "ZoomY" ? stored.AsFloat() * 256 : stored);
                 }
             if (item.Kind == SceneObjectKind.Timer)
             {

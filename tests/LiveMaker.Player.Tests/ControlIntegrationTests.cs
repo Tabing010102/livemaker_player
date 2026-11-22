@@ -179,6 +179,58 @@ public sealed class ControlIntegrationTests
         Assert.InRange(caret.Position.Y + caret.Height, 197.9f, 198.1f);
         Assert.Equal(value.Length, ScenePresenter.EditIndexAt(hit, new(caret.Position.X + 2, caret.Position.Y + caret.Height / 2)));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FinishThenColdGameLoadKeepsTheMemoViewportCaretAndSelection(bool scrollBackToTop)
+    {
+        string dir = TestArtifacts.DirectoryFor("memo-load-" + Guid.NewGuid().ToString("N"));
+        using var files = GameFileSystem.Open(dir);
+        using var fonts = new FontProvider(SystemFontCatalog.ScanSystem()); var media = new GameMediaCache(files, LmEncoding.Cp932);
+        var scripts = new MemoryScriptSource();
+        void Page(string name, string commands) => scripts.Add(name, LiveMaker.Core.Formats.Lsc.LscReader.Read(System.Text.Encoding.UTF8.GetBytes(
+            "<Page><Version>200</Version><ParamType>1</ParamType><Command>" + commands + "</Command></Page>")));
+        const string wait = "<Item Command='Wait'><Calc>TRUE</Calc><Time>0</Time><StopEvent>FALSE</StopEvent></Item>";
+        Page("main.lsb", wait);
+        Page("save.lsb", "<Item Command='GameSave'><No>36</No><Caption>\"memo\"</Caption><Page>after.lsb</Page></Item>");
+        Page("load.lsb", "<Item Command='GameLoad'><No>36</No></Item>"); Page("after.lsb", wait);
+        string value = "中文测试" + string.Concat(Enumerable.Repeat("\r\n", 21)) + "尾";
+        float scroll; Vector2 caret;
+        using (var writer = new LmVm(scripts))
+        {
+            writer.AttachSaves(new(new(), dir)); writer.Start("main.lsb"); writer.Update(0);
+            var memo = writer.Scene.Create("memo", SceneObjectKind.Memo);
+            memo.Set(PropertyType.PR_WIDTH, 285); memo.Set(PropertyType.PR_HEIGHT, 200); memo.Set(PropertyType.PR_FONTHEIGHT, 18);
+            var finish = writer.Scene.Create("finish", SceneObjectKind.Button);
+            finish.Set(PropertyType.PR_TOP, 220); finish.Set(PropertyType.PR_WIDTH, 80); finish.Set(PropertyType.PR_HEIGHT, 35);
+            finish.Set(PropertyType.PR_ONNOTIFY, "save.lsb");
+            writer.FocusControl(memo.Name); writer.CommitEditText(value); memo.Control.Edit.Select(value, value.Length - 1, value.Length);
+            var presenter = new ScenePresenter(writer, media, new(fonts, media), fonts); presenter.Build();
+            var input = new SceneInput(writer, presenter); input.Apply(Mouse(new(20, 180)) with { Wheel = -100 }); presenter.Build();
+            scroll = Assert.Single(presenter.Hits, h => h.Owner == memo && h.Text is not null).MaxScroll;
+            Assert.True(scroll > 0); Assert.Equal(scroll, memo.Control.Edit.ScrollY);
+            if (scrollBackToTop)
+            {
+                input.Apply(Mouse(new(20, 180)) with { Wheel = 100 }); presenter.Build();
+                Assert.Equal(0, memo.Control.Edit.ScrollY); scroll = 0;
+            }
+            caret = presenter.EditCaret!.Value.Position;
+            input.Apply(Mouse(new(20, 230), down: true)); input.Apply(Mouse(new(20, 230), up: true)); writer.Update(16);
+            Assert.Equal("memo", writer.GetSaveCaption(36));
+        }
+        using var reader = new LmVm(scripts); reader.AttachSaves(new(new(), dir)); reader.Start("load.lsb"); reader.Update(0);
+        var restored = reader.Scene.Find("memo")!; var view = new ScenePresenter(reader, media, new(fonts, media), fonts);
+        foreach (long ms in new[] { 16, 500, 3000 })
+        {
+            reader.Update(ms); view.Build(); Assert.Same(restored, reader.FocusedControl);
+            Assert.Equal(value, restored.Get(PropertyType.PR_TEXT).AsString());
+            Assert.Equal(value.Length, restored.Control.Edit.Caret); Assert.Equal(value.Length - 1, restored.Control.Edit.Anchor);
+            Assert.Equal(scroll, restored.Control.Edit.ScrollY); Assert.Equal(caret, view.EditCaret!.Value.Position);
+        }
+        reader.SetProperty("finish", PropertyType.PR_HANDLEKEY, true); Assert.True(reader.FocusControl("finish"));
+    }
+
     [Fact]
     public void MemoScrollbarScrollsOverflowWithoutSelectingOrEditingAndDisablesWhenTextFits()
     {

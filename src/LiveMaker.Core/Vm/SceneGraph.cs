@@ -45,10 +45,11 @@ public sealed class SceneObject
             properties[PropertyType.PR_MAX] = 100; properties[PropertyType.PR_SMALLCHANGE] = 1;
             properties[PropertyType.PR_LARGECHANGE] = 10;
         }
-        if (kind is SceneObjectKind.Menu or SceneObjectKind.Button or SceneObjectKind.Edit or SceneObjectKind.Slider or SceneObjectKind.Scrollbar)
+        if (kind is SceneObjectKind.Menu or SceneObjectKind.Slider or SceneObjectKind.Scrollbar)
             properties[PropertyType.PR_HANDLEKEY] = true;
-        if (kind == SceneObjectKind.Edit) properties[PropertyType.PR_IMEMODE] = 3;
-        if (kind == SceneObjectKind.Memo) { properties[PropertyType.PR_HANDLEKEY] = true; properties[PropertyType.PR_IMEMODE] = 3; }
+        if (kind is SceneObjectKind.Button or SceneObjectKind.Edit or SceneObjectKind.Memo)
+            properties[PropertyType.PR_HANDLEKEY] = false;
+        if (kind is SceneObjectKind.Edit or SceneObjectKind.Memo) properties[PropertyType.PR_IMEMODE] = 3;
         if (kind == SceneObjectKind.Fire) { properties[PropertyType.PR_POWER] = 1; properties[PropertyType.PR_ORIGWIDTH] = 8; properties[PropertyType.PR_ORIGHEIGHT] = 8; }
         if (kind == SceneObjectKind.Wave) { properties[PropertyType.PR_AMP] = 10; properties[PropertyType.PR_WAVELEN] = 200; properties[PropertyType.PR_DELAY] = 2000; }
         if (kind == SceneObjectKind.MapImage) properties[PropertyType.PR_REPEAT] = true;
@@ -81,6 +82,8 @@ public sealed class SceneObject
     public LmValue Get(PropertyType property) => property switch
     {
         PropertyType.PR_NAME => Name, PropertyType.PR_PARENT => Parent,
+        // TLiveEdit/TLiveMemo override the key getter; their serialized base flag can still be zero.
+        PropertyType.PR_HANDLEKEY when Kind is SceneObjectKind.Edit or SceneObjectKind.Memo => true,
         _ => properties.GetValueOrDefault(property, PropertyDefaults.Value(property))
     };
     public void Set(PropertyType property, LmValue value)

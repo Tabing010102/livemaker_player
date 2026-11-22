@@ -1,6 +1,7 @@
 using LiveMaker.Core.Archive;
 using LiveMaker.Core.Expressions;
 using LiveMaker.Core.Formats.Lsb;
+using LiveMaker.Core.Formats.SaveDat;
 using LiveMaker.Core.Vm;
 using static LiveMaker.Tests.Vm.ExecutionTests;
 
@@ -66,6 +67,30 @@ public sealed class SaveFlowTests
         Assert.Equal(1, restored.Expressions.Evaluator.Evaluate("selected").AsInt());
         Assert.Equal(1, restored.Expressions.Evaluator.Evaluate("completed").AsInt());
         Assert.Empty(restored.Diagnostics.Errors);
+    }
+
+    [Theory]
+    [InlineData(SceneObjectKind.Edit, false)]
+    [InlineData(SceneObjectKind.Memo, false)]
+    [InlineData(SceneObjectKind.Memo, true)]
+    public void NativeTextInputKeepsFocusWithAZeroStoredHandleKey(SceneObjectKind kind, bool readOnly)
+    {
+        var source = new MemoryScriptSource(); source.Add("main.lsb", Script(Wait("TRUE", 0)));
+        var game = SaveDataCodec.CreateGame(); var scene = game.Record("Scene"); var input = SaveDataCodec.CreateComponent((byte)kind);
+        input["Name"].Value = Str("input"); input["Text"].Value = Str("abc"); input["Native_030"].Value = (byte)1;
+        input["Native_28C"].Value = (byte)(readOnly ? 1 : 0);
+        var paused = SaveDataCodec.CreateComponent((byte)kind); paused["Name"].Value = Str("paused");
+        paused["Native_030"].Value = (byte)1; paused["Native_3DC"].Value = (byte)1;
+        scene.Record("Base0").Records("Children").AddRange([input, paused]);
+        scene["FocusedComponent"].Value = Str("input"); game["AfterLoadScript"].Value = Str("main.lsb");
+        Assert.Equal(0, input.Get<byte>("Native_0A1"));
+        var store = new VmSaveStore(new()); store.File.Entries.Add(new() { Name = "GAMESAVEDATA36", Data = SaveDataCodec.Write(game) });
+        using var vm = new LmVm(source); vm.AttachSaves(store); Assert.True(vm.LoadGame(36)); vm.Update(16);
+        Assert.False(vm.FocusControl("paused"));
+        var focused = Assert.IsType<SceneObject>(vm.FocusedControl); Assert.Equal("input", focused.Name); Assert.Equal(0, focused.Control.Edit.Caret);
+        vm.CommitEditText("X"); Assert.Equal(readOnly ? "abc" : "Xabc", vm.GetProperty("input", PropertyType.PR_TEXT).AsString());
+        var written = vm.CaptureGame().Record("Scene").Record("Base0").Records("Children").Single(r => r.Text("Name") == "input");
+        Assert.Equal(0, written.Get<byte>("Native_0A1"));
     }
 
     [Fact]

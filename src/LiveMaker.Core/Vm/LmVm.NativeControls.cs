@@ -44,6 +44,7 @@ public sealed partial class LmVm
     private static readonly (string Field, PropertyType Property)[] NativeImageProperties = [("Native_180", PropertyType.PR_ONIDLE)];
     private static IEnumerable<(string Field, PropertyType Property)> NativePropertyMap(SceneObject item) => NativeProperties.Where(p => MapsProperty(item, p.Field))
         .Concat(NonVisual(item) ? [] : NativeControlProperties)
+        .Concat(item.Kind is SceneObjectKind.Edit or SceneObjectKind.Memo ? [("Native_3DC", PropertyType.PR_PAUSED), ("Native_28C", PropertyType.PR_READONLY)] : [])
         .Concat(item.Kind == SceneObjectKind.PreviewMenu ? NativePreviewProperties : [])
         .Concat(item.Kind == SceneObjectKind.Image ? NativeImageProperties : [])
         .Concat(item.Kind == SceneObjectKind.Sound ? NativeSoundProperties : item.Kind == SceneObjectKind.Cinema ? NativeCinemaProperties : [])

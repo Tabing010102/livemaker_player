@@ -13,7 +13,9 @@ public sealed class EditState
     public string Composition { get; internal set; } = "";
     public int CompositionCursor { get; internal set; }
     public float ScrollX { get; set; }
-    public float ScrollY { get; set; }
+    private float? scrollY;
+    public float ScrollY { get => scrollY ?? 0; set => scrollY = value; }
+    public bool HasVerticalViewport => scrollY.HasValue;
 
     public void Select(string text, int anchor, int caret)
     {
