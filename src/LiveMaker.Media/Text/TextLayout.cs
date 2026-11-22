@@ -25,7 +25,7 @@ public sealed class TextLayout(ITextMetrics metrics)
         {
             if (line.Count == 0 && !force) return;
             float rubyHeight = line.Count == 0 ? 0 : line.Max(a => a.RubyHeight);
-            float height = Math.Max(options.LineHeight, line.Count == 0 ? 24 : line.Max(a => a.Height)) + rubyHeight;
+            float height = Math.Max(options.LineHeight, line.Count == 0 ? options.EmptyLineHeight : line.Max(a => a.Height)) + rubyHeight;
             float available = Math.Max(0, options.Width - left - right - lineIndent);
             float x = left + lineIndent + (alignment == TextAlignment.Center ? (available - width) / 2 : alignment == TextAlignment.Right ? available - width : 0);
             int start = reveal;

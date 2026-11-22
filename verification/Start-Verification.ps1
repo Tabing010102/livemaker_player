@@ -117,7 +117,11 @@ try {
     if (!$Coordinator -and !$state.devicesAnswered) {
         $state.audioAvailable=Ask '扬声器/耳机能正常发声吗？1 是 / 2 否' '1'
         $state.nonDefaultMidi=Ask '你是否安装/使用非默认MIDI音源或映射器？1 没有 / 2 有 / 3 不知道' '3'
-        $state.recordAudio=Ask '声音步骤可录下默认输出设备的全部系统声音。请先关闭其它发声程序；1 同意录音 / 2 只填写听感' '2'
+        $state.recordAudio='2'
+        if (!$DryRun -and $devices.audio.Count -gt 0 -and $state.audioAvailable -ne '2') {
+            $recordChoice=Ask 'media/MIDI 步骤将录下默认输出设备的全部系统声音，请关闭其它发声程序。回车或1同意录音 / 2只填写听感' '1'
+            $state.recordAudio=if ([string]::IsNullOrWhiteSpace($recordChoice) -or $recordChoice -eq '1') {'1'} else {'2'}
+        }
         $state.devicesAnswered=$true; Save-State
     }
     $boot=$osInfo.LastBootUpTime.ToUniversalTime().ToString('O')
@@ -136,6 +140,7 @@ try {
         if ($step.condition -eq 'nonDefaultMidi' -and $state.nonDefaultMidi -eq '1') { $state.steps[$id]=@{status='skipped';reason='用户未使用非默认MIDI设备';endedUtc=[DateTime]::UtcNow.ToString('O')}; Save-State; continue }
         if ($DryRun -and $step.optional -and !$IncludeOptional) { $state.steps[$id]=@{status='skipped';reason='Optional dry-run step';endedUtc=[DateTime]::UtcNow.ToString('O')}; Save-State; continue }
         if(!$Coordinator){Write-Host "`n【$($step.title)】约$($step.minutes)分钟$(if($step.optional){'（可选）'})" -ForegroundColor Cyan;Write-Host $step.instructions}
+        if(!$Coordinator -and !$DryRun -and $id -eq 'media'){Write-Host $(if($state.recordAudio -eq '1'){'本步已启用默认输出回环录音。'}else{'本步未启用录音，请记录各段听感和设备状态。'})}
         $choice=if($Coordinator){''}else{Ask '回车开始 / S跳过 / Q打包并稍后继续' ''}
         if ($choice -eq 'q') { break }
         if ($choice -eq 's') { $state.steps[$id]=@{status='skipped';reason=(Ask '跳过原因（可空）' 'dry-run');endedUtc=[DateTime]::UtcNow.ToString('O')}; Save-State; continue }

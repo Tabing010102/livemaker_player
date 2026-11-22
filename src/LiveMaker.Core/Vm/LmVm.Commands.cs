@@ -100,6 +100,7 @@ public sealed partial class LmVm
             case CommandType.MovieStop:
                 var stopTarget = Evaluate(command, "Target").AsString();
                 var stopTime = Math.Max(0, Evaluate(command, "Time").AsInt());
+                if (Scene.Find(stopTarget) is null) return;
                 if (stopTime == 0) Scene.Delete(stopTarget);
                 else
                 {
@@ -166,10 +167,13 @@ public sealed partial class LmVm
         var stay = Evaluate(command, "Act").AsInt() != 0;
         foreach (var item in Scene.Objects.ToArray())
         {
+            // TComFlip exchanges the two visual root lists; TLiveSound lives in the
+            // scene's separate nonvisual list, even when a script supplies no parent.
+            if (item.Kind == SceneObjectKind.Sound) continue;
             if (item.Parent == SceneGraph.BackSurface) Scene.Reparent(item, "");
             else if (item.Parent.Length == 0 && targets.Contains(item.Name, StringComparer.OrdinalIgnoreCase) != stay) Scene.Reparent(item, SceneGraph.BackSurface);
         }
-        if (Evaluate(command, "Delete").AsBool()) foreach (var item in Scene.Children(SceneGraph.BackSurface).ToArray()) Scene.Delete(item.Name);
+        if (Evaluate(command, "Delete").AsBool()) foreach (var item in Scene.Children(SceneGraph.BackSurface).Where(o => o.Kind != SceneObjectKind.Sound).ToArray()) Scene.Delete(item.Name);
         var parameters = command.Arguments.TryGetValue("Param", out var parameterValue) && parameterValue is List<LiveParser> list ? list : [];
         Flip = new(wipe, Now, wipe == 0 ? 0 : time, Evaluate(command, "Reverse").AsBool(), targets)
         {

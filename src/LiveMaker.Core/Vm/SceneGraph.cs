@@ -35,6 +35,11 @@ public sealed class SceneObject
         properties[PropertyType.PR_FONTHEIGHT] = 24; properties[PropertyType.PR_TEXTDELAY] = 256;
         properties[PropertyType.PR_VOLUME] = 1000; properties[PropertyType.PR_BRIGHTNESS] = 255;
         properties[PropertyType.PR_CAPMASKLEVEL] = 128;
+        if (kind == SceneObjectKind.Message)
+        {
+            properties[PropertyType.PR_ANTIALIAS] = true; properties[PropertyType.PR_FONTCHANGEABLED] = true;
+            properties[PropertyType.PR_FONTBORDERCOLOR] = 0x808080;
+        }
         if (kind is SceneObjectKind.Slider or SceneObjectKind.Scrollbar or SceneObjectKind.Gauge)
         {
             properties[PropertyType.PR_MAX] = 100; properties[PropertyType.PR_SMALLCHANGE] = 1;
@@ -71,6 +76,7 @@ public sealed class SceneObject
     public PreviewSelection? PreviewSelection { get; internal set; }
     public long NextTimerTick { get; internal set; }
     public bool MediaWasPlaying { get; internal set; }
+    internal bool MidiSound { get; set; }
     public long? SuspendedAt { get; internal set; }
     public LmValue Get(PropertyType property) => property switch
     {

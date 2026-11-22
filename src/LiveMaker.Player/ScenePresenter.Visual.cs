@@ -106,12 +106,12 @@ public sealed partial class ScenePresenter
         float gutter = Math.Clamp(bounds.Width, 0, 17);
         var viewport = bounds with { Width = Math.Max(0, bounds.Width - gutter) };
         TextLayoutResult Layout(string s) => MemoLayout(s, style, Math.Max(1, viewport.Width - 4), obj.Get(PropertyType.PR_HALIGN).AsInt());
-        var committed = Layout(value); var layout = Layout(value.Insert(state.Caret, focused ? state.Composition : ""));
+        var committed = Layout(value); var layout = focused && state.Composition.Length > 0 ? Layout(value.Insert(state.Caret, state.Composition)) : committed;
         int[] boundaries = StringInfo.ParseCombiningCharacters(value).Append(value.Length).ToArray();
         int index = Array.FindIndex(boundaries, b => b == state.Caret);
         Vector2 caret = committed.Carets[Math.Clamp(index, 0, committed.Carets.Count - 1)];
         float pageHeight = Math.Max(1, bounds.Height - 4);
-        float extent = Math.Max(layout.Size.Y, committed.Carets[^1].Y + style.Size);
+        float extent = Math.Max(layout.Size.Y, layout.Carets[^1].Y + style.Size);
         float maxScroll = Math.Max(0, extent - pageHeight);
         bool seen = memoViews.TryGetValue(obj, out var view);
         view ??= memoViews.GetOrCreateValue(obj);
@@ -165,18 +165,23 @@ public sealed partial class ScenePresenter
     private TextLayoutResult MemoLayout(string value, TextStyle style, float width, int alignment)
     {
         var layout = new TextLayout(fonts).Layout([new ControlFragment(TextControl.Paragraph) { Alignment = (TextAlignment)Math.Clamp(alignment, 0, 2) },
-            new TextRun(value, style) { SourceIndices = Enumerable.Range(0, value.Length).ToArray() }], new(width, OutputScale: text.OutputScale));
-        var carets = new List<Vector2>(); int element = 0;
+            new TextRun(value, style) { SourceIndices = Enumerable.Range(0, value.Length).ToArray() }],
+            new(width, OutputScale: text.OutputScale) { EmptyLineHeight = fonts.Measure(" ", style, text.OutputScale).Height });
+        var carets = new List<Vector2>(); int element = 0, line = 0;
+        Vector2 point = Vector2.Zero;
         foreach (int offset in StringInfo.ParseCombiningCharacters(value).Append(value.Length))
         {
-            while (element < layout.Elements.Count && layout.Elements[element].Fragment.SourceIndex < offset) element++;
-            if (element < layout.Elements.Count && layout.Elements[element].Fragment.SourceIndex == offset) { carets.Add(layout.Elements[element].Position); continue; }
-            var previous = element > 0 ? layout.Elements[element - 1] : null;
-            var point = previous is null ? Vector2.Zero : previous.Position + new Vector2(previous.Size.X, 0);
-            int from = previous is null ? 0 : previous.Fragment.EndSourceIndex + 1;
-            for (int i = from; i < offset; i++)
-                if (value[i] == '\n' || value[i] == '\r' && (i + 1 >= offset || value[i + 1] != '\n')) point = new(0, point.Y + style.Size);
+            if (element < layout.Elements.Count && layout.Elements[element].Fragment.SourceIndex == offset)
+            {
+                while (layout.Lines[line].EndIndex <= element) line++; // soft wrap
+                var glyph = layout.Elements[element++]; carets.Add(glyph.Position);
+                point = glyph.Position + new Vector2(glyph.Size.X, 0); continue;
+            }
             carets.Add(point);
+            if (offset < value.Length) // A hard break (including CRLF) is one grapheme without a glyph.
+            {
+                var row = layout.Lines[line++]; point = new(0, row.Y + row.Height);
+            }
         }
         return new(layout.Elements, layout.Lines, carets, layout.OutputScale, layout.Size);
     }

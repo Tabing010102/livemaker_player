@@ -92,8 +92,10 @@ foreach($case in @(
 )){
     $official=$case.game -eq 'official-mes-control'
     $text='标题选择続きから（LOAD），加载第一格。有标题但没有缩略图是正常的：这格来自路线检查点。'
-    if($case.input -eq 'official-23'){$text+='加载后应回标题；确认第二周目/CG/回想解锁，开始第二周目到可保存页。'}
-    $text+='在下一可保存页通过SAVE存到第二格（备注VERIFY），继续剧情。若该位置不允许保存，请在答卷记录具体位置。'
+    if($case.input -eq 'official-23'){$text+='加载后应回标题；记下BGM是否静音。点「はじめから」，松开Ctrl，不开快进，逐页点击；观察成夫、其田台词是否在框内分页、有NEXT、能继续到可保存页。'}
+    if($official){$text+='在下一可保存页通过SAVE存到第二格。官方界面没有备注栏，直接保存即可。'}
+    elseif($case.input -eq 'sample-sacrifice'){$text+='片尾直接进周回菜单，没有普通可保存页；可选「セーブする」存到第二格。若不能存，可跳过重存，在答卷注明。'}
+    else{$text+='在下一可保存页通过SAVE存到第二格（备注VERIFY），继续剧情。若该位置不允许保存，请在答卷记录具体位置。'}
     if($case.input -eq 'official-23'){$text+='再回标题正常关闭。'}
     else{
         $text+='推进到片尾（可按Ctrl加速）；片尾停住时按Enter。回标题后检查CG/回想，再关闭；随后重开再检查解锁仍在。'

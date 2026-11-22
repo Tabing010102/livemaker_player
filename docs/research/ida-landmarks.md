@@ -840,3 +840,17 @@ Hex-Rays把若干80位常量误当double；`tmp/p6-visual/vmt.py`用于只读PE/
 P6-STEP4B 第二轮：本轮 `idb_list` 为空，没有开新 worker。下列为同一份 sample PE 的只读静态查证，非本轮 IDA 在线标注：`135FB4/135FBC` 是 Cinema VMT+3C8/3CC 的 Repeat getter/setter（+D0）；`136718/1367DC` 序列化/恢复。声音 `1352ED…135349` 写 INDEX 和模式，`1354A8…135527` 应用 MUTE/REWIND、恢复目标位置与模式，`134818…134B39` 区分正常、淡入/淡出与停止。`1360A0…13617A` 的 Cinema hit 遍历普通具名子控件，跳过以字节1开头的内部轨，不能以背景 ignore=1 推断子菜单必不收鼠标。
 
 F4 回传第三轮（同一 sample PE，只读；会话列表仍空）：type8 `TLiveImages` VMT `114184`，Idle getter/setter `126F40/126F58` 访问 `+180h`；写 `126E5A`，读 `126EF2`。`+17Ch` 是另一事件，不可混用；Button 的 +78h 虚方法另有实现。原版 `000000FD(29)` 的 113 号属性与此交叉确认。
+
+### P6-STEP4C：标题与媒体（sample EXE，2026-11-22）
+
+官方和 media 各 case 的 VF 前缀均为 `6ADBAC58…1598EF79`。指定 IDA 会话不存在（`idb_list` 为 0）；以下是同一 PE、同版 `live.dll` 的**只读离线反汇编**，未创建或修改 IDB。
+
+| VA | 用途 |
+|---|---|
+| `12F1E0/12F1EA`, `156851..1568E7` | Mes/TTpWord 构造；抗锯齿级别3、分页开、alpha255、可改字体开 |
+| `156C50..156CA4`, `156E02..156E90` | 检查 Word `+38` 后才比较累积高度与 `+14`，溢出时分出新页；`158C35` 直接从流读回此位 |
+| `17EB2B`, `130520/130578/1309B4`, `12F920/12F97C/12F9AC` | 属性分派；抗锯齿取表 `1C4410=[0,3]`，alpha→Word `+5C`，文字速率→Mes `+F8` 和 Word `+7C`；可改字体、边色、阴影色 |
+| `192C97..192CD9`, `1354A8..1354D0` | Flip 的 Delete 只遍历旧画面的子对象；读 Sound 时分别检查 `+4F`（静音）、`+4E`（回卷） |
+| `134EC4→135664`, `1337FC→13453C` | Sound/Movie 设置音量转百分之一 dB；只有 Sound 的 `TMidiItem` (`199634`) 有另一分支 |
+| `19CA20→live.dll:10002A40→100048B0` | Ogg setter 透传到缓冲区 `SetVolume`（`100048E0`, VMT `+3C`）；音量已是衰减值 |
+| `19EB70→liveVideoSetVol(100023B0)`, `19F1BC→E55C0` | DirectShow 视频适配器传递 volume；WM 视频对象对属性 `0x13` 写同一转换值。不能套用现代 WMP 的 0–100 用户界面比例。 |

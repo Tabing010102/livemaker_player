@@ -11,7 +11,7 @@ public sealed partial class LmVm
     [
         ("Native_0E0", PropertyType.PR_ONPLAYING), ("Native_0E4", PropertyType.PR_ONPLAYSTART),
         ("Native_0E8", PropertyType.PR_ONPLAYEND), ("Native_0EC", PropertyType.PR_ONLINK),
-        ("Native_114", PropertyType.PR_ONIDLE)
+        ("Native_114", PropertyType.PR_ONIDLE), ("Native_0F8", PropertyType.PR_TEXTDELAY)
     ];
     private static readonly (string Field, PropertyType Property)[] NativeWordProperties =
     [
@@ -20,13 +20,18 @@ public sealed partial class LmVm
         ("Native_018", PropertyType.PR_WIDTH), ("Native_028", PropertyType.PR_LINESPACE),
         ("Native_03C", PropertyType.PR_FONTLINKCOLOR), ("Native_040", PropertyType.PR_FONTHOVERCOLOR),
         ("Native_044", PropertyType.PR_DELAY), ("Native_060", PropertyType.PR_TEXTPAUSED),
-        ("Native_07C", PropertyType.PR_TEXTDELAY), ("Native_090", PropertyType.PR_FONTBORDER), ("Native_094", PropertyType.PR_FONTSHADOW)
+        ("Native_048", PropertyType.PR_FONTBORDERCOLOR), ("Native_05C", PropertyType.PR_ALPHA),
+        ("Native_08C", PropertyType.PR_FONTSHADOWCOLOR), ("Native_090", PropertyType.PR_FONTBORDER), ("Native_094", PropertyType.PR_FONTSHADOW),
+        ("Native_09C", PropertyType.PR_FONTCHANGEABLED)
     ];
     private static void ReadNativeMessage(SceneObject owner, SaveRecord record)
     {
         owner.Set(PropertyType.PR_INDEX, record.Get<int>("PageIndex"));
         foreach (var (field, property) in NativeMessageProperties) owner.Set(property, Value(record[field]));
-        foreach (var (field, property) in NativeWordProperties) owner.Set(property, Value(record.Record("TextPlayback")[field]));
+        var word = record.Record("TextPlayback");
+        foreach (var (field, property) in NativeWordProperties)
+            if (word.Fields.FirstOrDefault(f => f.Name == field) is { } value) owner.Set(property, Value(value));
+        owner.Set(PropertyType.PR_ANTIALIAS, word.Get<int>("Native_088") > 0);
     }
     private Dictionary<string, TextPlayback> RestoreNativeTexts(SaveRecord record)
     {
@@ -55,7 +60,11 @@ public sealed partial class LmVm
     {
         var mapper = Mapper;
         foreach (var (field, property) in NativeMessageProperties) mapper.Set(record, field, owner.Get(property));
-        foreach (var (field, property) in NativeWordProperties) mapper.Set(record.Record("TextPlayback"), field, owner.Get(property));
+        var word = record.Record("TextPlayback");
+        foreach (var (field, property) in NativeWordProperties) mapper.Set(word, field, owner.Get(property));
+        mapper.Set(word, "Native_088", owner.Get(PropertyType.PR_ANTIALIAS).AsBool() ? 3 : 0);
+        // TLiveMes.SetTextDelay updates both the script property and the active word's rate.
+        mapper.Set(word, "Native_07C", owner.Get(PropertyType.PR_TEXTDELAY));
         // TLiveMes.SetOnNotify also sets TpWord+80h. Loading restores the fields independently.
         mapper.Set(record.Record("TextPlayback"), "Native_080", owner.Get(PropertyType.PR_ONNOTIFY).AsString().Length != 0);
         var data = record.Record("MessageData"); data["Pages"].Value = new List<SaveRecord>();
@@ -64,7 +73,8 @@ public sealed partial class LmVm
         if (owner.TextPlayback is not { DisplayOnly: false, Finished: false } text)
         {
             record["GlyphStateBytes"].Value = Array.Empty<byte>();
-            mapper.Set(record, "PageIndex", -1); mapper.Set(record, "Native_104", ""); mapper.Set(record, "Native_100", 0);
+            mapper.Set(record, "PageIndex", owner.TextPlayback is null ? owner.Get(PropertyType.PR_INDEX).AsInt() : -1);
+            mapper.Set(record, "Native_104", ""); mapper.Set(record, "Native_100", 0);
             data.Record("Format")["Entries"].Value = new List<SaveRecord>(); mapper.Set(data.Record("Format"), "CurrentIndex", 0);
             return;
         }

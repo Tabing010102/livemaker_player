@@ -15,6 +15,21 @@ namespace LiveMaker.Tests.Vm;
 
 public sealed class MediaHostTests
 {
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(500, .0281171)]  // half-amplitude PCM attenuated by 25 dB
+    [InlineData(800, .1581139)]  // -10 dB
+    [InlineData(1000, .5)]
+    public void SoundPropertyAppliesNativeAttenuationToPcm(int volume, double expected)
+    {
+        using var host = new MixerAudioHost(new()); using var vm = new LmVm(new MemoryScriptSource(), audio: host);
+        vm.Scene.Create("voice", SceneObjectKind.Sound);
+        host.LoadClip("voice", new(48000, 1, new float[] { .5f, .5f })); host.Play("voice", true, 0);
+        vm.SetProperty("voice", PropertyType.PR_VOLUME, volume);
+        float[] frame = new float[2]; host.Mixer.Render(frame);
+        Assert.Equal(volume, vm.GetProperty("voice", PropertyType.PR_VOLUME).AsInt());
+        Assert.All(frame, sample => Assert.Equal(expected, sample, 6));
+    }
     [Fact]
     public void NativeInteropSoundResumesTheRecordedCursorBeforeAnyScriptUpdate()
     {

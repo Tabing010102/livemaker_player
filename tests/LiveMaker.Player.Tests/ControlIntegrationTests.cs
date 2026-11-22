@@ -162,6 +162,24 @@ public sealed class ControlIntegrationTests
     [DllImport("user32.dll")] private static extern nint SendMessageW(nint hwnd, uint message, nuint wParam, nint lParam);
 
     [Fact]
+    public void MemoBottomAndHitTestFollowTheFinalCaretAfterWrappedTextAndEmptyLines()
+    {
+        using var files = GameFileSystem.Open(TestArtifacts.DirectoryFor("memo-bottom"));
+        using var fonts = new FontProvider(SystemFontCatalog.ScanSystem()); var media = new GameMediaCache(files, LmEncoding.Cp932);
+        using var vm = new LmVm(new MemoryScriptSource()); var memo = vm.Scene.Create("memo", SceneObjectKind.Memo);
+        memo.Set(PropertyType.PR_WIDTH, 145); memo.Set(PropertyType.PR_HEIGHT, 200); memo.Set(PropertyType.PR_FONTHEIGHT, 18);
+        string value = new string('文', 35) + string.Concat(Enumerable.Repeat("\r\n", 16));
+        vm.SetProperty(memo.Name, PropertyType.PR_TEXT, value); vm.FocusControl(memo.Name);
+        memo.Control.Edit.Select(value, value.Length, value.Length);
+        var presenter = new ScenePresenter(vm, media, new(fonts, media), fonts); presenter.Build();
+        var input = new SceneInput(vm, presenter); input.Apply(Mouse(new(30, 150)) with { Wheel = -100 }); presenter.Build();
+        var hit = Assert.Single(presenter.Hits, h => h.Owner == memo && h.Text is not null);
+        var caret = presenter.EditCaret!.Value;
+        Assert.Equal(hit.MaxScroll, memo.Control.Edit.ScrollY);
+        Assert.InRange(caret.Position.Y + caret.Height, 197.9f, 198.1f);
+        Assert.Equal(value.Length, ScenePresenter.EditIndexAt(hit, new(caret.Position.X + 2, caret.Position.Y + caret.Height / 2)));
+    }
+    [Fact]
     public void MemoScrollbarScrollsOverflowWithoutSelectingOrEditingAndDisablesWhenTextFits()
     {
         Directory.CreateDirectory(Evidence); using var files = GameFileSystem.Open(Evidence);

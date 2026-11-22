@@ -9,6 +9,14 @@ public sealed partial class LmVm
     public IVideoHost Video { get; }
     private IAudioHost MediaHost(SceneObject item) => item.Kind == SceneObjectKind.Movie ? Video : Audio;
     private IAudioHost MediaHost(string name) => Scene.Find(name) is { } item ? MediaHost(item) : Audio;
+    private void ApplyMediaVolume(SceneObject item)
+    {
+        int volume = Math.Clamp(item.Get(PropertyType.PR_VOLUME).AsInt(), 0, 1000);
+        // TLiveSound (135664) and TLiveVideo (13453C) use hundredths of a dB.
+        // MIDI uses a separate CC7 path; its level is not a DirectSound attenuation.
+        double gain = item.MidiSound ? volume / 1000.0 : volume == 0 ? 0 : Math.Pow(10, (volume - 1000) / 400.0);
+        MediaHost(item).SetVolume(item.Name, gain, item.Get(PropertyType.PR_BALANCE).AsFloat() / 10000);
+    }
     private void LoadMovie(SceneObject item, string source, byte[] bytes)
     {
         Video.Load(item.Name, source, bytes, Now);
@@ -40,7 +48,7 @@ public sealed partial class LmVm
     {
         string name = item.Name;
         if (item.Get(PropertyType.PR_MUTEONLOAD).AsBool()) item.Set(PropertyType.PR_VOLUME, 0);
-        Audio.SetVolume(name, item.Get(PropertyType.PR_VOLUME).AsFloat() / 1000, item.Get(PropertyType.PR_BALANCE).AsFloat() / 10000);
+        ApplyMediaVolume(item);
         bool repeat = item.Get(PropertyType.PR_REPEAT).AsBool();
         Audio.SetRepeat(name, repeat, item.Get(PropertyType.PR_REPEATPOS).AsInt());
         byte mode = record.Get<byte>("PlayState");

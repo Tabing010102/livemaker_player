@@ -47,8 +47,13 @@ public sealed partial class LmVm
             .GroupBy(r => r.Text("Name"), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
         SaveRecord Capture(SceneObject item)
         {
-            var r = originals.TryGetValue(item.Name, out var old) && (old.Get<byte>("Type") & 0x7f) == (int)item.Kind
-                ? Clone(old) : SaveDataCodec.CreateComponent((byte)item.Kind, version);
+            var old = originals.GetValueOrDefault(item.Name);
+            if (old is not null && (old.Get<byte>("Type") & 0x7f) != (int)item.Kind) old = null;
+            var r = old is null ? SaveDataCodec.CreateComponent((byte)item.Kind, version) : Clone(old);
+            // Native message creation enables height-based page breaks (12F1EA). This is
+            // an internal layout switch, not a script property. Preserve it on native imports.
+            if (item.Kind == SceneObjectKind.Message && old is null)
+                m.Set(r.Record("TextPlayback"), "Native_038", true);
             m.Set(r, "Name", item.Name);
             foreach (var (field, property) in NativePropertyMap(item))
                 if (item.Properties.ContainsKey(property))
@@ -162,7 +167,7 @@ public sealed partial class LmVm
                 if (detail.Audio is { } audio)
                 {
                     var host = MediaHost(item);
-                    host.SetVolume(item.Name, item.Get(PropertyType.PR_VOLUME).AsFloat() / 1000, item.Get(PropertyType.PR_BALANCE).AsFloat() / 10000);
+                    ApplyMediaVolume(item);
                     host.SetRepeat(item.Name, item.Get(PropertyType.PR_REPEAT).AsBool(), audio.RepeatPositionMs);
                     if (audio.Playing || audio.Paused) host.Play(item.Name, item.Get(PropertyType.PR_REPEAT).AsBool(), Now);
                     host.Seek(item.Name, audio.PositionMs, Now);

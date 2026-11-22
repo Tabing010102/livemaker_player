@@ -41,6 +41,12 @@ public sealed class ExternalMediaTests
         Assert.True(await mixer.WaitForBufferAsync("v", TimeSpan.FromMilliseconds(250), TimeSpan.FromSeconds(10)));
         float[] pcm = new float[24000]; mixer.Render(pcm);
         Assert.Contains(pcm, s => Math.Abs(s) > .01f);
+        if (name == "movie.avi") // build/generate-media.ps1: PCM mono, sine amplitude 1/8
+        {
+            Assert.True(asset.Info.MonoAudio);
+            Assert.InRange(pcm.Max(), .1248f, .1251f);
+            for (int i = 0; i < pcm.Length; i += 2) Assert.Equal(pcm[i], pcm[i + 1]);
+        }
         Assert.Equal(TimeSpan.FromMilliseconds(250), mixer.GetState("v")!.Position);
         mixer.Pause("v"); mixer.Render(pcm); Assert.All(pcm, s => Assert.Equal(0, s));
         mixer.Seek("v", TimeSpan.FromMilliseconds(1500));

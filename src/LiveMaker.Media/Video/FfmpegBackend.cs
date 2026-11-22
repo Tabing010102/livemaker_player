@@ -9,6 +9,7 @@ namespace LiveMaker.Media.Video;
 public sealed record MediaInfo(double DurationMs, int Width, int Height, bool HasAudio)
 {
     public bool HasVideo => Width > 0 && Height > 0;
+    public bool MonoAudio { get; init; }
 }
 public sealed record FfmpegAsset(string Path, MediaInfo Info);
 
@@ -52,25 +53,26 @@ public sealed class FfmpegBackend : IDisposable
         File.WriteAllBytes(path, bytes.ToArray());
         try
         {
-            using var process = Start(ffprobe!, ["-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height,duration", "-of", "json", path]);
+            using var process = Start(ffprobe!, ["-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height,duration,channels", "-of", "json", path]);
             Task<string> output = process.StandardOutput.ReadToEndAsync(), errors = process.StandardError.ReadToEndAsync();
             if (!process.WaitForExit(5000)) { process.Kill(true); throw new TimeoutException("ffprobe timed out."); }
             string json = output.GetAwaiter().GetResult();
             if (process.ExitCode != 0) throw new InvalidDataException(errors.GetAwaiter().GetResult());
             using var doc = JsonDocument.Parse(json);
-            double seconds = 0; int width = 0, height = 0; bool audio = false;
+            double seconds = 0; int width = 0, height = 0; bool audio = false, mono = false;
             static double Duration(JsonElement value) => value.TryGetProperty("duration", out var d) && double.TryParse(d.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var n) && double.IsFinite(n) ? n : 0;
             if (doc.RootElement.TryGetProperty("format", out var format)) seconds = Duration(format);
             if (doc.RootElement.TryGetProperty("streams", out var streams))
                 foreach (var stream in streams.EnumerateArray())
                 {
                     seconds = Math.Max(seconds, Duration(stream));
-                    if (stream.GetProperty("codec_type").GetString() == "audio") audio = true;
+                    if (!audio && stream.GetProperty("codec_type").GetString() == "audio")
+                    { audio = true; mono = stream.TryGetProperty("channels", out var channels) && channels.GetInt32() == 1; }
                     if (width == 0 && stream.GetProperty("codec_type").GetString() == "video")
                     { width = stream.GetProperty("width").GetInt32(); height = stream.GetProperty("height").GetInt32(); }
                 }
             if (seconds <= 0 || seconds > 86400 || width < 0 || height < 0 || (long)width * height > 16777216) throw new InvalidDataException("Unsupported media timeline or dimensions.");
-            var asset = new FfmpegAsset(path, new(seconds * 1000, width, height, audio));
+            var asset = new FfmpegAsset(path, new(seconds * 1000, width, height, audio) { MonoAudio = mono });
             assets.Add(hash, asset); LastError = null; return asset;
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or TimeoutException or System.ComponentModel.Win32Exception or JsonException)
@@ -84,7 +86,7 @@ public sealed class FfmpegBackend : IDisposable
             () => new ExternalPcm(OpenAudio(asset)), warmStart: false).ToClip() : AudioClip.Silence(48000, frames);
     }
     private FfmpegPipe OpenAudio(FfmpegAsset asset) => new(ffmpeg!, ["-nostdin", "-v", "error", "-threads", "1", "-i", asset.Path,
-        "-map", "0:a:0", "-vn", "-af", "apad", "-t", Seconds(asset.Info.DurationMs), "-ar", "48000", "-ac", "2", "-f", "f32le", "pipe:1"]);
+        "-map", "0:a:0", "-vn", "-af", asset.Info.MonoAudio ? "pan=stereo|c0=c0|c1=c0,apad" : "apad", "-t", Seconds(asset.Info.DurationMs), "-ar", "48000", "-ac", "2", "-f", "f32le", "pipe:1"]);
     internal FfmpegPipe OpenVideo(FfmpegAsset asset, long frame) => new(ffmpeg!, ["-nostdin", "-v", "error", "-threads", "1", "-i", asset.Path,
         "-ss", (frame / 30.0).ToString("R", CultureInfo.InvariantCulture), "-map", "0:v:0", "-an", "-vf", "fps=30", "-pix_fmt", "rgba", "-f", "rawvideo", "pipe:1"]);
     private static string Seconds(double ms) => (ms / 1000).ToString("R", CultureInfo.InvariantCulture);

@@ -70,6 +70,7 @@ public interface ITextMetrics { TextMeasure Measure(string text, TextStyle style
 public sealed record TextLayoutOptions(float Width, float LineHeight = 0, float LineSpacing = 0, float OutputScale = 1)
 {
     public bool Wrap { get; init; } = true;
+    public float EmptyLineHeight { get; init; } = 24;
     // The local manual does not specify a kinsoku table. This is an explicit optional policy.
     public bool Kinsoku { get; init; }
     public string ProhibitedLineStart { get; init; } = "、。，．？！)]｝〕〉》」』】ぁぃぅぇぉっゃゅょァィゥェォッャュョー";

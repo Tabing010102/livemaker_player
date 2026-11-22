@@ -38,7 +38,7 @@ public sealed partial class LmVm
         if (kind is SceneObjectKind.Sound or SceneObjectKind.Movie)
         {
             var host = MediaHost(item);
-            host.SetVolume(name, item.Get(PropertyType.PR_VOLUME).AsFloat() / 1000, item.Get(PropertyType.PR_BALANCE).AsFloat() / 10000);
+            ApplyMediaVolume(item);
             host.Play(name, item.Get(PropertyType.PR_REPEAT).AsBool(), Now, Math.Max(0, item.Get(PropertyType.PR_DELAY).AsFloat()));
             host.SetPaused(name, item.Get(PropertyType.PR_PAUSED).AsBool() || kind == SceneObjectKind.Movie && item.Get(PropertyType.PR_ANIPAUSED).AsBool(), Now);
             var playback = host.GetPlayback(name);
@@ -157,7 +157,7 @@ public sealed partial class LmVm
             if (property == PropertyType.PR_PAUSED || property == PropertyType.PR_ANIPAUSED && item.Kind == SceneObjectKind.Movie)
                 host.SetPaused(name, item.Get(PropertyType.PR_PAUSED).AsBool() || item.Kind == SceneObjectKind.Movie && item.Get(PropertyType.PR_ANIPAUSED).AsBool(), Now);
             if (property == PropertyType.PR_INDEX) host.Seek(name, value.AsInt(), Now);
-            if (property is PropertyType.PR_VOLUME or PropertyType.PR_BALANCE) host.SetVolume(name, item.Get(PropertyType.PR_VOLUME).AsFloat() / 1000, item.Get(PropertyType.PR_BALANCE).AsFloat() / 10000);
+            if (property is PropertyType.PR_VOLUME or PropertyType.PR_BALANCE) ApplyMediaVolume(item);
             if (property is PropertyType.PR_REPEAT or PropertyType.PR_REPEATPOS)
                 host.SetRepeat(name, item.Get(PropertyType.PR_REPEAT).AsBool(), item.Properties.ContainsKey(PropertyType.PR_REPEATPOS) ? item.Get(PropertyType.PR_REPEATPOS).AsFloat() : null);
         }
@@ -185,6 +185,7 @@ public sealed partial class LmVm
         if (item.Kind == SceneObjectKind.Movie) { LoadMovie(item, source, bytes); return; }
         if (item.Kind == SceneObjectKind.Sound)
         {
+            item.MidiSound = bytes.AsSpan().StartsWith("MThd"u8);
             Audio.Load(item.Name, source, bytes, Now); return;
         }
         if (item.Kind == SceneObjectKind.PreviewMenu)

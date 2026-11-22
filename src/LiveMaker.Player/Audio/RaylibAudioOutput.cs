@@ -29,6 +29,9 @@ public sealed unsafe class RaylibAudioOutput : IDisposable
                 Raylib.SetAudioStreamBufferSizeDefault(1024);
                 stream = Raylib.LoadAudioStream((uint)mixer.OutputSampleRate, 32, 2);
                 if (!Raylib.IsAudioStreamValid(stream)) throw new InvalidOperationException("Audio stream initialization failed.");
+                // raylib 6 MixAudioFrames applies 0.5*x*(3-x*x) to each channel,
+                // even for pre-mixed stereo (center x=.5 => 11/16). Our bus is already panned.
+                Raylib.SetAudioStreamVolume(stream, 16f / 11);
                 Volatile.Write(ref activeMixer, mixer);
                 Raylib.SetAudioStreamCallback(stream, &Callback);
                 Raylib.PlayAudioStream(stream);
