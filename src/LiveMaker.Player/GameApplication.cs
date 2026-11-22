@@ -2,6 +2,7 @@ using System.Diagnostics;
 using LiveMaker.Core.Archive;
 using LiveMaker.Core.Formats.Image;
 using LiveMaker.Core.Formats.Lsb;
+using LiveMaker.Core.Host;
 using LiveMaker.Core.Localization;
 using LiveMaker.Core.Text;
 using LiveMaker.Core.Vm;
@@ -86,7 +87,7 @@ public static class GameApplication
         long exitMs = scenarioDocument?.TimeoutMs ?? options.ExitMs;
         long wallTimeout = options.WallTimeoutMs > 0 ? options.WallTimeoutMs : scenario is not null ? 120000 : 0;
         var encoding = new LmEncoding(options.Encoding);
-        var saveDirectory = options.SaveDirectory ?? VmSaveStore.DefaultDirectory(options.Game);
+        var saveDirectory = options.SaveDirectory ?? PlayerDataPaths.SaveDirectory(options.Game);
         using var files = GameFileSystem.Open(options.Game, options.Language, saveDirectory, encoding: encoding.GameEncoding, translationsDirectory: options.TranslationsDirectory);
         var midiBank = Task.Run(() => MidiBank.Load(new(options.MidiBank, options.SoundFont, AppContext.BaseDirectory, files.GameDirectory),
             line => log.Write(LogLevel.Info, LogSource.Audio, line), warning => log.Write(LogLevel.Warn, LogSource.Audio, warning)).Font);

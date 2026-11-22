@@ -22,7 +22,8 @@ public sealed record GameOptions(string Game)
     public long AutoClickAfterMs { get; init; }
     public int FrameMs { get; init; } = 16;
     public int ClickMs { get; init; } = 160;
-    public long ExitMs { get; init; } = 60000;
+    private readonly long? exitMs;
+    public long ExitMs { get => exitMs ?? (IsInteractive ? 0 : 60_000); init => exitMs = value; }
     public long WallTimeoutMs { get; init; }
     public int Frames { get; init; } = int.MaxValue;
     public int Width { get; init; }
@@ -42,10 +43,11 @@ public sealed record GameOptions(string Game)
     public LogLevel ConsoleLevel { get; init; } = LogLevel.Info;
     /// <summary>Optional command port for an embedding host. A supplied port is always headless.</summary>
     public DebugCommandQueue? DebugCommands { get; init; }
-    public bool AllowsDeveloperWindows => !Hidden && !VirtualTime && !AutoClick && Scenario is null && Report is null &&
+    private bool IsInteractive => !Hidden && !VirtualTime && !AutoClick && Scenario is null && Report is null &&
         ScreenshotDirectory is null && ScreenshotMs is null && CaptureTimesMs.Count == 0 && ExitAfterPages == 0 &&
-        Frames == int.MaxValue && WallTimeoutMs == 0 && ExitMs is 0 or 60000 && !CollectCoverage && PerfLog is null && LocalizationActions.Count == 0 &&
+        Frames == int.MaxValue && WallTimeoutMs == 0 && !CollectCoverage && PerfLog is null && LocalizationActions.Count == 0 &&
         FrameDriver is null && FrameObserver is null && DebugCommands is null;
+    public bool AllowsDeveloperWindows => IsInteractive && ExitMs is 0 or 60000;
     public string? PerfLog { get; init; }
     public PerformancePage PerfTitle { get; init; }
     public int PerfIntervalMs { get; init; } = 5000;
@@ -83,7 +85,7 @@ public static class PlayerCommandLine
         new("--hidden", null, "Create a hidden GPU window.", (o,_) => o with { Hidden = true }),
         new("--virtual-time", null, "Advance a deterministic clock without waiting.", (o,_) => o with { VirtualTime = true }),
         new("--frame-ms", "N", "Virtual milliseconds per frame (default 16).", (o,v) => o with { FrameMs = Int(v) }),
-        new("--timeout-ms|--exit-ms", "N", "Playback timeout (default 60000; 0 unlimited).", (o,v) => o with { ExitMs = Long(v) }),
+        new("--timeout-ms|--exit-ms", "N", "Playback timeout (interactive: unlimited; automation: 60000 ms; 0 unlimited).", (o,v) => o with { ExitMs = Long(v) }),
         new("--wall-timeout-ms", "N", "Real elapsed timeout (scenario default 120000).", (o,v) => o with { WallTimeoutMs = Long(v) }),
         new("--max-frames|--frames", "N", "Maximum frames.", (o,v) => o with { Frames = Int(v) }),
         new("--auto-click", null, "Automatically confirm menus/pages.", (o,_) => o with { AutoClick = true }),

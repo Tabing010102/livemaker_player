@@ -1,0 +1,10 @@
+<Project>
+  <!-- SDK's documented post-trimming, post-ReadyToRun, pre-bundle extension point. -->
+  <Target Name="RecordDistBundleInputs" DependsOnTargets="PrepareForBundle" BeforeTargets="GenerateSingleFileBundle"
+          Condition="'$(DistInventoryDirectory)' != '' and '$(PublishSingleFile)' == 'true'">
+    <MakeDir Directories="$(DistInventoryDirectory)" />
+    <WriteLinesToFile File="$(DistInventoryDirectory)/$(MSBuildProjectName).bundle.txt" Overwrite="true" Encoding="UTF-8"
+                      Lines="@(FilesToBundle->'%(RelativePath)|%(FullPath)')" />
+    <Copy SourceFiles="$(ProjectAssetsFile)" DestinationFiles="$(DistInventoryDirectory)/$(MSBuildProjectName).assets.json" />
+  </Target>
+</Project>

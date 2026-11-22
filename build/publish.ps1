@@ -3,7 +3,9 @@ param(
     [switch] $NoReadyToRun,
     [switch] $NativeAot,
     [string] $SoundFont,
-    [string] $SoundFontLicense
+    [string] $SoundFontLicense,
+    # Optional build evidence for package-dist; never copied into the executable directory.
+    [string] $BundleInventoryDirectory
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
@@ -32,14 +34,15 @@ if (!$OutputDirectory) {
 }
 $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
 New-Item -ItemType Directory -Force $OutputDirectory | Out-Null
-$env:HTTP_PROXY = 'http://127.0.0.1:10808'
-$env:HTTPS_PROXY = $env:HTTP_PROXY
 $results = foreach ($project in 'LiveMaker.Player','LiveMaker.Cli') {
     $destination = Join-Path $OutputDirectory $project
     $aot = $NativeAot -and $project -eq 'LiveMaker.Player'
     $readyToRun = !$NoReadyToRun -and !$aot
     $r2r = $readyToRun.ToString().ToLowerInvariant()
     [string[]] $extra = if ($aot) { @('-p:PublishAot=true', '-p:PublishSingleFile=false', '-p:DebugType=None', '-p:DebugSymbols=false') } else { @('-p:PublishAot=false') }
+    if ($BundleInventoryDirectory) {
+        $extra += "-p:CustomAfterMicrosoftCommonTargets=$PSScriptRoot/dist/bundle-inventory.targets", "-p:DistInventoryDirectory=$([IO.Path]::GetFullPath($BundleInventoryDirectory))"
+    }
     & dotnet publish (Join-Path $root "src/$project/$project.csproj") -c Release -p:PublishProfile=win-x64 "-p:PublishReadyToRun=$r2r" @extra -o $destination | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "Publish failed: $project" }
     Copy-Item (Join-Path $root 'LICENSE') $destination

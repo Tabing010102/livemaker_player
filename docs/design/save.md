@@ -101,11 +101,12 @@ P4-TEXT 写入原生 `GlyphStateBytes`，不嵌入自定义数据；原生 Messa
 Player 和 CLI `trace` 均支持 `--save-dir DIR`。默认：
 
 ```text
-<播放器程序目录>/saves/<游戏目录绝对路径 SHA-256 前 20 位>/save.dat
+%LOCALAPPDATA%/LiveMakerPlayer/saves/<游戏目录绝对路径 SHA-256 前 20 位>/save.dat
 ```
 
 按游戏目录区分；显式路径或默认路径落在游戏目录树内会拒绝。原游戏目录已有 `save.dat` 只读导入，
-当播放器目录已有自己的存档时优先读后者。不会覆盖游戏目录中的原存档。
+当播放器存档目录已有自己的存档时优先读后者。不会覆盖游戏目录中的原存档。
+旧开发版使用程序旁的 `saves`；关闭播放器后可复制对应子目录到新位置，或显式指定旧目录。
 写入先建立同目录唯一临时文件，成功后替换播放器自己的 `save.dat`。
 
 `save:` VFS 直接挂到 VF 条目，保留完整前缀；SaveScreen 和 CopyFile 后立即可读。

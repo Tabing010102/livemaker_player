@@ -1,4 +1,5 @@
 using System.Text;
+using LiveMaker.Core.Host;
 using LiveMaker.Player.Diagnostics;
 
 namespace LiveMaker.Player;
@@ -9,9 +10,15 @@ public static class PlayerEntry
     public static int Run(string[] args)
     {
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        // Explorer starts a WinExe without a console. Leave the last game's diagnostic log intact.
+        if (args.Length == 0 && OperatingSystem.IsWindows() && Environment.UserInteractive)
+        {
+            NativeSystemDialogs.Message(0, "请把 LiveMaker 3 游戏的 EXE 或游戏文件夹拖到 LiveMaker.Player.exe 图标上。\n详细步骤见同目录的 使用说明.txt。\n\nDrag a LiveMaker 3 game EXE or game folder onto LiveMaker.Player.exe to play.");
+            return 0;
+        }
         int index = Array.IndexOf(args, "--log");
         string path = index >= 0 && index + 1 < args.Length ? args[index + 1] : Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LiveMakerPlayer", "logs", "player.log");
+            PlayerDataPaths.Root, "logs", "player.log");
         var originalOut = Console.Out; var originalError = Console.Error;
         try
         {

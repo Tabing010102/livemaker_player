@@ -3,6 +3,13 @@
 本文件记录工程选择、依据、验证结果与后续修改条件。运行时语义及证据记录在
 [`compatibility.md`](compatibility.md)。日期使用核实日期，不把待研究事项写成已确认结论。
 
+## D-P6-DIST-01：Windows 用户发行与桌面启动（2026-11-22）
+
+- 沿用 `Directory.Build.props` 的 `Version`（首包 0.1.0），文件名使用版本和 RID，`build-info.json`、外部清单和两个 EXE 的产品版本都绑定完整 Git SHA。同一版本不在原目录静默覆盖其他提交。打包来自干净检出，源码用 `git archive <同一提交>`，含构建脚本和带出处的合成测试夹具。构建时间为本次生成的 UTC 时间，不承诺不同时间的 ZIP 逐字节相同。
+- 用户 ZIP 顶层为同名目录，保留 `LiveMaker.Player.exe`，将未裁剪的翻译/资源 CLI 放在 `tools/lmplayer.exe`；两者默认自包含、ReadyToRun、原生自解包。白名单另含 GPL 全文、UTF-8 BOM/CRLF 中文说明及第三方声明。没有游戏、官方素材、系统字体、音色库或 ffmpeg。外部 manifest 记录解包文件和两个 ZIP 的大小/哈希；SHA256SUMS 另覆盖 manifest，避免自引用。
+- 利用 SDK `PrepareForBundle` → `GenerateSingleFileBundle` 间的 `FilesToBundle` 与将要嵌入的 `.deps.json` 双向核对每个 DLL（另识别应用的 R2R composite）。发现未审核包、额外 DLL 或外置运行文件即停止。依据还包括实际 raylib DLL 的 PE 版本、上游嵌入组件声明、对应 runtime pack 内原样复制的 LICENSE/THIRD-PARTY-NOTICES。NuGet 的测试、构建工具和其他 RID 不列入产品清单。
+- 无参数启动 WinExe 原先只写日志，现显示简短双语拖放说明，保留最近游戏的日志；`--help --log FILE` 仍免弹窗。交互游玩取消默认一分钟上限，保留显式时限和自动化原有预算。Player 与 `trace` 的默认写入根迁至 `%LOCALAPPDATA%/LiveMakerPlayer`，沿用按游戏目录取摘要的存档布局，支持 `--save-dir` 指向已有进度。启动不再要求安装目录可写；未改 VM 或原版存档格式。
+
 ## D-P6-PERF-01：F4 分页性能标题（2026-11-22）
 
 - 仅在 `AllowsDeveloperWindows` 允许的交互窗口处理普通 F4；吞掉该次按下直到释放，与 F6–F10 一样不触发游戏的“任意键”处理。带修饰键的 F4 不占用，尤其是手册明确用于退出的 Alt+F4。已核范围见 [COMP-REL-01](compatibility.md#comp-rel-01窗口标题自定义光标与离焦设置)。
@@ -454,7 +461,7 @@ uv run --with pylivemaker tool/prepare_test_resources.py
   以原生条目 SHA-256 绑定，拒绝错配。Unicode 字符串也在此保留，不伪造 UTF-8 原生格式。
 - 此方案使当前 VM 的精确续行可独立验证，但**尚不满足原版槽位完整互通**。官方 v138 的
   4,049 字节 GlyphState 在重建布局前不能消费；无补充条目的此类原生槽位明确拒绝，不能从页首重放。
-- Player/trace 默认写程序目录 `saves/<游戏目录路径摘要>/save.dat`，允许 `--save-dir`；
+- Player/trace 最初默认写程序目录 `saves/<游戏目录路径摘要>/save.dat`（发行版位置见 D-P6-DIST-01），允许 `--save-dir`；
   原游戏存档只读导入，同目录临时文件原子替换播放器文件。Status 在启动加载、存档和正常退出写入。
 - 新 VM 的指纹校验覆盖原生结构与补充续行数据；原版可读性必须另作互通验收，不能拿解析器往返替代。
 - 已合并 P6-LSC，符号 GameSave 回调解析后写数值 PC；统一原生 BACKSURFACE 的 `\x01`，修复 Cabinet 的后台边界。

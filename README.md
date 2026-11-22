@@ -16,14 +16,31 @@ findings and reproducible results are in [release.md](docs/design/release.md).
 dotnet run --project src/LiveMaker.Player -- 'D:/Games/MyGame/Game.exe' `
   --timeout-ms 0
 
+# End-user Windows ZIP, corresponding git archive, manifest and SHA256SUMS.txt.
+# Run from a clean Git checkout, with PowerShell 7.3+ and the SDK in global.json.
+./build/package-dist.ps1
 # Self-contained Windows x64 executables, including native libraries.
 ./build/publish.ps1 -OutputDirectory 'D:/Releases/lmplayer'
 # Optional Native AOT Player (requires Windows C++ toolchain; ships raylib.dll beside the EXE).
 ./build/publish.ps1 -NativeAot -OutputDirectory 'D:/Releases/lmplayer-aot'
 ```
 
-Run `LiveMaker.Player/LiveMaker.Player.exe <game.exe|directory>` from the
-published package. No .NET runtime installation is required. The Player is a
+For the **end-user distribution**, extract `LiveMakerPlayer-<version>-win-x64.zip`.
+Drag a game EXE or folder onto **`LiveMaker.Player.exe`** in the extracted directory,
+or run `.\LiveMaker.Player.exe 'D:\Games\MyGame'`. Double-clicking the Player alone
+shows drag-and-drop instructions. The [Chinese user guide](build/dist/readme.zh-CN.txt)
+ships as `使用说明.txt`. Translation/inspection commands are in `tools/lmplayer.exe`.
+Saves and the font cache live under `%LOCALAPPDATA%/LiveMakerPlayer/saves/<game-id>/`.
+
+`package-dist.ps1` writes to the workspace `dist/` (`artifacts/dist/` in a standalone
+checkout); `-OutputDirectory DIR -ScratchDirectory DIR` override the defaults. Ship the
+binary ZIP, same-version `-source.zip`, `*.manifest.json` and `SHA256SUMS.txt` together.
+The manifest covers both archives and each unpacked file. An identical, intact release
+is verified and reused. For a different commit or a modified output, use a fresh output
+directory. The lower-level `publish.ps1` instead places the executables in
+`LiveMaker.Player/` and `LiveMaker.Cli/`.
+
+No .NET runtime installation is required. The Player is a
 Windows GUI executable; application output/errors go to
 `%LOCALAPPDATA%/LiveMakerPlayer/logs/player.log`, or `--log FILE`.
 For a live Windows debug console, press **Ctrl+F3** or pass `--debug-console`.
@@ -58,6 +75,7 @@ See [audio.md](docs/design/audio.md) for conversion limits and listening experim
 
 WAV/OGG/MIDI playback uses bounded background PCM prefetch. Optional video,
 WMA and MP3 playback uses independently installed `ffmpeg` and `ffprobe`:
+put both executables and their required shared DLLs in `media/` beside the Player,
 set `LM_FFMPEG` to the executable (with `ffprobe` beside it), or put both on PATH.
 The default release does not bundle FFmpeg; optional distribution must use an
 LGPL build. See [video.md](docs/design/video.md) for configuration and timing limits.
@@ -83,7 +101,7 @@ The options below use milliseconds and zero-based save slots/menu indices.
 | Game resources | `--encoding cp932`, `--lang LANG`, `--translations DIR`, `--font NAME`, `--soundfont FILE`, `--midi-bank auto\|system\|none\|FILE`, `--no-audio` |
 | Saves | `--save-dir DIR`, `--load-slot N` (keep saves outside the game directory) |
 | Window | `--fullscreen`, `--scale 0.5\|0.75\|1\|1.5\|2`, `--width N`, `--height N`, `--inactive project\|pause\|continue` |
-| Bounded execution | `--timeout-ms N` (default 60000, 0 disables), `--wall-timeout-ms N`, `--max-frames N` |
+| Bounded execution | `--timeout-ms N` (interactive play: unlimited; automation: 60000 ms unless the scenario sets its own limit; 0 disables the option), `--wall-timeout-ms N`, `--max-frames N` |
 | Automation | `--hidden`, `--virtual-time`, `--frame-ms N`, `--auto-click`, `--click-interval-ms N`, `--auto-click-after-ms N` |
 | Captures | `--captures DIR`, `--capture-at-ms N,N,...`, `--stop-after-pages N`, `--screenshot-ms N` |
 | Scenario/report | `--scenario FILE`, `--l10n-actions FILE.json`, `--report FILE`, `--coverage`, `--log FILE` |

@@ -62,6 +62,20 @@ public sealed class ScenarioTests
         interrupted.Update(new Host()); interrupted.Fail(host, "window closed"); Assert.False(interrupted.Passed);
     }
     [Fact]
+    public void DesktopLaunchPlaysUntilClosedWhileAutomationKeepsItsDefaultBudget()
+    {
+        var game = TestArtifacts.DirectoryFor("desktop-launch");
+        Assert.Equal(0, PlayerCommandLine.Parse([game]).ExitMs);
+        Assert.Equal(0, PlayerCommandLine.Parse([game, "--lang", "zh-Hans"]).ExitMs);
+        Assert.Equal(60000, PlayerCommandLine.Parse([game, "--hidden"]).ExitMs);
+        Assert.Equal(0, PlayerCommandLine.Parse([game, "--timeout-ms", "0", "--hidden"]).ExitMs);
+        Assert.Equal(123, PlayerCommandLine.Parse([game, "--exit-ms", "123"]).ExitMs);
+        var save = Core.Host.PlayerDataPaths.SaveDirectory(game);
+        Assert.Equal(save, Core.Host.PlayerDataPaths.SaveDirectory(Path.Combine(game, "Game.exe")));
+        Assert.Equal(save, Core.Host.PlayerDataPaths.SaveDirectory(game + Path.DirectorySeparatorChar));
+        Assert.Equal(Path.Combine(Core.Host.PlayerDataPaths.Root, "saves"), Path.GetDirectoryName(save));
+    }
+    [Fact]
     public void CanonicalOptionsRetainAliasesAndRejectConflictingDrivers()
     {
         var old = PlayerCommandLine.Parse(["game", "--exit-ms", "80", "--frames", "12", "--capture-dir", "out", "--click-ms", "2"]);

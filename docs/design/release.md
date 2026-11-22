@@ -2,6 +2,8 @@
 
 ## 1. 发布入口
 
+对最终用户分发 `build/package-dist.ps1` 生成的发行 ZIP，并提供同提交源码 ZIP、清单和 SHA-256；详见 [README](../../README.md#run-and-publish)。下文的 `publish.ps1` 是底层发布步骤。
+
 在仓库根目录执行 `./build/publish.ps1`。工作区默认输出到
 `tmp/p5-rel/publish/`；独立检出时使用 `-OutputDirectory <绝对路径>`。
 产物分别位于 `LiveMaker.Player/LiveMaker.Player.exe` 和 `LiveMaker.Cli/lmplayer.exe`，
@@ -133,7 +135,7 @@ F6–F10 继续由本地化覆盖层独占；全屏 F11 / Alt+Enter 与窗口缩
 
 | 规范名称 | 向后兼容别名 | 说明 |
 | --- | --- | --- |
-| `--timeout-ms` | `--exit-ms` | 播放时钟上限，默认 60000，0 关闭 |
+| `--timeout-ms` | `--exit-ms` | 播放时钟上限；交互游玩默认不限，自动化默认 60000ms，场景自身的上限优先，0 关闭此选项 |
 | `--max-frames` | `--frames` | 帧数上限 |
 | `--click-interval-ms` | `--click-ms` | 自动点击间隔，默认 160 |
 | `--captures` | `--capture-dir` | PNG 输出目录 |
