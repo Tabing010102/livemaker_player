@@ -35,9 +35,10 @@ Saves and the font cache live under `%LOCALAPPDATA%/LiveMakerPlayer/saves/<game-
 `package-dist.ps1` writes to the workspace `dist/` (`artifacts/dist/` in a standalone
 checkout); `-OutputDirectory DIR -ScratchDirectory DIR` override the defaults. Ship the
 binary ZIP, same-version `-source.zip`, `*.manifest.json` and `SHA256SUMS.txt` together.
-The manifest covers both archives and each unpacked file. An identical, intact release
-is verified and reused. For a different commit or a modified output, use a fresh output
-directory. The lower-level `publish.ps1` instead places the executables in
+The manifest covers both archives and each unpacked file. Different versions can share
+the directory and checksum file; existing releases are verified before adding another.
+An intact release of the same commit is reused. For modified output or a different
+commit with the same version, use a fresh directory. `publish.ps1` puts the executables in
 `LiveMaker.Player/` and `LiveMaker.Cli/`.
 
 No .NET runtime installation is required. The Player is a

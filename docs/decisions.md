@@ -7,6 +7,7 @@
 
 - 沿用 `Directory.Build.props` 的 `Version`（首包 0.1.0），文件名使用版本和 RID，`build-info.json`、外部清单和两个 EXE 的产品版本都绑定完整 Git SHA。同一版本不在原目录静默覆盖其他提交。打包来自干净检出，源码用 `git archive <同一提交>`，含构建脚本和带出处的合成测试夹具。构建时间为本次生成的 UTC 时间，不承诺不同时间的 ZIP 逐字节相同。
 - 用户 ZIP 顶层为同名目录，保留 `LiveMaker.Player.exe`，将未裁剪的翻译/资源 CLI 放在 `tools/lmplayer.exe`；两者默认自包含、ReadyToRun、原生自解包。白名单另含 GPL 全文、UTF-8 BOM/CRLF 中文说明及第三方声明。没有游戏、官方素材、系统字体、音色库或 ffmpeg。外部 manifest 记录解包文件和两个 ZIP 的大小/哈希；SHA256SUMS 另覆盖 manifest，避免自引用。
+- 从 0.1.1 起，新版本可以放到已有发行目录旁。打包器先用共用的 `SHA256SUMS.txt` 核对旧包和解包文件，再加入新版本的条目；同版本不同提交或已改动的发行物仍拒绝覆盖。
 - 利用 SDK `PrepareForBundle` → `GenerateSingleFileBundle` 间的 `FilesToBundle` 与将要嵌入的 `.deps.json` 双向核对每个 DLL（另识别应用的 R2R composite）。发现未审核包、额外 DLL 或外置运行文件即停止。依据还包括实际 raylib DLL 的 PE 版本、上游嵌入组件声明、对应 runtime pack 内原样复制的 LICENSE/THIRD-PARTY-NOTICES。NuGet 的测试、构建工具和其他 RID 不列入产品清单。
 - 无参数启动 WinExe 原先只写日志，现显示简短双语拖放说明，保留最近游戏的日志；`--help --log FILE` 仍免弹窗。交互游玩取消默认一分钟上限，保留显式时限和自动化原有预算。Player 与 `trace` 的默认写入根迁至 `%LOCALAPPDATA%/LiveMakerPlayer`，沿用按游戏目录取摘要的存档布局，支持 `--save-dir` 指向已有进度。启动不再要求安装目录可写；未改 VM 或原版存档格式。
 

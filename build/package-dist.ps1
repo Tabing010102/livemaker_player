@@ -41,13 +41,29 @@ $version = ([xml](Get-Content -LiteralPath "$root/Directory.Build.props" -Raw)).
 if ($version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw "Unsupported version: $version" }
 $name = "LiveMakerPlayer-$version-win-x64"
 $binary = "$name.zip"; $source = "LiveMakerPlayer-$version-source.zip"; $manifest = "$name.manifest.json"
-$outputs = @($name, $binary, $source, $manifest, 'SHA256SUMS.txt')
+$outputs = @($name, $binary, $source, $manifest)
+$sumsPath = Join-Path $out 'SHA256SUMS.txt'
+# All versions share one checksum index. Verify old deliveries before extending it;
+# never silently bless edits or extra files in an unpacked release.
+$existing = @(if (Test-Path -LiteralPath $out) {
+    foreach ($index in (Get-ChildItem -LiteralPath $out -File -Filter 'LiveMakerPlayer-*-win-x64.manifest.json' | Sort-Object Name)) {
+        $stem = $index.Name.Substring(0, $index.Name.Length - '.manifest.json'.Length)
+        Get-Payload $out $stem
+        foreach ($file in "$stem.zip", ($stem -replace '-win-x64$','-source.zip'), $index.Name) {
+            Get-Record $out (Get-Item -LiteralPath "$out/$file")
+        }
+    }
+})
+if ($existing.Count -or (Test-Path -LiteralPath $sumsPath)) {
+    if (!$existing.Count -or !(Test-Path -LiteralPath $sumsPath) -or
+        (Compare-Object -CaseSensitive ((Get-Sums $existing) -split "`n") ([IO.File]::ReadAllLines($sumsPath)))) {
+        throw 'Destination checksum index and release files differ. Specify a fresh output directory.'
+    }
+}
 if (@($outputs | Where-Object { Test-Path -LiteralPath "$out/$_" }).Count) {
     # Never recursively overwrite an unpacked release: it may contain someone's added media or bank.
     $previous = Get-Content -LiteralPath "$out/$manifest" -Raw | ConvertFrom-Json
-    $records = @(Get-Payload $out $name) + @($binary, $source, $manifest | ForEach-Object { Get-Record $out (Get-Item -LiteralPath "$out/$_") })
-    if ($previous.commit -cne $commit -or $previous.version -cne $version -or
-        (Get-Sums $records) -cne [IO.File]::ReadAllText("$out/SHA256SUMS.txt").TrimEnd()) { throw 'Destination contains a different or modified release. Specify a fresh output directory.' }
+    if ($previous.commit -cne $commit -or $previous.version -cne $version) { throw 'Destination contains a different release. Specify a fresh output directory.' }
     Write-Host "Verified existing release: $out/$binary ($commit)"; return
 }
 
@@ -83,10 +99,11 @@ $payload = @(Get-Payload $stage $name)
 $archives = @($binary, $source | ForEach-Object { Get-Record $stage (Get-Item -LiteralPath "$stage/$_") })
 $index = $metadata + [ordered]@{ files = $payload; archives = $archives }
 $index | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath "$stage/$manifest" -Encoding utf8NoBOM
-$sums = Get-Sums ($payload + $archives + @(Get-Record $stage (Get-Item -LiteralPath "$stage/$manifest")))
+$sums = Get-Sums ($existing + $payload + $archives + @(Get-Record $stage (Get-Item -LiteralPath "$stage/$manifest")))
 [IO.File]::WriteAllText("$stage/SHA256SUMS.txt", "$sums`n", [Text.UTF8Encoding]::new($false))
 Confirm-CleanCommit $commit
 [void][IO.Directory]::CreateDirectory($out)
 foreach ($item in $outputs) { Move-Item -LiteralPath "$stage/$item" -Destination $out }
+[IO.File]::Move("$stage/SHA256SUMS.txt", $sumsPath, $true)
 Write-Host "Packaged: $out/$binary ($commit)"
 Write-Host "Publish evidence: $work/audit"
