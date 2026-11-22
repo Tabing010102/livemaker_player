@@ -100,8 +100,9 @@ public static class GameApplication
         void ResourceWarning(string warning) { warnings.Add(warning); log.Write(LogLevel.Warn, LogSource.Resource, warning); }
         int width = project?.Width ?? 800, height = project?.Height ?? 600;
         var initialSize = WindowSizing.Size(width, height, options.Scale);
+        var consoleShortcut = Win32ConsoleShortcut.ForGame(options);
         using var window = new PlayerWindow(width, height, options.Width > 0 ? options.Width : initialSize.Width, options.Height > 0 ? options.Height : initialSize.Height,
-            options.Hidden, project?.ProjectName.Text);
+            options.Hidden, project?.ProjectName.Text, consoleShortcut);
         if (options.Width == 0 && options.Height == 0) window.SetScale(options.Scale);
         window.SetFullscreen(options.Fullscreen);
         bool pauseInactive = FocusPolicy.PauseOnInactive(options, files, encoding);
@@ -138,7 +139,7 @@ public static class GameApplication
         if (options.LoadSlot is { } slot && !vm.LoadGame(slot)) throw new InvalidDataException($"Save slot {slot} is unavailable.");
         vm.Expressions.Resolve("@FullScr")!.Set(window.Fullscreen);
         if (options.LoadSlot is not null) translations.Reload(vm);
-        using var debugger = new GameDebugger(options, vm, log);
+        using var debugger = new GameDebugger(options, vm, log, consoleShortcut);
         var presenter = new ScenePresenter(vm, media, text, fonts); capture.Presenter = presenter;
         var input = new SceneInput(vm, presenter) { ReadClipboard = Raylib.GetClipboardText_, WriteClipboard = Raylib.SetClipboardText };
         var localization = new LocalizationOverlay(translations, files, vm, fonts, text, fontCatalog, options.Font, options.LocalizationActions,
@@ -188,7 +189,8 @@ public static class GameApplication
             bool limit = exitMs > 0 && now > exitMs || wallTimeout > 0 && totalClock.ElapsedMilliseconds >= wallTimeout;
             if (limit && scenario is null) break;
             renderer.BeginFrame();
-            var actual = debugger.BetweenFrames(window.ReadInput());
+            debugger.BetweenFrames();
+            var actual = window.ReadInput();
             if (perfTitle is not null) actual = perfTitle.FilterInput(actual);
             bool wasFullscreen = window.Fullscreen;
             actual = window.ApplyShortcuts(actual);

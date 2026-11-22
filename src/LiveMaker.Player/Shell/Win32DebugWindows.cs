@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
 using LiveMaker.Player.Diagnostics;
+using LiveMaker.Player.Input;
 
 namespace LiveMaker.Player.Shell;
 
@@ -57,10 +58,11 @@ internal sealed unsafe partial class Win32DebugWindows : IDebugWindows
             send = Control(console, 103, "BUTTON", "Run / 执行", TabStop);
             Layout(console); SetTimer(console, 1, 120, 0);
             ready.Set();
+            var shortcut = new Win32ConsoleShortcut();
             while (GetMessageW(out var msg, 0, 0, 0) > 0)
             {
-                if (msg.Id == KeyDown && msg.W == 0x72 && GetKeyState(0x11) < 0) // Ctrl+F3
-                { if ((msg.L & (1 << 30)) == 0) ChangeVisibility(); continue; }
+                if (shortcut.Consume(msg.Id, msg.W, msg.L))
+                { if (shortcut.TakePress()) ChangeVisibility(); continue; }
                 if (msg.Id == KeyDown && msg.W == 13 && (msg.Window == input || msg.Window == value || msg.Window == list))
                 {
                     if (Composing(msg.Window) || msg.Window == value && Selected()?.Type == "String" && GetKeyState(0x11) >= 0)

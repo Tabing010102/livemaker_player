@@ -17,6 +17,7 @@ public sealed partial class Win32TextInput : IDisposable
     private Rect area;
     private bool positioning, disposed;
     private (string? Name, int Mode, bool ReadOnly)? inputMode;
+    internal Win32ConsoleShortcut? ConsoleShortcut { private get; init; }
     public string Composition { get; private set; } = "";
     public int CompositionCursor { get; private set; }
     public Exception? LastError { get; private set; }
@@ -77,6 +78,7 @@ public sealed partial class Win32TextInput : IDisposable
     {
         try
         {
+            if (ConsoleShortcut?.Consume(message, wParam, lParam) == true) return 0;
             switch (message)
             {
                 case 0x102: committed.Append((char)wParam); break; // WM_CHAR

@@ -1,6 +1,6 @@
 using LiveMaker.Core.Vm;
+using LiveMaker.Player.Input;
 using LiveMaker.Player.Shell;
-using Raylib_cs;
 
 namespace LiveMaker.Player.Diagnostics;
 
@@ -15,23 +15,22 @@ internal sealed class GameDebugger : IDisposable
 {
     private readonly LmVm vm;
     private readonly PlayerLog log;
-    private readonly bool interactive;
+    private readonly Win32ConsoleShortcut? shortcut;
     private IDebugWindows? windows;
     private DebugSession? session;
-    private bool swallowKey;
 
-    public GameDebugger(GameOptions options, LmVm vm, PlayerLog log)
+    public GameDebugger(GameOptions options, LmVm vm, PlayerLog log, Win32ConsoleShortcut? shortcut)
     {
         this.vm = vm; this.log = log;
-        interactive = options.AllowsDeveloperWindows && OperatingSystem.IsWindows();
+        this.shortcut = shortcut;
         log.View = new(options.ConsoleLevel);
         if (options.DebugCommands is { } port) session = new(vm, port, log);
-        if (options.DebugConsole && interactive) Toggle();
+        if (options.DebugConsole && shortcut is not null) Toggle();
     }
 
     private void Toggle()
     {
-        if (!interactive || !OperatingSystem.IsWindows()) return;
+        if (!OperatingSystem.IsWindows()) return;
         if (windows is null)
         {
             var queue = new DebugCommandQueue();
@@ -43,16 +42,10 @@ internal sealed class GameDebugger : IDisposable
         windows.ToggleConsole();
     }
 
-    public PlayerInput BetweenFrames(PlayerInput input)
+    public void BetweenFrames()
     {
-        const int key = (int)KeyboardKey.F3; // F12 is raylib's own screenshot key, even with modifiers.
-        if (interactive && input.PressedKeys.Contains(key) && input.DownKeys.Any(k => k is 341 or 345))
-        { Toggle(); swallowKey = true; }
+        while (shortcut?.TakePress() == true) Toggle();
         session?.RunPending();
-        if (!swallowKey) return input;
-        swallowKey = input.DownKeys.Contains(key);
-        return input with { PressedKeys = input.PressedKeys.Where(k => k != key).ToArray(), DownKeys = input.DownKeys.Where(k => k != key).ToArray(),
-            ReleasedKeys = input.ReleasedKeys.Where(k => k != key).ToArray() };
     }
 
     public void Dispose() { session?.Dispose(); windows?.Dispose(); }

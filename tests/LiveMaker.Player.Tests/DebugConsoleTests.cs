@@ -3,6 +3,7 @@ using LiveMaker.Core.Expressions;
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Vm;
 using LiveMaker.Player.Diagnostics;
+using LiveMaker.Player.Input;
 
 namespace LiveMaker.Player.Tests;
 
@@ -119,6 +120,29 @@ public sealed class DebugConsoleTests
     }
 
     [Fact]
+    public void F3TapsToggleOncePerPressEvenBetweenFramesWithoutLeakingToTheGame()
+    {
+        var shortcut = new Win32ConsoleShortcut();
+        var forwarded = new List<(uint Message, int Key)>();
+        void Key(uint message, int key, int flags = 0)
+        {
+            if (!shortcut.Consume(message, (nuint)key, flags)) forwarded.Add((message, key));
+        }
+        const int f3 = 0x72, ctrl = 0x11, repeat = 1 << 30;
+        // A complete tap before the next frame, then a chord whose Ctrl is released first.
+        Key(0x100, f3); Key(0x101, f3);
+        Key(0x100, ctrl); Key(0x100, f3); Key(0x101, ctrl); Key(0x100, f3, repeat); Key(0x101, f3);
+        Assert.True(shortcut.TakePress()); Assert.True(shortcut.TakePress()); Assert.False(shortcut.TakePress());
+        Assert.Equal([(0x100u, ctrl), (0x101u, ctrl)], forwarded);
+
+        // An editor may receive only the held/release portion after focus changes. Alt uses SYSKEY messages.
+        Key(0x104, f3, repeat); Key(0x105, f3); Assert.False(shortcut.TakePress());
+        Key(0x104, f3); Assert.True(shortcut.TakePress());
+        Key(0x105, f3); Assert.False(shortcut.TakePress()); Assert.Equal(2, forwarded.Count);
+        Assert.False(shortcut.Consume(0x102, 'r', 0)); // WM_CHAR 'r' is also numerically 0x72.
+    }
+
+    [Fact]
     public void NoninteractiveFlagsOverrideExplicitDebugConsole()
     {
         var normal = PlayerCommandLine.Parse(["game", "--debug-console", "--log-level", "WARN"]);
@@ -129,7 +153,12 @@ public sealed class DebugConsoleTests
             normal with { WallTimeoutMs = 10 }, normal with { ExitMs = 100 }, normal with { PerfLog = "perf" }, normal with { Report = "report" },
             normal with { FrameDriver = _ => { } }, normal with { FrameObserver = _ => { } }, normal with { DebugCommands = new() },
             normal with { LocalizationActions = [new(0, "reload")] }];
-        Assert.All(automated, options => Assert.False(options.AllowsDeveloperWindows));
+        Assert.Equal(OperatingSystem.IsWindows(), Win32ConsoleShortcut.ForGame(normal) is not null);
+        Assert.All(automated, options =>
+        {
+            Assert.False(options.AllowsDeveloperWindows);
+            Assert.Null(Win32ConsoleShortcut.ForGame(options)); // No interception; even F3 follows the normal game input path.
+        });
     }
 
     [Fact]

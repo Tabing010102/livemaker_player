@@ -1,6 +1,6 @@
 # 调试控制台和变量修改器（Windows Player）
 
-启动游戏时加 `--debug-console`，或在游戏窗口按 **Ctrl + F3**。在控制台底部输入 `vars` 并按回车，会打开独立的变量修改器。两个工具都可以点 **×** 关闭；游戏继续运行，之后可用同一快捷键或命令重新打开。
+在交互游戏窗口按 **F3** 打开调试控制台，再按一次隐藏；也可以用 `--debug-console` 随游戏启动。控制台或变量修改器获得焦点时，F3 同样切换控制台，焦点在输入框中也有效。无需松开 Ctrl 等修饰键；F3 本身不会传给游戏。在控制台底部输入 `vars` 并按回车，会打开独立的变量修改器。点 **×** 只隐藏对应工具，游戏继续运行。
 
 ```powershell
 .\LiveMaker.Player.exe 'D:\Games\MyGame\Game.exe' --debug-console --log-level debug --timeout-ms 0

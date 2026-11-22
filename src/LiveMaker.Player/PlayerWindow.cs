@@ -35,6 +35,9 @@ public sealed class PlayerWindow : IDisposable
     public unsafe nint Handle => (nint)Raylib.GetWindowHandle();
 
     public PlayerWindow(int logicalWidth, int logicalHeight, int width, int height, bool hidden = false, string? title = null)
+        : this(logicalWidth, logicalHeight, width, height, hidden, title, null) { }
+
+    internal PlayerWindow(int logicalWidth, int logicalHeight, int width, int height, bool hidden, string? title, Win32ConsoleShortcut? consoleShortcut)
     {
         _ = Viewport.Fit(logicalWidth, logicalHeight, width, height);
         LogicalWidth = logicalWidth; LogicalHeight = logicalHeight;
@@ -42,7 +45,7 @@ public sealed class PlayerWindow : IDisposable
         Raylib.SetConfigFlags(ConfigFlags.ResizableWindow | ConfigFlags.HighDpiWindow | ConfigFlags.AlwaysRunWindow | (hidden ? ConfigFlags.HiddenWindow : 0));
         Raylib.InitWindow(width, height, Title);
         if (!Raylib.IsWindowReady()) throw new InvalidOperationException("Window initialization failed.");
-        try { if (OperatingSystem.IsWindows()) { textInput = new(Handle); cursor = new(Handle); } }
+        try { if (OperatingSystem.IsWindows()) { textInput = new(Handle) { ConsoleShortcut = consoleShortcut }; cursor = new(Handle); } }
         catch { if (OperatingSystem.IsWindows()) textInput?.Dispose(); Raylib.CloseWindow(); throw; }
         Raylib.SetExitKey(KeyboardKey.Null);
     }

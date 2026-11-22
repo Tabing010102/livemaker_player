@@ -22,6 +22,7 @@
 - 比较过：独立进程也能隔离窗口，但要打包/定位第二个可执行文件并维护 IPC 生命周期；WinForms/WPF 会引入 WindowsDesktop TFM、裁剪/AOT 限制；游戏内面板会进入截图且无法在游戏窗口外使用。直接使用 Windows 自带的控件满足本次需求。
 - Native AOT 发布只编译 Player 运行时依赖。Core 在该配置排除只被 CLI 调用的 `Verification/` 离线套件工具，以免其反射式 JSON 调用触发 IL2026/IL3050；保留 AOT/裁剪分析。CLI、常规构建和测试继续编译全部离线工具。
 - `PlayerLog` 负责每行分级、排序、UTF-8 文件和有限的屏幕回看；窗口过滤与文件无关。`GameOptions.AllowsDeveloperWindows` 优先于开关及热键，覆盖有界自动化、隐藏、场景及验证。普通模式在首次切换之前不创建调试线程、窗口、变量快照或命令队列。
+- **2026-11-23，0.1.1：** 交互 Windows Player 保留 F3 切换控制台，无需修饰键。样例、两份 mes-control、ADV-TYPE1 和手册未见专用 F3；仍须吞掉 F3，以免推进“任意键”脚本。旧版用帧快照判断组合键，会漏掉同帧短按或已松开的修饰键。现在游戏 HWND 记录首次按下，在帧间切换；两个工具窗口在子控件处理前使用同一规则。详见[复现和冲突调查](research/p6-debug-f3.md)。
 - `DebugCommandQueue` 是平台无关端口：UI/测试提交命令、快照请求或修改，`DebugSession.RunPending()` 在游戏线程的帧间消费；暂停播放时也消费。UI 仅收到有界、脱离 VM 的数据。修改器按选中时的对象身份、字段与类型重新查找，防止调用栈返回、加载存档或表行替换后的误写；不通过表达式求值，也不触发存档。
 - 其它平台在 Player 实现 `IDebugWindows` 的 `ToggleConsole` / `OpenInspector` / `Dispose`，在 `GameDebugger` 选择对应后端，复用同一日志和命令队列。Core 只暴露游戏线程上的系统项和帧参数查询；没有平台 API。详细用法见[调试控制台](debug-console.md)。
 
