@@ -75,8 +75,8 @@ internal static class NativeSystemDialogs
         public nint Callback, Parameter; public int Image;
     }
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int MessageBoxW(nint owner, string text, string caption, uint type);
-    [DllImport("commdlg32.dll", CharSet = CharSet.Unicode)] private static extern bool GetOpenFileNameW(ref OpenFileName data);
-    [DllImport("commdlg32.dll", CharSet = CharSet.Unicode)] private static extern bool GetSaveFileNameW(ref OpenFileName data);
+    [DllImport("comdlg32.dll", CharSet = CharSet.Unicode)] private static extern bool GetOpenFileNameW(ref OpenFileName data);
+    [DllImport("comdlg32.dll", CharSet = CharSet.Unicode)] private static extern bool GetSaveFileNameW(ref OpenFileName data);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern nint SHBrowseForFolderW(ref BrowseInfo data);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern bool SHGetPathFromIDListEx(nint pidl, StringBuilder path, uint count, uint flags);
     [DllImport("ole32.dll")] private static extern int OleInitialize(nint reserved);
