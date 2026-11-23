@@ -1,165 +1,306 @@
+using System.Globalization;
 using LiveMaker.Player.Diagnostics;
 
 namespace LiveMaker.Player.Shell;
 
-internal sealed partial class Win32DebugWindows
+internal sealed unsafe partial class Win32DebugWindows
 {
-    private nint editor, searchLabel, search, back, prev, next, range, list, editLabel, value, apply, status;
-    private VariableQuery query = new();
-    private Task<VariablePage>? inspecting;
-    private VariableQuery? requested;
-    private VariablePage? page;
+    private nint editor, searchLabel, search, matchLabel, match, textLabel, textMode, typeLabel, typeMode, refresh,
+        categories, back, breadcrumb, pathTail, gridButton, listButton, range, list,
+        detail, gameValue, editLabel, number, boolean, multiline, history, original, translation, apply, hold, copy, status;
+    private readonly nint[] steps = new nint[4];
+    private readonly Dictionary<nint, UiText> editorLabels = [];
+    private readonly List<nint> editorControls = [];
+    private readonly List<nint> parentLinks = [];
+    private nint editorFont, editorBold, editorSmall, lightBrush;
+    private int editorDpi = 96, gridColumn;
+    private bool filling, dirty, rebuild, editorInitializing, snapshotMode;
+    private BrowserQuery browser = new();
+    private readonly VariableNavigation navigation = new();
+    private BrowserPosition? restore;
+    private BrowserSlice? slice;
+    private BrowserItem? bound;
+    private string? editBase;
+    private string[] editorOptions = [];
+    private readonly Dictionary<int, BrowserLine> cache = [];
+    private Task<BrowserSlice>? browsing;
+    private BrowserRequest? requested;
+    private int generation, requestedGeneration;
+    private long refreshAfter, searchAfter;
     private Task<DebugReply>? editing;
-    private long refreshAfter;
+    private string? resultText;
+    private bool resultSuccess;
 
-    private void ShowEditor()
+    // Tests show this same window off-screen without focus or a cross-thread owner.
+    internal void OpenInspector(bool activate) => PostMessageW(console, Inspect, activate ? 0u : 1u, 0);
+    internal nint InspectorHandle => Volatile.Read(ref editor);
+
+    private void ShowEditor(bool activate = true)
     {
         if (editor == 0)
         {
-            editor = Top(Ui[UiText.InspectorTitle], 850, 570);
-            searchLabel = Control(editor, 201, "STATIC", Ui[UiText.Search]);
-            search = Control(editor, 202, "EDIT", "", TabStop | 0x80, border: true);
-            back = Control(editor, 203, "BUTTON", Ui[UiText.All], TabStop);
-            prev = Control(editor, 204, "BUTTON", "◀", TabStop); next = Control(editor, 205, "BUTTON", "▶", TabStop);
-            range = Control(editor, 206, "STATIC", "");
-            list = Control(editor, 207, "LISTBOX", "", TabStop | VScroll | 0x100000 | 0x100 | 1, border: true); // HSCROLL, NOINTEGRALHEIGHT, NOTIFY
-            SendMessageW(list, 0x194, Scale(2200), 0); // LB_SETHORIZONTALEXTENT
-            editLabel = Control(editor, 208, "STATIC", Ui[UiText.Value]);
-            value = Control(editor, 209, "EDIT", "", TabStop | VScroll | 4 | 0x40 | 0x1000, border: true);
-            apply = Control(editor, 210, "BUTTON", Ui[UiText.Apply], TabStop);
-            status = Control(editor, 211, "STATIC", Ui[UiText.ExpandHint]);
-            LayoutEditor(); SelectRow();
+            snapshotMode = !activate; editorInitializing = true;
+            var init = new Pair { A = sizeof(Pair), B = 1 }; InitCommonControlsEx(ref init);
+            editor = Top(Ui[UiText.InspectorTitle], 1040, 680); editorDpi = (int)GetDpiForWindow(editor);
+            SetWindowPos(editor, 0, -20000, 0, E(1040), E(680), activate ? 0x16u : 0x14u);
+            searchLabel = Label(201, UiText.VarFind); search = C(202, "EDIT", TabStop | 0x80, true);
+            matchLabel = Label(203, UiText.VarMatch); match = Combo(204); textLabel = Label(205, UiText.VarText); textMode = Combo(206);
+            typeLabel = Label(207, UiText.VarTypeFilter); typeMode = Combo(208); refresh = Button(209, UiText.VarRefresh);
+            categories = C(210, "LISTBOX", TabStop | VScroll | 0x161, true); // NOTIFY | OWNERDRAWVARIABLE | HASSTRINGS | NOINTEGRALHEIGHT
+            back = Button(211, UiText.VarBack); breadcrumb = C(212, "STATIC", 0x100 | 0x200); pathTail = C(213, "STATIC", 0x4000 | 0x200);
+            gridButton = Button(214, UiText.VarGrid, 0x20009 | 0x1000); listButton = Button(215, UiText.VarList, 0x1009);
+            range = C(216, "STATIC", 0x202); list = C(217, "SysListView32", TabStop | 0x20000 | 0x1000 | 0x8 | 4 | 1, true);
+            SendMessageW(list, Lv + 54, 0, 0x10000 | 0x20 | 0x10); SetWindowTheme(list, "Explorer", null);
+            detail = C(218, "STATIC", 0x4200); gameValue = C(219, "STATIC", 0x4202);
+            editLabel = Label(220, UiText.VarEditValue); number = Combo(221, true); boolean = Combo(222);
+            multiline = C(223, "EDIT", TabStop | VScroll | 4 | 0x40 | 0x1000, true); SendMessageW(multiline, 0xc5, 0x7ffffffe, 0);
+            for (int i = 0; i < steps.Length; i++) { steps[i] = C(224 + i, "BUTTON", TabStop); SetWindowTextW(steps[i], new[] { "−10", "−1", "+1", "+10" }[i]); }
+            history = Button(228, UiText.VarHistory); original = Button(229, UiText.VarFillOriginal); translation = Button(230, UiText.VarFillTranslation);
+            apply = Button(231, UiText.VarApply); hold = Button(232, UiText.VarLock); copy = Button(233, UiText.VarCopyAddress); status = C(234, "STATIC", 0x4200);
+            lightBrush = CreateSolidBrush((uint)Rgb(229, 241, 251));
+            EditorFonts(); TranslateEditor(); editorInitializing = false; LayoutEditor(); BindEditor(null, false);
+            restore = new(browser); rebuild = true;
         }
-        ShowWindow(editor, 5); SetForegroundWindow(editor); SetFocus(search);
+        if (activate) { ShowWindow(editor, 5); SetForegroundWindow(editor); SetFocus(search); }
+        else ShowWindow(editor, 4); // SW_SHOWNOACTIVATE
         refreshAfter = 0; RefreshEditor();
     }
 
-    /// <summary>Inspector-window messages after the shared ones; null falls through to DefWindowProc.</summary>
+    private nint C(int id, string cls, uint style = 0, bool border = false)
+    { var hwnd = Control(editor, id, cls, "", style, border); editorControls.Add(hwnd); return hwnd; }
+    private nint Label(int id, UiText key) { var h = C(id, "STATIC", 0x200); editorLabels[h] = key; return h; }
+    private nint Button(int id, UiText key, uint flags = 0) { var h = C(id, "BUTTON", TabStop | flags); editorLabels[h] = key; return h; }
+    private nint Combo(int id, bool editable = false) => C(id, "COMBOBOX", TabStop | VScroll | (editable ? 0x42u : 3u));
+    private int E(int logical) => (int)Math.Round(logical * editorDpi / 96.0);
+    private void EditorFonts()
+    {
+        var old = new[] { editorFont, editorBold, editorSmall };
+        nint Font(int size, int weight) => CreateFontW(-E(size), 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, "Microsoft YaHei UI");
+        editorFont = Font(14, 400); editorBold = Font(14, 700); editorSmall = Font(12, 400);
+        foreach (var h in editorControls) SendMessageW(h, SetFont, h == breadcrumb || h == detail ? editorBold : editorFont, 1);
+        foreach (var h in old) if (h != 0) DeleteObject(h);
+    }
+    private static void Items(nint combo, IEnumerable<string> values, int selected)
+    { SendMessageW(combo, 0x14b, 0, 0); foreach (var s in values) SendText(combo, ComboAdd, 0, s); SendMessageW(combo, ComboSelect, selected, 0); }
+    private void TranslateEditor()
+    {
+        filling = true;
+        SetWindowTextW(editor, Ui[UiText.InspectorTitle]); foreach (var (h, key) in editorLabels) SetWindowTextW(h, Ui[key]);
+        SendText(search, 0x1501, 1, Ui[UiText.VarCue]);
+        Items(match, new[] { UiText.VarBoth, UiText.VarNameOnly, UiText.VarValueOnly }.Select(key => Ui[key]), (int)browser.Match);
+        TextOptions(slice?.HasTranslations == true);
+        Items(typeMode, VariableLabels.Types.Select(key => Ui[key]), (int)browser.Type); Items(boolean, ["TRUE", "FALSE"], -1);
+        SendMessageW(categories, ListClear, 0, 0);
+        for (int i = 0; i < 11; i++) SendText(categories, ListAdd, 0, i == 8 ? "" : VariableLabels.Category(Ui, CategoryAt(i)));
+        SyncControls(); filling = false;
+        SetWindowTextW(hold, Ui[bound is { Locks: > 0, Row.Expandable: false } ? UiText.VarUnlock : UiText.VarLock]);
+        columnKey = null;
+    }
+    private void TextOptions(bool has)
+    {
+        Items(textMode, has ? new[] { UiText.VarCurrent, UiText.VarOriginal, UiText.VarTranslation, UiText.VarTexts }.Select(k => Ui[k]) : [Ui[UiText.VarNoTranslation]], has ? (int)browser.Text : 0);
+        EnableWindow(textMode, has);
+    }
+    private void SyncControls()
+    {
+        if (Text(search) != browser.Search) SetWindowTextW(search, browser.Search);
+        SendMessageW(match, ComboSelect, (int)browser.Match, 0); SendMessageW(textMode, ComboSelect, slice?.HasTranslations == true ? (int)browser.Text : 0, 0);
+        SendMessageW(typeMode, ComboSelect, (int)browser.Type, 0); SendMessageW(categories, ListSelect, CategoryIndex(browser.Category), 0);
+    }
+    private static VarCategory CategoryAt(int index) => (VarCategory)(index > 8 ? index - 1 : index);
+    private static int CategoryIndex(VarCategory cat) => (int)cat + (cat >= VarCategory.Locked ? 1 : 0);
+    private int Measure(string text, nint fontHandle = 0)
+    {
+        var dc = GetDC(editor); var old = SelectObject(dc, fontHandle == 0 ? editorFont : fontHandle); var r = new Rect();
+        DrawTextW(dc, text, -1, ref r, 0x400 | 0x20); SelectObject(dc, old); ReleaseDC(editor, dc); return r.Right - r.Left;
+    }
+
+    private void LayoutEditor()
+    {
+        if (editorInitializing || status == 0) return;
+        GetClientRect(editor, out var client);
+        int pad = E(10), gap = E(6), line = E(26), width = client.Right - 2 * pad, x = pad, y = pad;
+        int LabelWidth(nint h) => Measure(Text(h)) + E(3);
+        int ButtonWidth(nint h) => Math.Max(E(80), Measure(Text(h)) + E(24));
+        void Place(nint h, int w, int height) { Move(h, x, y, w, height); x += w + gap; }
+        int labels = LabelWidth(searchLabel) + LabelWidth(matchLabel) + LabelWidth(textLabel) + LabelWidth(typeLabel), refreshW = ButtonWidth(refresh);
+        int mw = E(Ui.Chinese ? 99 : 136), tw = E(Ui.Chinese ? 116 : 175), fw = E(Ui.Chinese ? 84 : 93);
+        int available = width - labels - refreshW - 8 * gap, shrink = Math.Max(0, E(200) + mw + tw + fw - available);
+        mw -= shrink / 3; tw -= shrink / 3; fw -= shrink - 2 * (shrink / 3);
+        Place(searchLabel, LabelWidth(searchLabel), line); Place(search, available - mw - tw - fw, line); Place(matchLabel, LabelWidth(matchLabel), line);
+        Place(match, mw, E(156)); Place(textLabel, LabelWidth(textLabel), line); Place(textMode, tw, E(180)); Place(typeLabel, LabelWidth(typeLabel), line); Place(typeMode, fw, E(236)); Place(refresh, refreshW, line);
+        SendMessageW(match, 0x160, E(148), 0); SendMessageW(textMode, 0x160, E(180), 0);
+        int navY = pad + line + gap, left = pad + E(170) + gap, listTop = navY + line + gap;
+        bool str = bound?.Row.Type == "String", isBool = bound?.Row.Type == "Boolean", ints = bound?.Row.Type == "Integer";
+        int editH = E(str ? 66 : 26), resultY = client.Bottom - pad - E(22), editY = resultY - gap - editH, detailY = editY - E(22) - gap;
+        Move(categories, pad, navY, E(170), detailY - gap - navY); Move(list, left, listTop, client.Right - pad - left, detailY - gap - listTop);
+        int backW = ButtonWidth(back), right = client.Right - pad; Move(back, left, navY, backW, line);
+        int rangeW = Math.Max(E(95), Measure(Text(range)) + E(8)); Move(range, right - rangeW, navY, rangeW, line);
+        bool toggle = slice?.CanGrid == true && browser.Parent is not null; int toggleW = toggle ? E(160) + gap : 0;
+        Shown(gridButton, toggle); Shown(listButton, toggle);
+        if (toggle) { Move(gridButton, right - rangeW - toggleW, navY, E(80), line); Move(listButton, right - rangeW - toggleW + E(80), navY, E(80), line); }
+        int crumbX = left + backW + gap, crumbW = Math.Min(Math.Max(0, right - rangeW - toggleW - crumbX), Measure(Text(breadcrumb), editorBold) + E(5));
+        Move(breadcrumb, crumbX, navY, crumbW, line); crumbX += crumbW;
+        for (int i = 0; i < navigation.Depth - 1 && i < parentLinks.Count; i++)
+        {
+            int w = Math.Min(Math.Max(0, right - rangeW - toggleW - crumbX), Measure(Text(parentLinks[i])) + E(4));
+            Move(parentLinks[i], crumbX, navY, w, line); crumbX += w;
+        }
+        Move(pathTail, crumbX, navY, right - rangeW - toggleW - crumbX, line);
+        int changedW = string.IsNullOrEmpty(Text(gameValue)) ? 0 : Math.Min(width / 3, Measure(Text(gameValue)) + gap);
+        Move(detail, pad, detailY, width - changedW, E(22)); Move(gameValue, right - changedW, detailY, changedW, E(22));
+        y = editY; x = pad; bool writable = bound?.Row.Writable == true;
+        Place(editLabel, LabelWidth(editLabel), line);
+        int actionsW = ButtonWidth(apply) + ButtonWidth(hold) + ButtonWidth(copy) + 2 * gap;
+        int extra = str ? Math.Max(ButtonWidth(original), ButtonWidth(translation)) + gap : ints ? 4 * (E(44) + gap) : 0;
+        int inputW = Math.Max(E(75), right - x - actionsW - extra - 2 * gap); if (!str) inputW = Math.Min(E(220), inputW);
+        Shown(number, !str && !isBool); Shown(boolean, isBool); Shown(multiline, str);
+        Place(str ? multiline : isBool ? boolean : number, inputW, str ? editH : E(285));
+        for (int i = 0; i < steps.Length; i++) { Shown(steps[i], ints); if (ints) { Place(steps[i], E(44), line); EnableWindow(steps[i], writable); } }
+        for (int i = 0; i < 3; i++) { var h = i == 0 ? history : i == 1 ? original : translation; Shown(h, str); if (str) Move(h, x, y + i * E(22), extra - gap, E(22)); }
+        x = right - actionsW; if (str) y += (editH - line) / 2;
+        Place(apply, ButtonWidth(apply), line); Place(hold, ButtonWidth(hold), line); Place(copy, ButtonWidth(copy), line);
+        Move(status, pad, resultY, width, E(22));
+    }
+    private static void Shown(nint h, bool show) => ShowWindow(h, show ? 8 : 0); // SW_SHOWNA
+
     private nint? EditorMessage(uint msg, nuint w, nint l)
     {
         switch (msg)
         {
             case Size: LayoutEditor(); return 0;
-            case Command: EditorCommand(l, (int)(w >> 16)); return 0;
+            case Command: if (!filling && !editorInitializing) EditorCommand(l, (int)(w >> 16)); return 0;
+            case WmNotify: return ListNotify(l);
+            case WmMeasureItem: if (((MeasureItem*)l)->Id == 210) { ((MeasureItem*)l)->Height = (uint)E(((MeasureItem*)l)->Item == 8 ? 10 : 28); return 1; } break;
+            case WmDrawItem: if (((DrawItem*)l)->Id == 210) { DrawCategory((DrawItem*)l); return 1; } break;
+            case 0x24: ((MinMax*)l)->MinTrack = new Pair { A = E(760), B = E(480) }; return 0;
+            case 0x2e0:
+                editorDpi = (int)(w & 0xffff); EditorFonts(); columnKey = null; var r = *(Rect*)l;
+                SetWindowPos(editor, 0, r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top, 0x14); TranslateEditor(); InvalidateBrowser(CapturePosition()); return 0;
+            case 0x18: if (w == 0) _ = commands.HideBrowser(); break; // WM_SHOWWINDOW
+            case 2: foreach (var h in new[] { editorFont, editorBold, editorSmall, lightBrush }) if (h != 0) DeleteObject(h); break;
+            case WmContextMenu: if ((nint)w == list) { ContextMenu(l); return 0; } break;
+            case 0x20b: if (w >> 16 == 1) { Back(); return 1; } break;
+            case BrowserUpdate: if (IsWindowVisible(editor)) RefreshEditor(); return 0;
+            case 0x138: // WM_CTLCOLORSTATIC
+                if (l == status || l == gameValue)
+                {
+                    uint color = l == gameValue ? (uint)Rgb(202, 80, 16) : noticeColor;
+                    SetTextColor((nint)w, color); SetBkMode((nint)w, 1); return GetSysColorBrush(15);
+                }
+                break;
         }
         return null;
     }
 
-    /// <summary>Enter applies the value or expands the row; a string value keeps plain Enter as a newline (Ctrl+Enter applies).</summary>
-    private bool EditorPreTranslate(ref Message msg)
-    {
-        if (editor == 0 || msg.Id != KeyDown || msg.W != 13 || msg.Window != value && msg.Window != list) return false;
-        if (Composing(msg.Window) || msg.Window == value && Selected()?.Type == "String" && GetKeyState(0x11) >= 0) DispatchNormally(ref msg);
-        else if (msg.Window == value) ApplyEdit(); else Expand();
-        return true;
-    }
-
     private void EditorTick(bool languageChanged)
     {
-        if (editor == 0) return;
-        if (languageChanged) TranslateEditor();
+        if (editor == 0 || editorInitializing) return;
+        if (languageChanged) { TranslateEditor(); resultText = null; InvalidateBrowser(CapturePosition()); }
         if (IsWindowVisible(editor)) RefreshEditor();
     }
-
-    private void TranslateEditor()
+    private BrowserPosition CapturePosition() => new(browser, (int)SendMessageW(list, LvTop, 0, 0), bound?.Row.Address, bound?.Row.Identity ?? 0, gridColumn);
+    private void InvalidateBrowser(BrowserPosition? position = null, int delay = 0)
     {
-        SetWindowTextW(editor, Ui[UiText.InspectorTitle]); SetWindowTextW(searchLabel, Ui[UiText.Search]); SetWindowTextW(back, Ui[UiText.All]);
-        SetWindowTextW(editLabel, Ui[UiText.Value]); SetWindowTextW(apply, Ui[UiText.Apply]); SetRowHint(Selected());
-        if (page is not null) ShowRange(page);
+        generation++; restore = position ?? new(browser); rebuild = true; cache.Clear(); refreshAfter = 0; searchAfter = Environment.TickCount64 + delay;
+        if (delay > 0) SetTimer(editor, 2, (uint)delay, 0);
+        else PostMessageW(editor, BrowserUpdate, 0, 0);
     }
-    private void ShowRange(VariablePage p) => SetWindowTextW(range, (query.Parent ?? Ui[UiText.Variables]) + "   ·   " + p.Range);
-    private void SetRowHint(VariableRow? row) => SetWindowTextW(status, row is null ? Ui[UiText.ExpandHint] :
-        row.Address + (row.Expandable ? "  ·  " + Ui[UiText.Expand] : row.Writable ? "" : "  ·  " + Ui[UiText.ReadOnly]));
-
-    private void LayoutEditor()
+    private void Navigate(BrowserQuery q, BrowserPosition? position = null, int delay = 0)
     {
-        var (pad, line, gap, width, height) = Metrics(editor);
-        int label = Scale(108), button = Scale(108), small = Scale(45), second = pad + line + gap;
-        int listTop = second + line + gap, editTop = height - pad - line * 3 - gap;
-        Move(searchLabel, pad, pad + 3, label, line); Move(search, pad + label, pad, width - label, line);
-        Move(back, pad, second, button, line); Move(prev, pad + button + gap, second, small, line);
-        Move(next, pad + button + small + 2 * gap, second, small, line);
-        int info = button + 2 * small + 3 * gap; Move(range, pad + info, second + 3, width - info, line);
-        Move(list, pad, listTop, width, editTop - listTop - gap);
-        Move(editLabel, pad, editTop + 3, label, line); Move(value, pad + label, editTop, width - label - button - gap, line * 2);
-        Move(apply, pad + width - button, editTop, button, line); Move(status, pad, editTop + line * 2 + gap, width, line);
+        browser = q; gridColumn = position?.Column ?? 0; filling = true; SyncControls(); filling = false;
+        if (position is null) { SelectIndex(-1); BindEditor(null, false); }
+        InvalidateBrowser(position, delay);
     }
-    private void EditorCommand(nint control, int notification)
+    private void Back() { if (navigation.Back() is { } parent) Navigate(parent.Query, parent); }
+    private void BackTo(int level) { if (navigation.BackTo(level) is { } parent) Navigate(parent.Query, parent); }
+    private void EnterRow()
     {
-        if (control == search && notification == 0x300) Navigate(query with { Search = Text(search), Offset = 0 }); // EN_CHANGE
-        else if (control == list && notification == 1) SelectRow();
-        else if (control == list && notification == 2) Expand();
-        else if (notification == 0)
-        {
-            if (control == apply) ApplyEdit();
-            else if (control == back) ChangeParent(null);
-            else if (control == prev) Navigate(query with { Offset = Math.Max(0, (page?.Offset ?? 0) - VariablePage.Size) });
-            else if (control == next) Navigate(query with { Offset = (page?.Offset ?? 0) + VariablePage.Size });
-        }
+        if (bound is not { Row.Expandable: true } item) { FocusEditor(); return; }
+        navigation.Enter(CapturePosition()); Navigate(new(browser.Category, Parent: item.Row.Address));
     }
-    private void Navigate(VariableQuery change)
-    {
-        query = change; refreshAfter = 0;
-        page = null; SendMessageW(list, ListClear, 0, 0); SelectRow();
-    }
-    private void ChangeParent(string? parent) { SetWindowTextW(search, ""); Navigate(new(Parent: parent)); }
-    private void Expand() { if (Selected() is { Expandable: true } row) ChangeParent(row.Address); }
-    private VariableRow? Selected()
-    {
-        int index = (int)SendMessageW(list, ListSelection, 0, 0);
-        return page is not null && (uint)index < page.Rows.Length ? page.Rows[index] : null;
-    }
-    private void SelectRow()
-    {
-        var row = Selected(); bool writable = row?.Writable == true;
-        EnableWindow(apply, writable); EnableWindow(value, writable);
-        SetWindowTextW(value, writable ? row!.Value : "");
-        SetRowHint(row);
-    }
-    private void ApplyEdit()
-    {
-        if (editing is null && Selected() is { Writable: true } row) editing = commands.Set(row, Text(value));
-    }
+    private void FocusEditor() { if (bound is { Row.Writable: true } && !snapshotMode) SetFocus(ActiveInput()); }
+    private nint ActiveInput() => bound?.Row.Type switch { "String" => multiline, "Boolean" => boolean, _ => number };
     private void RefreshEditor()
     {
-        // At most one snapshot in flight. No synchronous UI↔game wait, including when focus pauses playback.
+        long now = Environment.TickCount64;
         if (editing is { IsCompleted: true } edit)
         {
             editing = null;
-            if (!edit.IsCanceled) SetWindowTextW(status, edit.IsFaulted ? edit.Exception!.GetBaseException().Message : edit.Result.Text);
+            if (!edit.IsCanceled)
+            {
+                var reply = edit.IsFaulted ? new(false, edit.Exception!.GetBaseException().Message) : edit.Result;
+                string message = reply.Text.ReplaceLineEndings(" · ");
+                if (reply.Success && Ui.Chinese && bound is { } b && message.StartsWith(b.Row.Address + ": ", StringComparison.Ordinal)) message = b.Row.Address + "：" + message[(b.Row.Address.Length + 2)..];
+                resultSuccess = reply.Success; resultText = $"{(reply.Success ? "✓" : "✗")} {DateTime.Now:HH:mm:ss}  {message}";
+                if (reply.Success) dirty = false; UpdateNotice();
+            }
             refreshAfter = 0;
         }
-        if (inspecting is { IsCompleted: true } snapshot)
+        if (browsing is { IsCompleted: true } done)
         {
-            inspecting = null;
-            if (snapshot.IsFaulted)
+            browsing = null;
+            if (requestedGeneration == generation && !done.IsCanceled)
             {
-                var message = snapshot.Exception!.GetBaseException().Message;
-                if (requested == query) { if (query.Parent is not null) ChangeParent(null); SetWindowTextW(status, message); }
+                if (done.IsFaulted)
+                {
+                    if (browser.Parent is not null) Back();
+                    resultSuccess = false; resultText = $"✗ {DateTime.Now:HH:mm:ss}  {done.Exception!.GetBaseException().Message}"; UpdateNotice();
+                }
+                else Display(done.Result, requested!);
             }
-            else if (!snapshot.IsCanceled && requested == query) Display(snapshot.Result);
         }
-        if (inspecting is null && Environment.TickCount64 >= refreshAfter)
-        {
-            requested = query; inspecting = commands.Inspect(query); refreshAfter = Environment.TickCount64 + 350;
-        }
+        if (browsing is not null || now < refreshAfter || now < searchAfter) return;
+        KillTimer(editor, 2);
+        int top = restore?.Top ?? Math.Max(0, (int)SendMessageW(list, LvTop, 0, 0));
+        requested = new(browser, top, Math.Max(4, (int)SendMessageW(list, LvPage, 0, 0) + 2), rebuild,
+            restore?.Address ?? bound?.Row.Address, restore?.Identity ?? bound?.Row.Identity ?? 0);
+        requestedGeneration = generation; browsing = commands.Browse(requested); rebuild = false; refreshAfter = now + 350;
     }
-    private void Display(VariablePage fresh)
+    private void Display(BrowserSlice data, BrowserRequest req)
     {
-        if (page is not null && fresh.Total == page.Total && fresh.Offset == page.Offset && fresh.Rows.SequenceEqual(page.Rows)) return;
-        var old = Selected(); int top = (int)SendMessageW(list, ListTop, 0, 0);
-        SendMessageW(list, SetRedraw, 0, 0); SendMessageW(list, ListClear, 0, 0);
-        page = fresh;
-        foreach (var row in fresh.Rows)
+        filling = true;
+        var old = slice; slice = data;
+        if (old?.Version != data.Version || cache.Count > Math.Max(128, data.Lines.Length * 6)) cache.Clear();
+        for (int i = 0; i < data.Lines.Length; i++) cache[data.Offset + i] = data.Lines[i];
+        if (old?.HasTranslations != data.HasTranslations) TextOptions(data.HasTranslations);
+        EnsureColumns(data); int top = restore?.Top ?? (int)SendMessageW(list, LvTop, 0, 0);
+        if (old?.Total != data.Total) SendMessageW(list, LvCount, data.Total, 3);
+        bool locating = restore is not null || req.Locate is not null && req.Locate == bound?.Row.Address;
+        if (locating)
         {
-            string line = row.ToString().ReplaceLineEndings(" ↵ ");
-            SendText(list, ListAdd, 0, line.Length > 1000 ? line[..1000] + "…" : line);
+            int index = req.Locate is null ? (data.Total > 0 ? Math.Clamp(top, 0, data.Total - 1) : -1) : data.Located;
+            if (SelectedIndex() != index) SelectIndex(index);
+            if (restore is not null || old?.Version != data.Version) SetTop(top < 0 ? Math.Max(0, index) : top);
         }
-        int selected = old is null ? -1 : Array.FindIndex(fresh.Rows, r => r.Address == old.Address && r.Identity == old.Identity && r.Type == old.Type && r.Context == old.Context);
-        SendMessageW(list, ListSelect, selected, 0); SendMessageW(list, ListSetTop, top, 0);
-        SendMessageW(list, SetRedraw, 1, 0); InvalidateRect(list, 0, true);
-        if (selected < 0) SelectRow(); // Do not overwrite a pending edit when live values refresh.
-        EnableWindow(back, query.Parent is not null); EnableWindow(prev, fresh.Offset > 0); EnableWindow(next, fresh.Offset + fresh.Rows.Length < fresh.Total);
-        ShowRange(fresh);
+        restore = null;
+        var selected = ItemAt(SelectedIndex()) ?? (locating && req.Locate is not null ? data.Selection : null);
+        if (req.Locate is not null && locating && data.Located < 0) selected = null;
+        bool same = SameTarget(bound, selected);
+        if (selected is not null && selected.Row.Address == data.Selection?.Row.Address) editorOptions = data.Options;
+        else if (!same) editorOptions = selected is null ? [] : [selected.Row.Value];
+        BindEditor(selected, same);
+        string crumb = browser.Category == VarCategory.All ? Ui[UiText.VarAllRoots] : VariableLabels.Category(Ui, browser.Category);
+        int level = 0;
+        foreach (var ancestor in navigation.Ancestors.Skip(1))
+        {
+            if (level == parentLinks.Count) { var link = C(500 + level, "STATIC", 0x4300); SendMessageW(link, SetFont, editorFont, 0); parentLinks.Add(link); }
+            var h = parentLinks[level++]; SetWindowTextW(h, " ›  " + ancestor.Query.Parent); Shown(h, true);
+        }
+        for (; level < parentLinks.Count; level++) Shown(parentLinks[level], false);
+        SetWindowTextW(breadcrumb, crumb); SetWindowTextW(pathTail, data.Parent is { } p ? " ›  " + p.Name + "   " + p.Type : "");
+        SetWindowTextW(range, Ui.Format(UiText.VarCount, data.Total.ToString("N0", CultureInfo.InvariantCulture)));
+        EnableWindow(back, navigation.Depth > 0); SendMessageW(gridButton, 0xf1, data.Grid ? 1 : 0, 0); SendMessageW(listButton, 0xf1, data.Grid ? 0 : 1, 0);
+        filling = false; LayoutEditor(); InvalidateRect(list, 0, false); InvalidateRect(categories, 0, false); UpdateNotice();
+        if (!cache.ContainsKey((int)SendMessageW(list, LvTop, 0, 0)) && data.Total != 0) refreshAfter = 0;
+    }
+    private static bool SameTarget(BrowserItem? a, BrowserItem? b) => a is not null && b is not null && a.Row.Address == b.Row.Address && a.Row.Identity == b.Row.Identity && a.Row.Type == b.Row.Type && a.Row.Context == b.Row.Context;
+    private uint noticeColor;
+    private void UpdateNotice()
+    {
+        string? notice = slice is { IndexProgress: < 100 } s ? Ui.Format(UiText.VarIndexing, s.IndexProgress) : slice?.IndexError is { } error ? Ui.Format(UiText.VarIndexFailed, error) :
+            slice?.Limited == true ? Ui[UiText.VarScanLimit] : browser.Category == VarCategory.Recent && slice?.RecentLimited == true ? Ui[UiText.VarRecentLimit] : null;
+        noticeColor = resultText is null || notice is not null ? GetSysColor(18) : (uint)(resultSuccess ? Rgb(16, 124, 16) : Rgb(196, 43, 28));
+        SetWindowTextW(status, string.Join("   ·   ", new[] { resultText, notice }.OfType<string>()));
     }
 }

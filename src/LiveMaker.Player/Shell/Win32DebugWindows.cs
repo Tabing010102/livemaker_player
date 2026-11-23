@@ -113,7 +113,7 @@ internal sealed unsafe partial class Win32DebugWindows : IDebugWindows
                 switch (msg)
                 {
                     case Toggle: ui.ChangeVisibility(); return 0;
-                    case Inspect: ui.ShowEditor(); return 0;
+                    case Inspect: ui.ShowEditor(activate: w == 0); return 0;
                     case Shutdown: PostQuitMessage(0); return 0;
                     case Close: ShowWindow(hwnd, 0); return 0;
                     case Timer: ui.Tick(); return 0;
