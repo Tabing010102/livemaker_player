@@ -1,12 +1,13 @@
 using System.Globalization;
 using LiveMaker.Core.Vm;
 using LiveMaker.Player.Overlay;
+using LiveMaker.Player.Shell;
 
 namespace LiveMaker.Player.Diagnostics;
 
 /// <summary>Only constructed for interactive games. Effects run at the same frame boundary as VM inspection.</summary>
 internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title, LocalizationOverlay overlay, LmVm vm,
-    PlaybackTuning tuning, string saveDirectory, Action<string> savePng)
+    PlaybackTuning tuning, string saveDirectory, Action<string> savePng) : IDebugPlayer
 {
     public string Execute(CommandSpec cmd, string? arg, ConsoleLocale ui)
     {
@@ -73,12 +74,41 @@ internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title
         void SyncFullscreen() => vm.Expressions.Resolve("@FullScr")!.Set(window.Fullscreen);
     }
     private int shotNumber;
+    private int actualFps, frames;
+    private long? sampleStart;
+    private string[]? fontFamilies;
+
+    internal void CountFrame()
+    {
+        long now = Environment.TickCount64;
+        if (sampleStart is not { } start) { sampleStart = now; return; }
+        frames++;
+        if (now - start < 500) return;
+        actualFps = (int)Math.Round(frames * 1000.0 / (now - start));
+        frames = 0; sampleStart = now;
+    }
+
+    public DebugPlayerStatus Status() => new(window.Fullscreen, window.Viewport.Scale, tuning.Speed, tuning.FrameCap, tuning.Vsync,
+        title.Page, overlay.Visible, overlay.DebugLayout, overlay.Language,
+        overlay.Languages.FirstOrDefault(l => l.Language.Equals(overlay.Language, StringComparison.OrdinalIgnoreCase))?.DisplayName,
+        [.. overlay.Languages], overlay.FontOverride, actualFps, saveDirectory);
+
+    public IEnumerable<string> Candidates(string command) => command switch
+    {
+        "language" => overlay.Languages.Select(l => l.Language),
+        "font" => fontFamilies ??= OperatingSystem.IsWindows() ? Win32ConsoleFontNames.EnglishFamilies().Where(overlay.HasFont).ToArray()
+            : overlay.FontChoices().OfType<string>().ToArray(),
+        _ => []
+    };
 }
 
 internal sealed class PlaybackTuning(PlaybackClock clock, Action<int> limitFrames, Action<bool> syncFrames, Action<int, bool, double> updateTitle)
 {
     private int fps = 60;
     private bool vsync;
+    internal int FrameCap => fps;
+    internal bool Vsync => vsync;
+    internal double Speed => clock.Speed;
 
     public string Execute(CommandSpec cmd, string? arg, ConsoleLocale ui)
     {

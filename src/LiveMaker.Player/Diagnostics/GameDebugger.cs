@@ -50,6 +50,7 @@ internal sealed class GameDebugger : IDisposable
     {
         while (shortcut?.TakePress() == true) Toggle();
         session?.RunPending();
+        if (windows is not null) player?.CountFrame();
     }
 
     public void Dispose() { session?.Dispose(); windows?.Dispose(); }
