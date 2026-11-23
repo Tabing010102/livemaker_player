@@ -31,7 +31,9 @@ internal sealed unsafe partial class Win32DebugWindows
         if (!reset && lines.Length == 0) return;
         var scroll = new ScrollInfo { Size = (uint)sizeof(ScrollInfo), Mask = 7 };
         var selection = LogSelection(); Pair position = default;
-        bool follow = autoScroll && selection.A == selection.B && (!GetScrollInfo(output, 1, ref scroll) || scroll.Position + scroll.Page + 1 >= scroll.Max);
+        // Before the first insertion RichEdit can report nPage=0 and nMax=one line height:
+        // an empty buffer is at the tail regardless of this provisional scrollbar range.
+        bool follow = autoScroll && selection.A == selection.B && (display.Length == 0 || !GetScrollInfo(output, 1, ref scroll) || scroll.Position + scroll.Page + 1 >= scroll.Max);
         int anchor = -1, anchorY = 0, trim = 0;
         if (!follow)
         {

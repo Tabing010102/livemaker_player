@@ -118,6 +118,19 @@ public sealed class UiSnapshotConsoleTests
         Assert.DoesNotContain("Framebuffer", Text(output), StringComparison.Ordinal); var unwrapped = SendMessageW(output, 0xba, 0, 0);
         PostMessageW(hwnd, 0x111, 116, GetDlgItem(hwnd, 116)); Until(() => SendMessageW(output, 0xba, 0, 0) > unwrapped, "word wrap");
         PostMessageW(hwnd, 0x111, 116, GetDlgItem(hwnd, 116)); Until(() => SendMessageW(output, 0xba, 0, 0) == unwrapped, "horizontal scroll");
+
+        PostMessageW(hwnd, 0x111, 114, GetDlgItem(hwnd, 114)); Until(() => Text(output).Length == 0, "empty tail");
+        void WriteRows(int start, int end)
+        {
+            for (int i = start; i <= end; i++) log.Write(LogLevel.Info, LogSource.Media, FormattableString.Invariant($"row {i}"));
+            Until(() => Text(output).Contains(FormattableString.Invariant($"row {end}"), StringComparison.Ordinal), "appended rows");
+        }
+        nint FirstLine() => SendMessageW(output, 0xce, 0, 0);
+        WriteRows(1, 130); Assert.True(FirstLine() > 100, "Opening an empty view must follow its first batch to the tail.");
+        SendMessageW(output, 0x115, 6, 0); WriteRows(131, 150); Assert.Equal(0, FirstLine()); // SB_TOP: browsing suspends follow.
+        SendMessageW(output, 0x115, 7, 0); var tail = FirstLine(); WriteRows(151, 170); Assert.True(FirstLine() > tail);
+        PostMessageW(hwnd, 0x111, 115, GetDlgItem(hwnd, 115)); Until(() => SendMessageW(GetDlgItem(hwnd, 115), 0xf0, 0, 0) == 0, "auto-scroll off");
+        tail = FirstLine(); WriteRows(171, 195); Assert.Equal(tail, FirstLine());
     }
 
     private static bool IsEnglishMenuChecked(nint hwnd)
