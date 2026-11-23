@@ -50,4 +50,4 @@ It does not create an IDA session or execute/load the DLL.
 
 Round 4 evidence: `tmp/p6-native/round4/directshow-final/` (60 file/pipe/control runs),
 `directshow-noindex/` (24 index-free runs), plus explicit ASF and Locale Emulator controls.
-See [the investigation](../../docs/research/native-p6-round4.md) for native observations and scope.
+See [the compatibility finding](../../docs/compatibility.md#comp-native-p6-r4) and [the archived investigation](../../docs/archive/docs/research/native-p6-round4.md) for native observations and scope.

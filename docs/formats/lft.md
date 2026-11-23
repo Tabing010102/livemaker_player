@@ -34,7 +34,7 @@
 
 | 相对偏移 | 类型 | 含义 |
 | --- | --- | --- |
-| 0 | u16 | 单字节字符或 `CP932 lead<<8 | trail`，不是 Unicode code point |
+| 0 | u16 | 单字节字符或 `(CP932 lead << 8) \| trail`，不是 Unicode code point |
 | 2、4 | u16×2 | bitmap width、height |
 | 6、8 | i16×2 | X bearing、基线到字形顶端的 Y bearing |
 | 10、12 | u16×2 | X/Y advance；横排使用 X，本实现未使用 Y 字段 |

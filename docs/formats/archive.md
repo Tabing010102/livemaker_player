@@ -103,7 +103,7 @@ writer.Write();
 - `mem:` 为忽略大小写的内存文件映射，写入时复制数据，流只读；通过 `WriteAllBytes`、`RemoveMemoryFile` 管理。
 - `save:` 映射到调用方明确指定的**独立播放器存档目录**，不默认挂载游戏目录；此目录不得与游戏目录互为包含关系。普通资源写入被拒绝。
 - 不跟随资源路径中的符号链接；大小写折叠后有两个散文件候选时报告歧义。
-- `.lsc` 标签解析是路径服务，执行标签由后续 VM 负责；`save:` 暂为目录映射，原版 VF 存档内容由 Phase 4 组合这些 API 实现。
+- `.lsc` 标签由 VM 执行；逐层查找脚本优先 `.lsb`、同名 `.lsc` 回退。运行时 `save:` 通过 VmSaveStore 映射到原生 VF 条目（保留键前缀），见[存档设计](../design/save.md)。
 
 ## CLI 与验证
 
@@ -115,18 +115,8 @@ dotnet run --project src/LiveMaker.Cli -- extract <Game.exe> <output-dir> --filt
 
 三个命令均支持 `--encoding`（如 `cp932`、`932`、`gbk`）、`--volume-size`。过滤使用忽略大小写的简单 `* / ?` 通配符。`info --sizes`、`list --sizes` 才解码条目计算大小；默认只读目录。`extract` 要求目标位于源游戏目录之外，已有文件默认报错，显式 `--overwrite` 可覆盖输出。退出码为成功 0、操作失败 1、参数错误 2。
 
-2026-11-14，Windows x64 / .NET SDK 10.0.404，Debug 构建验证：
-
-- 样例：VF v102，归档起点 1977856，目录 188965 字节，2875 个条目。
-- 方法计数：Encrypted 2484，EncryptedZlib 391，另外两种均为 0。
-- 存储合计 349000135 字节，去 TScramble 头合计 348977135 字节，解码合计 363905531 字节。
-- 内存解码并与 pylivemaker 全量逐字节对照：首次 0.882 秒；增加全部 CRC 校验后的测试为 2.181 秒。
-- CLI 全量解包写盘 1.603 秒；再用独立 Python 逐文件比对，2875 个文件全部相同（对照耗时 1.028 秒）。这是单次运行数据，不是跨平台性能保证。
-- 测试覆盖既有 `game.exe / game.dat / scrambled.bin`、v100–103、四种编码、空包、EXE 前缀、32/128 字节小分卷、跨卷、缺卷、CRC 损坏、并发读取、VFS 分层与编码边界。
-- CLI 集成检查：`pwsh -NoProfile -File tests/LiveMaker.Tests/Archive/VerifyArchiveCli.ps1`（先 `dotnet build`）。以明确 UTF-8 解码捕获 CLI 输出，避免宿主 PowerShell 的 CP936 控制台默认值影响断言。
-- 真实资源测试继续通过 `LM_SAMPLE_GAME`、`LM_SAMPLE_EXTRACT`、`LM_OFFICIAL_DIR` 门控，未设置则动态跳过。
-- 最终构建 0 警告、0 错误；设置三个环境变量后 54 项测试全部通过；不设置时 48 项通过、6 项动态跳过。CLI 集成检查通过。
+样例的 2,875 个 VF102 条目经 CRC 和 pylivemaker 解包逐文件比对，全字节相同；大小、方法分布与语料分母见[普查](survey.md)。合成用例另覆盖 v100–103、空包、四种方法、跨卷、缺卷、并发与编码边界。[CLI 集成检查](../../tests/LiveMaker.Tests/Archive/VerifyArchiveCli.ps1)按 UTF-8 捕获输出。原始耗时和测试记录见[冻结原文](../archive/docs/formats/archive.md)。
 
 ## INSTALL.DAT 观察
 
-样例里的 `INSTALL.DAT` 解出后为 **297 字节**，开头是 ASCII **`is108`**，并非另一个 VF 归档。可辨认 u32 长度前缀的 CP932 字符串，包含作品名与版本、`<ProgramFiles>\...` 安装位置、`Game.exe`、`CD-ROM`、`ゲームセットアップ`。据这些字段判断为 LiveMaker 安装程序的设置/文件清单（中等可信度，未完成字段逆向），没有实现新的运行时资源解析器。
+样例里的 `INSTALL.DAT` 解出后为 **297 字节**，开头是 ASCII **`is108`**，并非另一个 VF 归档。可辨认 u32 长度前缀的 CP932 字符串，包含作品名与版本、`<ProgramFiles>\...` 安装位置、`Game.exe`、`CD-ROM`、`ゲームセットアップ`。其启动用途由样例 `79EC8/18E7BC` 静态确认：内嵌标志文件偏移 260 为 1，配已有 VF 可绕过光盘搜索。其它字段未全解，见 [COMP-KIT-01](../compatibility.md#comp-kit-01)。
