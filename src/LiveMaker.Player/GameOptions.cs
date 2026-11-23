@@ -41,6 +41,10 @@ public sealed record GameOptions(string Game)
     public string? Log { get; init; }
     public bool DebugConsole { get; init; } = Environment.GetEnvironmentVariable("LM_DEBUG_CONSOLE") == "1";
     public LogLevel ConsoleLevel { get; init; } = LogLevel.Info;
+    public string? ConsoleLanguage { get; init; }
+    private readonly LogLevel? fileLevel, raylibLevel;
+    public LogLevel FileLevel { get => fileLevel ?? PlayerLog.EnvironmentLevel("LM_FILE_LOG_LEVEL", LogLevel.Trace); init => fileLevel = value; }
+    public LogLevel RaylibLevel { get => raylibLevel ?? PlayerLog.EnvironmentLevel("LM_RAYLIB_LOG_LEVEL", LogLevel.Info); init => raylibLevel = value; }
     /// <summary>Optional command port for an embedding host. A supplied port is always headless.</summary>
     public DebugCommandQueue? DebugCommands { get; init; }
     private bool IsInteractive => !Hidden && !VirtualTime && !AutoClick && Scenario is null && Report is null &&
@@ -109,7 +113,10 @@ public static class PlayerCommandLine
         new("--font-cache", "DIR", "Persistent font index directory (default save-dir/cache).", (o,v) => o with { FontCacheDirectory = v }),
         new("--coverage", null, "Include execution coverage with full corpus denominators in the JSON result.", (o,_) => o with { CollectCoverage = true }),
         new("--debug-console", null, "Open the developer console (Windows, interactive only; F3, or LM_DEBUG_CONSOLE=1).", (o,_) => o with { DebugConsole = true }),
-        new("--log-level", "LEVEL", "Developer console minimum: trace, debug, info (default), warn, error. File retains all levels.", (o,v) => o with { ConsoleLevel = PlayerLog.ParseName<LogLevel>(v!) }),
+        new("--console-lang", "zh|en", "Console UI language (default: Chinese for zh UI, otherwise English; command: lang).", (o,v) => o with { ConsoleLanguage = v!.ToLowerInvariant() }),
+        new("--log-level", "LEVEL", "Developer console minimum: trace, debug, info (default), warn, error; also adjustable in F3.", (o,v) => o with { ConsoleLevel = PlayerLog.ParseName<LogLevel>(v!) }),
+        new("--file-log-level", "LEVEL", "Player file minimum (LM_FILE_LOG_LEVEL, default trace; command: filelevel).", (o,v) => o with { FileLevel = PlayerLog.ParseName<LogLevel>(v!) }),
+        new("--raylib-log-level", "LEVEL", "Native raylib minimum (LM_RAYLIB_LOG_LEVEL, default info; command: raylevel).", (o,v) => o with { RaylibLevel = PlayerLog.ParseName<LogLevel>(v!) }),
         new("--log", "FILE", "UTF-8 application log; default in LocalAppData.", (o,v) => o with { Log = v })
     ];
     public static string Help => "LiveMaker.Player <Game.exe|directory> [options]\n" +
@@ -138,6 +145,7 @@ public static class PlayerCommandLine
             throw new ArgumentOutOfRangeException(nameof(o), "Times, counts and sizes must be nonnegative; frame/click intervals and frame count must be positive.");
         if (!WindowSizing.Scales.Contains(o.Scale)) throw new ArgumentException("Unsupported --scale.");
         if (!Enum.IsDefined(o.PerfTitle)) throw new ArgumentException("Unsupported performance title page.");
+        if (o.ConsoleLanguage is not (null or "zh" or "en")) throw new ArgumentException("--console-lang expects zh or en.");
         if (o.Inactive is not ("project" or "pause" or "continue")) throw new ArgumentException("Invalid --inactive policy.");
         if (o.Scenario is not null && (o.Report is null || o.ScreenshotDirectory is null))
             throw new ArgumentException("--scenario requires --report and --captures.");

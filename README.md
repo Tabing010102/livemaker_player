@@ -45,7 +45,9 @@ No .NET runtime installation is required. The Player is a
 Windows GUI executable; application output/errors go to
 `%LOCALAPPDATA%/LiveMakerPlayer/logs/player.log`, or `--log FILE`.
 For a live Windows debug console, press **F3** or pass `--debug-console`.
-Type `vars` to inspect and edit VM variables in a separate window. [调试控制台与变量修改器](docs/debug-console.md)
+Type `help` for commands and shortcuts, `help font` for examples, or `vars` to inspect and edit VM variables.
+`lang zh` / `lang en` switches console UI language without changing the game translation. Select the console level in the drop-down or with `level`;
+`filelevel` and `raylevel` control file and native logging independently. [Command and shortcut reference / 调试控制台](docs/debug-console.md)
 `lmplayer.exe help` lists the CLI's archive, image, script, trace and VNTT commands.
 Game resources and the optional MIDI SoundFont are supplied separately.
 
@@ -86,9 +88,11 @@ real-sample validation boundary documented in [lft.md](docs/formats/lft.md).
 F11 or Alt+Enter toggles borderless fullscreen. Ctrl+Plus/Minus changes the
 window scale (50%, 75%, 100%, 150%, 200%). Escape belongs to the game's own UI.
 **F4** cycles the title bar through frame statistics (including 1% low FPS), VM, .NET runtime, and back to the game title.
-Pages refresh once per second in interactive play; Alt+F4 still closes the window. [性能指标说明](docs/debug-console.md#f4性能标题)
-F6 opens the localization panel; F7 cycles languages, F8 fonts, F9 reloads
-translations, and F10 toggles layout bounds. These keys are reserved by the overlay.
+The interactive title shows the actual fitted framebuffer scale when it differs from 100%, then any non-default game speed, then the performance page.
+Try `fps 30`, `vsync on`, `speed 2`, `perf 2` in F3; F4 measures real frames and VM ticks per wall second. Device audio and external movies keep their tempo.
+Alt+F4 closes the window. [性能指标说明](docs/debug-console.md#f4性能标题)
+F6 opens the localization panel; F7 cycles languages, **F8 opens the font picker** (click, or arrows + Enter; Esc cancels; Shift+F8 cycles), F9 reloads
+translations, and F10 toggles layout bounds. F12 takes a raylib screenshot; `shot [file.png]` saves a PNG in the game's save directory under `screenshots/` by default.
 The initial title comes from the project; logical coordinates and letterboxing
 are preserved when resizing. Windows uses a PerMonitorV2 DPI manifest.
 
@@ -106,6 +110,7 @@ The options below use milliseconds and zero-based save slots/menu indices.
 | Automation | `--hidden`, `--virtual-time`, `--frame-ms N`, `--auto-click`, `--click-interval-ms N`, `--auto-click-after-ms N` |
 | Captures | `--captures DIR`, `--capture-at-ms N,N,...`, `--stop-after-pages N`, `--screenshot-ms N` |
 | Scenario/report | `--scenario FILE`, `--l10n-actions FILE.json`, `--report FILE`, `--coverage`, `--log FILE` |
+| Debug and logging | `--debug-console`, `--console-lang zh\|en` (default: system UI), `--log-level` (default info), `--file-log-level` (default trace; `LM_FILE_LOG_LEVEL`), `--raylib-log-level` (default info; `LM_RAYLIB_LOG_LEVEL`). All three accept `trace/debug/info/warn/error`. |
 | Performance | `--perf-title off\|1\|2\|3` (interactive only), `--perf-log FILE.jsonl`, `--perf-interval-ms N` (default 5000), `--font-cache DIR` |
 | Cache budgets (MiB) | `--image-cache-mb 256`, `--texture-cache-mb 256`, `--audio-cache-mb 128`, `--font-atlas-mb 32` |
 

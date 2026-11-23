@@ -1,0 +1,54 @@
+namespace LiveMaker.Player.Diagnostics;
+
+/// <summary>The same registry drives argument counts, localized help, usage errors and shortcut discovery.</summary>
+internal sealed record CommandSpec(string Name, string Args, int Min, int Max, string English, string Chinese, string Example, string? Keys = null)
+{
+    public string Usage => Args.Length == 0 ? Name : Name + " " + Args;
+    public string Detail(ConsoleLocale ui) => $"{ui[UiText.Usage]}: {Usage}\n{ui.Select(English, Chinese)}\n{ui[UiText.Example]}: {Example}" +
+        (Keys is null ? "" : $"\n{ui[UiText.Shortcut]}: {Keys}");
+    public FormatException Invalid(ConsoleLocale ui) => new($"{ui[UiText.Usage]}: {Usage}\n{ui[UiText.Example]}: {Example}");
+}
+
+internal static class ConsoleHelp
+{
+    internal const string Levels = "trace|debug|info|warn|error";
+    private sealed record Group(string En, string Zh, params CommandSpec[] Commands);
+    private static readonly Group[] Groups =
+    [
+        new("Console", "控制台",
+            new("help", "[COMMAND]", 0, 1, "List commands and keys, or explain one command.", "列出命令和快捷键，或查看指定命令的用法。", "help font"),
+            new("lang", "[zh|en]", 0, 1, "Show or set the console UI language.", "查看或切换控制台界面语言。", "lang zh"),
+            new("console", "", 0, 0, "Show or hide the console.", "显示或隐藏控制台。", "console", "F3")),
+        new("Logs", "日志",
+            new("level", $"[{Levels}]", 0, 1, "Show or set the console minimum; replies stay visible.", "查看或设置控制台显示下限；命令回复始终可见。", "level debug"),
+            new("filelevel", $"[{Levels}]", 0, 1, "Show or set the minimum for new player.log entries.", "查看或设置此后写入 player.log 的最低级别。", "filelevel warn"),
+            new("raylevel", $"[{Levels}]", 0, 1, "Show or set raylib's native minimum before routing.", "查看或设置 raylib 在日志分流前的最低输出级别。", "raylevel error"),
+            new("filter", "[all|Player|VM|Script|Resource|Audio|Media|Save|Console]", 0, 1, "Show or filter the console source.", "查看或筛选控制台日志来源。", "filter Audio"),
+            new("trace", "[on|off]", 0, 1, "Enable VM instruction tracing; level trace displays it.", "开关 VM 逐指令跟踪，用 level trace 查看。", "trace on")),
+        new("Window", "窗口",
+            new("perf", "[next|off|1|2|3]", 0, 1, "Cycle or select frame, VM or runtime statistics.", "轮换性能标题，或选择帧、VM、运行时页。", "perf 2", "F4"),
+            new("full", "[on|off]", 0, 1, "Toggle fullscreen, or explicitly enter or leave it.", "切换无边框全屏，或明确指定全屏/窗口。", "full off", "F11 / Alt+Enter"),
+            new("scale", "[+|-|0.5|0.75|1|1.5|2]", 0, 1, "Show actual scale, or step/set the window size.", "查看实际缩放率，或逐档/直接设置窗口大小。", "scale 1.5", "Ctrl+= / Ctrl+-"),
+            new("shot", "[FILE.png]", 0, 1, "Save the last presented frame as PNG (default: saves/screenshots).", "将最近呈现的画面保存为 PNG（默认：存档目录/screenshots）。", "shot \"my frame.png\"", "F12"),
+            new("quit", "", 0, 0, "Close the game window.", "关闭游戏窗口。", "quit", "Alt+F4")),
+        new("Translation", "本地化",
+            new("overlay", "[on|off]", 0, 1, "Toggle, show or hide the localization panel.", "切换、显示或隐藏本地化面板。", "overlay off", "F6"),
+            new("language", "[list|next|prev|original|ID]", 0, 1, "Show, list or select a game translation.", "查看、列出或切换游戏译文语言。", "language next", "F7"),
+            new("font", "[pick|cancel|list|next|prev|default|NAME]", 0, 1, "Show the font, open/close the picker, cycle, or select a family by name.", "查看字体、开关选择框、循环或按名称选择字体。", "font \"Microsoft YaHei\"", "F8 / Shift+F8"),
+            new("reload", "", 0, 0, "Reload translations and reflow current text.", "重载译文并重新排版当前文字。", "reload", "F9"),
+            new("layout", "[on|off]", 0, 1, "Toggle, show or hide layout bounds.", "切换、显示或隐藏布局边框。", "layout on", "F10")),
+        new("Playback", "播放",
+            new("fps", "[15..360|unlimited]", 0, 1, "Show or set the target frame rate; unlimited removes the cap.", "查看或设置整数目标帧率；unlimited 取消上限。", "fps 30"),
+            new("vsync", "[on|off]", 0, 1, "Show or change the vertical sync request.", "查看或切换垂直同步请求。", "vsync on"),
+            new("speed", "[0.25|0.5|1|2|4]", 0, 1, "Show or set the game clock multiplier. Device audio keeps its tempo.", "查看或设置游戏时钟倍率。有声设备不变速。", "speed 2")),
+        new("Variables", "变量",
+            new("vars", "", 0, 0, "Open the variable inspector.", "打开变量修改器。", "vars"),
+            new("find", "[NAME [OFFSET]]", 0, 2, "Search names, case-insensitively, from a zero-based offset.", "按名称搜索，忽略大小写；偏移量从零开始。", "find HP 0"),
+            new("get", "ADDRESS [OFFSET]", 1, 2, "Read a value or one page of array/table elements.", "读取变量，或显示一页数组/表元素。", "get @Title"),
+            new("set", "ADDRESS VALUE", 2, 2, "Set a typed value. Quote spaces and empty strings; indices start at zero.", "按变量类型赋值。空串或含空格的参数须加双引号；索引从零开始。", "set @TextDelay 80"))
+    ];
+
+    private static readonly Dictionary<string, CommandSpec> ByName = Groups.SelectMany(g => g.Commands).ToDictionary(c => c.Name, StringComparer.OrdinalIgnoreCase);
+    public static CommandSpec Lookup(string name, ConsoleLocale ui) => ByName.TryGetValue(name, out var command) ? command : throw new FormatException(ui.Format(UiText.UnknownCommand, name));
+    public static string Summary(ConsoleLocale ui) => string.Join('\n', Groups.SelectMany(g => g.Commands.Select(c => "  " + c.Name + (c.Keys is null ? "" : $" [{c.Keys}]") + " — " + ui.Select(c.English, c.Chinese)).Prepend(ui.Select(g.En, g.Zh) + ":")));
+}

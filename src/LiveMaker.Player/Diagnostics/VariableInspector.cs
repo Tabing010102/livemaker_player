@@ -20,7 +20,7 @@ public sealed record VariablePage(VariableRow[] Rows, int Total, int Offset)
 }
 
 /// <summary>Short-lived references reconstructed at each game-thread safe point. Never evaluates user code.</summary>
-internal sealed class VariableInspector(LmVm vm)
+internal sealed class VariableInspector(LmVm vm, ConsoleLocale ui)
 {
     private sealed record Identity(long Number);
     private readonly ConditionalWeakTable<object, Identity> identities = new();
@@ -86,12 +86,12 @@ internal sealed class VariableInspector(LmVm vm)
         if (root.Table is { } table)
         {
             if (indices is not [var row, var col] || (uint)row >= table.Records.Count || (uint)col >= table.Fields.Count)
-                throw new FormatException("Expected table[row,column] within the current bounds.");
+                throw new FormatException(ui[UiText.Bounds]);
             var field = table.Fields[col]; var record = table.Records[row];
             return Scalar(address, field.Name, new(() => record[col], v => table.Set(field.Name, v, vm.Expressions.Bytes, row)), record, field);
         }
         if (!root.IsArray || indices.Length != root.Shape.Count || indices.Where((index, i) => (uint)index >= root.Shape[i]).Any())
-            throw new FormatException("Array rank or index out of range.");
+            throw new FormatException(ui[UiText.Rank]);
         return Scalar(address, root.Context, root.Ref!.Element(indices), (object?)root.Ref.Variable ?? vm);
     }
 
@@ -102,10 +102,10 @@ internal sealed class VariableInspector(LmVm vm)
         if (bracket > 0 && address.EndsWith(']') && FindRoot(address[..bracket]) is { } root)
         {
             int[] indices = address[(bracket + 1)..^1].Split(',').Select(s => int.TryParse(s.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int n)
-                ? n : throw new FormatException("Expected nonnegative decimal indices.")).ToArray();
+                ? n : throw new FormatException(ui[UiText.Indices])).ToArray();
             return Element(root, indices);
         }
-        throw new FormatException($"Unknown variable: {address}");
+        throw new FormatException(ui.Format(UiText.UnknownVariable, address));
     }
 
     public VariableRow Get(string address) => Resolve(address).Row;
@@ -118,13 +118,13 @@ internal sealed class VariableInspector(LmVm vm)
             var roots = Roots().Where(r => Matches(r.Address)).OrderBy(r => r.Address, StringComparer.OrdinalIgnoreCase).ToArray();
             return Page(roots.Length, i => RootCell(roots[i]).Row);
         }
-        var root = FindRoot(query.Parent) ?? throw new FormatException($"No longer available: {query.Parent}");
+        var root = FindRoot(query.Parent) ?? throw new FormatException(ui.Format(UiText.Gone, query.Parent));
         if (root.Table is { } table)
         {
             int[] columns = Enumerable.Range(0, table.Fields.Count).Where(col => Matches(table.Fields[col].Name) || Matches(root.Address)).ToArray();
             return Page(checked(table.Records.Count * columns.Length), i => Element(root, [i / columns.Length, columns[i % columns.Length]]).Row);
         }
-        if (!root.IsArray) throw new FormatException("Select an array or table to expand.");
+        if (!root.IsArray) throw new FormatException(ui[UiText.SelectArray]);
         // Calculate only the visible slice, even for a million-element array.
         return Page(root.KeyArray ? 258 : root.Ref!.Variable!.Count, flat =>
         {
@@ -144,12 +144,12 @@ internal sealed class VariableInspector(LmVm vm)
     {
         var cell = Resolve(address); var row = cell.Row;
         if (expected is not null && (expected.Identity != row.Identity || expected.Type != row.Type || expected.Context != row.Context))
-            throw new FormatException("Target changed since selection; select it again.");
-        if (!row.Writable) throw new FormatException(row.Expandable ? "Select an element to edit." : "Value is read-only.");
+            throw new FormatException(ui[UiText.Changed]);
+        if (!row.Writable) throw new FormatException(ui[row.Expandable ? UiText.SelectElement : UiText.ReadOnly]);
         var reference = cell.Reference!;
         var value = Parse(reference.Value.Type, text);
         if (cell.Field is { Type: OperandType.String } field && vm.Expressions.Bytes.Length(text) > field.ByteLength)
-            throw new FormatException($"Field exceeds its {field.ByteLength}-byte limit.");
+            throw new FormatException(ui.Format(UiText.FieldLimit, field.ByteLength));
         reference.Set(value);
         return $"{row.Address}: {Audit(row)} → {Audit(Get(row.Address))}";
     }
@@ -160,13 +160,13 @@ internal sealed class VariableInspector(LmVm vm)
         .Replace("\r", "\\r", StringComparison.Ordinal).Replace("\n", "\\n", StringComparison.Ordinal).ReplaceLineEndings("\\n")
         .Replace("\0", "\\0", StringComparison.Ordinal).Replace("\t", "\\t", StringComparison.Ordinal) + "\"";
 
-    private static LmValue Parse(OperandType type, string text) => type switch
+    private LmValue Parse(OperandType type, string text) => type switch
     {
         OperandType.String => LmValue.From(text),
         OperandType.Integer when int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) => LmValue.From(n),
         OperandType.Float when double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double n) && double.IsFinite(n) => LmValue.From(n),
         OperandType.Boolean when bool.TryParse(text, out bool b) => LmValue.From(b),
         OperandType.Boolean when text is "1" or "0" => LmValue.From(text == "1"),
-        _ => throw new FormatException($"Invalid {type}: {text}")
+        _ => throw new FormatException(ui.Format(UiText.InvalidValue, $"{type}: {text}"))
     };
 }

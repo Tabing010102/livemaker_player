@@ -76,7 +76,8 @@ public static class GameApplication
     {
         PlayerCommandLine.Validate(options);
         log ??= new PlayerLog(stdout: Console.Out, stderr: Console.Error);
-        using var rayLog = new RaylibLog(log);
+        log.FileMinimum = options.FileLevel;
+        using var rayLog = new RaylibLog(log, options.RaylibLevel);
         var totalClock = Stopwatch.StartNew();
         using var perf = options.PerfLog is null ? null : new PerformanceLog(options.PerfLog, options.PerfIntervalMs);
         double stageStart = 0;
@@ -139,11 +140,11 @@ public static class GameApplication
         if (options.LoadSlot is { } slot && !vm.LoadGame(slot)) throw new InvalidDataException($"Save slot {slot} is unavailable.");
         vm.Expressions.Resolve("@FullScr")!.Set(window.Fullscreen);
         if (options.LoadSlot is not null) translations.Reload(vm);
-        using var debugger = new GameDebugger(options, vm, log, consoleShortcut);
         var presenter = new ScenePresenter(vm, media, text, fonts); capture.Presenter = presenter;
         var input = new SceneInput(vm, presenter) { ReadClipboard = Raylib.GetClipboardText_, WriteClipboard = Raylib.SetClipboardText };
+        var consoleLocale = ConsoleLocale.Create(options.ConsoleLanguage);
         var localization = new LocalizationOverlay(translations, files, vm, fonts, text, fontCatalog, options.Font, options.LocalizationActions,
-            warning => log.Write(LogLevel.Warn, LogSource.Resource, warning));
+            warning => log.Write(LogLevel.Warn, LogSource.Resource, warning)) { PickerLocale = consoleLocale };
         media.Diagnostic = vm.ReportMissingResource;
         var pages = new Queue<(VmTraceEntry Entry, PresentationList Scene, IReadOnlyList<ScenarioControl> Controls)>();
         int visiblePages = 0;
@@ -175,6 +176,12 @@ public static class GameApplication
         double startupMs = totalClock.Elapsed.TotalMilliseconds;
         GameFrame? lastFrame = null;
         var perfTitle = PerformanceTitle.Create(options, window.Caption, () => new(vm.Project?.ProjectName.Text, vm.InstructionCount, vm.State, vm.Location));
+        PlayerCommands? controls = perfTitle is null ? null : new(window, perfTitle, localization, vm,
+            new(playbackClock, Raylib.SetTargetFPS, enabled =>
+            {
+                if (enabled) Raylib.SetWindowState(ConfigFlags.VSyncHint); else Raylib.ClearWindowState(ConfigFlags.VSyncHint);
+            }, perfTitle.SetTiming), saveDirectory, renderer.SavePng);
+        using var debugger = new GameDebugger(options, vm, log, consoleShortcut, controls, rayLog, consoleLocale);
         Dictionary<string, CacheStatistics> CacheStats() => new() { ["images"] = media.Statistics, ["textures"] = renderer.TextureStatistics, ["audio"] = audio.Statistics,
             ["fontAtlases"] = renderer.FontAtlasStatistics, ["fontFaces"] = fonts.Statistics, ["renderTargets"] = renderer.RenderTargetStatistics };
         for (int frame = 0; frame < options.Frames && !window.ShouldClose; frame++)
@@ -242,7 +249,7 @@ public static class GameApplication
                 captureTimes.TryPeek(out var due) && now >= due || options.ScreenshotMs is { } shot && now >= shot)
             {
                 renderer.Render(TimeSpan.FromMilliseconds(now));
-                perfTitle?.Presented(vm.Project?.ProjectName.Text);
+                perfTitle?.Presented(vm.Project?.ProjectName.Text, renderer.Viewport.Scale);
             }
             Stage("render-and-present");
             if (scenario is null && !titleTaken && presenter.ConfirmTarget() is { MenuIndex: >= 0 } && (vm.Flip?.Progress(now) ?? 1) >= 1)

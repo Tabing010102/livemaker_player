@@ -30,12 +30,26 @@ LiveMaker 3 Player @VERSION@ — Windows x64 使用说明
 游戏窗口快捷键
   F11 或 Alt+Enter：切换无边框全屏。Ctrl 加主键盘的 =/+ 或 - 键：逐档调整
     窗口大小（50%、75%、100%、150%、200%）。Alt+F4 关闭游戏。
-  F4：标题依次切换为「帧率 / 1% low → VM → .NET 进程 → 原标题」。全屏时
-    标题不可见，按 F11 返回窗口查看。F3：打开或隐藏调试控制台；输入
-    vars 再按 Enter 打开变量窗口。它们只在交互游玩时可用。
-  F6：显示或隐藏翻译面板；F7：切换语言；F8：切换字体；F9：重载译文；
-    F10：显示或隐藏布局边框。面板内可用方向键、Enter 与 Esc；关闭面板后
-    Esc 由游戏自己的脚本处理。游戏中的菜单和操作取决于作品。
+  F4：标题轮换「帧率 / 1% low → VM → .NET 进程 → 关闭」。游戏标题之后
+    依次显示非 100% 的实际画面缩放率、非 1 倍的游戏速度和性能页。比例按
+    物理像素、不计黑边；关闭 F4 也保留缩放和速度。全屏时按 F11 返回查看。
+  F6：开关翻译面板；F7：切换游戏语言；F8：打开字体选择框（✓ 是当前项），
+    方向键、翻页键或滚轮浏览，Enter 或单击应用，Esc 取消；Shift+F8 仍可
+    循环切换。F9：重载译文；F10：开关布局边框。平时 Esc 由游戏处理。
+  F12：raylib 截图到工作目录。F3 控制台的 shot 可指定 PNG 路径，默认放在
+    当前游戏存档目录的 screenshots 子目录。
+
+F3 调试控制台（交互游玩）
+  F3 显示或隐藏控制台；输入 help 查看分类命令与快捷键，help font 查看
+    具体用法和示例，vars 打开变量修改器。界面默认跟随系统语言；lang zh 或
+    lang en 切换控制台语言。language 切换的是游戏译文，font pick 打开选字框。
+  试试 fps 30、vsync on、speed 2，然后 perf 2 看 VM 页读数。默认 60 FPS、
+    VSync 关、1 倍速；fps unlimited 解除帧率上限。游戏计时、文字和转场
+    随倍率推进，音频设备、BGM 和外部视频仍按原速播放。
+  下拉框或 level 调整控制台级别，filelevel 调整之后写入 player.log 的下限，
+    raylevel 调整 raylib 日志。均接受 trace、debug、info、warn、error。
+    启动时可用 --log-level、--file-log-level、--raylib-log-level 分别指定，
+    默认依次为 info、trace、info。后两项也读 LM_FILE_LOG_LEVEL、LM_RAYLIB_LOG_LEVEL。
 
 外置翻译（VNTT JSON）
   已有翻译包：把完整语言目录放进「游戏目录\translations\」，例如

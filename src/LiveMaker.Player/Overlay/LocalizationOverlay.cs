@@ -5,6 +5,7 @@ using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Localization;
 using LiveMaker.Core.Vm;
 using LiveMaker.Media.Text;
+using LiveMaker.Player.Diagnostics;
 using LiveMaker.Player.Presentation;
 using LiveMaker.Player.Input;
 using Raylib_cs;
@@ -21,6 +22,7 @@ public sealed class LocalizationOverlay
     private readonly LmVm vm;
     private readonly FontProvider fonts;
     private readonly VmTextMeasurer text;
+    private readonly SystemFontCatalog catalog;
     private readonly string[] fontNames;
     private readonly Dictionary<string, string?> selectedFonts = new(StringComparer.OrdinalIgnoreCase);
     private readonly Queue<LocalizationAction> actions;
@@ -33,7 +35,10 @@ public sealed class LocalizationOverlay
     private readonly HashSet<int> swallowedKeys = [];
     private bool blockedFrame;
     public bool Visible { get; private set; }
-    public bool BlocksGameInput => Visible || blockedFrame;
+    private FontPicker? picker;
+    private ConsoleLocale? pickerLocale;
+    internal ConsoleLocale PickerLocale { get => pickerLocale ??= ConsoleLocale.Create(); init => pickerLocale = value; }
+    public bool BlocksGameInput => Visible || picker is not null || blockedFrame;
     public bool DebugLayout { get; private set; }
     public static PlayerInput EmptyInput { get; } = new(Vector2.Zero, false, false, false, false, 0, [], [], [], "", "", 0);
     public List<string> Changes { get; } = [];
@@ -43,6 +48,7 @@ public sealed class LocalizationOverlay
         SystemFontCatalog catalog, string? initialFont = null, IEnumerable<LocalizationAction>? actions = null, Action<string>? diagnostic = null)
     {
         this.session = session; this.files = files; this.vm = vm; this.fonts = fonts; this.text = text;
+        this.catalog = catalog;
         this.diagnostic = diagnostic ?? Console.Error.WriteLine;
         languages = session.Discover();
         fontNames = new[] { "Microsoft YaHei", "SimHei", "SimSun", "MS Gothic", "Noto Sans CJK SC" }
@@ -54,33 +60,37 @@ public sealed class LocalizationOverlay
 
     public PlayerInput Update(PlayerInput input, long now)
     {
-        bool wasVisible = Visible;
+        bool wasVisible = Visible || picker is not null;
         while (actions.TryPeek(out var action) && now >= action.TimeMs) { actions.Dequeue(); Perform(action.Action, action.Value); }
-        foreach (var key in input.PressedKeys)
+        var dialog = picker;
+        if (dialog is not null) dialog.Input(input, choice => Perform("font", choice), CloseFontPicker);
+        else foreach (var key in input.PressedKeys)
         {
             switch ((KeyboardKey)key)
             {
                 case KeyboardKey.F6: Visible = !Visible; break;
-                case KeyboardKey.F7: CycleLanguage(1); break;
-                case KeyboardKey.F8: CycleFont(1); break;
+                case KeyboardKey.F7: Perform("language", NextLanguage(1)); break;
+                case KeyboardKey.F8 when input.DownKeys.Any(k => k is (int)KeyboardKey.LeftShift or (int)KeyboardKey.RightShift): Perform("font", NextFont(1)); break;
+                case KeyboardKey.F8: OpenFontPicker(); break;
                 case KeyboardKey.F9: Perform("reload"); break;
                 case KeyboardKey.F10: Perform("layout"); break;
                 case KeyboardKey.Escape when Visible: Visible = false; break;
                 case KeyboardKey.Up when Visible: row = (row + 3) % 4; break;
                 case KeyboardKey.Down when Visible: row = (row + 1) % 4; break;
                 case KeyboardKey.Left when Visible: ActivateRow(-1); break;
+                case KeyboardKey.Enter when Visible && row == 1: OpenFontPicker(); break;
                 case KeyboardKey.Right or KeyboardKey.Enter when Visible: ActivateRow(1); break;
             }
         }
-        if (Visible && input.LeftPressed && input.Mouse.X is >= 16 and <= 640 && input.Mouse.Y is >= 65 and < 225)
-        { row = Math.Clamp((int)((input.Mouse.Y - 65) / 40), 0, 3); ActivateRow(1); }
+        if (Visible && dialog is null && picker is null && input.MouseInside && input.LeftPressed && input.Mouse.X is >= 16 and <= 640 && input.Mouse.Y is >= 65 and < 225)
+        { row = Math.Clamp((int)((input.Mouse.Y - 65) / 40), 0, 3); if (row == 1) OpenFontPicker(); else ActivateRow(1); }
         if (now >= nextPoll)
         {
             nextPoll = now + 1000;
             try { var current = Signature(); if (current != signature) Perform("reload"); }
             catch (IOException ex) { status = ex.Message; }
         }
-        bool blocked = blockedFrame = Visible || wasVisible;
+        bool blocked = blockedFrame = Visible || wasVisible || picker is not null;
         var previouslySwallowed = swallowedKeys.ToHashSet();
         swallowedKeys.RemoveWhere(k => !input.DownKeys.Contains(k) && !input.PressedKeys.Contains(k));
         if (blocked) swallowedKeys.UnionWith(input.DownKeys.Concat(input.PressedKeys));
@@ -106,25 +116,28 @@ public sealed class LocalizationOverlay
 
     public void Perform(string action, string? value = null)
     {
-        try
-        {
-            switch (action)
-            {
-                case "language": session.Select(string.IsNullOrEmpty(value) || value == "original" ? null : value, vm); ApplyFont(); break;
-                case "reload": session.Reload(vm); languages = session.Discover(); ApplyFont(); break;
-                case "font":
-                    if (value is not null && !fontNames.Contains(value, StringComparer.OrdinalIgnoreCase)) throw new ArgumentException("Font was not found: " + value);
-                    selectedFonts[session.Language ?? ""] = value; ApplyFont(); break;
-                case "layout": DebugLayout = value is null ? !DebugLayout : value == "on"; break;
-                case "menu": Visible = value is null ? !Visible : value == "on"; break;
-                default: throw new ArgumentException("Unknown localization action: " + action);
-            }
-            signature = Signature(); CollectWarnings();
-            status = $"{session.Package?.Manifest.DisplayName ?? "Original / 原文"} · {text.FontOverride ?? "script font"}";
-            Changes.Add($"{vm.Now}ms {action}={value ?? ""}; {status}");
-        }
+        try { ApplyAction(action, value); }
         catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or ArgumentException or InvalidOperationException)
         { status = ex.Message; Warn("l10n: " + ex.Message); }
+    }
+
+    // The command port uses the same mutations, but reports errors to its caller.
+    internal void ApplyAction(string action, string? value = null)
+    {
+        switch (action)
+        {
+            case "language": session.Select(string.IsNullOrEmpty(value) || value == "original" ? null : value, vm); CloseFontPicker(); ApplyFont(); break;
+            case "reload": session.Reload(vm); languages = session.Discover(); CloseFontPicker(); ApplyFont(); break;
+            case "font":
+                if (value is not null && !HasFont(value)) throw new ArgumentException("Font was not found: " + value);
+                selectedFonts[session.Language ?? ""] = value; CloseFontPicker(); ApplyFont(); break;
+            case "layout": DebugLayout = value is null ? !DebugLayout : value == "on"; break;
+            case "menu": Visible = value is null ? !Visible : value == "on"; break;
+            default: throw new ArgumentException("Unknown localization action: " + action);
+        }
+        signature = Signature(); CollectWarnings();
+        status = $"{session.Package?.Manifest.DisplayName ?? "Original / 原文"} · {text.FontOverride ?? "script font"}";
+        Changes.Add($"{vm.Now}ms {action}={value ?? ""}; {status}");
     }
     private void ApplyFont()
     {
@@ -138,22 +151,30 @@ public sealed class LocalizationOverlay
         foreach (var entry in session.Report.Diagnostics) Warn(entry.ToString());
     }
     private void Warn(string message) { if (!Warnings.Contains(message, StringComparer.Ordinal)) { Warnings.Add(message); diagnostic(message); } }
-    private void CycleLanguage(int direction)
+    internal string? Language => session.Language;
+    internal IReadOnlyList<AvailableLanguage> Languages => languages;
+    internal string? FontOverride => text.FontOverride;
+    internal bool HasFont(string name) => catalog.Find(name) is not null;
+    internal string? NextLanguage(int direction)
     {
         var choices = new string?[] { null }.Concat(languages.Select(l => l.Language)).ToArray();
         int current = Array.IndexOf(choices, session.Language);
-        Perform("language", choices[(Math.Max(0, current) + direction + choices.Length) % choices.Length]);
+        return choices[(Math.Max(0, current) + direction + choices.Length) % choices.Length];
     }
-    private void CycleFont(int direction)
+    private string? SelectedFont => selectedFonts.GetValueOrDefault(session.Language ?? "");
+    internal string?[] FontChoices() => new string?[] { null }.Concat((session.Package?.Manifest.Fonts ?? []).Where(HasFont))
+        .Concat(fontNames).Concat(SelectedFont is { } current && HasFont(current) ? [current] : []).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    internal string? NextFont(int direction)
     {
-        var choices = new string?[] { null }.Concat((session.Package?.Manifest.Fonts ?? []).Where(n => fontNames.Contains(n, StringComparer.OrdinalIgnoreCase)))
-            .Concat(fontNames).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        int current = Array.IndexOf(choices, selectedFonts.GetValueOrDefault(session.Language ?? ""));
-        Perform("font", choices[(Math.Max(0, current) + direction + choices.Length) % choices.Length]);
+        var choices = FontChoices();
+        int current = Array.FindIndex(choices, f => string.Equals(f, SelectedFont, StringComparison.OrdinalIgnoreCase));
+        return choices[(Math.Max(0, current) + direction + choices.Length) % choices.Length];
     }
+    internal void OpenFontPicker() => picker = new(FontChoices(), SelectedFont, session.Package?.Manifest.Fonts.FirstOrDefault(), vm.Width, vm.Height);
+    internal void CloseFontPicker() => picker = null;
     private void ActivateRow(int direction)
     {
-        switch (row) { case 0: CycleLanguage(direction); break; case 1: CycleFont(direction); break; case 2: Perform("reload"); break; case 3: Perform("layout"); break; }
+        switch (row) { case 0: Perform("language", NextLanguage(direction)); break; case 1: Perform("font", NextFont(direction)); break; case 2: Perform("reload"); break; case 3: Perform("layout"); break; }
     }
     private string Signature()
     {
@@ -167,7 +188,7 @@ public sealed class LocalizationOverlay
 
     public PresentationList Compose(PresentationList scene, ScenePresenter presenter)
     {
-        if (!Visible && !DebugLayout) return scene;
+        if (!Visible && !DebugLayout && picker is null) return scene;
         var items = scene.Items.ToList();
         if (DebugLayout)
         {
@@ -183,7 +204,7 @@ public sealed class LocalizationOverlay
                 Outline(bounds, color); Label(obj.Name + (overflow ? " [overflow]" : ""), new(bounds.X + 2, Math.Max(0, bounds.Y - 15)), 12, color);
             }
         }
-        if (Visible)
+        if (Visible && picker is null)
         {
             bool zh = session.Language?.StartsWith("zh", StringComparison.OrdinalIgnoreCase) == true;
             float panelWidth = Math.Min(vm.Width - 32, 640);
@@ -202,6 +223,7 @@ public sealed class LocalizationOverlay
             Label(status, new(30, 238), 14, new(170, 205, 240));
             Label(zh ? $"↑↓ 选择，←→ 切换；诊断 {Warnings.Count} 条" : $"Up/Down select, Left/Right change; {Warnings.Count} diagnostics", new(30, 274), 14, TextColor.White);
         }
+        if (picker is not null) items.AddRange(picker.Items(fonts, text.OutputScale, PickerLocale));
         return scene with { Items = items };
 
         void Label(string value, Vector2 position, int size, TextColor color)

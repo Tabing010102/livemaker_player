@@ -14,6 +14,7 @@ public sealed class DebugCommandQueue
     private readonly Queue<Request> pending = new();
     private readonly Lock gate = new();
     private bool closed;
+    internal ConsoleLocale Locale { get; set; } = ConsoleLocale.Create();
 
     public Task<DebugReply> Submit(string command) => Post(s => s.Command(command));
     public Task<VariablePage> Inspect(VariableQuery query) => Post(s => s.Variables.Inspect(query));
@@ -25,7 +26,7 @@ public sealed class DebugCommandQueue
         lock (gate)
         {
             if (closed) reply.SetCanceled();
-            else if (pending.Count >= 256) reply.SetException(new InvalidOperationException("Debug command queue is full."));
+            else if (pending.Count >= 256) reply.SetException(new InvalidOperationException(Locale[UiText.QueueFull]));
             else pending.Enqueue(new(s =>
             {
                 try { reply.SetResult(work(s)); } catch (Exception e) { reply.SetException(e); }
@@ -51,13 +52,25 @@ public sealed class DebugCommandQueue
 }
 
 /// <summary>Single game-thread consumer. The platform layer receives only the queue and the log.</summary>
-public sealed class DebugSession(LmVm vm, DebugCommandQueue queue, PlayerLog log, Action? openInspector = null) : IDisposable
+public sealed class DebugSession : IDisposable
 {
     private readonly int owner = Environment.CurrentManagedThreadId;
-    internal VariableInspector Variables { get; } = new(vm);
-    public const string Help = "help | level [trace|debug|info|warn|error] | filter [all|Player|VM|Script|Resource|Audio|Media|Save|Console]\n" +
-        "find [name [offset]] | get NAME [offset] | set NAME VALUE | vars (open inspector) | trace [on|off]\n" +
-        "Use \"quotes\" for spaces/empty strings; indices start at 0. Example: get local:1:x[0,2]";
+    private readonly LmVm vm;
+    private readonly DebugCommandQueue queue;
+    private readonly PlayerLog log;
+    private readonly Action? openInspector;
+    internal Action? ToggleConsole { get; init; }
+    internal PlayerCommands? Player { get; init; }
+    internal RaylibLog? RayLog { get; init; }
+    private ConsoleLocale Ui => queue.Locale;
+    internal VariableInspector Variables { get; }
+    public static string Help => ConsoleHelp.Summary(ConsoleLocale.Create());
+
+    public DebugSession(LmVm vm, DebugCommandQueue queue, PlayerLog log, Action? openInspector = null)
+    {
+        this.vm = vm; this.queue = queue; this.log = log; this.openInspector = openInspector;
+        Variables = new(vm, queue.Locale);
+    }
 
     public void RunPending()
     {
@@ -69,43 +82,62 @@ public sealed class DebugSession(LmVm vm, DebugCommandQueue queue, PlayerLog log
     internal DebugReply Reply(Func<string> run)
     {
         try { var message = run(); log.Write(LogLevel.Info, LogSource.Console, message); return new(true, message); }
-        catch (Exception e) when (e is FormatException or ExpressionEvaluationException or ArgumentException or OverflowException or InvalidOperationException)
-        { log.Write(LogLevel.Error, LogSource.Console, e.Message); return new(false, e.Message); }
+        catch (Exception e) when (e is FormatException or ExpressionEvaluationException or ArgumentException or OverflowException or InvalidOperationException or IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            string message = e is FormatException ? e.Message : Ui.Format(UiText.Failure, e.Message);
+            log.Write(LogLevel.Error, LogSource.Console, message); return new(false, message);
+        }
     }
 
     internal DebugReply Command(string input) => Reply(() =>
     {
         log.Write(LogLevel.Debug, LogSource.Player, "> " + input);
         var parts = Tokenize(input);
-        if (parts.Length == 0) throw new FormatException("Enter a command; try help.");
-        switch (parts[0].ToLowerInvariant())
+        if (parts.Length == 0) throw new FormatException(Ui[UiText.EnterCommand]);
+        var cmd = ConsoleHelp.Lookup(parts[0], Ui);
+        if (parts.Length - 1 < cmd.Min || parts.Length - 1 > cmd.Max) throw cmd.Invalid(Ui);
+        string? arg = parts.ElementAtOrDefault(1);
+        switch (cmd.Name)
         {
-            case "help" when parts.Length == 1: return Help;
-            case "level" when parts.Length <= 2:
-                if (parts.Length == 2) log.View = log.View with { Minimum = PlayerLog.ParseName<LogLevel>(parts[1]) };
-                return $"Console level: {log.View.Minimum}";
-            case "filter" when parts.Length <= 2:
-                if (parts.Length == 2) log.View = log.View with { Source = parts[1].Equals("all", StringComparison.OrdinalIgnoreCase) ? null : PlayerLog.ParseName<LogSource>(parts[1]) };
-                return $"Console source: {log.View.Source?.ToString() ?? "all"}";
-            case "trace" when parts.Length <= 2:
-                if (parts.Length == 2) vm.Options.TraceInstructions = parts[1].ToLowerInvariant() switch
-                    { "on" => true, "off" => false, _ => throw new FormatException("Expected trace on|off.") };
-                return $"Instruction trace: {(vm.Options.TraceInstructions ? "on (level trace to display)" : "off")}";
-            case "vars" when parts.Length == 1:
-                if (openInspector is null) throw new InvalidOperationException("Inspector window unavailable in this run.");
-                openInspector(); return "Opened variable inspector.";
-            case "find" when parts.Length <= 3: return Rows(Variables.Inspect(new(parts.ElementAtOrDefault(1) ?? "", Offset: Offset())));
-            case "get" when parts.Length is 2 or 3:
+            case "help": return arg is null ? ConsoleHelp.Summary(Ui) : ConsoleHelp.Lookup(arg, Ui).Detail(Ui);
+            case "lang":
+                if (arg is not null) Ui.Chinese = arg.ToLowerInvariant() switch { "zh" => true, "en" => false, _ => throw cmd.Invalid(Ui) };
+                return $"{Ui[UiText.ConsoleLanguage]}: {Ui.Code}";
+            case "console":
+                if (ToggleConsole is null) throw Unavailable(); ToggleConsole(); return Ui[UiText.Toggled];
+            case "level":
+                if (arg is not null) log.View = log.View with { Minimum = Named<LogLevel>(arg) };
+                return Level(UiText.ConsoleLevel, log.View.Minimum);
+            case "filelevel":
+                if (arg is not null) log.FileMinimum = Named<LogLevel>(arg);
+                return Level(UiText.FileLevel, log.FileMinimum);
+            case "raylevel":
+                if (RayLog is null) throw Unavailable();
+                if (arg is not null) RayLog.Minimum = Named<LogLevel>(arg);
+                return Level(UiText.RayLevel, RayLog.Minimum);
+            case "filter":
+                if (arg is not null) log.View = log.View with { Source = arg.Equals("all", StringComparison.OrdinalIgnoreCase) ? null : Named<LogSource>(arg) };
+                return $"{Ui[UiText.Source]}: {log.View.Source?.ToString() ?? "all"}";
+            case "trace":
+                if (arg is not null) vm.Options.TraceInstructions = arg.ToLowerInvariant() switch { "on" => true, "off" => false, _ => throw cmd.Invalid(Ui) };
+                return $"{Ui[UiText.InstructionTrace]}: {Ui.State(vm.Options.TraceInstructions)}";
+            case "vars":
+                if (openInspector is null) throw Unavailable(); openInspector(); return Ui[UiText.OpenInspector];
+            case "find": return Rows(Variables.Inspect(new(arg ?? "", Offset: Offset())));
+            case "get":
                 var row = Variables.Get(parts[1]);
                 return row.Expandable ? row + "\n" + Rows(Variables.Inspect(new(Parent: row.Address, Offset: Offset()))) : row.ToString();
-            case "set" when parts.Length == 3: return Variables.Set(parts[1], parts[2]);
-            default: throw new FormatException($"Unknown command or invalid arguments: {parts[0]}. Try help.");
+            case "set": return Variables.Set(parts[1], parts[2]);
+            default: return Player?.Execute(cmd, arg, Ui) ?? throw Unavailable();
         }
-        int Offset() => parts.Length < 3 ? 0 : int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? n : throw new FormatException("Expected a nonnegative offset.");
+        FormatException Unavailable() => new(Ui.Format(UiText.Unavailable, cmd.Name));
+        T Named<T>(string value) where T : struct, Enum => Enum.GetNames<T>().Contains(value, StringComparer.OrdinalIgnoreCase) ? Enum.Parse<T>(value, true) : throw cmd.Invalid(Ui);
+        string Level(UiText label, LogLevel level) => $"{Ui[label]}: {level.ToString().ToLowerInvariant()}";
+        int Offset() => parts.Length < 3 ? 0 : int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? n : throw new FormatException(Ui[UiText.Offset]);
         static string Rows(VariablePage page) => string.Join('\n', page.Rows.Select(r => r.ToString()).Append(page.Range));
     });
 
-    private static string[] Tokenize(string input)
+    private string[] Tokenize(string input)
     {
         var words = new List<string>(); var token = new StringBuilder(); bool quoted = false, started = false;
         for (int i = 0; i < input.Length; i++)
@@ -116,7 +148,7 @@ public sealed class DebugSession(LmVm vm, DebugCommandQueue queue, PlayerLog log
             else if (!quoted && char.IsWhiteSpace(c)) { if (started) { words.Add(token.ToString()); token.Clear(); started = false; } }
             else { token.Append(c); started = true; }
         }
-        if (quoted) throw new FormatException("Unclosed double quote.");
+        if (quoted) throw new FormatException(Ui[UiText.Quote]);
         if (started) words.Add(token.ToString());
         return words.ToArray();
     }

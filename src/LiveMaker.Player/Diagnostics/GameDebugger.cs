@@ -16,15 +16,19 @@ internal sealed class GameDebugger : IDisposable
     private readonly LmVm vm;
     private readonly PlayerLog log;
     private readonly Win32ConsoleShortcut? shortcut;
+    private readonly ConsoleLocale locale;
+    private readonly PlayerCommands? player;
+    private readonly RaylibLog rayLog;
     private IDebugWindows? windows;
     private DebugSession? session;
 
-    public GameDebugger(GameOptions options, LmVm vm, PlayerLog log, Win32ConsoleShortcut? shortcut)
+    public GameDebugger(GameOptions options, LmVm vm, PlayerLog log, Win32ConsoleShortcut? shortcut, PlayerCommands? player, RaylibLog rayLog, ConsoleLocale locale)
     {
         this.vm = vm; this.log = log;
-        this.shortcut = shortcut;
+        this.shortcut = shortcut; this.player = player; this.rayLog = rayLog;
+        this.locale = locale;
         log.View = new(options.ConsoleLevel);
-        if (options.DebugCommands is { } port) session = new(vm, port, log);
+        if (options.DebugCommands is { } port) { port.Locale = locale; session = new(vm, port, log) { RayLog = rayLog }; }
         if (options.DebugConsole && shortcut is not null) Toggle();
     }
 
@@ -33,11 +37,11 @@ internal sealed class GameDebugger : IDisposable
         if (!OperatingSystem.IsWindows()) return;
         if (windows is null)
         {
-            var queue = new DebugCommandQueue();
+            var queue = new DebugCommandQueue { Locale = locale };
             try { windows = new Win32DebugWindows(queue, log); }
             catch (InvalidOperationException ex) { log.Write(LogLevel.Error, LogSource.Player, ex.Message); return; }
-            session = new(vm, queue, log, windows.OpenInspector);
-            log.Write(LogLevel.Info, LogSource.Console, "Debug console ready. Type help for commands; vars opens the variable inspector.");
+            session = new(vm, queue, log, windows.OpenInspector) { ToggleConsole = windows.ToggleConsole, Player = player, RayLog = rayLog };
+            log.Write(LogLevel.Info, LogSource.Console, locale[UiText.Ready]);
         }
         windows.ToggleConsole();
     }

@@ -56,7 +56,11 @@ internal sealed class PerformanceTitle
     private readonly Func<VmTitleState> readVm;
     private readonly Func<RuntimeTotals> readTotals;
     private FrameHistory? history;
-    private PerformancePage page;
+    public PerformancePage Page { get; private set; }
+    private float scale = 1;
+    private int targetFps = 60;
+    private bool vsync;
+    private double speed = 1;
     private Sample? sample;
     private bool swallowKey;
     private long start, startInstructions, totalFrameTime, maxFrameTime;
@@ -76,16 +80,26 @@ internal sealed class PerformanceTitle
         return title;
     }
 
-    private void Show(PerformancePage next)
+    public void SetTiming(int fps, bool sync, double rate)
     {
+        targetFps = fps; vsync = sync; speed = rate;
         var vm = readVm();
-        if (page == PerformancePage.Off)
+        caption.Set(vm.GameTitle, Page == PerformancePage.Vm ? FormatPage(vm) : caption.Summary, scale, speed);
+    }
+
+    public void NextPage() => Show(Page == PerformancePage.Runtime ? PerformancePage.Off : Page + 1);
+
+    public void Show(PerformancePage next)
+    {
+        if (next == Page) return;
+        var vm = readVm();
+        if (Page == PerformancePage.Off)
         {
             history ??= new(); history.Clear(); lastPresent = null; sample = null;
             StartInterval(clock.GetTimestamp(), vm.Instructions, readTotals());
         }
-        page = next;
-        caption.Set(vm.GameTitle, FormatPage(vm));
+        Page = next;
+        caption.Set(vm.GameTitle, FormatPage(vm), scale, speed);
     }
 
     public PlayerInput FilterInput(PlayerInput input)
@@ -94,7 +108,7 @@ internal sealed class PerformanceTitle
         {
             // Only plain F4. In particular Alt+F4 remains the platform's close-window gesture.
             if (!input.PressedKeys.Contains(Key) || input.DownKeys.Any(Modifier) || input.ReleasedKeys.Any(Modifier)) return input;
-            Show(page == PerformancePage.Runtime ? PerformancePage.Off : page + 1);
+            NextPage();
         }
         swallowKey = !input.ReleasedKeys.Contains(Key) && (input.DownKeys.Contains(Key) || input.PressedKeys.Contains(Key));
         return input with { PressedKeys = WithoutKey(input.PressedKeys), DownKeys = WithoutKey(input.DownKeys), ReleasedKeys = WithoutKey(input.ReleasedKeys) };
@@ -104,10 +118,11 @@ internal sealed class PerformanceTitle
             keys.Count == 1 ? [] : keys.Where(k => k != Key).ToArray();
     }
 
-    public void VmUpdated() { if (page != PerformancePage.Off) updates++; }
+    public void VmUpdated() { if (Page != PerformancePage.Off) updates++; }
 
-    public void Presented(string? gameTitle)
+    public void Presented(string? gameTitle, float viewportScale = 1)
     {
+        scale = viewportScale;
         string? summary = caption.Summary;
         if (summary is not null)
         {
@@ -134,13 +149,13 @@ internal sealed class PerformanceTitle
                 summary = FormatPage(vm);
             }
         }
-        caption.Set(gameTitle, summary);
+        caption.Set(gameTitle, summary, scale, speed);
     }
 
     private string? FormatPage(VmTitleState vm)
     {
         static string N(double? value, string format) => value?.ToString(format, CultureInfo.InvariantCulture) ?? "-";
-        switch (page)
+        switch (Page)
         {
             case PerformancePage.Frames:
                 return $"[1/3] FPS {N(sample?.Fps, "0.#")} | 1% low {N(sample?.Low, "0.#")} FPS | avg/max {N(sample?.AverageMs, "F1")}/{N(sample?.MaxMs, "F1")}ms";
@@ -151,7 +166,8 @@ internal sealed class PerformanceTitle
                     var leaf = loc.Script.AsSpan(loc.Script.AsSpan().LastIndexOfAny('\\', '/') + 1);
                     location = string.Create(CultureInfo.InvariantCulture, $"{leaf} pc{loc.Instruction}");
                 }
-                return $"[2/3] VM {N(sample?.Tps, "0.#")} TPS | {N(sample?.Ips, "F0")} i/s | {vm.State} {location}";
+                string cap = targetFps == 0 ? "unlimited" : targetFps.ToString(CultureInfo.InvariantCulture);
+                return string.Create(CultureInfo.InvariantCulture, $"[2/3] VM {N(sample?.Tps, "0.#")} TPS | {N(sample?.Ips, "F0")} i/s | {vm.State} {location} | cap {cap}, VSync {(vsync ? "on" : "off")}, speed {speed}×");
             case PerformancePage.Runtime:
                 string gc = sample is { } s ? string.Create(CultureInfo.InvariantCulture, $"{s.Gen0}/{s.Gen1}/{s.Gen2}") : "-/-/-";
                 return string.Create(CultureInfo.InvariantCulture,

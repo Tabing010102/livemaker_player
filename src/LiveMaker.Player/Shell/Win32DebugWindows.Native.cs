@@ -7,6 +7,7 @@ internal sealed unsafe partial class Win32DebugWindows
     private const uint Close = 0x10, Size = 5, Command = 0x111, Timer = 0x113, KeyDown = 0x100;
     private const uint Toggle = 0x8001, Inspect = 0x8002, Shutdown = 0x8003;
     private const uint SetFont = 0x30, SetRedraw = 0xb, EditSel = 0xb1, ReplaceSel = 0xc2;
+    private const uint ComboAdd = 0x143, ComboSelect = 0x14e, ComboSelection = 0x147;
     private const uint ListAdd = 0x180, ListClear = 0x184, ListSelect = 0x186, ListSelection = 0x188, ListTop = 0x18e, ListSetTop = 0x197;
     private const uint Child = 0x40000000, Visible = 0x10000000, TabStop = 0x10000, VScroll = 0x200000;
     [StructLayout(LayoutKind.Sequential)] private struct WindowClass

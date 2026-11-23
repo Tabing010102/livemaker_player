@@ -24,7 +24,9 @@ public sealed class PlayerWindow : IDisposable
     public int FramebufferWidth => Math.Max(1, Raylib.GetRenderWidth());
     public int FramebufferHeight => Math.Max(1, Raylib.GetRenderHeight());
     public Viewport Viewport => Viewport.Fit(LogicalWidth, LogicalHeight, FramebufferWidth, FramebufferHeight);
-    public bool ShouldClose => Raylib.WindowShouldClose();
+    private bool closeRequested;
+    public bool ShouldClose => closeRequested || Raylib.WindowShouldClose();
+    internal void RequestClose() => closeRequested = true;
     public bool Focused => Raylib.IsWindowFocused();
     public bool Fullscreen => Raylib.IsWindowState(ConfigFlags.BorderlessWindowMode);
     public Vector2 Dpi => Raylib.GetWindowScaleDPI();
@@ -51,6 +53,12 @@ public sealed class PlayerWindow : IDisposable
     }
 
     public void SetFullscreen(bool enabled) { if (Fullscreen != enabled) Raylib.ToggleBorderlessWindowed(); }
+    internal void StepScale(int direction)
+    {
+        int index = 0;
+        while (index < WindowSizing.Scales.Count - 1 && WindowSizing.Scales[index] != scale) index++;
+        SetScale(WindowSizing.Scales[Math.Clamp(index + direction, 0, WindowSizing.Scales.Count - 1)]);
+    }
     public bool GetImeOpened(string name) => OperatingSystem.IsWindows() && textInput?.GetOpened(name) == true;
     public bool SetImeOpened(string name, bool opened) => OperatingSystem.IsWindows() && textInput?.SetOpened(name, opened) == true;
     public void SetScale(double value)
@@ -66,11 +74,7 @@ public sealed class PlayerWindow : IDisposable
         int key = input.PressedKeys.FirstOrDefault(k => k == 300 || alt && k == 257 || control && k is 61 or 45);
         if (key == 0) return input;
         if (key is 300 or 257) SetFullscreen(!Fullscreen);
-        else
-        {
-            int index = Array.IndexOf(WindowSizing.Scales.ToArray(), scale);
-            SetScale(WindowSizing.Scales[Math.Clamp(index + (key == 61 ? 1 : -1), 0, WindowSizing.Scales.Count - 1)]);
-        }
+        else StepScale(key == 61 ? 1 : -1);
         return input with { PressedKeys = input.PressedKeys.Where(k => k != key).ToArray(), DownKeys = input.DownKeys.Where(k => k != key).ToArray(), Text = "" };
     }
     public void SetCursorSource(string source, Func<string, byte[]> read, Action<string> diagnostic)

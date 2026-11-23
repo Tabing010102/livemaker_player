@@ -16,23 +16,33 @@ internal sealed partial class Win32DebugWindows
     {
         if (editor == 0)
         {
-            editor = Top("LiveMaker · Variable Inspector / 变量修改器", 850, 570);
-            searchLabel = Control(editor, 201, "STATIC", "Search / 搜索");
+            editor = Top(Ui[UiText.InspectorTitle], 850, 570);
+            searchLabel = Control(editor, 201, "STATIC", Ui[UiText.Search]);
             search = Control(editor, 202, "EDIT", "", TabStop | 0x80, border: true);
-            back = Control(editor, 203, "BUTTON", "↑ All / 总览", TabStop);
+            back = Control(editor, 203, "BUTTON", Ui[UiText.All], TabStop);
             prev = Control(editor, 204, "BUTTON", "◀", TabStop); next = Control(editor, 205, "BUTTON", "▶", TabStop);
             range = Control(editor, 206, "STATIC", "");
             list = Control(editor, 207, "LISTBOX", "", TabStop | VScroll | 0x100000 | 0x100 | 1, border: true); // HSCROLL, NOINTEGRALHEIGHT, NOTIFY
             SendMessageW(list, 0x194, Scale(2200), 0); // LB_SETHORIZONTALEXTENT
-            editLabel = Control(editor, 208, "STATIC", "Value / 新值");
+            editLabel = Control(editor, 208, "STATIC", Ui[UiText.Value]);
             value = Control(editor, 209, "EDIT", "", TabStop | VScroll | 4 | 0x40 | 0x1000, border: true);
-            apply = Control(editor, 210, "BUTTON", "Apply / 修改", TabStop);
-            status = Control(editor, 211, "STATIC", "Double-click + to expand / 双击展开数组或表");
+            apply = Control(editor, 210, "BUTTON", Ui[UiText.Apply], TabStop);
+            status = Control(editor, 211, "STATIC", Ui[UiText.ExpandHint]);
             Layout(editor); SelectRow();
         }
         ShowWindow(editor, 5); SetForegroundWindow(editor); SetFocus(search);
         refreshAfter = 0; RefreshEditor();
     }
+
+    private void TranslateEditor()
+    {
+        SetWindowTextW(editor, Ui[UiText.InspectorTitle]); SetWindowTextW(searchLabel, Ui[UiText.Search]); SetWindowTextW(back, Ui[UiText.All]);
+        SetWindowTextW(editLabel, Ui[UiText.Value]); SetWindowTextW(apply, Ui[UiText.Apply]); SetRowHint(Selected());
+        if (page is not null) ShowRange(page);
+    }
+    private void ShowRange(VariablePage p) => SetWindowTextW(range, (query.Parent ?? Ui[UiText.Variables]) + "   ·   " + p.Range);
+    private void SetRowHint(VariableRow? row) => SetWindowTextW(status, row is null ? Ui[UiText.ExpandHint] :
+        row.Address + (row.Expandable ? "  ·  " + Ui[UiText.Expand] : row.Writable ? "" : "  ·  " + Ui[UiText.ReadOnly]));
 
     private void LayoutEditor(int pad, int line, int gap, int width, int height)
     {
@@ -76,7 +86,7 @@ internal sealed partial class Win32DebugWindows
         var row = Selected(); bool writable = row?.Writable == true;
         EnableWindow(apply, writable); EnableWindow(value, writable);
         SetWindowTextW(value, writable ? row!.Value : "");
-        if (row is not null) SetWindowTextW(status, row.Address + (row.Expandable ? "  ·  double-click / 双击展开" : writable ? "" : "  ·  read-only / 只读"));
+        SetRowHint(row);
     }
     private void ApplyEdit()
     {
@@ -122,6 +132,6 @@ internal sealed partial class Win32DebugWindows
         SendMessageW(list, SetRedraw, 1, 0); InvalidateRect(list, 0, true);
         if (selected < 0) SelectRow(); // Do not overwrite a pending edit when live values refresh.
         EnableWindow(back, query.Parent is not null); EnableWindow(prev, fresh.Offset > 0); EnableWindow(next, fresh.Offset + fresh.Rows.Length < fresh.Total);
-        SetWindowTextW(range, (query.Parent ?? "Variables / 变量") + "   ·   " + fresh.Range);
+        ShowRange(fresh);
     }
 }

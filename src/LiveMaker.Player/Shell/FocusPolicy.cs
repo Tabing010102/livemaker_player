@@ -21,11 +21,25 @@ public sealed class PlaybackClock
 {
     private long lastWall;
     private bool wasPaused;
+    // Supported rates are exact multiples of a quarter. Carry fractions across frames and rate changes.
+    private int quarters = 4, remainder;
+    public double Speed
+    {
+        get => quarters / 4.0;
+        set => quarters = Supports(value) ? (int)(value * 4) : throw new ArgumentOutOfRangeException(nameof(value));
+    }
+    internal static bool Supports(double rate) => rate is 0.25 or 0.5 or 1 or 2 or 4;
     public long Now { get; private set; }
     public long Update(long wall, bool paused)
     {
         if (wall < lastWall) throw new ArgumentOutOfRangeException(nameof(wall));
-        if (!paused && !wasPaused) Now += wall - lastWall;
+        if (!paused && !wasPaused)
+        {
+            long elapsed = wall - lastWall;
+            int fraction = (int)(elapsed % 4) * quarters + remainder;
+            Now = checked(Now + elapsed / 4 * quarters + fraction / 4);
+            remainder = fraction % 4;
+        }
         lastWall = wall; wasPaused = paused; return Now;
     }
 }

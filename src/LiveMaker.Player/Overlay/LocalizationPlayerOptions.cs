@@ -8,9 +8,11 @@ public static class LocalizationPlayerOptions
 {
     public const string Usage = """
         Localization: [--lang LANG] [--translations DIR] [--font NAME] [--l10n-actions FILE.json]
-        F6 menu, F7 language, F8 font, F9 reload, F10 layout bounds.
+        F6 menu, F7 language, F8 choose font (Shift+F8 cycles), F9 reload, F10 layout bounds.
         """;
-    public const string Shortcuts = "F6 menu, F7 language, F8 font, F9 reload, F10 layout bounds. F11 / Alt+Enter fullscreen.";
+    public const string Shortcuts = "F3 console (help / help COMMAND, lang zh|en, fps, vsync, speed); F4 performance pages.\n" +
+        "F6 panel, F7 game language, F8 choose font (Shift+F8 cycles), F9 reload, F10 layout bounds.\n" +
+        "F11 / Alt+Enter fullscreen, Ctrl+= / Ctrl+- scale, F12 screenshot, Alt+F4 close. Non-100% display scale appears in the interactive title.";
     public static IReadOnlyList<PlayerOption> Definitions { get; } = new PlayerOption[]
     {
         new("--lang", "LANG", "Select a translation language (default original).", (o,v) => o with { Language = v }),

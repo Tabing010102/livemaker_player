@@ -17,7 +17,7 @@ public sealed record LogView(LogLevel Minimum = LogLevel.Info, LogSource? Source
     public bool Includes(LogLine line) => line.Source == LogSource.Console || line.Level >= Minimum && (Source is null || Source == line.Source);
 }
 
-/// <summary>One ordered, thread-safe channel. Only the optional screen view is filtered and bounded.</summary>
+/// <summary>One ordered, thread-safe channel. The file threshold and bounded console view are independent.</summary>
 public sealed class PlayerLog(TextWriter? file = null, TextWriter? stdout = null, TextWriter? stderr = null, TimeProvider? clock = null)
 {
     private const int HistoryLimit = 512;
@@ -26,11 +26,16 @@ public sealed class PlayerLog(TextWriter? file = null, TextWriter? stdout = null
     private long sequence;
     private bool completed;
     private LogView view = new();
+    private LogLevel fileMinimum;
+    public LogLevel FileMinimum { get { lock (gate) return fileMinimum; } set { lock (gate) fileMinimum = value; } }
     public LogView View { get { lock (gate) return view; } set { lock (gate) view = value; } }
     internal void Complete() { lock (gate) completed = true; }
 
     public static T ParseName<T>(string name) where T : struct, Enum => Enum.GetNames<T>().Contains(name, StringComparer.OrdinalIgnoreCase)
         ? Enum.Parse<T>(name, true) : throw new FormatException($"Expected {string.Join('|', Enum.GetNames<T>())}.");
+
+    internal static LogLevel EnvironmentLevel(string variable, LogLevel fallback) =>
+        Environment.GetEnvironmentVariable(variable) is { Length: > 0 } name ? ParseName<LogLevel>(name) : fallback;
 
     public void Write(LogLevel level, LogSource source, string text)
     {
@@ -41,7 +46,7 @@ public sealed class PlayerLog(TextWriter? file = null, TextWriter? stdout = null
             foreach (var line in text.AsSpan().EnumerateLines())
             {
                 var entry = new LogLine(++sequence, (clock ?? TimeProvider.System).GetLocalNow(), level, source, line.ToString());
-                file?.WriteLine(entry.ToString());
+                if (level >= fileMinimum) file?.WriteLine(entry.ToString());
                 (level >= LogLevel.Warn ? stderr : stdout)?.WriteLine(entry.Message);
                 if (history.Count == HistoryLimit) history.Dequeue();
                 history.Enqueue(entry.Message.Length > 4096 ? entry with { Message = entry.Message[..4096] + "…" } : entry);

@@ -53,9 +53,9 @@ public sealed class PerformanceTitleTests
         Assert.Equal(2, s.Reads);
 
         s.Vm = s.Vm with { State = VmState.Waiting, Location = new(@"章\分岐.lsb", 19, 120) };
-        s.NextPage(); Assert.Equal("物語・中文 | [2/3] VM 2.4 TPS | 1600 i/s | Waiting 分岐.lsb pc19", s.Titles[^1]);
+        s.NextPage(); Assert.Equal("物語・中文 | [2/3] VM 2.4 TPS | 1600 i/s | Waiting 分岐.lsb pc19 | cap 60, VSync off, speed 1×", s.Titles[^1]);
         s.Vm = s.Vm with { GameTitle = "第二章・夜" }; s.Present(1270);
-        Assert.Equal("第二章・夜 | [2/3] VM 2.4 TPS | 1600 i/s | Waiting 分岐.lsb pc19", s.Titles[^1]);
+        Assert.Equal("第二章・夜 | [2/3] VM 2.4 TPS | 1600 i/s | Waiting 分岐.lsb pc19 | cap 60, VSync off, speed 1×", s.Titles[^1]);
         s.NextPage(); Assert.Equal("第二章・夜 | [3/3] Heap 12MiB Alloc 8.0MiB/s GC 5/2/1 | WS 64MiB T7 CPU 50%", s.Titles[^1]);
         Assert.Equal(2, s.Reads); // Switching pages does not manufacture a short measurement interval.
         s.Present(2259); Assert.Equal(2, s.Reads);
@@ -65,6 +65,28 @@ public sealed class PerformanceTitleTests
         int clockReads = s.Clock.Reads, writes = s.Titles.Count;
         s.Title.VmUpdated(); s.Present(8000); Assert.Equal(clockReads, s.Clock.Reads); Assert.Equal(writes, s.Titles.Count);
         s.NextPage(); Assert.Contains("FPS - | 1% low -", s.Titles[^1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PhysicalScaleAndSpeedComposeWithEveryPageAndLatestTitle()
+    {
+        var s = new Session();
+        // A 1600×900 framebuffer on a 150% desktop fits 1200×900 content, leaving horizontal bars.
+        float fit = Presentation.Viewport.Fit(800, 600, 1600, 900).Scale;
+        s.Title.Presented(s.Vm.GameTitle, fit); Assert.Equal("物語・中文 | 150%", Assert.Single(s.Titles));
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 500; i++) s.Title.Presented(s.Vm.GameTitle, fit);
+        Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread()); Assert.Single(s.Titles);
+        s.NextPage(); Assert.StartsWith("物語・中文 | 150% | [1/3]", s.Titles[^1], StringComparison.Ordinal);
+        s.Title.SetTiming(30, true, 2); s.NextPage();
+        Assert.StartsWith("物語・中文 | 150% | 2× | [2/3]", s.Titles[^1], StringComparison.Ordinal);
+        Assert.EndsWith("cap 30, VSync on, speed 2×", s.Titles[^1], StringComparison.Ordinal);
+        s.Vm = s.Vm with { GameTitle = "終章" }; s.Title.Presented(s.Vm.GameTitle, fit); s.NextPage();
+        Assert.StartsWith("終章 | 150% | 2× | [3/3]", s.Titles[^1], StringComparison.Ordinal);
+        s.NextPage(); Assert.Equal("終章 | 150% | 2×", s.Titles[^1]);
+        s.Title.SetTiming(60, false, 1); s.Title.Presented(s.Vm.GameTitle, 1); Assert.Equal("終章", s.Titles[^1]);
+        Assert.Equal("99.9%", WindowCaption.ScaleLabel(Presentation.Viewport.Fit(800, 600, 799, 600).Scale));
+        Assert.Equal(">100%", WindowCaption.ScaleLabel(1.0002f));
     }
 
     [Fact]

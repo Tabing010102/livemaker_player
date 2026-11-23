@@ -19,7 +19,10 @@ internal sealed unsafe partial class Win32DebugWindows : IDebugWindows
     private readonly string className = "LiveMaker.Debug." + Guid.NewGuid().ToString("N");
     [ThreadStatic] private static Win32DebugWindows? current;
     private Exception? startupError;
-    private nint instance, font, console, output, input, send;
+    private nint instance, font, console, output, input, send, levelLabel, level;
+    private ConsoleLocale Ui => commands.Locale;
+    private bool? displayedChinese;
+    private Task<DebugReply>? changingLevel;
     private long cursor;
     private LogView? previous;
 
@@ -49,13 +52,16 @@ internal sealed unsafe partial class Win32DebugWindows : IDebugWindows
                 if (RegisterClassW(ref cls) == 0) throw new Win32Exception(Marshal.GetLastWin32Error());
             }
             registered = true;
-            console = Top("LiveMaker · Debug Console", 920, 480);
+            console = Top(Ui[UiText.ConsoleTitle], 920, 480);
             font = CreateFontW(-Scale(16), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, "Microsoft YaHei UI");
             output = Control(console, 101, "RICHEDIT50W", "", VScroll | 4 | 0x40 | 0x800, border: true); // multiline, autoscroll, read-only
             SendMessageW(output, 0x443, 0, Rgb(23, 29, 40)); // EM_SETBKGNDCOLOR
             SendMessageW(output, 0x435, 0, 4_000_000); // EM_EXLIMITTEXT
             input = Control(console, 102, "EDIT", "", TabStop | 0x80, border: true);
-            send = Control(console, 103, "BUTTON", "Run / 执行", TabStop);
+            send = Control(console, 103, "BUTTON", Ui[UiText.Run], TabStop);
+            levelLabel = Control(console, 104, "STATIC", Ui[UiText.Level]);
+            level = Control(console, 105, "COMBOBOX", "", TabStop | VScroll | 3); // CBS_DROPDOWNLIST
+            foreach (var name in Enum.GetNames<LogLevel>()) SendText(level, ComboAdd, 0, name.ToLowerInvariant());
             Layout(console); SetTimer(console, 1, 120, 0);
             ready.Set();
             var shortcut = new Win32ConsoleShortcut();
@@ -124,12 +130,14 @@ internal sealed unsafe partial class Win32DebugWindows : IDebugWindows
                     case Size: ui.Layout(hwnd); return 0;
                     case Timer: ui.Tick(); return 0;
                     case Command:
-                        if (l == ui.send) ui.Submit(); else if (hwnd == ui.editor) ui.EditorCommand(l, (int)(w >> 16));
+                        if (hwnd == ui.editor) ui.EditorCommand(l, (int)(w >> 16));
+                        else if (l == ui.send && w >> 16 == 0) ui.Submit();
+                        else if (l == ui.level && w >> 16 == 1) ui.SelectLevel(); // CBN_SELCHANGE
                         return 0;
                 }
             }
         }
-        catch (Exception e) { current?.log.Write(LogLevel.Error, LogSource.Console, "Developer window: " + e.Message); }
+        catch (Exception e) { if (current is { } ui) ui.log.Write(LogLevel.Error, LogSource.Console, ui.Ui.Format(UiText.Failure, e.Message)); }
         return DefWindowProcW(hwnd, msg, w, l);
     }
 
@@ -138,9 +146,11 @@ internal sealed unsafe partial class Win32DebugWindows : IDebugWindows
         GetClientRect(hwnd, out var rect);
         int pad = Scale(8), line = Scale(30), gap = Scale(6), width = Math.Max(1, rect.Right - 2 * pad), height = rect.Bottom;
         if (hwnd == editor) { LayoutEditor(pad, line, gap, width, height); return; }
-        int button = Scale(100), bottom = height - pad - line;
+        int button = Scale(78), combo = Scale(96), labelWidth = Scale(54), bottom = height - pad - line;
         Move(output, pad, pad, width, bottom - gap - pad);
-        Move(input, pad, bottom, width - gap - button, line); Move(send, pad + width - button, bottom, button, line);
+        Move(levelLabel, pad, bottom + Scale(4), labelWidth, line); Move(level, pad + labelWidth, bottom, combo, line * 7);
+        int left = labelWidth + combo + gap;
+        Move(input, pad + left, bottom, width - left - gap - button, line); Move(send, pad + width - button, bottom, button, line);
     }
     private static void Move(nint hwnd, int x, int y, int w, int h) => MoveWindow(hwnd, x, y, Math.Max(1, w), Math.Max(1, h), true);
     private void ChangeVisibility()
@@ -159,8 +169,30 @@ internal sealed unsafe partial class Win32DebugWindows : IDebugWindows
     }
     private void Tick()
     {
-        if (IsWindowVisible(console)) AppendLog();
+        if (displayedChinese != Ui.Chinese)
+        {
+            displayedChinese = Ui.Chinese;
+            SetWindowTextW(console, Ui[UiText.ConsoleTitle]); SetWindowTextW(send, Ui[UiText.Run]); SetWindowTextW(levelLabel, Ui[UiText.Level]);
+            SendText(input, 0x1501, 1, Ui[UiText.EnterCommand]); // EM_SETCUEBANNER
+            if (editor != 0) TranslateEditor();
+        }
+        if (IsWindowVisible(console))
+        {
+            AppendLog();
+            if (changingLevel is not { IsCompleted: false })
+            {
+                if (changingLevel?.IsFaulted == true) log.Write(LogLevel.Error, LogSource.Console, changingLevel.Exception!.GetBaseException().Message);
+                changingLevel = null;
+                int minimum = (int)log.View.Minimum;
+                if ((int)SendMessageW(level, ComboSelection, 0, 0) != minimum) SendMessageW(level, ComboSelect, minimum, 0);
+            }
+        }
         if (editor != 0 && IsWindowVisible(editor)) RefreshEditor();
+    }
+    private void SelectLevel()
+    {
+        int index = (int)SendMessageW(level, ComboSelection, 0, 0);
+        if (Enum.IsDefined((LogLevel)index)) changingLevel = commands.Submit("level " + (LogLevel)index);
     }
     private static int Rgb(int r, int g, int b) => r | g << 8 | b << 16;
     private void AppendLog()
