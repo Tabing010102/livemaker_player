@@ -10,6 +10,7 @@ namespace LiveMaker.Player;
 internal static class NativeSystemDialogs
 {
     internal static bool Message(nint owner, string text) => MessageBoxW(owner, text, "LiveMaker Player", 0) == 1;
+    internal static void ScriptError(nint owner, string text) => MessageBoxW(owner, text, "LiveMaker Player — 脚本错误 / Script error", 0x10);
     internal static bool ConfirmOverwrite(nint owner, string path) => MessageBoxW(owner, "Overwrite " + path + "?", "LiveMaker Player", 0x24) == 6;
     internal static string? Select(nint owner, PathDialogKind kind, string initial, string filter, string directory)
     {

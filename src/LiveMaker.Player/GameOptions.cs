@@ -52,6 +52,7 @@ public sealed record GameOptions(string Game)
         Frames == int.MaxValue && WallTimeoutMs == 0 && !CollectCoverage && PerfLog is null && LocalizationActions.Count == 0 &&
         FrameDriver is null && FrameObserver is null && DebugCommands is null;
     public bool AllowsDeveloperWindows => IsInteractive && ExitMs is 0 or 60000;
+    internal bool AllowsFaultDialog => IsInteractive && ExitMs == 0;
     public string? PerfLog { get; init; }
     public PerformancePage PerfTitle { get; init; }
     public int PerfIntervalMs { get; init; } = 5000;

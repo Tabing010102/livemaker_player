@@ -324,6 +324,16 @@ public static class GameApplication
                 vm.Expressions.Evaluator.TextCacheHits, vm.Expressions.Evaluator.TextParseCount)
         };
         if (options.Report is not null) PlayerReports.Write(options.Report, result);
+        if (OperatingSystem.IsWindows() && Environment.UserInteractive && options.AllowsFaultDialog &&
+            vm.State == VmState.Faulted && vm.Diagnostics.Errors.LastOrDefault() is { } fault)
+            NativeSystemDialogs.ScriptError(window.Handle, FormatScriptFault(fault, log.FilePath));
         return result;
     }
+
+    internal static string FormatScriptFault(VmTraceEntry fault, string? logPath) =>
+        "游戏脚本遇到错误，无法继续。 / The game stopped because of a script error.\n\n" +
+        $"脚本位置 / Script: {fault.Location?.ToString() ?? "未知 / unknown"}\n" +
+        $"错误 / Error: {fault.Detail}\n" +
+        $"日志 / Log: {logPath ?? "未写入文件 / no log file"}\n\n" +
+        "点击确定关闭播放器。 / Select OK to close the player.";
 }

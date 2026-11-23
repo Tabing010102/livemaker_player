@@ -20,6 +20,7 @@ public sealed record LogView(LogLevel Minimum = LogLevel.Info, LogSource? Source
 /// <summary>One ordered, thread-safe channel. The file threshold and bounded console view are independent.</summary>
 public sealed class PlayerLog(TextWriter? file = null, TextWriter? stdout = null, TextWriter? stderr = null, TimeProvider? clock = null)
 {
+    internal string? FilePath { get; } = file is StreamWriter { BaseStream: FileStream stream } ? stream.Name : null;
     private const int HistoryLimit = 512;
     private readonly Lock gate = new();
     private readonly Queue<LogLine> history = new();

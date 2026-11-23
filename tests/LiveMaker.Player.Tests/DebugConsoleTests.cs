@@ -143,10 +143,11 @@ public sealed class DebugConsoleTests
     }
 
     [Fact]
-    public void NoninteractiveFlagsOverrideExplicitDebugConsole()
+    public void NoninteractiveFlagsSuppressDeveloperWindowsAndFaultDialogs()
     {
         var normal = PlayerCommandLine.Parse(["game", "--debug-console", "--log-level", "WARN"]);
-        Assert.True(normal.AllowsDeveloperWindows); Assert.True(normal.DebugConsole); Assert.Equal(LogLevel.Warn, normal.ConsoleLevel);
+        Assert.True(normal.AllowsDeveloperWindows); Assert.True(normal.AllowsFaultDialog); Assert.True(normal.DebugConsole); Assert.Equal(LogLevel.Warn, normal.ConsoleLevel);
+        Assert.False((normal with { ExitMs = 60000 }).AllowsFaultDialog);
         GameOptions[] automated = [normal with { Hidden = true }, normal with { Scenario = "a" }, normal with { VirtualTime = true },
             normal with { AutoClick = true }, normal with { CollectCoverage = true }, normal with { Frames = 4 }, normal with { ExitAfterPages = 2 },
             normal with { ScreenshotDirectory = "a" }, normal with { CaptureTimesMs = [5] }, normal with { ScreenshotMs = 1 },
@@ -157,6 +158,7 @@ public sealed class DebugConsoleTests
         Assert.All(automated, options =>
         {
             Assert.False(options.AllowsDeveloperWindows);
+            Assert.False(options.AllowsFaultDialog);
             Assert.Null(Win32ConsoleShortcut.ForGame(options)); // No interception; even F3 follows the normal game input path.
         });
     }

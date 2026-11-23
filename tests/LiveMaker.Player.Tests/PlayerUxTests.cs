@@ -14,6 +14,24 @@ namespace LiveMaker.Player.Tests;
 public sealed class PlayerUxTests
 {
     [Fact]
+    public void ScriptFaultDisplaysTheLoggedLocationDetailAndActualFile()
+    {
+        string path = Path.Combine(TestArtifacts.DirectoryFor("fault-dialog"), "自定义.log");
+        var error = new VmTraceEntry(51, "exception", "Array index out of range.", new(@"test\イベント.lsb", 4, 17));
+        string message;
+        using (var writer = File.CreateText(path))
+        {
+            var log = new PlayerLog(writer);
+            log.VmEntry(error);
+            message = GameApplication.FormatScriptFault(error, log.FilePath);
+        }
+        Assert.Contains("脚本位置 / Script: test\\イベント.lsb:17 [pc=4]", message, StringComparison.Ordinal);
+        Assert.Contains(error.Detail, message, StringComparison.Ordinal);
+        Assert.Contains(path, message, StringComparison.Ordinal);
+        Assert.Contains($"{error.Detail} at {error.Location}", File.ReadAllText(path), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task LocalizedHelpCoversEveryPlayerShortcutAndRejectsBadCommands()
     {
         using var vm = new LmVm(new MemoryScriptSource()); var port = new DebugCommandQueue();
