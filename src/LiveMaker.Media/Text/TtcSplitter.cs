@@ -3,7 +3,18 @@ using System.Text;
 
 namespace LiveMaker.Media.Text;
 
-public sealed record FontFaceInfo(int Index, int Offset, IReadOnlyList<string> Names, bool Bold, bool Italic);
+public sealed record FontFamilyName(int Language, int NameId, string Value);
+
+[Flags]
+public enum FontCoverage { None = 0, Hiragana = 1, Katakana = 2, Han = 4, SimplifiedHan = 8, Zi = 16, TraditionalTi = 32, Hangul = 64, Latin = 128 }
+
+public sealed record FontFaceInfo(int Index, int Offset, IReadOnlyList<string> Names, bool Bold, bool Italic)
+{
+    public FontFamilyName[] FamilyNames { get; init; } = [];
+    public int Weight { get; init; } = 400;
+    public bool Symbol { get; init; }
+    public FontCoverage Coverage { get; init; }
+}
 
 /// <summary>Adapted from the Phase 0 spike. TTC table offsets are absolute within the collection.</summary>
 public static class TtcSplitter
@@ -13,26 +24,11 @@ public static class TtcSplitter
 
     public static IReadOnlyList<FontFaceInfo> Faces(byte[] bytes)
     {
-        bool collection = U32(bytes, 0) == 0x74746366;
-        int count = collection ? checked((int)U32(bytes, 8)) : 1;
-        Check(count is > 0 and < 1000, "Invalid font face count.");
-        var result = new List<FontFaceInfo>();
-        for (int i = 0; i < count; i++)
-        {
-            int offset = collection ? checked((int)U32(bytes, 12 + i * 4)) : 0;
-            uint signature = U32(bytes, offset);
-            Check(signature is 0x00010000 or 0x4f54544f or 0x74727565, "Unsupported sfnt signature.");
-            var tables = Tables(bytes, offset).ToArray();
-            var nameTable = tables.FirstOrDefault(t => t.Tag == 0x6e616d65);
-            var names = nameTable is null ? [] : Names(bytes.AsSpan(nameTable.Offset, nameTable.Length).ToArray());
-            var os2 = tables.FirstOrDefault(t => t.Tag == 0x4f532f32);
-            int flags = os2 is { Length: >= 64 } ? U16(bytes, os2.Offset + 62) : 0;
-            result.Add(new(i, offset, names, (flags & 32) != 0, (flags & 1) != 0));
-        }
-        return result;
+        using var stream = new MemoryStream(bytes, writable: false);
+        return Faces(stream);
     }
 
-    /// <summary>Read only sfnt directories, names and style flags; never allocate glyph tables during indexing.</summary>
+    /// <summary>Read only metadata and character maps; never load glyph outlines during indexing.</summary>
     public static IReadOnlyList<FontFaceInfo> Faces(Stream stream)
     {
         byte[] Read(long offset, int count)
@@ -52,23 +48,28 @@ public static class TtcSplitter
             var face = Read(offset, 12);
             Check(U32(face, 0) is 0x00010000 or 0x4f54544f or 0x74727565, "Unsupported sfnt signature.");
             var directory = Read(offset + 12L, U16(face, 4) * 16);
-            string[] names = []; int flags = 0;
+            string[] names = []; FontFamilyName[] families = []; int flags = 0, weight = 400;
+            bool symbol = false; FontCoverage coverage = 0;
             for (int p = 0; p < directory.Length; p += 16)
             {
                 uint tag = U32(directory, p);
                 int start = checked((int)U32(directory, p + 8)), length = checked((int)U32(directory, p + 12));
                 Check(start <= stream.Length - length, "Font table exceeds file.");
-                if (tag == 0x6e616d65) names = Names(Read(start, length));
+                if (tag == 0x6e616d65) (names, families) = Names(Read(start, length));
+                if (tag == 0x4f532f32 && length >= 6) weight = U16(Read(start + 4L, 2), 0);
                 if (tag == 0x4f532f32 && length >= 64) flags = U16(Read(start + 62L, 2), 0);
+                if (tag == 0x636d6170) (coverage, symbol) = Cmap(Read(start, length));
             }
-            result.Add(new(i, offset, names, (flags & 32) != 0, (flags & 1) != 0));
+            result.Add(new(i, offset, names, (flags & 32) != 0, (flags & 1) != 0)
+                { FamilyNames = families, Weight = weight, Symbol = symbol, Coverage = coverage });
         }
         return result;
     }
 
-    private static string[] Names(byte[] data)
+    private static (string[], FontFamilyName[]) Names(byte[] data)
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var families = new HashSet<FontFamilyName>();
         int n = U16(data, 2), storage = U16(data, 4);
         for (int j = 0; j < n; j++)
         {
@@ -77,22 +78,90 @@ public static class TtcSplitter
             int start = storage + U16(data, entry + 10), length = U16(data, entry + 8);
             Check(start <= data.Length - length && length % 2 == 0, "Invalid sfnt name string.");
             string value = Encoding.BigEndianUnicode.GetString(data, start, length).TrimEnd('\0');
-            if (value.Length > 0) names.Add(value);
+            if (value.Length == 0) continue;
+            names.Add(value);
+            if (name is 1 or 16) families.Add(new(U16(data, entry + 4), name, value));
         }
-        return names.ToArray();
+        return (names.ToArray(), families.ToArray());
+    }
+
+    private static readonly int[] ProbeCharacters = [0x3042, 0x30a2, 0x6f22, 0x6c49, 0x5b57, 0x9ad4, 0xac00, 0x41];
+
+    private static (FontCoverage, bool) Cmap(byte[] table)
+    {
+        int count = U16(table, 2);
+        FontCoverage found = 0; bool symbol = false, unicode = false;
+        for (int i = 0; i < count; i++)
+        {
+            int record = 4 + 8 * i, platform = U16(table, record), encoding = U16(table, record + 2);
+            if (platform == 0) unicode = true;
+            if (platform != 3) continue;
+            if (encoding == 0) symbol = true;
+            if (encoding is not (1 or 10)) continue;
+            unicode = true;
+            int start = checked((int)U32(table, record + 4)), format = U16(table, start);
+            if (format is not (4 or 12)) continue;
+            int length = format == 4 ? U16(table, start + 2) : checked((int)U32(table, start + 4));
+            Check(start <= table.Length - length, "Truncated cmap subtable.");
+            var sub = table.AsSpan(start, length);
+            for (int j = 0; j < ProbeCharacters.Length; j++)
+                if (HasGlyph(sub, format, ProbeCharacters[j])) found |= (FontCoverage)(1 << j);
+        }
+        return (found, symbol && !unicode);
+    }
+
+    private static bool HasGlyph(ReadOnlySpan<byte> sub, int format, int cp)
+    {
+        if (format == 12)
+        {
+            Check(sub.Length >= 16, "Truncated cmap format 12 header.");
+            int count = checked((int)BinaryPrimitives.ReadUInt32BigEndian(sub[12..]));
+            Check(count <= (sub.Length - 16) / 12, "Truncated cmap groups.");
+            int lo = 0, hi = count - 1;
+            while (lo <= hi)
+            {
+                int mid = lo + (hi - lo) / 2;
+                var group = sub[(16 + 12 * mid)..];
+                uint start = BinaryPrimitives.ReadUInt32BigEndian(group);
+                if (cp < start) hi = mid - 1;
+                else if (cp > BinaryPrimitives.ReadUInt32BigEndian(group[4..])) lo = mid + 1;
+                else return cp != start || BinaryPrimitives.ReadUInt32BigEndian(group[8..]) != 0;
+            }
+            return false;
+        }
+        Check(sub.Length >= 16, "Truncated cmap format 4 header.");
+        int segments = BinaryPrimitives.ReadUInt16BigEndian(sub[6..]) / 2;
+        Check(segments <= (sub.Length - 16) / 8, "Truncated cmap segments.");
+        int left = 0, right = segments;
+        while (left < right)
+        {
+            int mid = (left + right) / 2;
+            if (BinaryPrimitives.ReadUInt16BigEndian(sub[(14 + 2 * mid)..]) < cp) left = mid + 1; else right = mid;
+        }
+        if (left == segments) return false;
+        int pos = 16 + segments * 2 + 2 * left, first = BinaryPrimitives.ReadUInt16BigEndian(sub[pos..]);
+        if (cp < first) return false;
+        int delta = BinaryPrimitives.ReadInt16BigEndian(sub[(pos + segments * 2)..]);
+        int rangePos = pos + segments * 4, range = BinaryPrimitives.ReadUInt16BigEndian(sub[rangePos..]);
+        if (range == 0) return (ushort)(cp + delta) != 0;
+        int glyphPos = rangePos + range + (cp - first) * 2;
+        Check(glyphPos <= sub.Length - 2, "Invalid cmap glyph offset.");
+        int glyph = BinaryPrimitives.ReadUInt16BigEndian(sub[glyphPos..]);
+        return glyph != 0 && (ushort)(glyph + delta) != 0;
     }
 
     public static byte[] Extract(byte[] source, int faceIndex)
     {
-        var faces = Faces(source);
-        if ((uint)faceIndex >= faces.Count) throw new ArgumentOutOfRangeException(nameof(faceIndex));
-        var face = faces[faceIndex];
+        bool collection = U32(source, 0) == 0x74746366;
+        if ((uint)faceIndex >= (collection ? U32(source, 8) : 1)) throw new ArgumentOutOfRangeException(nameof(faceIndex));
+        int offset = collection ? checked((int)U32(source, checked(12 + faceIndex * 4))) : 0;
+        Check(U32(source, offset) is 0x00010000 or 0x4f54544f or 0x74727565, "Unsupported sfnt signature.");
         // Digital signatures are invalid after repackaging.
-        var tables = Tables(source, face.Offset).Where(t => t.Tag != 0x44534947).OrderBy(t => t.Tag).ToArray();
+        var tables = Tables(source, offset).Where(t => t.Tag != 0x44534947).OrderBy(t => t.Tag).ToArray();
         Check(tables.Length > 0, "Missing sfnt tables.");
         int start = checked(12 + tables.Length * 16);
         var result = new byte[checked(start + tables.Sum(t => Align4(t.Length)))];
-        W32(result, 0, U32(source, face.Offset)); W16(result, 4, tables.Length);
+        W32(result, 0, U32(source, offset)); W16(result, 4, tables.Length);
         int log = (int)Math.Log2(tables.Length);
         W16(result, 6, (1 << log) * 16); W16(result, 8, log);
         W16(result, 10, tables.Length * 16 - (1 << log) * 16);
