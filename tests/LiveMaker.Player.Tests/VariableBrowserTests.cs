@@ -36,6 +36,38 @@ public sealed class VariableBrowserTests
     }
 
     [Fact]
+    public void NameSortOrdersNumberedIdentifiersAndEachCoordinateNaturally()
+    {
+        using var vm = new LmVm(new MemoryScriptSource()); var v = new VariableInspector(vm, new(false)); var store = vm.Expressions.Variables;
+        var ten = store.Declare("地図10", OperandType.String, VariableScope.Global, () => "");
+        var nine = store.Declare("地図9", OperandType.String, VariableScope.Global, () => "");
+        foreach (var name in new[] { "地図100000000000000000000", "地図99999999999999999999", "地図８" }) store.Declare(name, OperandType.Integer, VariableScope.Global, () => 0);
+        var map = store.Declare("地図45A", OperandType.Integer, VariableScope.Global, () => 0); map.Resize(12, 12);
+        const string parent = "global:地図45A";
+        string[] elements = [parent + "[1,2]", parent + "[1,10]", parent + "[2,4]", parent + "[11,1]"];
+        long now = 0;
+        string[] Addresses(BrowserQuery query) => v.Browse(new(query, 0, 20), now).Lines.Select(l => l.Cells.Single()!.Row.Address).ToArray();
+
+        Assert.Equal(["global:地図８", "global:地図9", "global:地図10", parent, "global:地図99999999999999999999", "global:地図100000000000000000000"], Addresses(new(VarCategory.Global)));
+        nine.Set("item2"); foreach (var (row, col) in new[] { (11, 1), (2, 4), (1, 10), (1, 2) }) map.Set(90, map.Offset([row, col]));
+        now += 350;
+        var values = new BrowserQuery(VarCategory.Global, "90", VarMatch.Value);
+        Assert.Equal(elements, Addresses(values));
+        Assert.Equal(elements.Reverse(), Addresses(values with { Sort = VarColumn.Name, Descending = true }));
+        var indices = values with { Parent = parent, Grid = false, Sort = VarColumn.Index };
+        Assert.Equal(elements, Addresses(indices)); Assert.Equal(elements.Reverse(), Addresses(indices with { Descending = true }));
+
+        ten.Set("item10"); now += 350;
+        string[] changed = ["global:地図9", "global:地図10", .. elements];
+        foreach (var address in changed.Reverse()) v.Lock(address);
+        Assert.Equal(changed, Addresses(new(VarCategory.Locked)));
+        Assert.Equal(changed.Reverse(), Addresses(new(VarCategory.Locked, Sort: VarColumn.Name, Descending: true)));
+        Assert.Equal("global:地図10", Addresses(new(VarCategory.Recent))[0]); // newest change still wins by default
+        Assert.Equal(changed, Addresses(new(VarCategory.Recent, Sort: VarColumn.Name)));
+        Assert.Equal(["global:地図10", "global:地図9"], Addresses(new(VarCategory.Global, Type: VarType.String, Sort: VarColumn.Value)));
+    }
+
+    [Fact]
     public void RecentlyChangedTracksVisibleSessionsWithinBudgetAndExpiresInRecencyOrder()
     {
         using var vm = new LmVm(new MemoryScriptSource()); var v = new VariableInspector(vm, new(false)); var s = vm.Expressions.Variables;

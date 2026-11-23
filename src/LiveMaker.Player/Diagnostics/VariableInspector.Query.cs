@@ -162,6 +162,7 @@ internal sealed partial class VariableInspector
                 else p.Order = [.. hits];
                 p.Total = p.Order.Length;
             }
+            // Flat offsets already order tuples numerically by each dimension, including filtered hits.
             if (q.Sort is not (VarColumn.Default or VarColumn.Index or VarColumn.Name))
             {
                 var sequence = p.Order ?? Enumerable.Range(0, p.Total).ToArray();
@@ -213,7 +214,8 @@ internal sealed partial class VariableInspector
         var sorted = q.Sort switch
         {
             VarColumn.Default when q.Category == VarCategory.Recent => rows.OrderByDescending(r => r.Changed),
-            VarColumn.Default => rows.OrderBy(r => r.Category).ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase),
+            VarColumn.Default => rows.OrderBy(r => r.Category).ThenBy(r => r.Name, NameOrder),
+            VarColumn.Name => rows.OrderBy(r => r.Name, NameOrder),
             VarColumn.Value => rows.OrderBy(SortValue, ValueComparer.Instance),
             VarColumn.Locked => rows.OrderBy(r => r.Locks),
             _ => rows.OrderBy(r => SortText(r, q.Sort), StringComparer.OrdinalIgnoreCase)
@@ -228,6 +230,43 @@ internal sealed partial class VariableInspector
     private string SortText(BrowserItem r, VarColumn col) => col switch { VarColumn.Type => r.Type, VarColumn.Field => r.Field,
         VarColumn.Parallel => r.Original ?? r.Translation ?? "", VarColumn.Locked => r.Locks.ToString("D8", CultureInfo.InvariantCulture),
         VarColumn.Location => r.Position, VarColumn.Category => VariableLabels.Category(ui, r.Category), _ => r.Name };
+
+    private static readonly IComparer<string> NameOrder = Comparer<string>.Create(CompareNames);
+    private static int CompareNames(string left, string right)
+    {
+        int i = 0, j = 0;
+        while (i < left.Length && j < right.Length)
+        {
+            int a = Digit(left, i), b = Digit(right, j);
+            if (a < 0 && b < 0)
+            {
+                int start = i;
+                do { i++; j++; } while (i < left.Length && j < right.Length && Digit(left, i) < 0 && Digit(right, j) < 0);
+                int length = i - start;
+                int text = left.AsSpan(start, length).CompareTo(right.AsSpan(j - length, length), StringComparison.OrdinalIgnoreCase);
+                if (text != 0) return text;
+                continue;
+            }
+            // All decimal scripts (e.g. 9 and ９) occupy the same position relative to punctuation/letters.
+            if (a < 0 || b < 0) return a < 0 ? left[i] - '0' : '0' - right[j];
+
+            // Compare significant lengths first, then digit values, without parsing or overflowing an integer.
+            while (a == 0) a = Advance(left, ref i);
+            while (b == 0) b = Advance(right, ref j);
+            int digits = 0;
+            while (a >= 0 && b >= 0)
+            {
+                if (digits == 0) digits = a - b;
+                a = Advance(left, ref i); b = Advance(right, ref j);
+            }
+            if (a >= 0 || b >= 0) return a >= 0 ? 1 : -1;
+            if (digits != 0) return digits;
+        }
+        return (left.Length - i).CompareTo(right.Length - j);
+
+        static int Digit(string s, int at) => at == s.Length ? -1 : CharUnicodeInfo.GetDecimalDigitValue(s, at);
+        static int Advance(string s, ref int at) { at += char.IsHighSurrogate(s[at]) ? 2 : 1; return Digit(s, at); }
+    }
     private sealed class ValueComparer : IComparer<LmValue>
     {
         public static readonly ValueComparer Instance = new();
