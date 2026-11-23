@@ -95,10 +95,15 @@ public sealed partial class LmVm
             if (paused != cinema.Clock.Paused) { cinema.Clock.Paused = paused; cinema.LastUpdate = Now; }
             foreach (var name in cinema.Sounds.Values) Audio.SetPaused(name, paused, Now);
         }
-        if (item.PreviewSelection?.Animation is { Cinema: { } preview } animation)
+        if (item.PreviewSelection is { } selection)
         {
-            animation.Set(PropertyType.PR_PAUSED, CinemaPaused(item));
-            RefreshCinemaPause(animation); preview.LastUpdate = Now;
+            RefreshClip(selection.Image); RefreshClip(selection.Overlay);
+            void RefreshClip(PreviewClip? clip)
+            {
+                if (clip?.Animation is not { Cinema: { } preview } animation) return;
+                animation.Set(PropertyType.PR_PAUSED, CinemaPaused(item));
+                RefreshCinemaPause(animation); preview.LastUpdate = Now;
+            }
         }
         foreach (var control in item.MenuItems.Select(i => i.Animation).Prepend(item.Control.Animation))
             if (control.MotionOwner is { } motion)

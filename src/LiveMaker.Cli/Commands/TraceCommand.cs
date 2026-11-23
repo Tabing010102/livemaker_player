@@ -186,7 +186,7 @@ public sealed class TraceCommand : ICliCommand
                 var report = new TraceReport(vm.State.ToString(), vm.InstructionCount, vm.PageCount, vm.Now, watch.Elapsed.TotalSeconds,
                     budgetHits, strategy.Accepted, vm.Location, coverage, vm.Diagnostics.Unimplemented.ToArray(), vm.Diagnostics.Errors.ToArray(), vm.GetExecutionStack(),
                     vm.Scene.Objects.Where(vm.IsInputAvailable).Select(o => new TraceObject(o.Name, o.Kind.ToString(), o.Get(PropertyType.PR_SOURCE).AsString(),
-                        o.Get(PropertyType.PR_TEXT).AsString(), o.MenuItems.Where(i => i.Enabled && i.Visible).Select(i => i.Name).ToArray())).ToArray())
+                        o.Get(PropertyType.PR_TEXT).AsString(), o.MenuItems.Where(i => i.Enabled && i.ImageVisible).Select(i => i.Name).ToArray())).ToArray())
                 {
                     NewPages = vm.PageCount - initialPages,
                     ResourceNotices = vm.Diagnostics.ResourceNotices.ToArray(),

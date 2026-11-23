@@ -253,6 +253,28 @@ public sealed class ControlIntegrationTests
         Assert.Contains(list.Items.OfType<SolidItem>(), item => item.Destination.Width == 17 && item.Destination.Height == 85);
     }
     [Fact]
+    public void OverlappingPreviewItemsPickTheFirstHitEvenWhenDisabledButAnEmptyImageLetsThePointerThrough()
+    {
+        Directory.CreateDirectory(Evidence); using var files = GameFileSystem.Open(Evidence);
+        files.WriteAllBytes("mem:p.gal", GalEncoder.Encode(new(2, 1, [255,0,0,255,0,255,0,127])));
+        files.WriteAllBytes("mem:overlap.lpm", """
+            <PrevMenu><Button><Item><Name>first</Name><Path>p.gal</Path><DisImagePath>p.gal</DisImagePath><CapMask>1</CapMask></Item>
+            <Item><Name>second</Name><Path>p.gal</Path></Item></Button></PrevMenu>
+            """u8);
+        using var vm = new LmVm(new MemoryScriptSource()) { Files = files };
+        var box = vm.Scene.Create("under", SceneObjectKind.Box); box.Set(PropertyType.PR_WIDTH, 10); box.Set(PropertyType.PR_HEIGHT, 10); box.Set(PropertyType.PR_ONLBTNDOWN, "under.lsb");
+        var menu = vm.Scene.Create("m", SceneObjectKind.PreviewMenu); menu.Set(PropertyType.PR_PRIORITY, 10);
+        vm.SetProperty("m", PropertyType.PR_SOURCE, "mem:overlap.lpm"); var eval = vm.Expressions.Evaluator;
+        using var fonts = new FontProvider(SystemFontCatalog.ScanSystem()); var media = new GameMediaCache(files, LmEncoding.Cp932);
+        var view = new ScenePresenter(vm, media, new(fonts, media), fonts); var mouse = new SceneInput(vm, view);
+        eval.Evaluate("SetEnabled(\"m\",0,FALSE)"); view.Build(); Vector2 a = new(.5f,.5f), b = new(1.5f,.5f);
+        Assert.Equal(0, view.HitTest(a)!.MenuIndex); Assert.Equal(1, view.HitTest(b)!.MenuIndex);
+        mouse.Apply(Mouse(a, down: true)); mouse.Apply(Mouse(a, up: true)); Assert.Equal(0, menu.Control.ActiveIndex); Assert.Null(menu.PreviewSelection);
+        eval.Evaluate("SetEnabled(\"m\",1,FALSE)"); var list = view.Build();
+        Assert.Single(list.Items.OfType<SpriteItem>()); Assert.Same(box, view.HitTest(b)!.Owner); Assert.True(eval.Evaluate("GetVisible(\"m\",1)").AsBool());
+        eval.Evaluate("SetVisible(\"m\",0,FALSE)"); Assert.Empty(view.Build().Items.OfType<SpriteItem>()); Assert.Same(box, view.HitTest(a)!.Owner);
+    }
+    [Fact]
     public void PointerReportsMenuLocalCoordinatesAndInterruptsConfirmationButNotSelectionHandler()
     {
         var dir = Path.Combine(Evidence, Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir);

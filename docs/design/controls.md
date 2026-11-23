@@ -36,11 +36,10 @@ Core 的实现集中在 `Vm/Controls/`，Player 的控件绘制在 `ScenePresent
 
 - Button 区分普通、hover、pressed、clicked；组内 selected 采用 pressed 外观。
   ONNOTIFY 在确认时，ONPLAYEND 在 clicked 图播放结束时；无 clicked 图时下一轮完成。
-- PrevMenu 使用普通、In/Out、Dis/DisIn/DisOut、Down/DownIn/DownOut、Settle 源；
-  Down 是选中状态，不是按住状态。状态源为空时回退到同状态基础图，再回退普通图。
-  这是当前兼容策略，未声明精确复现原版空源转移时序。
-- 确认图使用 `PreviewSelection`（GAL/LMT 完成后才自动关闭）；普通/悬停/选中/禁用等状态的 LMT 复用 `SceneCinema`，与 GAL 状态时钟一起保存恢复。
+- PrevMenu 的 `ControlVisual.ItemImage` 按最近一次赋源操作（启停、切换组、进入、离开、确认、播放完成）选图。普通禁用空 Dis 不画、不建命中；不改逻辑 Visible。Down 是选中，不是按住。规则和出处见 [COMP-PREV-IMAGE](../compatibility.md#comp-prev-image)。
+- `PreviewSelection` 分别计时确认按钮图与前景预览图；空确认图不重启原状态动画，两者都空时不用等普通图结束。普通/悬停/选中/禁用等状态的 LMT 复用 `SceneCinema`，与 GAL 状态时钟一起保存恢复。
   Player 复用 Cinema 呈现及逆仿射命中，不重新实现 Cinema 时间轴。
+- 原生 `#1+菜单创建名+#1+n` 子图名投影到现有菜单项，支持 Exists/InPrimary/InCabinet、图片名/本地几何读取和子图 VISIBLE。保留创建时的名字，直到换源或销毁；不同菜单可同时占用同一前缀。Player 补充存档保留名字、赋源阶段及子图可见覆盖。不会向显示列表和原生存档树重复插入按钮图。
 - Menu 的 ROWCOUNT/TOPINDEX 形成可见行窗口，键盘导航使活动项进入窗口。
   九宫格的边和中心平铺；CHECKSOURCE 预留勾图宽度；SCROLLSOURCE 绘制滚动按钮、轨道、滑块。
 - Menu 的 WIDTH/HEIGHT/ORIGWIDTH/ORIGHEIGHT 根据当前字体、内容、余白和行窗口计算。
@@ -60,8 +59,8 @@ Core 的实现集中在 `Vm/Controls/`，Player 的控件绘制在 `ScenePresent
   repeat 使用虚拟时钟（当前策略：首次 400ms，随后 50ms，可配置）。滚轮映射到 256/257。
 - `FocusControl` / `@ActiveCompo` 管理单焦点；HANDLEKEY 决定接收资格。
   ONKEYDOWN/UP/REPEAT 每轮传入全部键号，按键号排序。Tab 是播放器提供的焦点导航策略。
-- Menu 上下/翻页不循环，Enter/Space 用 click；PrevMenu 按文件顺序循环，含禁用可见项，
-  确认仍检查 enabled，Enter/Space 用 repeat；Button 也用 repeat。
+- Menu 上下/翻页不循环，Enter/Space 用 click；PrevMenu 按文件顺序循环，含禁用但子图可见的空图项，
+  确认仍检查 active 和 enabled，Enter/Space 用 repeat；Button 也用 repeat。鼠标先定最前面的控件，在同一 PrevMenu 内取文件序第一个通过几何/遮罩的项。
 - 命中与画图共用父子排序及祖先几何。图像 mask 默认 alpha≥128，处理缩放、翻转、旋转。
   祖先 invisible/paused/Cabinet 排除输入；alpha=0 不自动取消矩形命中。
   同优先级按CP932名称字节序排序，鼠标命中反向遍历同一绘制表；证据见COMP-KIT5-01。
@@ -158,7 +157,7 @@ Menu 的 appearance/close 事件是 74/75、76/77；ObjDel 不产生 closing/clo
 | DELAY 26 | I，ms；菜单出现所用时间，不能当作每项文字速度 |
 | AUTOSCRAP 71 / RCLICKSCRAP 73 | B；选中后自动关闭销毁 / 右键关闭销毁 |
 
-其它字段：Button HOVER/PRESSED/CLICKEDSOURCE=83/84/133，非零组 AUTOSCRAP 无效。PrevMenu Group=-1 独立 toggle 较可信，空状态图回退不当作原生确认。Slider/Scrollbar THUMB/BUTTON=121/122、MIN/MAX/VALUE=123–125、ORIENTATION=126 (0横/1竖)、SMALL/LARGECHANGE=127/128、BARSIZE/REVERSE=157/137；ONHOLD/RELEASE=135/136。Gauge DELAY=26、DURATION=120 **是属性号，值以毫秒计**。Tile SCROLLX/Y=109/110 正值向左/上，DISTANCEX/Y=114/115 为步距。Img 末帧 DELAY 表达式每轮重求；Text CARETX/Y/HEIGHT=78/79/161。来源：官方 interface/graphic/text 各创建表与样例键表；极值、悬停余白、零/负步距未全验。
+其它字段：Button HOVER/PRESSED/CLICKEDSOURCE=83/84/133，非零组 AUTOSCRAP 无效。PrevMenu 的空源与分组图见上方状态表。Slider/Scrollbar THUMB/BUTTON=121/122、MIN/MAX/VALUE=123–125、ORIENTATION=126 (0横/1竖)、SMALL/LARGECHANGE=127/128、BARSIZE/REVERSE=157/137；ONHOLD/RELEASE=135/136。Gauge DELAY=26、DURATION=120 **是属性号，值以毫秒计**。Tile SCROLLX/Y=109/110 正值向左/上，DISTANCEX/Y=114/115 为步距。Img 末帧 DELAY 表达式每轮重求；Text CARETX/Y/HEIGHT=78/79/161。来源：官方 interface/graphic/text 各创建表与样例键表；极值、悬停余白、零/负步距未全验。
 
 P4-I01、P4-I02（手册 `const.html`、`calc.html`、`interface.html` 与样例 `170E94/170EA4/16E194`）：脚本用 Windows Vkm，方向37–40，F1–12 为112–123，滚轮下/上分别256/257。按下/电平/repeat 快照与用户提交文本分开；多个脚本读同轮键态不相互消费。精确原版 repeat 间隔与同帧多键次序未证。
 

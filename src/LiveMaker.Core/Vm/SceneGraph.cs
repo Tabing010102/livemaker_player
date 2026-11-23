@@ -21,6 +21,10 @@ public sealed class MenuItem(string name, int group = 0, int originalIndex = -1)
     public bool Checked { get; set; }
     public bool Settled { get; internal set; }
     public bool Leaving { get; internal set; }
+    internal PreviewImagePhase ImagePhase { get; set; }
+    public bool PlayingSettleImage => ImagePhase == PreviewImagePhase.Settle;
+    internal bool? ChildVisible { get; set; }
+    public bool ImageVisible => ChildVisible ?? Visible;
     public ControlAnimation Animation { get; } = new();
 }
 
@@ -74,6 +78,7 @@ public sealed class SceneObject
     public ImageMap? ImageMap { get; internal set; }
     public PropertyMotion? PropertyMotion { get; internal set; }
     public LpmDocument? PreviewMenu { get; internal set; }
+    internal string[] PreviewChildNames { get; set; } = [];
     public PreviewSelection? PreviewSelection { get; internal set; }
     public long NextTimerTick { get; internal set; }
     public bool MediaWasPlaying { get; internal set; }

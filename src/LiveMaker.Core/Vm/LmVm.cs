@@ -53,7 +53,8 @@ public sealed partial class LmVm : IDisposable
         TextMeasurer = textMeasurer ?? new HeadlessTextMeasurer(); Audio = audio ?? new HeadlessAudioHost();
         Video = video ?? new NullVideoHost();
         ScreenCapture = screenCapture ?? new HeadlessScreenCapture(); SystemHost = system ?? new HeadlessSystemHost();
-        Scene.Removed += item => { mediaStops.Remove(item.Name); MediaHost(item).Stop(item.Name); StopCinemaSounds(item); StopControlAnimations(item); if (item.PreviewSelection?.Animation is { } animation) StopCinemaSounds(animation); ClearText(item); };
+        Scene.Removed += item => { mediaStops.Remove(item.Name); MediaHost(item).Stop(item.Name); StopCinemaSounds(item); StopControlAnimations(item); StopPreviewSounds(item.PreviewSelection); ClearText(item); };
+        Scene.Removed += UnbindPreviewChildren;
         Scene.Reparented += item => { foreach (var nested in new[] { item }.Concat(Scene.DrawOrder(item.Name))) RefreshCinemaPause(nested); };
         systemValues["@SoundON"] = true; systemValues["@TextDelay"] = 50;
         systemValues["@SelIndex"] = -1; systemValues["@SelStr"] = ""; systemValues["@HistoryMaxCount"] = 100;

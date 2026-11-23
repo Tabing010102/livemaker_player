@@ -30,7 +30,7 @@
 | `-Cli` | 自动选择 Release / Debug | 覆盖准备阶段执行器 |
 | `-SampleGame` | `LM_SAMPLE_GAME` | 样例 Game.exe 或其目录 |
 | `-OfficialDirectory` | `LM_OFFICIAL_DIR` | 含 `mes-control/runimage` 的目录 |
-| `-Filter` | `*` | 场景文件名通配符，不含 `.json`；默认全部 18 个 |
+| `-Filter` | `*` | 场景文件名通配符，不含 `.json`；默认全部。`sample-prevmenu-maps` 是神殿 → 世界 → 返回的真实指针回归。 |
 | `-PrepareWallSeconds` | `1800` | 每条 CLI 重放的墙钟上限，与 Player 无关 |
 | `-PrepareConcurrency` | `2` | 准备阶段并发上限；内存较紧时可设为 1 |
 | `-WallSeconds` | `180` | 每个 Player 阶段的墙钟上限，虚拟时间取场景 JSON 的 `timeoutMs` |

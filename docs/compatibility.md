@@ -242,7 +242,14 @@
 <a id="comp-ui-01"></a>
 ### COMP-UI-01：控件状态、分组与用户改值
 
-- **手册/键表确认，Group=-1 较可信**（`interface/calc.html`、`13EB34/139FEC/140D8C`）：Button 的 clicked/pressed、NOTIFY/PLAYEND 分开，非零组互斥，最后显式 ALLOWALLUP 同步组员。PrevMenu 的 Down/Settle/Dis 是 selected/确认/禁用，-1 独立 toggle。Slider/Scrollbar 仅用户改值且值变化以新值字符串通知；垂直 Slider 向上增、Scrollbar 向下增。Gauge 全程 DELAY 与损失等待 DURATION 分计。空状态图回退/取整未全验。
+- **手册/键表确认，Group=-1 为 toggle**（`interface/calc.html`、`option3.html`、`13EB34/139FEC/140D8C`）：Button 的 clicked/pressed、NOTIFY/PLAYEND 分开，非零组互斥，最后显式 ALLOWALLUP 同步组员。PrevMenu 的 Down/Settle/Dis 是 selected/确认/禁用。Slider/Scrollbar 仅用户改值且值变化以新值字符串通知；垂直 Slider 向上增、Scrollbar 向下增。Gauge 全程 DELAY 与损失等待 DURATION 分计。
+
+<a id="comp-prev-image"></a>
+### COMP-PREV-IMAGE：预览菜单的空图、命中与内部名
+
+- **手册与样例 EXE 确认**：`selimg.html`「有効条件」的公园示例：禁用而未配禁用图时地图上没有公园，配图后可见但不可选。`1374D4/13756C/137598`：Enabled、GetVisible、子图的 SOURCE 是独立值。`SetEnabled(FALSE)` 直接赋 Dis（可为空）；`126CD8..126CEA` 空源使宽高为零，无鼠标命中，不能挡下层，也不因鼠标经过而触发 MAPIN。反之，有可命中禁用图时仍可成为活动项、发 MAPIN，不能确认；手册的「无反应」不是不派事件的保证。
+- **汇编确认**：进入/离开并非统一回退普通图。未选中且禁用只在 DisIn/Out → Dis 中取；ON 的转移先查 DownIn/Out → Down，普通按钮的空 Settle 保留当前源及其时钟。各组合、一次性出场图的完成处理见[逐分支表](research/p6-prevmenu.md#状态图)。`139370` 同一菜单内取**文件序第一个真实命中**，`1394B8` 另检 Enabled。`139FEC/13A038` 四箭头循环按子图 Visible，不检查源、宽高、Enabled；键盘也能对未配图禁用项产生 MAPIN，Enter/Space 需要有效活动项且已启用。
+- **汇编、游戏脚本和隐藏 Player 确认**：`136D92..136DFE/170270` 注册 `#1+菜单名+#1+十进制空闲编号` 的独立子图（不是显示名称）。G-RJ124341 从这些子图的 SOURCE、LEFT/TOP、ORIGWIDTH/HEIGHT 确定当前节点，取得世界地图锚 `(366,138)`，非固定地图坐标。设备光标取舍/热点留给[实机实验](research/p6-prevmenu.md#实机实验)。
 
 <a id="comp-ui-02"></a>
 ### COMP-UI-02：状态图拼接格与菜单几何

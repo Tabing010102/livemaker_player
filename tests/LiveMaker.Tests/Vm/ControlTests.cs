@@ -1,7 +1,5 @@
 using LiveMaker.Core.Expressions;
-using LiveMaker.Core.Formats.Lpm;
 using LiveMaker.Core.Formats.Lsb;
-using LiveMaker.Core.Text;
 using LiveMaker.Core.Vm;
 using LiveMaker.Core.Archive;
 using LiveMaker.Tests.Cinema;
@@ -59,19 +57,83 @@ public sealed class ControlTests
         vm.ActivateButton(b); vm.ActivateButton(b); Assert.True(b.Get(PropertyType.PR_SELECTED).AsBool());
     }
     [Fact]
-    public void PreviewVisualsUseSelectedDisabledAndSettleSourcesNotCheckMarks()
+    public void PreviewImagesUseTheLastTransitionAndAnEmptySettleKeepsTheRunningImage()
     {
-        var xml = """
-            <PrevMenu><Button><Item><Path>normal</Path><InImagePath>hover</InImagePath><OutImagePath>out</OutImagePath>
-            <DisImagePath>disabled</DisImagePath><DisInImagePath>disabled-hover</DisInImagePath>
-            <DownImagePath>selected</DownImagePath><SettleImagePath>settled</SettleImagePath></Item></Button></PrevMenu>
-            """;
-        var button = LpmReader.Read(System.Text.Encoding.UTF8.GetBytes(xml), LmEncoding.Cp932).Buttons[0];
-        var state = new MenuItem("item") { Checked = true };
-        Assert.Equal("normal", ControlVisual.ItemSource(button, state, false));
-        Assert.Equal("hover", ControlVisual.ItemSource(button, state, true));
-        state.Selected = true; Assert.Equal("selected", ControlVisual.ItemSource(button, state, true));
-        state.Enabled = false; Assert.Equal("disabled-hover", ControlVisual.ItemSource(button, state, true));
+        using var files = GameFileSystem.Open(TestResources.FixturePath("render"));
+        files.WriteAllBytes("mem:controls/m.lpm", """
+            <PrevMenu><Button>
+            <Item><Name>toggle</Name><Group>-1</Group><Path>up</Path><InImagePath>in</InImagePath><OutImagePath>out</OutImagePath>
+            <DisImagePath>dis</DisImagePath><DisInImagePath>di</DisInImagePath><DisOutImagePath>do</DisOutImagePath>
+            <DownImagePath>on</DownImagePath><DownInImagePath>oni</DownInImagePath><DownOutImagePath>ono</DownOutImagePath><SettleImagePath>unused</SettleImagePath></Item>
+            <Item><Name>plain</Name><Path>motion.lmt</Path><SettlePrevPath>preview.lmt</SettlePrevPath></Item>
+            </Button></PrevMenu>
+            """u8);
+        foreach (var (name, frames) in new[] { ("motion", 60), ("preview", 6) })
+            files.WriteAllBytes("mem:controls/" + name + ".lmt", CinemaFixture.Document(111, true, 0, default, true, new CinemaFixture.Track(CinemaFixture.Box(), frames)).OriginalBytes.Span);
+        using var vm = Idle(); vm.Files = files;
+        var menu = vm.Scene.Create("m", SceneObjectKind.PreviewMenu); vm.SetProperty("m", PropertyType.PR_SOURCE, "mem:controls/m.lpm");
+        string Current() => vm.GetProperty("\u0001m\u00010", PropertyType.PR_SOURCE).AsString().Split('\\').Last();
+        Assert.Equal("up", Current()); vm.SetActiveMenuItem(menu, 0); Assert.Equal("in", Current());
+        vm.SetActiveMenuItem(menu, -1); Assert.Equal("out", Current()); vm.Update(1); vm.Update(2); Assert.Equal("up", Current());
+        vm.SetActiveMenuItem(menu, 0); vm.Expressions.Evaluator.Evaluate("SetEnabled(\"m\", 0, FALSE)"); Assert.Equal("dis", Current());
+        vm.SetActiveMenuItem(menu, -1); Assert.Equal("do", Current()); vm.SetActiveMenuItem(menu, 0); Assert.Equal("di", Current());
+        vm.Expressions.Evaluator.Evaluate("SetSelected(\"m\", 0, TRUE)"); Assert.Equal("on", Current());
+        vm.SetActiveMenuItem(menu, -1); Assert.Equal("ono", Current()); vm.SetActiveMenuItem(menu, 0); Assert.Equal("oni", Current());
+        vm.Expressions.Evaluator.Evaluate("SetEnabled(\"m\", 0, TRUE)"); Assert.Equal("up", Current());
+        Assert.True(vm.ActivateMenuItem("m", 0)); Assert.Equal("up", Current()); // toggle off; not SettleImagePath
+
+        vm.SetActiveMenuItem(menu, 1); vm.Update(5); vm.Update(45);
+        var running = Assert.IsType<SceneCinema>(menu.MenuItems[1].Animation.Cinema); long frame = running.Frame;
+        Assert.True(vm.ActivateMenuItem("m", 1)); Assert.Null(menu.PreviewSelection!.Image); Assert.NotNull(menu.PreviewSelection.Overlay);
+        vm.Update(95); Assert.False(menu.PreviewSelection.Complete); Assert.Same(running, menu.MenuItems[1].Animation.Cinema); Assert.True(running.Frame > frame);
+        vm.Update(145); Assert.True(menu.PreviewSelection.Complete); Assert.Same(running, menu.MenuItems[1].Animation.Cinema);
+    }
+    [Fact]
+    public void PreviewChildNamesSurviveAMenuRenameCabinetAndSaveWithoutChangingGetVisible()
+    {
+        using var files = GameFileSystem.Open(TestResources.FixturePath("render"));
+        files.WriteAllBytes("mem:m.lpm", "<PrevMenu><Button><Item><Name>00</Name><Left>17</Left><Top>-5</Top><Path>icon.gal</Path></Item></Button></PrevMenu>"u8);
+        files.WriteAllBytes("mem:icon.gal", LiveMaker.Core.Formats.Gal.GalEncoder.Encode(new(3, 2, new byte[24])));
+        using var vm = Idle(); vm.Files = files;
+        const string first = "\u0001map\u00010", next = "\u0001map\u00011";
+        var old = vm.Scene.Create("map", SceneObjectKind.PreviewMenu); vm.SetProperty("map", PropertyType.PR_SOURCE, "mem:m.lpm");
+        vm.Scene.Create("bag", SceneObjectKind.Cabinet, "\x03"); vm.Scene.Reparent(old, "bag");
+        vm.Scene.Create("map", SceneObjectKind.PreviewMenu); vm.SetProperty("map", PropertyType.PR_SOURCE, "mem:m.lpm");
+        bool Query(string fn, string name) => vm.Expressions.Evaluator.Evaluate($"{fn}(\"{name}\")").AsBool();
+        Assert.True(Query("InCabinet", first)); Assert.True(Query("InPrimary", next)); Assert.False(Query("InPrimary", first));
+        Assert.Equal("map_2", vm.GetProperty(first, PropertyType.PR_PARENT).AsString());
+        Assert.Equal([17, -5, 3, 2], new[] { PropertyType.PR_LEFT, PropertyType.PR_TOP, PropertyType.PR_ORIGWIDTH, PropertyType.PR_ORIGHEIGHT }.Select(p => vm.GetProperty(next, p).AsInt()));
+        vm.SetProperty(next, PropertyType.PR_VISIBLE, false); Assert.True(vm.Expressions.Evaluator.Evaluate("GetVisible(\"map\",0)").AsBool());
+        Assert.True(vm.SaveGame(0, "nested menus")); Assert.True(vm.LoadGame(0));
+        Assert.True(Query("InCabinet", first)); Assert.True(Query("InPrimary", next)); Assert.False(vm.GetProperty(next, PropertyType.PR_VISIBLE).AsBool());
+        vm.Scene.Delete("map_2"); Assert.False(Query("Exists", first)); Assert.True(Query("Exists", next));
+        vm.SetProperty("map", PropertyType.PR_SOURCE, ""); Assert.False(Query("Exists", next));
+    }
+    [Theory]
+    [InlineData("", "", "", "", "", "up", "up", "up")]
+    [InlineData("dis", "", "", "", "", "dis", "up", "up")]
+    [InlineData("dis", "di", "do", "", "", "dis", "di", "do")]
+    [InlineData("dis", "di", "do", "on", "", "on", "on", "on")]
+    [InlineData("dis", "di", "do", "on", "oni", "on", "oni", "on")]
+    public void DisabledToggleUsesDifferentFallbacksForSetSelectedAndKeyboardTransitions(string dis, string di, string dout,
+        string down, string downIn, string afterSet, string afterIn, string afterOut)
+    {
+        using var files = GameFileSystem.Open(TestResources.FixturePath("render"));
+        files.WriteAllBytes("mem:m.lpm", System.Text.Encoding.UTF8.GetBytes($"""
+            <PrevMenu><Button><Item><Name>A</Name><Group>-1</Group><Path>up</Path><DisImagePath>{dis}</DisImagePath>
+            <DisInImagePath>{di}</DisInImagePath><DisOutImagePath>{dout}</DisOutImagePath><DownImagePath>{down}</DownImagePath>
+            <DownInImagePath>{downIn}</DownInImagePath></Item><Item><Name>B</Name></Item></Button></PrevMenu>
+            """));
+        using var vm = Idle(); vm.Files = files; var menu = vm.Scene.Create("m", SceneObjectKind.PreviewMenu);
+        vm.SetProperty("m", PropertyType.PR_SOURCE, "mem:m.lpm"); menu.Set(PropertyType.PR_HANDLEKEY, true); menu.Set(PropertyType.PR_ONMAPIN, "event.lsb");
+        var trace = new List<VmTraceEntry>(); vm.Diagnostics.Trace += trace.Add;
+        string PathNow() => ControlVisual.ItemSource(menu.PreviewMenu!.Buttons[0], menu.MenuItems[0], menu.Control.ActiveIndex == 0);
+        vm.Expressions.Evaluator.Evaluate("SetEnabled(\"m\",0,FALSE)"); Assert.Equal(dis, PathNow());
+        Key(vm, 39, 1); Assert.Equal(0, menu.Control.ActiveIndex); Assert.Equal(di.Length > 0 ? di : dis, PathNow());
+        Assert.Contains(trace, e => e.Detail == "PR_ONMAPIN:A"); Key(vm, 13, 2); Assert.Null(menu.PreviewSelection);
+        Key(vm, 39, 3); Assert.Equal(dout.Length > 0 ? dout : dis, PathNow());
+        vm.Expressions.Evaluator.Evaluate("SetSelected(\"m\",0,TRUE)"); Assert.Equal(afterSet, PathNow());
+        Key(vm, 39, 4); Assert.Equal(afterIn, PathNow()); Key(vm, 39, 5); Assert.Equal(afterOut, PathNow());
     }
     [Theory]
     [InlineData(SceneObjectKind.Slider, 1, 38, 55)]

@@ -1,0 +1,22 @@
+{
+  "name": "sample-temple-outlook-and-return",
+  "timeoutMs": 1800000,
+  "steps": [
+    { "action": "click", "target": "スタート" },
+    { "action": "advance", "target": "09", "timeoutMs": 1500000 },
+    { "action": "wait", "ms": 400 },
+    { "action": "assert", "targets": ["00", "09"] },
+    { "action": "capture", "name": "temple" },
+    { "action": "click", "target": "09" },
+    { "action": "click", "target": "神殿の外を見る" },
+    { "action": "advance", "target": "選択メニュー", "component": "選択メニュー", "property": "PR_SOURCE", "value": "グラフィック\\マップ\\0901世界AAパラス地方.lpm", "timeoutMs": 240000 },
+    { "action": "wait", "ms": 800 },
+    { "action": "assert", "component": "主人公アイコン", "property": "PR_LEFT", "value": "366" },
+    { "action": "assert", "component": "主人公アイコン", "property": "PR_TOP", "value": "138" },
+    { "action": "capture", "name": "world" },
+    { "action": "click", "target": "00" },
+    { "action": "advance", "target": "09", "component": "選択メニュー", "property": "PR_SOURCE", "value": "グラフィック\\マップ\\0001町AA精霊神殿.lpm", "timeoutMs": 60000 },
+    { "action": "wait", "ms": 400 },
+    { "action": "capture", "name": "after-00" }
+  ]
+}

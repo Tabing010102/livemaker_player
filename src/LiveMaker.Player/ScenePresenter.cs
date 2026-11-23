@@ -250,39 +250,8 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                         bounds = DrawMenu(obj, bounds, hitClip, Add, updateHits);
                         break;
                     case SceneObjectKind.PreviewMenu:
-                        var menu = media.Menu(source);
-                        if (menu is null) break;
                         clip = Intersect(clip, bounds); // LPM items are native children of the menu.
-                        var menuHitClip = Intersect(hitClip, bounds);
-                        for (int i = 0; i < menu.Buttons.Count && i < obj.MenuItems.Count; i++)
-                        {
-                            var state = obj.MenuItems[i]; if (!state.Visible) continue;
-                            var b = menu.Buttons[i];
-                            bool active = obj.Control.ActiveIndex == i;
-                            if (obj.PreviewSelection is { } selection && selection.Index == i && (!selection.Complete || state.Settled))
-                            {
-                                if (selection.Cinema is { } selectedCinema) AddControlMotion(items, obj, selectedCinema, position, clip, menuHitClip, i, updateHits);
-                                else if (media.Image(selection.Source, selection.FrameIndex) is { } selectedImage)
-                                {
-                                    var selectedBounds = new RectF(position.X + b.Left, position.Y + b.Top, selectedImage.Width, selectedImage.Height);
-                                    Add(new SpriteItem(selectedImage, selectedBounds));
-                                    if (updateHits && vm.IsInputAvailable(obj)) hits.Add(new(obj, selectedBounds, menuHitClip, i)
-                                    { Mask = b.Number("CapMask") != 0 ? selectedImage : null, MaskLevel = Math.Clamp(b.Number("CapMaskLevel", 128), 1, 255) });
-                                }
-                                continue;
-                            }
-                            if (state.Animation.Cinema is { } stateCinema)
-                            { AddControlMotion(items, obj, stateCinema, position, clip, menuHitClip, i, updateHits); continue; }
-                            string imageSource = ControlVisual.ItemSource(b, state, active);
-                            var image = media.Image(ControlVisual.Relative(source, imageSource), state.Animation.Frame);
-                            if (image is null) continue;
-                            var rect = new RectF(position.X + b.Left, position.Y + b.Top, image.Width, image.Height);
-                            Add(new SpriteItem(image, rect));
-                            if (updateHits && vm.IsInputAvailable(obj)) hits.Add(new(obj, rect, menuHitClip, i)
-                            { Mask = b.Number("CapMask") != 0 ? image : null, MaskLevel = Math.Clamp(b.Number("CapMaskLevel", 128), 1, 255) });
-                            var preview = media.Image(ControlVisual.Relative(source, ControlVisual.PreviewSource(b, state, active)), state.Animation.Frame);
-                            if (preview is not null) Add(new SpriteItem(preview, new(position.X + b.PreviewLeft, position.Y + b.PreviewTop, preview.Width, preview.Height)));
-                        }
+                        DrawPreviewMenu(obj, source, items, position, clip, Intersect(hitClip, bounds), Add, updateHits);
                         break;
                 }
                 if (obj.Kind == SceneObjectKind.Button && !controlMotion || obj.Kind is SceneObjectKind.Box or SceneObjectKind.Image or SceneObjectKind.Tile or SceneObjectKind.Fire or SceneObjectKind.Particle && HasMouseEvents(obj)) Hit(bounds);
@@ -311,9 +280,20 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
     public SceneHit? HitTest(Vector2 point, int button = 0)
     {
         lastMouse = point;
-        return hits.LastOrDefault(h => vm.IsInputAvailable(h.Owner) && h.Contains(point) && h.Owner.Get(PropertyType.PR_IGNOREMOUSE).AsInt() != 1
+        for (int i = hits.Count - 1; i >= 0; i--)
+        {
+            var hit = hits[i];
+            if (!Matches(hit)) continue;
+            // Owner z-order is back to front. Within one PrevMenu native scans the file
+            // indices from zero and stops at the first actual image/mask hit (139370).
+            if (hit.Owner.Kind == SceneObjectKind.PreviewMenu)
+                while (i > 0 && hits[i - 1].Owner == hit.Owner) { i--; if (Matches(hits[i])) hit = hits[i]; }
+            return hit;
+        }
+        return null;
+        bool Matches(SceneHit h) => h.Contains(point) && vm.IsInputAvailable(h.Owner) && h.Owner.Get(PropertyType.PR_IGNOREMOUSE).AsInt() != 1
             && !(button == 1 && h.Owner.Get(PropertyType.PR_IGNOREMOUSE).AsInt() is 2 or 3)
-            && !(button == 2 && h.Owner.Get(PropertyType.PR_IGNOREMOUSE).AsInt() is 2 or 4));
+            && !(button == 2 && h.Owner.Get(PropertyType.PR_IGNOREMOUSE).AsInt() is 2 or 4);
     }
     public SceneHit? ConfirmTarget() => hits.FirstOrDefault(h => h.MenuIndex >= 0 && h.Owner.MenuItems[h.MenuIndex].Enabled && vm.IsInputAvailable(h.Owner) && (h.Owner.Kind == SceneObjectKind.Menu || h.Owner.Get(PropertyType.PR_HANDLEKEY).AsBool()))
         ?? hits.LastOrDefault(h => h.Owner.TextPlayback is not null);

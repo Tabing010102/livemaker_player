@@ -149,7 +149,7 @@ public sealed partial class LmVm
                 Scene.RestoreOrder(item, detail.Order); item.Origin = detail.Origin;
             }
             var properties = item.Properties.ToArray();
-            LoadObjectSource(item, item.Get(PropertyType.PR_SOURCE).AsString(), restoredSource: true);
+            LoadObjectSource(item, item.Get(PropertyType.PR_SOURCE).AsString(), restoredSource: true, previewNames: detail?.PreviewChildNames);
             foreach (var (key, value) in properties) item.Set(key, value);
             if (detail is not null)
             {
@@ -157,7 +157,10 @@ public sealed partial class LmVm
                 item.MenuItems.AddRange(detail.Menu.Select((i, index) =>
                 {
                     var entry = new MenuItem(i.Name, i.Group, i.OriginalIndex < 0 ? index : i.OriginalIndex)
-                    { Enabled = i.Enabled, Visible = i.Visible, Selected = i.Selected, Checked = i.Checked, Settled = i.Settled, Leaving = i.Leaving };
+                    {
+                        Enabled = i.Enabled, Visible = i.Visible, Selected = i.Selected, Checked = i.Checked, Settled = i.Settled, Leaving = i.Leaving,
+                        ChildVisible = i.ChildVisible, ImagePhase = RestoredImagePhase(item, detail, i, index)
+                    };
                     RestoreControlAnimation(item, entry.Animation, i.Animation, index); return entry;
                 }));
                 RestoreControl(item, detail.Control);
@@ -188,11 +191,12 @@ public sealed partial class LmVm
             RestoreVisual(item, r, detail?.Visual);
             if (detail?.PreviewSelection is { } selection && (uint)selection.Index < item.MenuItems.Count)
             {
-                StartPreviewSelection(item, selection.Index);
+                StartPreviewSelection(item, selection.Index, restoring: true);
                 if (item.PreviewSelection is { } restoredSelection)
                 {
                     restoredSelection.ElapsedMs = selection.ElapsedMs; restoredSelection.Complete = selection.Complete;
-                    if (restoredSelection.Animation is { } animation) RestoreCinema(animation, selection.Cinema);
+                    if (restoredSelection.Image?.Animation is { } animation) RestoreCinema(animation, selection.Cinema);
+                    if (restoredSelection.Overlay?.Animation is { } overlay) RestoreCinema(overlay, selection.Overlay);
                 }
             }
         }

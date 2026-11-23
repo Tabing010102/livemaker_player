@@ -23,7 +23,7 @@ Official resource directory containing mes-control/runimage. Defaults to LM_OFFI
 .PARAMETER OutputDirectory
 Required evidence directory. Keep it under the workspace tmp directory.
 .PARAMETER Filter
-Scenario filename wildcard, without .json. Defaults to * (all 18 scenarios).
+Scenario filename wildcard, without .json. Defaults to * (all scenarios).
 .PARAMETER WallSeconds
 Wall-clock limit per Player phase, default 180. Does not limit route preparation.
 .PARAMETER PrepareWallSeconds

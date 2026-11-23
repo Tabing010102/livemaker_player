@@ -43,18 +43,18 @@ public sealed partial class LmVm
     }
     public void SetActiveMenuItem(SceneObject menu, int index)
     {
-        if (index < -1 || index >= menu.MenuItems.Count || index >= 0 && !menu.MenuItems[index].Visible) return;
+        if (index < -1 || index >= menu.MenuItems.Count || index >= 0 && !menu.MenuItems[index].ImageVisible) return;
         int previous = menu.Control.ActiveIndex;
         if (previous == index) return;
         if ((uint)previous < menu.MenuItems.Count)
         {
-            var old = menu.MenuItems[previous]; old.Leaving = true; old.Settled = false; old.Animation.Restart(Now);
+            var old = menu.MenuItems[previous]; old.Leaving = true; old.Settled = false; old.ImagePhase = PreviewImagePhase.Leave;
             QueueObjectEvent(menu, PropertyType.PR_ONMAPOUT, ItemParameters(menu, previous));
         }
         menu.Control.ActiveIndex = index;
         if (index >= 0)
         {
-            var next = menu.MenuItems[index]; next.Leaving = false; next.Settled = false; next.Animation.Restart(Now);
+            var next = menu.MenuItems[index]; next.Leaving = false; next.Settled = false; next.ImagePhase = PreviewImagePhase.Enter;
             QueueObjectEvent(menu, PropertyType.PR_ONMAPIN, ItemParameters(menu, index));
         }
     }
@@ -66,13 +66,14 @@ public sealed partial class LmVm
         if (Scene.Find(name) is not { } menu || !IsInputAvailable(menu) || (uint)index >= menu.MenuItems.Count) return false;
         var selected = menu.MenuItems[index];
         if (menu.PreviewSelection is { Complete: false }) return false;
-        if (!selected.Enabled || !selected.Visible) return false;
+        if (!selected.Enabled || !selected.ImageVisible) return false;
         SetActiveMenuItem(menu, index);
         if (menu.Kind == SceneObjectKind.PreviewMenu && selected.Group != 0)
+        {
+            if (selected.Selected && selected.Group > 0) return false;
             SetMenuSelected(menu, selected, selected.Group < 0 ? !selected.Selected : true);
-        if (selected.Animation.MotionOwner is { } previousMotion) StopCinemaSounds(previousMotion);
-        selected.Animation.MotionOwner = null;
-        selected.Settled = true; selected.Animation.Restart(Now);
+        }
+        selected.Settled = true;
         systemValues["@SelIndex"] = index; systemValues["@SelStr"] = selected.Name;
         Diagnostics.Emit(new(Now, "choice", selected.Name, Location, name));
         QueueObjectEvent(menu, PropertyType.PR_ONSELECT, ItemParameters(menu, index));
@@ -83,9 +84,11 @@ public sealed partial class LmVm
     }
     private static void SetMenuSelected(SceneObject menu, MenuItem selected, bool value)
     {
+        if (menu.Kind == SceneObjectKind.PreviewMenu && selected.Group == 0) return;
         if (value && selected.Group > 0)
-            foreach (var other in menu.MenuItems.Where(i => i.Group == selected.Group)) other.Selected = false;
-        selected.Selected = value;
+            foreach (var other in menu.MenuItems.Where(i => i.Group == selected.Group && i.Selected))
+            { other.Selected = false; other.ImagePhase = PreviewImagePhase.GroupChange; }
+        selected.Selected = value; selected.ImagePhase = PreviewImagePhase.GroupChange;
     }
     public bool ActivateButton(SceneObject button)
     {
@@ -176,7 +179,7 @@ public sealed partial class LmVm
                     if (key is 13 or 32 && (item.Kind == SceneObjectKind.PreviewMenu || Input.KeysClicked.Contains(key)))
                     {
                         int index = item.Control.ActiveIndex;
-                        if (index < 0) index = item.MenuItems.FindIndex(m => m.Visible && m.Enabled);
+                        if (index < 0 && item.Kind != SceneObjectKind.PreviewMenu) index = item.MenuItems.FindIndex(m => m.Visible && m.Enabled);
                         if (index >= 0) ActivateMenuItem(item.Name, index);
                     }
                     else if (key == 27) CancelMenu(item);
@@ -206,7 +209,7 @@ public sealed partial class LmVm
         bool preview = menu.Kind == SceneObjectKind.PreviewMenu;
         int direction = key is 38 or 33 || preview && key == 37 ? -1 : key is 40 or 34 || preview && key == 39 ? 1 : 0;
         if (direction == 0 || preview && key is 33 or 34) return;
-        var indices = menu.MenuItems.Select((item, index) => (item, index)).Where(p => p.item.Visible).Select(p => p.index).ToArray();
+        var indices = menu.MenuItems.Select((item, index) => (item, index)).Where(p => p.item.ImageVisible).Select(p => p.index).ToArray();
         if (indices.Length == 0) return;
         int current = Array.IndexOf(indices, menu.Control.ActiveIndex);
         int step = !preview && key is 33 or 34 ? Math.Max(1, menu.Get(PropertyType.PR_ROWCOUNT).AsInt()) : 1;
@@ -267,16 +270,21 @@ public sealed partial class LmVm
             for (int i = 0; i < item.MenuItems.Count && i < menu.Buttons.Count; i++)
             {
                 var state = item.MenuItems[i];
-                if (item.PreviewSelection is { } selected && selected.Index == i && (!selected.Complete || state.Settled))
+                if (state.PlayingSettleImage && item.PreviewSelection is { Complete: false } selected && selected.Index == i)
                 { state.Animation.LastUpdate = Now; continue; }
-                string source = ControlVisual.Relative(item.Get(PropertyType.PR_SOURCE).AsString(), ControlVisual.ItemSource(menu.Buttons[i], state, control.ActiveIndex == i));
-                if (AdvanceControlAnimation(item, state.Animation, source, paused, i))
-                { state.Settled = false; QueueObjectEvent(item, PropertyType.PR_ONPLAYEND, ItemParameters(item, i)); }
+                var image = ControlVisual.ItemImage(menu.Buttons[i], state, control.ActiveIndex == i);
+                string owner = item.Get(PropertyType.PR_SOURCE).AsString();
+                AdvanceControlAnimation(item, state.Animation, ControlVisual.Relative(owner, image.Path), paused, i, image.Repeat);
+                if (!image.Repeat && state.Leaving && state.Animation.Finished)
+                {
+                    state.Leaving = false; state.ImagePhase = state.Visible ? PreviewImagePhase.PlaybackEnd : PreviewImagePhase.Hidden;
+                    AdvanceControlAnimation(item, state.Animation, ControlVisual.Relative(owner, ControlVisual.ItemSource(menu.Buttons[i], state, false)), paused, i, true);
+                }
             }
         }
         else if (item.Kind == SceneObjectKind.Gauge) UpdateGauge(item, paused);
     }
-    private bool AdvanceControlAnimation(SceneObject owner, ControlAnimation animation, string source, bool paused, int index = -1)
+    private bool AdvanceControlAnimation(SceneObject owner, ControlAnimation animation, string source, bool paused, int index = -1, bool repeat = false)
     {
         long elapsed = Math.Max(0, Now - animation.LastUpdate); animation.LastUpdate = Now;
         if (!string.Equals(source, animation.Source, StringComparison.OrdinalIgnoreCase))
@@ -288,6 +296,7 @@ public sealed partial class LmVm
         }
         if (animation.MotionOwner is { } motion)
         {
+            motion.Set(PropertyType.PR_REPEAT, repeat);
             motion.Set(PropertyType.PR_PAUSED, paused); UpdateCinema(motion);
             if (!paused) animation.Elapsed += elapsed;
             animation.Finished = motion.Cinema!.Clock.IsComplete; animation.Frame = (int)motion.Cinema.Frame;
@@ -307,6 +316,7 @@ public sealed partial class LmVm
             controlFrameDurations[source] = durations;
         }
         long time = animation.Elapsed; int frame = 0;
+        if (repeat && durations.Length > 1) time %= durations.Sum(d => (long)d);
         while (frame + 1 < durations.Length && time >= durations[frame]) { time -= durations[frame]; frame++; }
         animation.Frame = frame;
         animation.Finished = animation.Elapsed > 0 && time >= (durations.Length == 0 ? 0 : durations[frame]);

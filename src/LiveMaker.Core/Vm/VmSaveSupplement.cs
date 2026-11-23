@@ -14,7 +14,8 @@ internal sealed record SavedWait(CommandType Kind, string Target, long? Remainin
 internal sealed record SavedFrame(string ResultVariable, SavedValue Result, bool IsEvent, string? EventKey, Dictionary<uint, bool> Branches, SavedWait? Wait,
     SavedValue[]? ResultItems = null, int[]? ResultShape = null, bool IsAfterLoad = false);
 internal sealed record SavedMenuItem(string Name, int Group, bool Enabled, bool Visible, bool Selected, bool Checked,
-    int OriginalIndex = -1, bool Settled = false, bool Leaving = false, SavedControlAnimation? Animation = null);
+    int OriginalIndex = -1, bool Settled = false, bool Leaving = false, SavedControlAnimation? Animation = null,
+    PreviewImagePhase? ImagePhase = null, bool? ChildVisible = null);
 internal sealed record SavedPlayedGlyph(int Index, string? Value) { public int LayoutIndex { get; init; } public double? RevealedAgo { get; init; } }
 internal sealed record SavedText(byte[] Text, ScriptLocation Origin, bool RecordHistory, int GlyphIndex, int PageIndex,
     bool Playing, bool Boundary, bool Finished, bool Reported, double Remaining, string Visible, string History, SavedPlayedGlyph[] Played)
@@ -36,6 +37,8 @@ internal sealed record SavedObject(string Name, string Parent, long Order, Scrip
 {
     public SavedCinema? Cinema { get; init; }
     public SavedPreviewSelection? PreviewSelection { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? PreviewChildNames { get; init; }
     public SavedPropertyMotion? PropertyMotion { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SavedVisual? Visual { get; init; }
@@ -50,7 +53,7 @@ internal sealed record SavedCinema(long PositionTicks, long Frame, bool Complete
 }
 internal sealed record SavedCinemaProperty(int Track, Cinema.CinemaProperty Property, SavedValue Value);
 internal sealed record SavedPushedVariable(string Name, OperandType Type, bool IsArray, int[] Dimensions, SavedValue[] Values);
-internal sealed record SavedPreviewSelection(int Index, long ElapsedMs, bool Complete, SavedCinema? Cinema);
+internal sealed record SavedPreviewSelection(int Index, long ElapsedMs, bool Complete, SavedCinema? Cinema, SavedCinema? Overlay = null);
 internal sealed record SavedEvent(string? Key, ScriptLocation? Origin);
 internal sealed record SavedDbStrings(string Table, string[][] Rows);
 internal sealed class VmSaveSupplement

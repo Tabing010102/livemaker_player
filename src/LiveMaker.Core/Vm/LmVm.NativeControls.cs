@@ -58,6 +58,8 @@ public sealed partial class LmVm
             if (i < enabled.Length) item.MenuItems[i].Enabled = enabled[i] != 0;
             if (i < visible.Length) item.MenuItems[i].Visible = visible[i] != 0;
             if (i < selected.Length) item.MenuItems[i].Selected = selected[i] != 0;
+            var state = item.MenuItems[i];
+            state.ImagePhase = !state.Visible ? PreviewImagePhase.Hidden : state.Selected ? PreviewImagePhase.GroupChange : PreviewImagePhase.Base;
         }
     }
 }

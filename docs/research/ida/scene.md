@@ -63,7 +63,7 @@
 | EXE `137C54 → 136C4C → 10E180` | PrevMenu SOURCE、内部项构建、XML/二进制选择 |
 | EXE `10E24C / 10E256 / 10E264..10E269` | XML Version读取、比较200、低版本抛异常；XML106不能走二进制106规则 |
 | EXE `10D3C8 / 10DB74 / 10E490` | XML按钮、二进制按钮、二进制集合；坐标/CapMask/Group有默认值 |
-| EXE `136F93..136FA8` | 初始普通Path写入内部图像SOURCE并设置Index；不是只加载hover图 |
+| EXE `136F93..136FA8` | 初始普通 Path 写入内部图像 SOURCE，并设 Repeat=true（VMT+3CC → `126D68`） |
 | EXE `1385E8 / 138CE7` | 正常/禁用/按下图像与预览切换，先写新活动index |
 
 | VA | 待复核/命名的用途 | 证据或范围 |
@@ -71,12 +71,24 @@
 | `13EB34` / `13DB08` | Menu_HandleKeys / Navigate | click 确认/取消；repeat 上下/翻页；端点不循环 |
 | `139FEC` | PrevMenu_HandleRepeatKeys | 可见项文件顺序、四箭头循环；另检查 enabled 才确认 |
 | `16C740` / `1374A8` / `13756C` | Control_GetVisible / PrevMenu_GetEnabled / GetVisible | 项 `+30`；菜单 `+EC/+F0` 标志数组；键盘筛选交叉 |
-| `1385E8`，尤其 `138CE7` | PrevMenu_SetActiveItem | 先写活动 index，再选择正常/禁用/ON视觉；完整回退仍待核 |
+| `1385E8`，尤其 `138CE7` | PrevMenu_SetActiveItem | 切出旧项，再写活动 index 并切入新项；[逐组合回退表](../p6-prevmenu.md#状态图) |
 | `12D460` / `12CF10` | Button_HandleRepeatKeys / Activate | Enter/Space 的 repeat 触发，再派通用键盘事件 |
 | `141C90` / `14274C` | Slider_HandleRepeatKeys / Scrollbar_HandleRepeatKeys | 垂直增方向相反，均 SmallChange、夹到范围 |
 | `140D8C` | Slider_SetUserValueAndNotify | 比较旧值，setter 后通知 ParamStr[0] 新值 |
 | `1C4470` / `1C4480` | Slider / Scrollbar key tables | `{39,37,38,40}` / `{39,37,40,38}` |
 | `170E94` / `170EA4` / `16E194` | GetKeyClick / GetKeyRepeat / QueueAllRepeatKeys | 非消费读取；遍历全部本次键号 |
+
+样例 EXE，P6-PREVMENU（IDA 汇编交叉复核，描述性名字）：
+
+| VA | 数据/分支 |
+|---|---|
+| `136D92..136DFE` → `170270` | `#1+创建时菜单名+#1`，用 `%s%d` 写从 0 起第一个全局未占用编号；再设 parent、LPM Left/Top 和文件序。`136E25..136F92` 将 XML/二进制实例复制到每项 0x6C 字节的运行表。 |
+| `1374D4..13755F` / `137598..13766C` | SetEnabled 只变 `+EC`，分别直接写 Path / Dis(可空)。SetVisible 另变 `+F0` 和子控件 Visible，隐藏传空。`136A04` 子图 setter 比较旧源；`126BC4` 清帧表，空扩展名 `126CD8..126CEA` 将宽高置零。 |
+| `1385E8..138CD3` / `138CE7..139356` | 旧项 Out / 新项 In。未选中禁用离开 `138BE1/138C7E`、进入 `13926C/1392FB` 最终直接取 +10h；ON 单独试 +38/+34、+30、禁用的 +18/+14、+0。`1384D0` 队列 MAPIN/OUT，参数名和原始索引。 |
+| `1378FC/137A52..137B10`、`13952C/13975A..1398CA` | 改组、组非零确认重新赋组基础图，不走组零的确认动画；正组重复确认 `139742..139747` 直接退出。 |
+| `139A14..139AFD/139C38`，`136ADC→139D84` | 组零：+0C 空时跨过**所有**按钮图赋源/计数；+24 独立建前景 `1383AC`、加计数。无等待则立即 `139C70`。单次出图/确定图完成，`139DEF..139F53` 回装活动/基础/Dis 源或清空。 |
+| `138244`，`139370/1393FC/1394B8` | 先以控件层次与几何查所属菜单；菜单内由 0 递增，按 VMT+5F0 (`124584`) 的矩形/遮罩第一次命中确定活动项；release 要求按下/活动一致且 `+498` Enabled。 |
+| `13A029..13A06D/13A16B..13A1BB` | 键盘候选读子图 VMT+18 (`16C740`)，不读源、不查大小；确认单独要求活动项及 Enabled。 |
 
 | VA | 结论 |
 | --- | --- |

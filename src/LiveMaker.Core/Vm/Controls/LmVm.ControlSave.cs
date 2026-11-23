@@ -11,6 +11,17 @@ internal sealed record SavedControl(int ActiveIndex, bool Clicked, MenuPhase Pha
 
 public sealed partial class LmVm
 {
+    private static PreviewImagePhase RestoredImagePhase(SceneObject owner, SavedObject detail, SavedMenuItem item, int index)
+    {
+        if (item.ImagePhase is { } phase) return phase;
+        // Older supplements saved flags and playback, but not the last SOURCE assignment.
+        if (!item.Visible) return PreviewImagePhase.Hidden;
+        if (detail.PreviewSelection is { Complete: false } selection && selection.Index == index &&
+            owner.PreviewMenu?.Buttons.ElementAtOrDefault(index)?.SelectedImage.Length > 0) return PreviewImagePhase.Settle;
+        if (item.Leaving) return PreviewImagePhase.Leave;
+        if (detail.Control?.ActiveIndex == index) return PreviewImagePhase.Enter;
+        return item.Selected ? PreviewImagePhase.GroupChange : PreviewImagePhase.Base;
+    }
     private static SavedControlAnimation SaveControlAnimation(ControlAnimation a, long clock) => new(a.Source, a.Frame, a.Elapsed, a.LastUpdate - clock, a.CompletionPending, a.Finished, CaptureCinema(a.Cinema));
     private SavedControl? SaveControl(SceneObject item)
     {

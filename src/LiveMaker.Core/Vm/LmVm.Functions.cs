@@ -59,10 +59,10 @@ public sealed partial class LmVm
         {
             case CalcFunction.GetProp: return GetProperty(S(0), PropertyDefaults.FromRuntimeId(I(1)));
             case CalcFunction.SetProp: SetProperty(S(0), PropertyDefaults.FromRuntimeId(I(1)), V(2)); return 0;
-            case CalcFunction.Exists: return Scene.Find(S(0)) is not null;
-            case CalcFunction.InPrimary: return Scene.Find(S(0)) is { } primary && Scene.InPrimary(primary);
+            case CalcFunction.Exists: return OwnerOfComponent(S(0)) is not null;
+            case CalcFunction.InPrimary: return OwnerOfComponent(S(0)) is { } primary && Scene.InPrimary(primary);
             case CalcFunction.InCabinet:
-                return Scene.Find(S(0)) is { } container && Scene.InCabinet(container);
+                return OwnerOfComponent(S(0)) is { } container && Scene.InCabinet(container);
             case CalcFunction.DeleteObject: return Scene.Delete(S(0));
             case CalcFunction.CreateObject:
                 var kind = Enum.GetValues<SceneObjectKind>().Cast<SceneObjectKind?>().FirstOrDefault(k => NativeKind(k!.Value) == I(0));
@@ -98,8 +98,16 @@ public sealed partial class LmVm
                     case CalcFunction.GetSelected: return option.Selected;
                     case CalcFunction.GetGroupIndex: return option.Group;
                     case CalcFunction.SetCheck: option.Checked = B(2); break;
-                    case CalcFunction.SetEnabled: option.Enabled = B(2); break;
-                    case CalcFunction.SetVisible: option.Visible = B(2); break;
+                    case CalcFunction.SetEnabled:
+                        if (option.Enabled != B(2)) { option.Enabled = B(2); option.ImagePhase = PreviewImagePhase.Base; }
+                        break;
+                    case CalcFunction.SetVisible:
+                        if (option.Visible != B(2))
+                        {
+                            option.Visible = B(2); option.ChildVisible = null;
+                            option.ImagePhase = option.Visible ? PreviewImagePhase.Base : PreviewImagePhase.Hidden;
+                        }
+                        break;
                     case CalcFunction.SetSelected: SetMenuSelected(Scene.Find(S(0))!, option, B(2)); break;
                 }
                 return 0;

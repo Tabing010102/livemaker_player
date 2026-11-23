@@ -29,7 +29,8 @@ public static class SceneResources
         {
             foreach (var (property, value) in obj.Properties) if (SourceProperties.Contains(property)) Add(value.AsString());
             Cinema(obj.Cinema); Cinema(obj.Control.Animation.Cinema); Add(obj.Control.Animation.Source);
-            if (obj.PreviewSelection is { } selection) { Add(selection.Source); Cinema(selection.Cinema); }
+            if (obj.PreviewSelection is { } selection)
+            { Add(selection.Image?.Source); Cinema(selection.Image?.Cinema); Add(selection.Overlay?.Source); Cinema(selection.Overlay?.Cinema); }
             if (obj.PreviewMenu is { } menu)
             {
                 string parent = obj.Get(PropertyType.PR_SOURCE).AsString();
