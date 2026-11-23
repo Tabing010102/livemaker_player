@@ -18,7 +18,7 @@
 | F4 | `perf next`、`perf off\|1\|2\|3` | 轮换或选定性能页 |
 | F6 | `overlay`、`overlay on\|off` | 显示/隐藏本地化面板 |
 | F7 | `language next` | 循环游戏语言。`language list` 列出 ID；`language zh-Hans` 指定译文，`language original` 恢复原文 |
-| F8 / Shift+F8 | `font pick` / `font next` | 打开字体选择框 / 直接循环至下一字体。`font "Microsoft YaHei"` 按名称选择 |
+| F8 / Shift+F8 | `font pick` / `font next` | 打开字体对话框、搜索和预览 / 直接切到下一字体。`font "Microsoft YaHei"` 按名称选择；按游戏语言记住 |
 | F9 | `reload` | 重载译文并重新排版当前页 |
 | F10 | `layout`、`layout on\|off` | 切换布局边框及溢出标记 |
 | F11 / Alt+Enter | `full`、`full on\|off` | 切换无边框全屏 / 窗口 |
@@ -26,7 +26,11 @@
 | F12 | `shot [文件.png]` | 保存画面。原 raylib F12 在工作目录生成 `screenshotNNN.png`；`shot` 默认写入本游戏**存档目录的 `screenshots/`**，可传绝对路径或相对工作目录的路径；显式路径可覆盖同名文件 |
 | Alt+F4 | `quit` | 正常关闭游戏 |
 
-F6 面板内用 ↑↓ 选行，←→ 向前/后切换选项，Enter 激活，Esc 关闭。点击字体行或在该行按 Enter 也打开选择框。列表包括脚本/译包默认项、已安装的译包推荐字体和系统索引候选；**✓ 是当前选项**，高亮是待选项。↑↓、PageUp/PageDown、Home/End 或滚轮浏览，Enter 或点击某一行立即应用，Esc、F8、右上「取消」或点击框外取消。选择框在游戏画面内，提示语言跟随控制台；若 `font pick` 后被工具窗口遮住，可按 F3 隐藏控制台。字体按游戏语言分别记在本次运行内，确认会重新排版当前文本。选择框只截获游戏输入，游戏循环和计时照常。平时 Esc 交给作品脚本；编辑框里的复制、剪切、粘贴是控件编辑操作。
+F6 面板内用 ↑↓ 选行，←→ 向前/后切换选项，Enter 激活，Esc 关闭。点击字体行或在该行按 Enter 等同于 F8。
+
+**F8 字体对话框**（Windows 交互运行）：每个族名用自己的字体显示，例如“黑体 SimHei”；`lang zh` / `lang en` 切换界面语言及主副名顺序。按默认、译包推荐、常用、其余字体分组。`Ctrl+F` 或 `Alt+S` 搜索任一语言的名字，↓ 回列表；默认按游戏语言筛选字形，取消勾选可查看缺字和符号字体。**✓ 是打开时的字体**，高亮是待选项。↑↓、PgUp/PgDn、Home/End 浏览，预览框显示当前页文字或语言示例。“在游戏画面中实时预览”可开关；“恢复默认”只选中默认项，Enter、双击或“确定”才保存。Esc、窗口中的 F8、✕ 或 `font cancel` 恢复打开时的字体；切换游戏语言、重载译文前也会取消。游戏窗口顶部显示提示，点击或在游戏窗口按 F8 可找回对话框，Esc 可取消。
+
+确定、Shift+F8、`font NAME`、`font next` / `font prev` 会把选择记在本游戏存档目录的 `player-settings.json`；`font default` 删除当前语言的记录。下次启动未指定 `--font` 时恢复该游戏语言的字体。隐藏、场景及自动化运行不读写这份设置。无 Windows 系统窗口时使用原来的游戏内列表：Enter/点击应用，Esc/F8/点击框外取消。选择期间拦截游戏输入；平时 Esc 交给作品脚本。
 
 ## F4：性能标题
 
