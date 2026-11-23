@@ -6,6 +6,7 @@ public sealed class LmVariable(OperandType type)
 {
     private LmValue[] values = [LmValue.Default(type)];
     private int[] dimensions = [1];
+    private ElementLocks? locks;
     public OperandType Type { get; } = type;
     public IReadOnlyList<LmValue> Values => values;
     public IReadOnlyList<int> Dimensions => dimensions;
@@ -15,6 +16,7 @@ public sealed class LmVariable(OperandType type)
     public void Set(LmValue value, int index = 0)
     {
         if ((uint)index >= values.Length) throw new ExpressionEvaluationException($"Array index {index} outside {values.Length} elements.");
+        if (locks is not null && locks.ByOffset.TryGetValue(index, out var held)) { held.BlockedWrites++; return; }
         values[index] = value.ConvertTo(Type);
     }
     public void SetScalar(LmValue value) { if (values.Length == 0) Resize(1); Set(value); }
@@ -39,12 +41,14 @@ public sealed class LmVariable(OperandType type)
         values = resized;
         dimensions = sizes.ToArray();
         IsArray = true;
+        if (locks is not null) RebindLocks();
     }
     public void Replace(IEnumerable<LmValue> source)
     {
         var copy = source.Select(v => v.ConvertTo(Type)).ToArray();
         if (copy.Length > 1_000_000) throw new ExpressionEvaluationException("Array exceeds execution limit.");
         values = copy; dimensions = [values.Length]; IsArray = true;
+        if (locks is not null) RebindLocks();
     }
     internal LmVariable Clone()
     {
@@ -54,6 +58,56 @@ public sealed class LmVariable(OperandType type)
     {
         if (Type != source.Type) throw new ArgumentException("Variable types must match.", nameof(source));
         values = source.values.ToArray(); dimensions = source.dimensions.ToArray(); IsArray = source.IsArray;
+        if (locks is not null) RebindLocks();
+    }
+
+    // Debugger-only, game-thread state. Copies and save snapshots copy values, never these handles.
+    public sealed class ElementLock
+    {
+        internal ElementLock(int[]? indices, LmValue value) { Indices = indices; Value = value; }
+        internal int[]? Indices { get; }
+        internal LmValue Value { get; }
+        public long BlockedWrites { get; internal set; }
+    }
+    private sealed class ElementLocks
+    {
+        public readonly List<ElementLock> All = [];
+        public readonly Dictionary<int, ElementLock> ByOffset = [];
+    }
+
+    /// <summary>Hold a scalar (null) or logical array coordinate, not its current flat offset.</summary>
+    public ElementLock Hold(IReadOnlyList<int>? indices, LmValue value)
+    {
+        if (IsArray != (indices is not null)) throw new ArgumentException("Select a scalar or an array element.", nameof(indices));
+        int offset = indices is null ? 0 : Offset(indices);
+        var held = new ElementLock(indices?.ToArray(), value.ConvertTo(Type));
+        locks ??= new();
+        if (!locks.ByOffset.TryAdd(offset, held)) throw new InvalidOperationException("Element is already locked.");
+        locks.All.Add(held); values[offset] = held.Value;
+        return held;
+    }
+    public void Release(ElementLock held)
+    {
+        if (locks is null || !locks.All.Remove(held)) return;
+        if (locks.All.Count == 0) locks = null; else RebindLocks();
+    }
+    private void RebindLocks()
+    {
+        locks!.ByOffset.Clear();
+        foreach (var held in locks.All)
+        {
+            var indices = held.Indices;
+            if (IsArray != (indices is not null) || indices is not null && indices.Length != dimensions.Length) continue;
+            int offset = 0;
+            if (indices is not null) for (int i = 0; i < indices.Length; i++)
+            {
+                if ((uint)indices[i] >= dimensions[i]) { offset = -1; break; }
+                offset = offset * dimensions[i] + indices[i];
+            }
+            if ((uint)offset >= values.Length) continue;
+            locks.ByOffset.Add(offset, held);
+            if (values[offset] != held.Value) { values[offset] = held.Value; held.BlockedWrites++; }
+        }
     }
 }
 
