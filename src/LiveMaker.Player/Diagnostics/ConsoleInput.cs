@@ -134,8 +134,18 @@ internal readonly record struct ConsoleHint(string Text, ConsoleHintKind Kind = 
         }
         int argument = CompletionWord.At(text, caret).Index - 1;
         var args = cmd.Args.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if ((uint)argument < args.Length) args[argument] = "【" + args[argument] + "】";
+        if ((uint)argument < args.Length) args[argument] = Highlight(args[argument]);
         return new(cmd.Name + (args.Length == 0 ? "" : " " + string.Join(' ', args)) + " — " + ui.Select(cmd.English, cmd.Chinese) +
             (cmd.Shortcut is not { } key ? "" : $" · {ui[UiText.Shortcut]} {key}"));
+    }
+
+    private static string Highlight(string argument)
+    {
+        int start = 0, end = argument.Length;
+        while (start < end && argument[start] == '[') start++;
+        while (start < end && argument[end - 1] == ']') end--;
+        // Replace only the brackets around this argument; keep outer groups such as [NAME [OFFSET]].
+        int pair = start > 0 && end < argument.Length ? 1 : 0;
+        return argument[..(start - pair)] + "【" + argument[start..end] + "】" + argument[(end + pair)..];
     }
 }

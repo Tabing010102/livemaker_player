@@ -94,7 +94,7 @@ public sealed class DebugSession : IDisposable
 
     internal DebugReply Command(string input) => Reply(() =>
     {
-        log.Write(LogLevel.Debug, LogSource.Console, "> " + input);
+        log.Write(LogLevel.Info, LogSource.Console, "> " + input);
         var parts = Tokenize(input);
         if (parts.Length == 0) throw new FormatException(Ui[UiText.EnterCommand]);
         var cmd = ConsoleHelp.Lookup(parts[0], Ui);

@@ -80,11 +80,13 @@ public sealed class UiSnapshotConsoleTests
             PostMessageW(edit, 0x100, 0x23, 0); // End: real edit caret + hint update, directed only to our offscreen edit.
         }
         void Image(string name) => SaveWindow(hwnd, Path.Combine(root, name));
-        Input("font pi"); Until(() => Text(hint).Contains("【[pick|", StringComparison.Ordinal), "Chinese usage hint");
+        Input("font pi"); Until(() => Text(hint).Contains("【pick|cancel|list|next|prev|default|NAME】", StringComparison.Ordinal), "Chinese usage hint");
+        int pitch = CheckRowPitch(output);
         Image("console-zh.png"); DumpMenus(hwnd, port.Locale, Path.Combine(root, "console-menus-zh.txt"));
         var english = port.Submit("lang en"); session.RunPending(); Assert.True(english.IsCompletedSuccessfully);
         Until(() => Text(hwnd).EndsWith("Debug Console", StringComparison.Ordinal) && Text(hint).Contains("Shortcut", StringComparison.Ordinal), "English UI");
         Input("perf 2"); Until(() => Text(hint).StartsWith("perf 【", StringComparison.Ordinal), "English performance hint");
+        Assert.Equal(pitch, CheckRowPitch(output));
         Image("console-en.png");
         // Let the menu read the post-command snapshot (asynchronous and independent of the UI locale).
         Until(() => IsEnglishMenuChecked(hwnd), "English language radio"); DumpMenus(hwnd, port.Locale, Path.Combine(root, "console-menus-en.txt"));
@@ -118,6 +120,10 @@ public sealed class UiSnapshotConsoleTests
         Assert.DoesNotContain("Framebuffer", Text(output), StringComparison.Ordinal); var unwrapped = SendMessageW(output, 0xba, 0, 0);
         PostMessageW(hwnd, 0x111, 116, GetDlgItem(hwnd, 116)); Until(() => SendMessageW(output, 0xba, 0, 0) > unwrapped, "word wrap");
         PostMessageW(hwnd, 0x111, 116, GetDlgItem(hwnd, 116)); Until(() => SendMessageW(output, 0xba, 0, 0) == unwrapped, "horizontal scroll");
+        log.Write(LogLevel.Info, LogSource.Media, "ASCII\n本編 · 中文\nASCII\n한글\nend of spacing sample");
+        Until(() => Text(output).Contains("end of spacing sample", StringComparison.Ordinal), "mixed-script append after clear and rebuild");
+        Assert.Equal(pitch, CheckRowPitch(output));
+        File.WriteAllText(Path.Combine(root, "console-line-spacing.txt"), FormattableString.Invariant($"DPI: {dpi}\nLine pitch: {pitch} physical pixels (Chinese UI, English UI, mixed-script append after clear and filter rebuild).\n"));
 
         PostMessageW(hwnd, 0x111, 114, GetDlgItem(hwnd, 114)); Until(() => Text(output).Length == 0, "empty tail");
         void WriteRows(int start, int end)
@@ -140,6 +146,28 @@ public sealed class UiSnapshotConsoleTests
         return langs != 0 && (GetMenuState(langs, 1, 0x400) & 8) != 0;
     }
     private static string Text(nint hwnd) { var s = new StringBuilder(GetWindowTextLengthW(hwnd) + 1); GetWindowTextW(hwnd, s, s.Capacity); return s.ToString(); }
+
+    private static int CheckRowPitch(nint output)
+    {
+        GetClientRect(output, out var client);
+        int count = (int)SendMessageW(output, 0xba, 0, 0); var starts = new List<int>();
+        var point = Marshal.AllocHGlobal(8);
+        try
+        {
+            for (int line = 0; line < count; line++)
+            {
+                nint cp = SendMessageW(output, 0xbb, line, 0); // EM_LINEINDEX
+                SendMessageW(output, 0x426, point, cp); // EM_POSFROMCHAR in the actual RichEdit layout
+                int y = Marshal.ReadInt32(point, 4);
+                if (y >= 0 && y < client.Bottom) starts.Add(y);
+            }
+        }
+        finally { Marshal.FreeHGlobal(point); }
+        Assert.True(starts.Count >= 4);
+        var pitches = starts.Zip(starts.Skip(1), (a, b) => b - a).Distinct().ToArray();
+        Assert.True(pitches.Length == 1 && pitches[0] > 0, "RichEdit row pitches (pixels): " + string.Join(", ", pitches));
+        return pitches[0];
+    }
 
     private static void DumpMenus(nint hwnd, ConsoleLocale ui, string path)
     {

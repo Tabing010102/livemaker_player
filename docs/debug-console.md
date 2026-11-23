@@ -67,12 +67,12 @@ F6 面板内用 ↑↓ 选行，←→ 向前/后切换选项，Enter 激活，E
 
 ## 看日志
 
-控制台按本地 `HH:mm:ss.fff  级别  来源  消息` 对齐，多行消息的续行从消息列开始。`ERROR` 红、`WARN` 黄、`INFO` 白、`DEBUG` 青、`TRACE` 淡紫。文件仍给每个物理行写入完整日期、时间、时区、级别和来源。
+控制台按本地 `HH:mm:ss.fff  级别  来源  消息` 对齐，多行消息的续行从消息列开始。英文与中日韩文字使用相同的固定行距。`ERROR` 红、`WARN` 黄、`INFO` 白、`DEBUG` 青、`TRACE` 淡紫。文件仍给每个物理行写入完整日期、时间、时区、级别和来源。
 
-- 级别统一为 `trace`、`debug`、`info`、`warn`、`error`。窗口默认 `info`，`--log-level LEVEL` 设置初值。级别、来源的下拉框与 `level`、`filter` 同步；切换条件会从最近 512 行重建显示。**命令回显 `> …` 和回复始终可见**，即使选择 `error` 和单一来源。
+- 级别统一为 `trace`、`debug`、`info`、`warn`、`error`。窗口默认 `info`，`--log-level LEVEL` 设置初值。级别、来源的下拉框与 `level`、`filter` 同步；切换条件会从最近 512 行重建显示。**命令回显 `> …` 和回复始终可见**，即使选择 `error` 和单一来源。窗口和文件都将回显、成功回复记为 `INFO`，错误回复记为 `ERROR`，来源均为 `Console`。
 - **Ctrl+F** 查找当前缓冲区：停顿约 150 毫秒后选中匹配，计数为「当前 / 全部」，忽略大小写。Enter / Shift+Enter 或 Ctrl+G / Ctrl+Shift+G 向后 / 向前查找，末尾回绕。查找框中的 Esc 清空查找并回到日志。日志右键菜单也可查找选中文字、复制或全选。
 - **清屏**（Ctrl+L）只清空窗口；之后切换过滤条件也不会带回清屏前的行。自动滚动默认开；有选区或已滚离底部时暂停跟随。自动换行默认关，可用水平滚动条看长行。焦点在命令输入框时，Ctrl+C、Ctrl+L 留给编辑框。
-- **UTF-8 文件日志**在 `%LOCALAPPDATA%\LiveMakerPlayer\logs\player.log`，可用 `--log FILE` 指定。每次启动覆盖；文件下限默认 `trace`（保留全部），独立于窗口。启动选项 `--file-log-level LEVEL` 优先于环境变量 `LM_FILE_LOG_LEVEL`；运行时 `filelevel warn` 等命令只影响后续写入，包括回复。
+- **UTF-8 文件日志**在 `%LOCALAPPDATA%\LiveMakerPlayer\logs\player.log`，可用 `--log FILE` 指定。每次启动覆盖；文件下限默认 `trace`（保留全部），独立于窗口。启动选项 `--file-log-level LEVEL` 优先于环境变量 `LM_FILE_LOG_LEVEL`；运行时 `filelevel warn` 等命令只影响后续写入，包括回显和回复。
 - raylib 原生日志默认 `info`。`--raylib-log-level LEVEL` 优先于 `LM_RAYLIB_LOG_LEVEL`，`raylevel` 即时调整。它在产生日志的源头生效，未产生的记录不会进入文件、控制台或标准输出；不能让编译时省略的日志重新出现。上述设置用于游戏 Player；离线 `lmplayer` 的输出接口不变。
 - 来源有 `Player`（含标准输出/错误）、`VM`、`Script`、`Resource`、`Audio`、`Media`、`Save` 和 `Console`（命令回复）。原生 raylib 日志也会进入文件。`trace on` 才会产生逐指令和高频派发日志；定位完问题用 `trace off` 以控制日志量。
 
@@ -80,7 +80,7 @@ F6 面板内用 ↑↓ 选行，←→ 向前/后切换选项，Enter 激活，E
 
 `help` 按类别列出全部命令及对应快捷键；`help 命令名` 给出用法、参数与例子，例如 `help font`、`help speed`。输入 `fps`、`speed`、`vsync`、`scale`、`language` 或 `font` 不带参数可查询当前值。
 
-在 `›` 后输入命令，按 Enter 或点「执行」。上方提示行即时显示匹配命令、用法、当前参数（`【】`）和快捷键；命令出错会显示错误首行，直到再次按键。
+在 `›` 后输入命令，按 Enter 或点「执行」。上方提示行即时显示匹配命令、用法和快捷键；当前参数以 `【】` 标出，例如 `get ADDRESS 【OFFSET】`。命令出错会显示错误首行，直到再次按键。
 
 - **↑ / ↓** 查看本次运行最近 200 条控制台命令（含菜单提交的命令），相邻重复只记一次；回到最新位置会恢复草稿。**Esc** 清空输入。
 - **Tab / Shift+Tab** 正向 / 反向轮换光标处的候选，其他键结束轮换。可补全命令、`help` 的参数、固定选项、日志来源、游戏语言 ID、已安装字体和 `get` / `set` / `find` 的完整变量地址（前缀匹配，最多 200 个）。含空格的候选自动加双引号；动态前缀结果缓存 2 秒。

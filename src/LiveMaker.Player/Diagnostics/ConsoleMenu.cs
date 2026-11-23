@@ -45,7 +45,7 @@ internal static class ConsoleMenu
                 Local(UiText.CLogFile, snapshot?.LogPath is not null), Local(UiText.CLogFolder, snapshot?.LogPath is not null), sep, Local(UiText.CHide), Cmd(UiText.CQuit, "quit")),
             Menu(UiText.CGame, Cmd(UiText.CFull, "full", p?.Fullscreen == true),
                 Menu(UiText.CSize, [.. WindowSizing.Scales.Select(s => Radio(N(s * 100) + "%", "scale " + N(s), p is not null && Math.Abs(p.Scale - s) < .00001, p is not null)),
-                    sep, Cmd(UiText.CLarger, "scale +"), sep, Cmd(UiText.CSmaller, "scale -")]),
+                    sep, Cmd(UiText.CLarger, "scale +"), Cmd(UiText.CSmaller, "scale -")]),
                 Menu(UiText.CSpeed, [.. new[] { .25, .5, 1, 2, 4 }.Select(s => Radio(N(s) + "×", "speed " + N(s), p?.Speed == s, p is not null))]),
                 Menu(UiText.CCap, [.. caps]), Cmd(UiText.CVsync, p?.Vsync == true ? "vsync off" : "vsync on", p?.Vsync == true) with { Id = nameof(UiText.CVsync) },
                 Menu(UiText.CPerf, Radio(ui[UiText.COff], "perf off", p?.Perf == PerformancePage.Off, p is not null), Radio(ui[UiText.CFrames], "perf 1", p?.Perf == PerformancePage.Frames, p is not null),

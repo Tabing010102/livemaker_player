@@ -64,11 +64,14 @@ internal sealed unsafe partial class Win32DebugWindows
         consoleMono = Make("Cascadia Mono", 14);
         var dc = GetDC(console); var save = SelectObject(dc, consoleMono); char* face = stackalloc char[32];
         bool found = GetTextFaceW(dc, 32, face) > 0 && new string(face).Equals("Cascadia Mono", StringComparison.OrdinalIgnoreCase);
+        if (!found) { SelectObject(dc, save); DeleteObject(consoleMono); consoleMono = Make("Consolas", 14); SelectObject(dc, consoleMono); }
+        int cellHeight = GetTextExtentPoint32W(dc, "Mg", 2, out var extent) ? extent.B : ConsoleScale(14);
         SelectObject(dc, save); ReleaseDC(console, dc);
-        if (!found) { DeleteObject(consoleMono); consoleMono = Make("Consolas", 14); }
         foreach (var handle in new[] { levelLabel, level, sourceLabel, source, findBox, findUp, findDown, findCount, clear, scrollCheck, wrapCheck, input, send, consoleStatus })
             SendMessageW(handle, SetFont, consoleFont, 1);
         SendMessageW(output, SetFont, consoleMono, 1); SendMessageW(prompt, SetFont, consoleBold, 1); SendMessageW(hintLabel, SetFont, consoleSmall, 1);
+        // Quantize to physical pixels first so every baseline lands on the same pixel grid.
+        SetLogLineSpacing((int)Math.Round(Math.Round(cellHeight * 1.3) * 1440 / consoleDpi));
         DeleteFonts(old);
     }
     private static void DeleteFonts((nint Normal, nint Mono, nint Bold, nint Small) f)

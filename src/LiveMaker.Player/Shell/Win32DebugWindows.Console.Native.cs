@@ -13,6 +13,16 @@ internal sealed unsafe partial class Win32DebugWindows
     [StructLayout(LayoutKind.Sequential)] private struct CMinMax { public Pair Reserved, MaxSize, MaxPosition, MinTrack, MaxTrack; }
     [StructLayout(LayoutKind.Sequential)] private struct CAccel { public byte Flags; public ushort Key, Id; }
     [StructLayout(LayoutKind.Sequential)] private struct CControls { public int Size, Classes; }
+    [StructLayout(LayoutKind.Sequential)] private struct CParaFormat2
+    {
+        public uint Size, Mask;
+        public ushort Numbering, Effects;
+        public int StartIndent, RightIndent, Offset;
+        public ushort Alignment; public short TabCount; public fixed int Tabs[32];
+        public int SpaceBefore, SpaceAfter, LineSpacing;
+        public short Style; public byte LineSpacingRule, OutlineLevel;
+        public ushort ShadingWeight, ShadingStyle, NumberingStart, NumberingStyle, NumberingTab, BorderSpace, BorderWidth, Borders;
+    }
 
     [DllImport("comctl32")] private static extern bool InitCommonControlsEx(ref CControls controls);
     [DllImport("comctl32")] private static extern bool SetWindowSubclass(nint hwnd, delegate* unmanaged[Stdcall]<nint, uint, nuint, nint, nuint, nuint, nint> proc, nuint id, nuint data);

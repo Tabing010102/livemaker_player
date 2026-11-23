@@ -19,6 +19,16 @@ internal sealed unsafe partial class Win32DebugWindows
     private readonly List<int> hits = [];
     private bool noMatch;
 
+    private void SetLogLineSpacing(int twips)
+    {
+        var format = new CParaFormat2 { Size = (uint)sizeof(CParaFormat2), Mask = 0x100, LineSpacingRule = 4, LineSpacing = twips }; // PFM_LINESPACING, exact
+        var selection = LogSelection(); Pair scroll; SendMessageW(output, CGetScroll, 0, (nint)(&scroll));
+        // Set the document default for new/rebuilt paragraphs, and reformat existing rows on DPI changes.
+        SendMessageW(output, 0x447, 4, (nint)(&format)); // EM_SETPARAFORMAT, SPF_SETDEFAULT
+        SendMessageW(output, EditSel, 0, -1); SendMessageW(output, 0x447, 0, (nint)(&format));
+        SendMessageW(output, CExSetSel, 0, (nint)(&selection)); SendMessageW(output, CSetScroll, 0, (nint)(&scroll));
+    }
+
     private Pair LogSelection()
     {
         Pair sel; SendMessageW(output, CExGetSel, 0, (nint)(&sel)); return sel;

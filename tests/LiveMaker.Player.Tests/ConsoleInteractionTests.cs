@@ -68,6 +68,9 @@ public sealed class ConsoleInteractionTests
         Assert.StartsWith("匹配：font", ConsoleHint.For(ui, "fo", 2).Text, StringComparison.Ordinal);
         var unknown = ConsoleHint.For(ui, "xyz", 3); Assert.Equal(ConsoleHintKind.Warning, unknown.Kind); Assert.Equal("未知命令：xyz。按 Tab 查看可用命令。", unknown.Text);
         Assert.Contains("set ADDRESS 【VALUE】 — ", ConsoleHint.For(ui, "set x ", 6).Text, StringComparison.Ordinal);
+        Assert.StartsWith("font 【pick|cancel|list|next|prev|default|NAME】 — ", ConsoleHint.For(ui, "font pi", 7).Text, StringComparison.Ordinal);
+        Assert.StartsWith("get 【ADDRESS】 [OFFSET] — ", ConsoleHint.For(ui, "get x", 5).Text, StringComparison.Ordinal);
+        Assert.StartsWith("find [NAME 【OFFSET】] — ", ConsoleHint.For(ui, "find x ", 7).Text, StringComparison.Ordinal);
         Assert.EndsWith(" · 快捷键 F8 / Shift+F8", ConsoleHint.For(ui, "font", 4).Text, StringComparison.Ordinal);
         var cycle = new CompletionCycle(End("font "), ["pick", "cancel", "list"]); cycle.Step(-1);
         Assert.Equal("补全 3/3：pick  cancel  [list]", ConsoleHint.For(ui, "font list", 9, cycle).Text);
@@ -121,12 +124,14 @@ public sealed class ConsoleInteractionTests
     [Fact]
     public async Task ConsoleFormatsContinuationLinesButKeepsFileLabelsAndDoesNotResurrectClearedLines()
     {
-        using var file = new StringWriter(); var log = new PlayerLog(file); using var vm = new LmVm(new MemoryScriptSource());
+        using var file = new StringWriter(); var log = new PlayerLog(file) { FileMinimum = LogLevel.Info }; using var vm = new LmVm(new MemoryScriptSource());
         var queue = new DebugCommandQueue(); using var session = new DebugSession(vm, queue, log);
         log.Write(LogLevel.Info, LogSource.Media, "one\r\ntwo"); var reply = queue.Submit("level"); session.RunPending(); Assert.True((await reply).Success);
         long cursor = 0; LogView? previous = null; var lines = log.Read(ref cursor, ref previous, out _);
         Assert.Matches(@"^\d\d:\d\d:\d\d\.\d{3}  INFO   Media     one$", lines[0].DisplayText()); Assert.Equal(new string(' ', 31) + "two", lines[1].DisplayText());
-        Assert.Contains("[INFO] [Media] two", file.ToString(), StringComparison.Ordinal); Assert.Contains(lines, l => l.Message == "> level" && l.Source == LogSource.Console);
+        Assert.Contains("[INFO] [Media] two", file.ToString(), StringComparison.Ordinal);
+        var echo = Assert.Single(lines, l => l.Message == "> level"); Assert.Equal((LogSource.Console, LogLevel.Info), (echo.Source, echo.Level));
+        Assert.Contains("[INFO] [Console] > level", file.ToString(), StringComparison.Ordinal);
         log.View = new(LogLevel.Error, LogSource.Save); Assert.Equal(2, log.Read(ref cursor, ref previous, out _).Length);
         long clearedThrough = log.LatestSequence; log.Write(LogLevel.Debug, LogSource.Media, "new"); log.View = new(LogLevel.Trace, LogSource.Media);
         Assert.Equal("new", Assert.Single(log.Read(ref cursor, ref previous, out bool reset, clearedThrough)).Message); Assert.True(reset);
