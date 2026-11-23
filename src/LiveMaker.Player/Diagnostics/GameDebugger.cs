@@ -49,8 +49,11 @@ internal sealed class GameDebugger : IDisposable
     public void BetweenFrames()
     {
         while (shortcut?.TakePress() == true) Toggle();
+        if (session is not null) session.Variables.Package = InspectorTranslations?.Package;
+        session?.Variables.MaintainLocks();
         session?.RunPending();
     }
 
     public void Dispose() { session?.Dispose(); windows?.Dispose(); }
+    internal LiveMaker.Core.Localization.TranslationSession? InspectorTranslations { get; init; }
 }

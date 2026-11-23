@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <ApplicationManifest>../../src/LiveMaker.Player/app.manifest</ApplicationManifest>
     <IsPackable>false</IsPackable>
     <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
   </PropertyGroup>
@@ -11,6 +12,7 @@
     <PackageReference Include="xunit.v3" PrivateAssets="all" />
     <PackageReference Include="Microsoft.Testing.Platform.MSBuild" PrivateAssets="all" />
     <ProjectReference Include="../../src/LiveMaker.Player/LiveMaker.Player.csproj" />
+    <ProjectReference Include="../../src/LiveMaker.Cli/LiveMaker.Cli.csproj" />
     <Using Include="Xunit" />
     <Using Include="LiveMaker.Tests.TestSupport" />
   </ItemGroup>

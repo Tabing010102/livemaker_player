@@ -181,7 +181,7 @@ public static class GameApplication
             {
                 if (enabled) Raylib.SetWindowState(ConfigFlags.VSyncHint); else Raylib.ClearWindowState(ConfigFlags.VSyncHint);
             }, perfTitle.SetTiming), saveDirectory, renderer.SavePng);
-        using var debugger = new GameDebugger(options, vm, log, consoleShortcut, controls, rayLog, consoleLocale);
+        using var debugger = new GameDebugger(options, vm, log, consoleShortcut, controls, rayLog, consoleLocale) { InspectorTranslations = translations };
         Dictionary<string, CacheStatistics> CacheStats() => new() { ["images"] = media.Statistics, ["textures"] = renderer.TextureStatistics, ["audio"] = audio.Statistics,
             ["fontAtlases"] = renderer.FontAtlasStatistics, ["fontFaces"] = fonts.Statistics, ["renderTargets"] = renderer.RenderTargetStatistics };
         for (int frame = 0; frame < options.Frames && !window.ShouldClose; frame++)

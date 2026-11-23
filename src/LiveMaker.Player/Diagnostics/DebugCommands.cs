@@ -49,6 +49,10 @@ public sealed class DebugCommandQueue
     {
         lock (gate) { closed = true; while (pending.TryDequeue(out var request)) request.Cancel(); }
     }
+    internal Task<BrowserSlice> Browse(BrowserRequest request) => Post(s => s.Variables.Browse(request));
+    internal Task<bool> HideBrowser() => Post(s => { s.Variables.HideBrowser(); return true; });
+    internal Task<DebugReply> Hold(VariableRow row, string? value) => Post(s => s.Reply(() => s.Variables.Lock(row.Address, value, row)));
+    internal Task<DebugReply> Release(VariableRow row) => Post(s => s.Reply(() => s.Variables.Unlock(row.Address, row)));
 }
 
 /// <summary>Single game-thread consumer. The platform layer receives only the queue and the log.</summary>
@@ -77,7 +81,7 @@ public sealed class DebugSession : IDisposable
         if (Environment.CurrentManagedThreadId != owner) throw new InvalidOperationException("Debug commands must run on the game thread.");
         queue.Drain(this);
     }
-    public void Dispose() => queue.Close();
+    public void Dispose() { Variables.Close(); queue.Close(); }
 
     internal DebugReply Reply(Func<string> run)
     {
@@ -128,6 +132,9 @@ public sealed class DebugSession : IDisposable
                 var row = Variables.Get(parts[1]);
                 return row.Expandable ? row + "\n" + Rows(Variables.Inspect(new(Parent: row.Address, Offset: Offset()))) : row.ToString();
             case "set": return Variables.Set(parts[1], parts[2]);
+            case "lock": return Variables.Lock(parts[1], parts.ElementAtOrDefault(2));
+            case "unlock": return Variables.Unlock(parts[1]);
+            case "locks": return Variables.Locks();
             default: return Player?.Execute(cmd, arg, Ui) ?? throw Unavailable();
         }
         FormatException Unavailable() => new(Ui.Format(UiText.Unavailable, cmd.Name));

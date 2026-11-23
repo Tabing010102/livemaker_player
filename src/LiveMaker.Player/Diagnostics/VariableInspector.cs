@@ -20,12 +20,12 @@ public sealed record VariablePage(VariableRow[] Rows, int Total, int Offset)
 }
 
 /// <summary>Short-lived references reconstructed at each game-thread safe point. Never evaluates user code.</summary>
-internal sealed class VariableInspector(LmVm vm, ConsoleLocale ui)
+internal sealed partial class VariableInspector(LmVm vm, ConsoleLocale ui)
 {
     private sealed record Identity(long Number);
     private readonly ConditionalWeakTable<object, Identity> identities = new();
     private long nextIdentity;
-    private long Id(object owner) => identities.GetValue(owner, _ => new(++nextIdentity)).Number;
+    private long Id(object owner) => identities.TryGetValue(owner, out var id) ? id.Number : identities.GetValue(owner, _ => new(++nextIdentity)).Number;
 
     private sealed record Root(string Address, string Context, ValueReference? Ref = null, MemoryTable? Table = null, bool KeyArray = false)
     {
@@ -60,10 +60,18 @@ internal sealed class VariableInspector(LmVm vm, ConsoleLocale ui)
         if (address.StartsWith("frame:", StringComparison.OrdinalIgnoreCase)) return Frames().FirstOrDefault(r => r.Address.Equals(address, StringComparison.OrdinalIgnoreCase));
         if (address.StartsWith("table:", StringComparison.OrdinalIgnoreCase)) return vm.Expressions.Database.Find(address[6..]) is { } table ? TableRoot(table) : null;
         if (vm.Expressions.Variables.Find(address) is { } visible) return Declared(visible);
-        return vm.Expressions.Variables.Entries.Select(Declared).LastOrDefault(r => string.Equals(r.Address, address, StringComparison.OrdinalIgnoreCase));
+        var (category, name, depth) = SplitAddress(address);
+        VariableScope? scope = category switch { VarCategory.Global => VariableScope.Global, VarCategory.Status => VariableScope.Status,
+            VarCategory.Local => VariableScope.Local, VarCategory.Auto => VariableScope.AutoDestroy, _ => null };
+        if (scope is null) return null;
+        bool Matches(VariableEntry e) => e.Scope == scope && e.OwnerDepth == depth && name.Equals(e.Name, StringComparison.OrdinalIgnoreCase);
+        var entry = vm.Expressions.Variables.Find(name);
+        if (entry is null && scope != VariableScope.Local) return null;
+        if (entry is null || !Matches(entry)) entry = vm.Expressions.Variables.Entries.LastOrDefault(Matches);
+        return entry is null ? null : Declared(entry);
     }
 
-    private sealed record Cell(VariableRow Row, ValueReference? Reference = null, DatabaseField? Field = null);
+    private sealed record Cell(VariableRow Row, ValueReference? Reference = null, DatabaseField? Field = null, int[]? Indices = null);
     private Cell RootCell(Root root)
     {
         if (root.Table is { } table) return new(new(root.Address, root.Context, "Table", $"{table.Records.Count} × {table.Fields.Count}", false, true, Id(table)));
@@ -92,7 +100,7 @@ internal sealed class VariableInspector(LmVm vm, ConsoleLocale ui)
         }
         if (!root.IsArray || indices.Length != root.Shape.Count || indices.Where((index, i) => (uint)index >= root.Shape[i]).Any())
             throw new FormatException(ui[UiText.Rank]);
-        return Scalar(address, root.Context, root.Ref!.Element(indices), (object?)root.Ref.Variable ?? vm);
+        return Scalar(address, root.Context, root.Ref!.Element(indices), (object?)root.Ref.Variable ?? vm) with { Indices = indices };
     }
 
     private Cell Resolve(string address)
@@ -143,15 +151,29 @@ internal sealed class VariableInspector(LmVm vm, ConsoleLocale ui)
     public string Set(string address, string text, VariableRow? expected = null)
     {
         var cell = Resolve(address); var row = cell.Row;
-        if (expected is not null && (expected.Identity != row.Identity || expected.Type != row.Type || expected.Context != row.Context))
-            throw new FormatException(ui[UiText.Changed]);
+        CheckIdentity(row, expected);
         if (!row.Writable) throw new FormatException(ui[row.Expandable ? UiText.SelectElement : UiText.ReadOnly]);
         var reference = cell.Reference!;
         var value = Parse(reference.Value.Type, text);
         if (cell.Field is { Type: OperandType.String } field && vm.Expressions.Bytes.Length(text) > field.ByteLength)
             throw new FormatException(ui.Format(UiText.FieldLimit, field.ByteLength));
-        reference.Set(value);
-        return $"{row.Address}: {Audit(row)} → {Audit(Get(row.Address))}";
+        if (held.TryGetValue(row.Address, out var existing))
+        {
+            existing.Detach();
+            reference.Set(value);
+            existing.Value = reference.Value;
+            Bind(existing, cell);
+        }
+        else reference.Set(value);
+        var after = Get(row.Address);
+        if (tracking) { Observe(row.Address, row.Value); Observe(row.Address, text); Observe(row.Address, after.Value); }
+        return $"{row.Address}: {Audit(row)} → {Audit(after)}";
+    }
+
+    private void CheckIdentity(VariableRow row, VariableRow? expected)
+    {
+        if (expected is not null && (!row.Address.Equals(expected.Address, StringComparison.OrdinalIgnoreCase) || expected.Identity != row.Identity || expected.Type != row.Type || expected.Context != row.Context))
+            throw new FormatException(ui[UiText.Changed]);
     }
 
     // An empty or multiline string must still produce one unambiguous edit record in the console/file.
