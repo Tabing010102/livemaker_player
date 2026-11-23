@@ -73,7 +73,10 @@ public sealed partial class LmVm
                 var candidates = parent.Equals("ALL", StringComparison.OrdinalIgnoreCase) ? Scene.Objects
                     : B(3) ? Scene.DrawOrder(parent) : Scene.Children(parent);
                 var names = candidates.Where(o => I(1) == 0 || NativeKind(o.Kind) == I(1)).Select(o => LmValue.From(o.Name)).ToArray();
-                arguments[0].RequireArray().Replace(names); return names.Length;
+                // ListCompo returns the match count separately. On no matches it leaves
+                // one readable, empty name (2007 runtime 1736E0; sample 182BF3).
+                arguments[0].RequireArray().Replace(names.Length == 0 ? [LmValue.Empty] : names);
+                return names.Length;
             case CalcFunction.ToScreenX: case CalcFunction.ToScreenY: case CalcFunction.ToClientX: case CalcFunction.ToClientY:
                 var position = Scene.Find(S(0)) is { } item ? Scene.Position(item) : default;
                 var offset = function is CalcFunction.ToScreenX or CalcFunction.ToClientX ? position.X : position.Y;

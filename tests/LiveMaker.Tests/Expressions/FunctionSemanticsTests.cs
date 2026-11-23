@@ -106,6 +106,25 @@ public sealed class FunctionSemanticsTests
         Assert.Equal(64, AppendixAcceptanceTests.AllCommandCases.Count());
     }
 
+    [Fact]
+    public void EmptyComponentEnumerationReturnsZeroButLeavesOneReadableEmptyName()
+    {
+        using var vm = new LmVm(new MemoryScriptSource());
+        vm.Expressions.Variables.Declare("names", OperandType.String, VariableScope.Global, () => "stale");
+        vm.Scene.Create("group", SceneObjectKind.Box);
+        vm.Scene.Create("first", SceneObjectKind.Image, "group");
+        vm.Scene.Create("second", SceneObjectKind.Image, "group");
+        var eval = vm.Expressions.Evaluator;
+        const string list = "ListCompo(names, LT_NONE, \"group\")";
+        Assert.Equal(2, eval.Evaluate(list).AsInt());
+        vm.Scene.Delete("first"); vm.Scene.Delete("second");
+
+        Assert.Equal(0, eval.Evaluate(list).AsInt());
+        Assert.Equal(1, eval.Evaluate("GetArraySize(names)").AsInt());
+        Assert.Equal("", eval.Evaluate("names[0]").AsString());
+        Assert.Throws<ExpressionEvaluationException>(() => eval.Evaluate("names[1]"));
+    }
+
     [Theory]
     [MemberData(nameof(Cases))]
     public void ManualContractAndConcreteDispatch(CalcFunction function, string expression, string expected, string after, string postcondition)
