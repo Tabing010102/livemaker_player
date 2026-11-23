@@ -1,6 +1,6 @@
 # Audit the actual publish .deps.json and SDK bundler inputs (after ILLink/R2R).
 # The restore graph alone would, for example, incorrectly credit Cyotek to the trimmed Player.
-function Write-BundleNotices([string] $Audit, [string] $Release) {
+function Write-BundleNotices([string] $Audit, [string] $Release, $Ffmpeg, [string] $FfmpegSource) {
     $sources = Import-PowerShellDataFile (Join-Path $PSScriptRoot 'notice-sources.psd1')
     $credits = [ordered]@{}
     $bundles = [ordered]@{}
@@ -66,8 +66,19 @@ function Write-BundleNotices([string] $Audit, [string] $Release) {
     foreach ($key in @($sources.Keys) + 'raylib/6.0') {
         if (!$credits.Contains($key)) { throw "Published components changed; review attribution text for $key." }
     }
-    $lines = @('LiveMaker 3 Player - third-party software distributed in the Windows x64 executables',
-        'Exact component-to-DLL inventory: build-info.json. Upstream source and license references follow.', '')
+    $lines = @('LiveMaker 3 Player - third-party software in the Windows x64 distribution',
+        'Managed bundle inventory: build-info.json. Upstream source and license references follow.', '',
+        "FFmpeg $($Ffmpeg.Version) (ffmpeg, ffprobe, libavcodec, libavformat, libavfilter, libavutil, libswscale, libswresample)",
+        '  Copyright (c) the FFmpeg developers; LGPL-2.1-or-later, without warranty. See licenses/ffmpeg/COPYING.LGPLv2.1.',
+        "  Source: https://ffmpeg.org/releases/ffmpeg-$($Ffmpeg.Version).tar.xz ($($Ffmpeg.Tag), $($Ffmpeg.Commit))",
+        "  Corresponding source, toolchain runtime sources, patches and build scripts: $FfmpegSource at the same download location.",
+        '  Independent, replaceable CLI processes in media/. Shared DLLs; no external codec libraries; GPL, nonfree and version3 disabled.',
+        '  Exact library versions and configure switches: licenses/ffmpeg/build.txt. Upstream licensing summary: licenses/ffmpeg/LICENSE.md.',
+        '  This software is based in part on the work of the Independent JPEG Group. No local modifications to FFmpeg or its IJG sources.',
+        '  In-tree third-party code, authors and terms (including IJG, BSD, MIT, ISC, Zlib and Boost): licenses/ffmpeg/embedded-NOTICES.txt.',
+        '  MinGW-w64 14.0.0 CRT/headers (permissive notices and Wine LGPL-2.1-or-later headers): licenses/ffmpeg/COPYING.MinGW-w64-runtime.txt.',
+        '  GCC 16.2.0 runtime support: GPL-3.0-or-later WITH GCC-exception-3.1; see LICENSE and licenses/ffmpeg/COPYING.RUNTIME.',
+        "  w64devkit build recipe: https://github.com/skeeto/w64devkit/tree/$($Ffmpeg.ToolchainCommit). Windows system DLLs are supplied by the OS.", '')
     foreach ($key in ($credits.Keys | Sort-Object)) {
         $c = $credits[$key]
         $lines += @($key, "  License: $($c.License)", "  Included in: $($c.Apps -join ', ')", "  Source: $($c.Source)")

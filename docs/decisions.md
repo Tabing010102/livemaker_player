@@ -6,7 +6,7 @@
 ## D-P6-DIST-01：Windows 用户发行与桌面启动（2026-11-22）
 
 - 沿用 `Directory.Build.props` 的 `Version`（首包 0.1.0），文件名使用版本和 RID，`build-info.json`、外部清单和两个 EXE 的产品版本都绑定完整 Git SHA。同一版本不在原目录静默覆盖其他提交。打包来自干净检出，源码用 `git archive <同一提交>`，含构建脚本和带出处的合成测试夹具。构建时间为本次生成的 UTC 时间，不承诺不同时间的 ZIP 逐字节相同。
-- 用户 ZIP 顶层为同名目录，保留 `LiveMaker.Player.exe`，将未裁剪的翻译/资源 CLI 放在 `tools/lmplayer.exe`；两者默认自包含、ReadyToRun、原生自解包。白名单另含 GPL 全文、UTF-8 BOM/CRLF 中文说明及第三方声明。没有游戏、官方素材、系统字体、音色库或 ffmpeg。外部 manifest 记录解包文件和两个 ZIP 的大小/哈希；SHA256SUMS 另覆盖 manifest，避免自引用。
+- 用户 ZIP 顶层为同名目录，保留 `LiveMaker.Player.exe`，将未裁剪的翻译/资源 CLI 放在 `tools/lmplayer.exe`；两者默认自包含、ReadyToRun、原生自解包。白名单另含 GPL 全文、UTF-8 BOM/CRLF 中文说明及第三方声明。按用户 2026-11-23 要求，新增 `media/` 下的 LGPL FFmpeg 及 `licenses/ffmpeg/`，不含游戏、官方素材、系统字体或音色库。外部 manifest 记录解包文件、用户 ZIP、同版项目源码 ZIP 和 FFmpeg 对应源码 ZIP 的大小/哈希；SHA256SUMS 另覆盖 manifest，避免自引用。三个 ZIP 同址发布，旧版两 ZIP 清单仍可核对。
 - 从 0.1.1 起，新版本可以放到已有发行目录旁。打包器先用共用的 `SHA256SUMS.txt` 核对旧包和解包文件，再加入新版本的条目；同版本不同提交或已改动的发行物仍拒绝覆盖。
 - 利用 SDK `PrepareForBundle` → `GenerateSingleFileBundle` 间的 `FilesToBundle` 与将要嵌入的 `.deps.json` 双向核对每个 DLL（另识别应用的 R2R composite）。发现未审核包、额外 DLL 或外置运行文件即停止。依据还包括实际 raylib DLL 的 PE 版本、上游嵌入组件声明、对应 runtime pack 内原样复制的 LICENSE/THIRD-PARTY-NOTICES。NuGet 的测试、构建工具和其他 RID 不列入产品清单。
 - 无参数启动 WinExe 原先只写日志，现显示简短双语拖放说明，保留最近游戏的日志；`--help --log FILE` 仍免弹窗。交互游玩取消默认一分钟上限，保留显式时限和自动化原有预算。Player 与 `trace` 的默认写入根迁至 `%LOCALAPPDATA%/LiveMakerPlayer`，沿用按游戏目录取摘要的存档布局，支持 `--save-dir` 指向已有进度。启动不再要求安装目录可写；未改 VM 或原版存档格式。
@@ -665,9 +665,9 @@ uv run --with pylivemaker tool/prepare_test_resources.py
 
 - 采用 `ffmpeg`/`ffprobe` 子进程，避免为首版视频引入庞大的原生 ABI 绑定与平台 codec 依赖。
   ffprobe 提供时间线/原始尺寸；音频进入现有混音器，视频为 30fps RGBA，最多 3 帧预取，以音频消费位置为主时钟。
-- 默认包不带 ffmpeg；从显式环境变量、程序旁 `media/` 或 PATH 发现。不存在时零时长、停止、继续执行。
-- 验证组件为 BtbN LGPL v3 shared 构建，ZIP 81,670,087 字节、全量解压约 199.6 MB。源码仓库不加入二进制，产品不依赖生成测试媒体用的 MediaCoder 路径。
-  正式可选发布需固定构建及许可证资料，**不随包分发 GPL/nonfree ffmpeg 构建**；具体安装和限制见 `design/video.md`。
+- 2026-11-23 用户明确要求 dist 自带最新稳定版，替代原先「默认不带」的决定。运行时顺序仍是显式环境变量 → 程序旁 `media/` → PATH；ffprobe 优先用同目录配套版本。没有后端时零时长、停止、继续执行。
+- 锁定 [FFmpeg 9.1](https://ffmpeg.org/download.html)（11-20 发布，标签 `n9.1`）。核对时 BtbN 的固定 LGPL autobuild 只有 8.1/9.0 稳定分支和 master，Gyan 的 9.1 为 GPL。故从验过官方签名的原版源码、固定 w64devkit/NASM 自建 LGPL-2.1-or-later，共享六个 DLL，避免两个静态 EXE 重复携带解码器；只依赖 Windows 自带的系统 DLL。保留原生软件解码、文件/管道及 PCM/RGBA 输出，不启用自动探测的外部库、硬件加速、网络、GPL 或 nonfree。
+- [版本与 SHA-256 锁](../build/dist/ffmpeg/lock.psd1)校验下载物、两 EXE、六 DLL、许可及构建记录；缺件、额外文件或哈希不符都中止。源码 ZIP 含实际 FFmpeg/GCC/MinGW 源码包、w64devkit 配方/补丁及本项目构建脚本。每次升级在官网核实正式版本并重新审核，不在打包时追踪 `latest`。二进制不进 git；早期 P6-MEDIA 的 BtbN master 仅用于实验。见 [`design/video.md`](design/video.md)。
 - 首次外部进程启动和远 seek 可能有短暂欠载；记录而不隐藏。复杂 VFR/非零 A/V 流偏移和真实设备唇音同步留给 MEDIA-M2。
 
 ## D-P6-MEDIA-03：`.lft` 静态证据实现

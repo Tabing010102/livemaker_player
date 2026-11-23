@@ -1,0 +1,45 @@
+# Additional license/credit blocks in the actually compiled FFmpeg 9.1 sources
+# (including C headers, templates and NASM includes). path first-line last-line license
+libavcodec/aacsbr_fixed.c 1 48 BSD-3-Clause/LGPL
+libavcodec/ac3dec_fixed.c 1 48 BSD-3-Clause/LGPL
+libavcodec/aom_film_grain_template.c 22 48 BSD-2-Clause (dav1d)
+libavcodec/bsf/mjpeg2jpeg.c 22 25 Public domain
+libavcodec/dfpwmdec.c 38 39 Public domain (DFPWM)
+libavcodec/faandct.c 1 19 ISC
+libavcodec/ilbcdata.h 1 31 BSD-3-Clause (WebRTC)
+libavcodec/ilbcdec.c 1 31 BSD-3-Clause (WebRTC)
+libavcodec/interplayacm.c 1 19 ISC
+libavcodec/jfdctfst.c 1 37 IJG
+libavcodec/jfdctint_template.c 1 37 IJG
+libavcodec/jrevdct.c 1 37 IJG
+libavcodec/jpeg2000htdec.c 21 48 BSD-3-Clause
+libavcodec/nellymoser.c 1 26 MIT
+libavcodec/nellymoser.h 1 26 MIT
+libavcodec/nellymoserdec.c 1 26 MIT
+libavcodec/ra144dec.c 1 23 Public domain/LGPL
+libavcodec/speexdata.h 1 52 BSD-3-Clause/LGPL (Speex)
+libavcodec/speexdec.c 1 52 BSD-3-Clause/LGPL (Speex)
+libavcodec/texturedsp.c 1 23 MIT
+libavcodec/vvc/itx_1d.c 23 54 BSD-3-Clause (ITU/ISO/IEC)
+libavcodec/x86/vc1dsp_init.c 1 25 MIT
+libavcodec/x86/vc1dsp_mmx.c 1 25 MIT
+libavformat/aadec.c 1 24 BSD-1-Clause (audible)
+libavformat/oggdec.c 1 29 MIT
+libavformat/oggdec.h 1 23 MIT
+libavformat/oggparseogm.c 1 23 MIT
+libavformat/oggparsespeex.c 1 23 MIT
+libavformat/oggparsetheora.c 1 23 MIT
+libavformat/oggparsevorbis.c 1 23 MIT
+libavutil/adler32.c 1 22 Zlib (Mark Adler)
+libavutil/avsscanf.c 1 22 MIT (musl)
+libavutil/fixed_dsp.c 1 46 BSD-3-Clause/LGPL
+libavutil/fixed_dsp.h 1 46 BSD-3-Clause/LGPL
+libavutil/mathematics.c 227 255 BSL-1.0 (Boost)
+libavutil/sha.c 1 22 Public domain/LGPL
+libavutil/sha512.c 1 22 BSD/LGPL (Aaron Gifford SHA-2)
+libavutil/softfloat_tables.h 1 46 BSD-3-Clause/LGPL
+libavutil/uuid.c 22 50 BSD-3-Clause (libuuid)
+libavutil/x86/x86inc.asm 1 22 ISC (x264 assembly macros; not libx264)
+libswresample/dsd2pcm.c 1 22 BSD-2-Clause/LGPL (dsd2pcm)
+libswresample/dsd2pcm.h 1 22 BSD-2-Clause/LGPL (dsd2pcm)
+libswscale/filters.c 301 318 BSD-3-Clause (Glumpy)

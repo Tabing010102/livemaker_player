@@ -16,8 +16,8 @@ findings and reproducible results are in [release.md](docs/design/release.md).
 dotnet run --project src/LiveMaker.Player -- 'D:/Games/MyGame/Game.exe' `
   --timeout-ms 0
 
-# End-user Windows ZIP, corresponding git archive, manifest and SHA256SUMS.txt.
-# Run from a clean Git checkout, with PowerShell 7.3+ and the SDK in global.json.
+# End-user Windows ZIP, project and FFmpeg source ZIPs, manifest and SHA256SUMS.txt.
+# Use a clean Git checkout, PowerShell 7.3+, the SDK in global.json and (cold build) 7-Zip.
 ./build/package-dist.ps1
 # Self-contained Windows x64 executables, including native libraries.
 ./build/publish.ps1 -OutputDirectory 'D:/Releases/lmplayer'
@@ -34,12 +34,20 @@ Saves and the font cache live under `%LOCALAPPDATA%/LiveMakerPlayer/saves/<game-
 
 `package-dist.ps1` writes to the workspace `dist/` (`artifacts/dist/` in a standalone
 checkout); `-OutputDirectory DIR -ScratchDirectory DIR` override the defaults. Ship the
-binary ZIP, same-version `-source.zip`, `*.manifest.json` and `SHA256SUMS.txt` together.
-The manifest covers both archives and each unpacked file. Different versions can share
+binary ZIP, same-version `-source.zip` **and `-ffmpeg-source.zip`**, `*.manifest.json`
+and `SHA256SUMS.txt` at the same download location. The manifest covers all three
+archives and each unpacked file. Different versions can share
 the directory and checksum file; existing releases are verified before adding another.
 An intact release of the same commit is reused. For modified output or a different
 commit with the same version, use a fresh directory. `publish.ps1` puts the executables in
-`LiveMaker.Player/` and `LiveMaker.Cli/`.
+`LiveMaker.Player/` and `LiveMaker.Cli/` (developer builds without the media package).
+
+The distribution includes [FFmpeg](https://ffmpeg.org/) under LGPL-2.1-or-later.
+The first build downloads the [pinned release and toolchain](build/dist/ffmpeg/lock.psd1)
+and compiles them locally. Later builds verify and reuse `tmp/ffmpeg-cache/`
+(`artifacts/ffmpeg-cache/` in a standalone checkout; override with `-FfmpegCacheDirectory DIR`).
+Set `HTTPS_PROXY` if needed. [Source and rebuild instructions](build/dist/ffmpeg/README.txt)
+are also included in the FFmpeg source ZIP.
 
 No .NET runtime installation is required. The Player is a
 Windows GUI executable; application output/errors go to
@@ -76,12 +84,11 @@ MIDI driver. MIDI seeks restore controller/program/pitch state without replaying
 so a deep save can resume without synthesizing the entire skipped song.
 See [audio.md](docs/design/audio.md) for conversion limits and listening experiments.
 
-WAV/OGG/MIDI playback uses bounded background PCM prefetch. Optional video,
-WMA and MP3 playback uses independently installed `ffmpeg` and `ffprobe`:
-put both executables and their required shared DLLs in `media/` beside the Player,
-set `LM_FFMPEG` to the executable (with `ffprobe` beside it), or put both on PATH.
-The default release does not bundle FFmpeg; optional distribution must use an
-LGPL build. See [video.md](docs/design/video.md) for configuration and timing limits.
+WAV/OGG/MIDI playback uses bounded background PCM prefetch. Video, WMA and MP3
+work out of the box in the Windows ZIP: the Player runs the matching `ffmpeg`,
+`ffprobe` and shared DLLs in `media/`. To override the bundle, set `LM_FFMPEG`
+to your own executable with `ffprobe` alongside it (`LM_FFPROBE` overrides that path).
+See [video.md](docs/design/video.md) for configuration and timing limits.
 LivePixelFont `.lft` loading and rendering is available, with the remaining
 real-sample validation boundary documented in [lft.md](docs/formats/lft.md).
 

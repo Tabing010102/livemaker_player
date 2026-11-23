@@ -1,12 +1,12 @@
 #requires -Version 7.3
 <#
 .SYNOPSIS
-Package a clean Git checkout as a Windows x64 release and its corresponding source.
+Package a clean Git checkout as a Windows x64 release with both corresponding source archives.
 .EXAMPLE
 ./build/package-dist.ps1 -OutputDirectory ../dist -ScratchDirectory ../pack-work
 #>
 [CmdletBinding()]
-param([string] $OutputDirectory, [string] $ScratchDirectory)
+param([string] $OutputDirectory, [string] $ScratchDirectory, [string] $FfmpegCacheDirectory)
 $ErrorActionPreference = 'Stop'
 if (!$IsWindows) { throw 'Build the Windows distribution on Windows.' }
 $root = Split-Path $PSScriptRoot -Parent
@@ -29,11 +29,27 @@ function Get-Payload([string] $Base, [string] $Name) {
     Get-ChildItem -LiteralPath (Join-Path $Base $Name) -Force -File -Recurse | Sort-Object FullName | ForEach-Object { Get-Record $Base $_ }
 }
 function Get-Sums($Records) { ($Records | ForEach-Object { "$($_.sha256)  $($_.path)" }) -join "`n" }
+function Write-FfmpegSource([string] $Path, [string] $Cache, $Lock, [string] $Commit) {
+    $prefix = [IO.Path]::GetFileNameWithoutExtension($Path) + '/'
+    $zip = [IO.Compression.ZipFile]::Open($Path, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($file in $Lock.Sources) {
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, "$Cache/$file", "$prefix$file", [IO.Compression.CompressionLevel]::NoCompression)
+        }
+        foreach ($file in 'README.txt','lock.psd1','configure-win64.sh','build-media.ps1','write-notices.ps1','notice-ranges.txt','upstream-notices.txt') {
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, "$PSScriptRoot/dist/ffmpeg/$file", "$prefix$file")
+        }
+        $writer = [IO.StreamWriter]::new($zip.CreateEntry("${prefix}BUILD-COMMIT.txt").Open())
+        try { $writer.Write("LiveMakerPlayer $Commit`nFFmpeg $($Lock.Tag) $($Lock.Commit)`nw64devkit $($Lock.ToolchainCommit)`n") } finally { $writer.Dispose() }
+    } finally { $zip.Dispose() }
+}
 
 $workspace = Get-Item $root
 while ($workspace -and !(Test-Path -LiteralPath (Join-Path $workspace.FullName 'AGENTS.md'))) { $workspace = $workspace.Parent }
 if (!$OutputDirectory) { $OutputDirectory = if ($workspace) { Join-Path $workspace.FullName 'dist' } else { Join-Path $root 'artifacts/dist' } }
 if (!$ScratchDirectory) { $ScratchDirectory = if ($workspace) { Join-Path $workspace.FullName 'tmp/p6-dist' } else { Join-Path $root 'artifacts/package-work' } }
+if (!$FfmpegCacheDirectory) { $FfmpegCacheDirectory = if ($workspace) { Join-Path $workspace.FullName 'tmp/ffmpeg-cache' } else { Join-Path $root 'artifacts/ffmpeg-cache' } }
+$cache = [IO.Path]::GetFullPath($FfmpegCacheDirectory)
 $out = [IO.Path]::GetFullPath($OutputDirectory)
 $commit = Invoke-ReleaseGit @('rev-parse','--verify','HEAD')
 Confirm-CleanCommit $commit
@@ -41,19 +57,32 @@ $version = ([xml](Get-Content -LiteralPath "$root/Directory.Build.props" -Raw)).
 if ($version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw "Unsupported version: $version" }
 $name = "LiveMakerPlayer-$version-win-x64"
 $binary = "$name.zip"; $source = "LiveMakerPlayer-$version-source.zip"; $manifest = "$name.manifest.json"
-$outputs = @($name, $binary, $source, $manifest)
+$ffmpegSource = "LiveMakerPlayer-$version-ffmpeg-source.zip"
+$outputs = @($name, $binary, $source, $ffmpegSource, $manifest)
 $sumsPath = Join-Path $out 'SHA256SUMS.txt'
 # All versions share one checksum index. Verify old deliveries before extending it;
 # never silently bless edits or extra files in an unpacked release.
 $existing = @(if (Test-Path -LiteralPath $out) {
     foreach ($index in (Get-ChildItem -LiteralPath $out -File -Filter 'LiveMakerPlayer-*-win-x64.manifest.json' | Sort-Object Name)) {
         $stem = $index.Name.Substring(0, $index.Name.Length - '.manifest.json'.Length)
-        Get-Payload $out $stem
-        foreach ($file in "$stem.zip", ($stem -replace '-win-x64$','-source.zip'), $index.Name) {
+        $previous = Get-Content -LiteralPath $index.FullName -Raw | ConvertFrom-Json
+        $oldFiles = @(Get-Payload $out $stem)
+        if (Compare-Object -CaseSensitive @($previous.files.path) @($oldFiles.path)) { throw "Unexpected or missing unpacked files for $stem" }
+        $oldFiles
+        $archiveNames = @("$stem.zip", ($stem -replace '-win-x64$','-source.zip'))
+        $sidecar = $stem -replace '-win-x64$','-ffmpeg-source.zip'
+        if ($previous.ffmpegSourceArchive -ceq $sidecar) { $archiveNames += $sidecar }
+        elseif ($previous.ffmpegSourceArchive -or (Test-Path -LiteralPath "$out/$sidecar")) { throw "Unreviewed FFmpeg source archive for $stem" }
+        if (Compare-Object -CaseSensitive $archiveNames @($previous.archives.path)) { throw "Unexpected archive inventory for $stem" }
+        foreach ($file in ($archiveNames + $index.Name)) {
             Get-Record $out (Get-Item -LiteralPath "$out/$file")
         }
     }
 })
+if (Test-Path -LiteralPath $out) {
+    $orphan = Get-ChildItem -LiteralPath $out -File -Filter 'LiveMakerPlayer-*.zip' | Where-Object { $_.Name -cnotin $existing.path }
+    if ($orphan) { throw "Archive with no release manifest: $($orphan.Name -join ', ')" }
+}
 if ($existing.Count -or (Test-Path -LiteralPath $sumsPath)) {
     if (!$existing.Count -or !(Test-Path -LiteralPath $sumsPath) -or
         (Compare-Object -CaseSensitive ((Get-Sums $existing) -split "`n") ([IO.File]::ReadAllLines($sumsPath)))) {
@@ -70,6 +99,8 @@ if (@($outputs | Where-Object { Test-Path -LiteralPath "$out/$_" }).Count) {
 $work = Join-Path ([IO.Path]::GetFullPath($ScratchDirectory)) ("package-" + [guid]::NewGuid().ToString('N'))
 $stage = Join-Path $work 'stage'; $release = Join-Path $stage $name
 [void][IO.Directory]::CreateDirectory("$release/tools")
+$ffmpeg = Import-PowerShellDataFile "$PSScriptRoot/dist/ffmpeg/lock.psd1"
+$mediaPayload = & "$PSScriptRoot/dist/ffmpeg/build-media.ps1" -CacheDirectory $cache -WorkDirectory "$work/ffmpeg-work"
 $builtAt = [DateTimeOffset]::UtcNow.ToString('o')
 Push-Location -LiteralPath $root
 try {
@@ -79,7 +110,7 @@ try {
 } finally { Pop-Location }
 foreach ($app in 'LiveMaker.Player','LiveMaker.Cli') {
     $exe, $to = if ($app -eq 'LiveMaker.Player') { 'LiveMaker.Player.exe', $release } else { 'lmplayer.exe', "$release/tools" }
-    # Only these two binaries are shipped. Symbols are optional development output, not runtime dependencies.
+    # Only the app executable is shipped from each .NET publish directory.
     $extra = Get-ChildItem -LiteralPath "$work/publish/$app" -Force | Where-Object { $_.Name -notin $exe, 'LICENSE', 'LiveMaker.Core.pdb', 'LiveMaker.Media.pdb' }
     if ($extra) { throw "Review unexpected publish output before distributing: $($extra.Name -join ', ')" }
     $file = Get-Item -LiteralPath "$work/publish/$app/$exe"
@@ -87,16 +118,24 @@ foreach ($app in 'LiveMaker.Player','LiveMaker.Cli') {
     Copy-Item -LiteralPath $file.FullName -Destination $to
 }
 Copy-Item -LiteralPath "$root/LICENSE" -Destination $release
-$readme = [IO.File]::ReadAllText("$PSScriptRoot/dist/readme.zh-CN.txt").Replace('@VERSION@',$version).Replace('@SOURCE@',$source)
+$readme = [IO.File]::ReadAllText("$PSScriptRoot/dist/readme.zh-CN.txt").Replace('@VERSION@',$version).Replace('@SOURCE@',$source).Replace('@FFMPEG_SOURCE@',$ffmpegSource)
 [IO.File]::WriteAllText("$release/使用说明.txt", ($readme -replace '\r?\n', "`r`n"), [Text.UTF8Encoding]::new($true))
 $metadata = [ordered]@{ version = $version; commit = $commit; builtUtc = $builtAt; rid = 'win-x64'; sdk = $sdk;
-    publish = 'self-contained single-file ReadyToRun'; sourceArchive = $source }
-$buildInfo = $metadata + @{ bundles = (Write-BundleNotices "$work/audit" $release) }
+    publish = 'self-contained single-file ReadyToRun'; sourceArchive = $source; ffmpegSourceArchive = $ffmpegSource
+    ffmpeg = [ordered]@{ version = $ffmpeg.Version; tag = $ffmpeg.Tag; upstreamCommit = $ffmpeg.Commit; license = 'LGPL-2.1-or-later'; build = 'win64 shared, native software decode'; configuration = 'licenses/ffmpeg/build.txt' } }
+$buildInfo = $metadata + @{ bundles = (Write-BundleNotices "$work/audit" $release $ffmpeg $ffmpegSource) }
+Copy-Item -LiteralPath "$mediaPayload/media" -Recurse -Destination $release
+Copy-Item -LiteralPath "$mediaPayload/licenses/ffmpeg" -Recurse -Destination "$release/licenses"
 $buildInfo | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath "$release/build-info.json" -Encoding utf8NoBOM
-Invoke-ReleaseGit @('archive','--format=zip',"--prefix=LiveMakerPlayer-$version-source/","--output=$stage/$source",$commit)
-[IO.Compression.ZipFile]::CreateFromDirectory($release, "$stage/$binary", [IO.Compression.CompressionLevel]::Optimal, $true, [Text.Encoding]::UTF8)
+$expected = @('LiveMaker.Player.exe','tools/lmplayer.exe','LICENSE','使用说明.txt','build-info.json','THIRD-PARTY-NOTICES.txt',
+    'licenses/dotnet-LICENSE.txt','licenses/dotnet-THIRD-PARTY-NOTICES.txt') + @($ffmpeg.Payload.Keys)
 $payload = @(Get-Payload $stage $name)
-$archives = @($binary, $source | ForEach-Object { Get-Record $stage (Get-Item -LiteralPath "$stage/$_") })
+$diff = Compare-Object -CaseSensitive @($expected | ForEach-Object { "$name/$_" }) @($payload.path)
+if ($diff) { throw "Unexpected or missing release files: $($diff.InputObject -join ', ')" }
+Invoke-ReleaseGit @('archive','--format=zip',"--prefix=LiveMakerPlayer-$version-source/","--output=$stage/$source",$commit)
+Write-FfmpegSource "$stage/$ffmpegSource" $cache $ffmpeg $commit
+[IO.Compression.ZipFile]::CreateFromDirectory($release, "$stage/$binary", [IO.Compression.CompressionLevel]::Optimal, $true, [Text.Encoding]::UTF8)
+$archives = @($binary, $source, $ffmpegSource | ForEach-Object { Get-Record $stage (Get-Item -LiteralPath "$stage/$_") })
 $index = $metadata + [ordered]@{ files = $payload; archives = $archives }
 $index | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath "$stage/$manifest" -Encoding utf8NoBOM
 $sums = Get-Sums ($existing + $payload + $archives + @(Get-Record $stage (Get-Item -LiteralPath "$stage/$manifest")))

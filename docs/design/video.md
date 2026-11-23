@@ -8,12 +8,12 @@ Core 新增 `IVideoHost`，没有后端时用 `NullVideoHost`：视频长度为 
 
 查找顺序：显式路径 / 环境变量 `LM_FFMPEG`、`LM_FFPROBE`；程序旁 `media/`；PATH。
 如果只设置 ffmpeg，优先找同目录 ffprobe。不存在对本机 MediaCoder 安装路径的产品依赖。
-用户可自行安装，也可另装经过许可证审核的 LGPL 共享版媒体组件；默认发布脚本不复制 ffmpeg 或其 DLL。
+Windows 用户发行 ZIP 的 `media/` 已含 FFmpeg 9.1 LGPL 共享版。开发用 `publish.ps1` 只发布 .NET 程序；可自行指定后端。
 
-本次本地验证下载的是 **BtbN `ffmpeg-master-latest-win64-lgpl-shared.zip`**，包内 LICENSE 为 **LGPL v3**。
+早期 P6-MEDIA 本地验证下载的是 **BtbN `ffmpeg-master-latest-win64-lgpl-shared.zip`**，包内 LICENSE 为 **LGPL v3**。
 版本为 `N-128889-g88c46fce27-20261113`；压缩包 SHA-256 及构建配置见 [`phase6-media.md`](../research/phase6-media.md)。
 压缩包 81,670,087 字节，解压全部内容约 199.6 MB（含文档、ffplay 等，本实现仅需 ffmpeg/ffprobe 及依赖 DLL）。
-正式可选包必须锁定版本和源码/构建配置、保留许可并满足 LGPL 再分发要求；**不得把 GPL/nonfree 构建混入发布包**。
+正式包使用[固定的官网稳定版源码与工具链](../../build/dist/ffmpeg/lock.psd1)，附 LGPL 正文和独立的 `-ffmpeg-source.zip`；**不得把 GPL/nonfree 构建混入发布包**。
 下载物和测试媒体都在 `tmp/p6-media/`，没有第三方二进制入库。
 
 ## VFS 与进程生命周期

@@ -64,7 +64,7 @@ F3 调试控制台（交互游玩）
   命令读入，改好可按 F9 重载，无需改写游戏。运行 .\tools\lmplayer.exe help
   或 .\tools\lmplayer.exe help export-vntt 查看工具帮助。
 
-声音与视频（可选）
+声音与视频
   WAV、Ogg Vorbis 和 MIDI 不需要安装 ffmpeg。MIDI 默认可用 Windows 自带的
   %WINDIR%\System32\drivers\gm.dls。想换音色，可在播放器 EXE 旁新建
   soundfonts 文件夹，把自己的 General MIDI .sf2 放进去（不是直接放在 EXE 旁），
@@ -72,18 +72,16 @@ F3 调试控制台（交互游玩）
   接着查播放器 soundfonts、游戏 soundfonts、游戏目录，再试系统 gm.dls。
   --midi-bank system 强制系统音色；--midi-bank none 仅静音 MIDI。
 
-  视频、WMA、MP3 需要另装 ffmpeg 和 ffprobe。获取 Windows x64 同一版本的
-  LGPL 构建（例如标有 win64-lgpl-shared 的包，不选 gpl 或 nonfree）：
-    1. 解压媒体包，在 LiveMaker.Player.exe 旁新建 media 文件夹。
-    2. 将 bin 里的 ffmpeg.exe、ffprobe.exe 和该构建依赖的 DLL 一起放进 media，
-       即 media\ffmpeg.exe、media\ffprobe.exe；不要再多套一层 bin。保留媒体
-       组件自己的许可资料。可用 .\media\ffmpeg.exe -version 检查能否独立运行。
-    3. 或者保持媒体包在原处，在启动播放器的同一 PowerShell 窗口指定路径：
-         $env:LM_FFMPEG = 'D:\媒体工具\bin\ffmpeg.exe'
-       默认优先在 ffmpeg 同目录找 ffprobe，不同目录可设置 LM_FFPROBE；未指定
-       时也会找程序旁的 media 和 PATH。显式路径无效时请更正或清除变量。
-  没有可用后端时这些媒体不播放，脚本继续运行。发行包不附 ffmpeg、音色库、
-  字体、游戏或官方素材。
+  视频、WMA 和 MP3 解压即用。播放器旁的 media 文件夹包含 FFmpeg 的两个工具
+  ffmpeg.exe（解码）、ffprobe.exe（读取媒体信息），以及两者共用的六个 DLL。
+  请保留整个文件夹。要查看随包版本，可运行 .\media\ffmpeg.exe -version。
+  若想换成自己的 Windows x64 构建，在启动播放器的同一 PowerShell 窗口执行：
+    $env:LM_FFMPEG = 'D:\媒体工具\bin\ffmpeg.exe'
+  将配套的 ffprobe.exe 和 DLL 留在该工具旁；如 ffprobe 在别处，可设置 LM_FFPROBE。
+  清除这些变量即可恢复随包组件。也可整套替换 media，避免混用不同版本的 DLL。
+  显式路径无效时请更正或清除变量；没有可用后端时这些媒体不播放，脚本继续运行。
+  FFmpeg 许可为 LGPL 2.1 或更高版本；全文、构建配置和内含组件声明在 licenses\ffmpeg。
+  对应源码和构建脚本见同一下载位置的 @FFMPEG_SOURCE@。
 
 遇到问题
   当前仅发布 Windows x64；Linux 和 macOS 尚未支持。不同作品的脚本、转场、
@@ -97,6 +95,6 @@ F3 调试控制台（交互游玩）
   本播放器为开源项目，许可 GPL-3.0-or-later（GPL 第 3 版或任何后续版本）。
   全文见 LICENSE；随包组件及对应源码出处见 THIRD-PARTY-NOTICES.txt 和 licenses。
   同一下载位置的 @SOURCE@ 是本次提交的项目源码，含构建脚本。build-info.json
-  记录提交、构建信息和可执行文件内的依赖。下载页的 SHA256SUMS.txt 列出两个
+  记录提交、构建信息和可执行文件内的依赖。下载页的 SHA256SUMS.txt 列出三个
   ZIP 的 SHA-256；可用 PowerShell 的 Get-FileHash -Algorithm SHA256 '文件.zip'
   核对。玩游戏只需下载并解压 win-x64 的 ZIP。
