@@ -28,10 +28,37 @@ internal sealed partial class Win32DebugWindows
             value = Control(editor, 209, "EDIT", "", TabStop | VScroll | 4 | 0x40 | 0x1000, border: true);
             apply = Control(editor, 210, "BUTTON", Ui[UiText.Apply], TabStop);
             status = Control(editor, 211, "STATIC", Ui[UiText.ExpandHint]);
-            Layout(editor); SelectRow();
+            LayoutEditor(); SelectRow();
         }
         ShowWindow(editor, 5); SetForegroundWindow(editor); SetFocus(search);
         refreshAfter = 0; RefreshEditor();
+    }
+
+    /// <summary>Inspector-window messages after the shared ones; null falls through to DefWindowProc.</summary>
+    private nint? EditorMessage(uint msg, nuint w, nint l)
+    {
+        switch (msg)
+        {
+            case Size: LayoutEditor(); return 0;
+            case Command: EditorCommand(l, (int)(w >> 16)); return 0;
+        }
+        return null;
+    }
+
+    /// <summary>Enter applies the value or expands the row; a string value keeps plain Enter as a newline (Ctrl+Enter applies).</summary>
+    private bool EditorPreTranslate(ref Message msg)
+    {
+        if (editor == 0 || msg.Id != KeyDown || msg.W != 13 || msg.Window != value && msg.Window != list) return false;
+        if (Composing(msg.Window) || msg.Window == value && Selected()?.Type == "String" && GetKeyState(0x11) >= 0) DispatchNormally(ref msg);
+        else if (msg.Window == value) ApplyEdit(); else Expand();
+        return true;
+    }
+
+    private void EditorTick(bool languageChanged)
+    {
+        if (editor == 0) return;
+        if (languageChanged) TranslateEditor();
+        if (IsWindowVisible(editor)) RefreshEditor();
     }
 
     private void TranslateEditor()
@@ -44,8 +71,9 @@ internal sealed partial class Win32DebugWindows
     private void SetRowHint(VariableRow? row) => SetWindowTextW(status, row is null ? Ui[UiText.ExpandHint] :
         row.Address + (row.Expandable ? "  ·  " + Ui[UiText.Expand] : row.Writable ? "" : "  ·  " + Ui[UiText.ReadOnly]));
 
-    private void LayoutEditor(int pad, int line, int gap, int width, int height)
+    private void LayoutEditor()
     {
+        var (pad, line, gap, width, height) = Metrics(editor);
         int label = Scale(108), button = Scale(108), small = Scale(45), second = pad + line + gap;
         int listTop = second + line + gap, editTop = height - pad - line * 3 - gap;
         Move(searchLabel, pad, pad + 3, label, line); Move(search, pad + label, pad, width - label, line);
