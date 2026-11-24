@@ -139,7 +139,17 @@ public sealed class TextDecorator
     public uint Unknown11 { get; set; }
 }
 
-public sealed record TextCondition(uint Count, LsbString Target);
+public sealed record TextCondition(uint Count, LsbString Target)
+{
+    // <IF TARGET> names the destination message boxes (text.html), not a Calc expression.
+    public bool Matches(string messageBox)
+    {
+        string names = Target.Text;
+        if (names.Length == 0) return true;
+        bool exclude = names[0] == '!';
+        return EventGlyph.SplitParameters(exclude ? names[1..] : names).Contains(messageBox, StringComparer.OrdinalIgnoreCase) != exclude;
+    }
+}
 public sealed record TextLink(uint Count, LsbString Event, LsbString Unknown3);
 
 /// <summary>Rich text with explicit per-glyph style, speed, link and condition information.</summary>

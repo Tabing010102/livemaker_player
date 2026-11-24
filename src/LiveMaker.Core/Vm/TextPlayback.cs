@@ -68,10 +68,11 @@ public sealed partial class TextPlayback
     internal void Prepare(LmVm vm, SceneObject owner, string? nativeExpansion = null)
     {
         if (pages.Count > 0) return;
+        var included = Text.Conditions.Select(condition => condition.Matches(owner.Name)).ToArray();
         for (var i = 0; i < Text.Glyphs.Count; i++)
         {
             var glyph = Text.Glyphs[i];
-            if (glyph.Condition >= 0 && glyph.Condition < Text.Conditions.Count && !vm.Expressions.Evaluator.Evaluate(Text.Conditions[glyph.Condition].Target.Text).AsBool()) continue;
+            if ((uint)glyph.Condition < included.Length && !included[glyph.Condition]) continue;
             if (glyph is VariableGlyph variable)
             {
                 string expression = variable.Expression?.Text ?? "";

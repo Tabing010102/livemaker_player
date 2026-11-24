@@ -25,7 +25,7 @@ internal static class LocalizationFixtures
         var word = new TpWord { Version = 105 };
         word.Decorators.Add(new() { Unknown8 = S("font"), Ruby = S(""), Unknown2 = 21, Count = 5 });
         word.Decorators.Add(new() { Unknown8 = S("font2"), Ruby = S("よみ"), Unknown2 = 22, Count = 2 });
-        word.Conditions.Add(new(2, S("TRUE")));
+        word.Conditions.Add(new(2, S("")));
         word.Links.Add(new(3, S("CLICK"), S("")));
         word.Glyphs.Add(new EventGlyph(S("\x01NAMELABEL\r\ndir\\hero")));
         word.Glyphs.Add(new VariableGlyph(true) { Expression = S("DBDirectGetStr(\"DB名前代替\",\"画像\",\"dir\\hero.gal\",FALSE,FALSE,\"文字列\",\"\")") });

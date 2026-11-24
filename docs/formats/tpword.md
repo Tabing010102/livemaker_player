@@ -23,7 +23,7 @@ Return 的种类为 Line(0)、Page(1)、Pause(2)、Clear(3)。Decorator、Ruby�
 
 以上是原版路径。Phase 3 的 `LMU8` 文件使用 UTF-16 码元 TWdChar（代理对两个 glyph），其余字符串为 UTF-8；单独读写 TpWord 必须显式传入 Unicode 模式，见 [`lsb-extended.md`](lsb-extended.md)。
 
-**源编译选择最老无损布局**：样例 `1587E4` 装饰表后直接取 glyph 数；现代 `161D44` 自104读条件表、自105读链接表。104+ 的条件索引不能用 −1，须补合法 TRUE；105+ 补空链接并重映射引用。读取现有块仍保原版本与数据。来源：两 PE 与原版标题对照，[COMP-NATIVE-P6](../compatibility.md#comp-native-p6)。
+**源编译选择最老无损布局**：样例 `1587E4` 装饰表后直接取 glyph 数；现代 `161D44` 自104读条件表、自105读链接表。104+ 的条件索引不能用 −1，无条件项使用空目标名列表；105+ 补空链接并重映射引用。读取现有块仍保原版本与数据。来源：[原生布局](../compatibility.md#comp-native-p6)、[条件的手册和实包证据](../compatibility.md#comp-drill-text)。
 
 ## Q1：END 批次标志（已确认）
 

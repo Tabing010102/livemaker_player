@@ -76,6 +76,21 @@ public sealed class ExecutionTests
         Assert.Empty(vm.Diagnostics.Errors);
     }
     [Fact]
+    public void MessageTargetConditionsFilterBothTextAndEventsByComponentName()
+    {
+        var word = LiveMaker.Core.Formats.Lns.LnsCompiler.Compile("<EVENT VALUE=READY END><IF TARGET=TRUE>no</IF><IF TARGET=\"alt\\nmessage\">yes</IF><IF TARGET=\"!message\\nother\"><EVENT VALUE=NEVER END></IF><IF TARGET=!other>!</IF>");
+        var scripts = new MemoryScriptSource();
+        scripts.Add("main.lsb", Script(Variable("log", OperandType.String, VariableScope.Global, "\"\""), Text(word, true)));
+        scripts.Add("notify.lsb", Script(Calc("log = log ++ @ParamStr[0]")));
+        using var vm = new LmVm(scripts, new() { InstantText = true });
+        var owner = vm.Scene.Create("message", SceneObjectKind.Message);
+        vm.SetProperty(owner.Name, PropertyType.PR_ONNOTIFY, "notify.lsb");
+        vm.Start("main.lsb"); vm.Update(0); vm.Update(1); vm.Update(2); vm.Update(3);
+        Assert.Equal("READY", vm.Expressions.Evaluator.Evaluate("log").AsString());
+        Assert.Equal("yes!", owner.TextPlayback!.VisibleText);
+    }
+
+    [Fact]
     public void GlyphClockPageClicksAndEmptyEndAreIndependent()
     {
         var text = new TpWord();

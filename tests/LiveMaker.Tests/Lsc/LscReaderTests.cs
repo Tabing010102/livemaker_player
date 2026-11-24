@@ -124,10 +124,10 @@ public sealed class LscReaderTests
     [Fact]
     public void ModernRichTextUsesValidDefaultTableReferencesAndPreservesConditions()
     {
-        var word = LnsCompiler.Compile("A<IF TARGET=FALSE>B</IF><A HREF=OPEN>C</A><DIV PADLEFT=3>D</DIV>");
+        var word = LnsCompiler.Compile("A<IF TARGET=履歴>B</IF><A HREF=OPEN>C</A><DIV PADLEFT=3>D</DIV>");
         Assert.Equal(105, word.Version);
-        Assert.Equal("TRUE", word.Conditions[0].Target.Text);
-        Assert.Equal("FALSE", word.Conditions[1].Target.Text);
+        Assert.Equal("", word.Conditions[0].Target.Text);
+        Assert.Equal("履歴", word.Conditions[1].Target.Text);
         Assert.Equal("", word.Links[0].Event.Text);
         Assert.All(word.Glyphs, g => Assert.InRange(g.Condition, 0, word.Conditions.Count - 1));
         Assert.All(word.Glyphs.OfType<RealGlyph>(), g => Assert.InRange(g.Link, 0, word.Links.Count - 1));

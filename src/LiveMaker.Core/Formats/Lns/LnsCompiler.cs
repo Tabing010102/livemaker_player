@@ -43,9 +43,8 @@ public sealed class LnsCompiler
         if (word.Version >= 104)
         {
             // Modern native 15C580 calls TList.Get(index), including the unconditional case.
-            // -1 is our IR sentinel, not a valid serialized table index. TRUE is explicit and
-            // also preserves semantics for consumers that evaluate the condition expression.
-            word.Conditions.Insert(0, new((uint)word.Glyphs.Count(g => g.Condition < 0), Text("TRUE")));
+            // -1 is our IR sentinel; native writers use an empty destination list for all boxes.
+            word.Conditions.Insert(0, new((uint)word.Glyphs.Count(g => g.Condition < 0), Text("")));
             foreach (var glyph in word.Glyphs) glyph.Condition++;
         }
         if (word.Version >= 105)
