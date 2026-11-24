@@ -23,7 +23,7 @@ internal sealed unsafe partial class Win32FontDialog
     }
     private void SetControlFont(nint font)
     {
-        foreach (var h in new[] { search, filter, count, list, previewLabel, live, restore, ok, cancel })
+        foreach (var h in new[] { search, filter, count, list, previewLabel, live, sizeLabel, sizeEdit, percent, restore, ok, cancel })
             if (h != 0) SendMessageW(h, WmSetFont, font, 0);
     }
     private void DropFonts()

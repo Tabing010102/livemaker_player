@@ -14,6 +14,7 @@ public sealed record DebugPlayerStatus(bool Fullscreen, double Scale, double Spe
     string? Font, int ActualFps, string SaveDirectory)
 {
     internal string? GameDirectory { get; init; }
+    internal int FontScale { get; init; } = 100;
     internal ImmutableArray<RecentGame> Recent { get; init; } = [];
 }
 

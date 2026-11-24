@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Vm;
 using LiveMaker.Media.Text;
@@ -17,6 +18,23 @@ public sealed partial class LocalizationOverlay
     private int dialogSession;
     private (UiText Message, bool Chinese, float Scale) bannerKey;
     private PresentationItem[]? banner;
+
+    internal string FontScaleCommand(CommandSpec command, string? arg, ConsoleLocale ui)
+    {
+        if (arg is not null)
+        {
+            int n;
+            if (arg.Equals("reset", StringComparison.OrdinalIgnoreCase)) n = 100;
+            else if (arg.Length > 1 && arg[0] is '+' or '-' && int.TryParse(arg.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out int delta))
+                n = (int)Math.Clamp((long)SelectedScale + (arg[0] == '+' ? delta : -delta), 50, 200);
+            else if (!int.TryParse(arg, NumberStyles.None, CultureInfo.InvariantCulture, out n) || n is < 50 or > 200) throw command.Invalid(ui);
+            CommitScale(n);
+        }
+        var tag = (Language ?? "").ToLowerInvariant().Split('-');
+        string label = tag[0] switch { "" => ui[UiText.SizeOriginal], "zh" => ui[tag.Any(t => t is "hant" or "hk" or "tw" or "mo") ? UiText.SizeHant : UiText.SizeHans],
+            _ => session.Package?.Manifest.DisplayName ?? Language! };
+        return ui.Format(UiText.SizeStatus, FontScale, label);
+    }
 
     internal bool OpenFontPicker()
     {
@@ -45,7 +63,7 @@ public sealed partial class LocalizationOverlay
             .OrderBy(o => o.TextPlayback!.NextGlyphAt).LastOrDefault();
         string? scriptFont = message?.Get(PropertyType.PR_FONTNAME).AsString();
         return FontDialogModel.Build(sessionId, PickerLocale.Chinese, session.Language, catalog.Faces, session.Package?.Manifest.Fonts ?? [],
-            SelectedFont, message?.TextPlayback?.VisibleText, string.IsNullOrEmpty(scriptFont) ? "MS Gothic" : scriptFont);
+            SelectedFont, message?.TextPlayback?.VisibleText, string.IsNullOrEmpty(scriptFont) ? "MS Gothic" : scriptFont) with { Scale = SelectedScale };
 
         bool VisibleInScene(SceneObject? item)
         {
@@ -63,9 +81,9 @@ public sealed partial class LocalizationOverlay
             if (dialogModel?.Session != e.Session) continue;
             switch (e.Action)
             {
-                case FontDialogAction.Preview: SetDisplayFont(e.Value); break;
-                case FontDialogAction.RevertPreview: SetDisplayFont(SelectedFont); break;
-                case FontDialogAction.Commit: Perform("font", e.Value); break;
+                case FontDialogAction.Preview: SetDisplayFont(e.Value, e.Scale); break;
+                case FontDialogAction.RevertPreview: SetDisplayFont(SelectedFont, SelectedScale); break;
+                case FontDialogAction.Commit: CommitFont(e.Value, e.Scale); break;
                 case FontDialogAction.Cancel: CloseFontPicker(); break;
                 case FontDialogAction.NextLanguage: Perform("language", NextLanguage(1)); break;
                 case FontDialogAction.Reload: Perform("reload"); break;
@@ -90,7 +108,7 @@ public sealed partial class LocalizationOverlay
     }
     internal void CloseFontPicker()
     {
-        if (dialogModel is not null) SetDisplayFont(SelectedFont);
+        if (dialogModel is not null) SetDisplayFont(SelectedFont, SelectedScale);
         DismissFontPicker();
     }
     public void Dispose() { CloseFontPicker(); nativeDialog?.Dispose(); }

@@ -37,6 +37,7 @@ internal static class ConsoleHelp
             new("overlay", "[on|off]", 0, 1, "Toggle, show or hide the localization panel.", "切换、显示或隐藏本地化面板。", "overlay off", "F6"),
             new("language", "[list|next|prev|original|add PATH|remove [ID]|sources|ID]", 0, 2, "List or select translations; add a folder, remove an external source, or list sources.", "查看或切换游戏译文；添加译文文件夹、移除指定语言的外部来源，或列出来源。", "language add \"D:\\Games\\Translations\"", "F7"),
             new("font", "[pick|cancel|list|next|prev|default|NAME]", 0, 1, "Search and preview fonts in the font dialog; cancel restores the opening font. Confirm, cycle or select by name to remember a font for this game language.", "在字体窗口搜索、预览字体；取消恢复打开时的字体。确定、循环或按名称选择后，按游戏语言记住字体。", "font \"Microsoft YaHei\"", "F8 / Shift+F8"),
+            new("fontscale", "[50..200|+N|-N|reset]", 0, 1, "Show or change game text size for this language. Relative changes stop at 50% and 200%.", "查看或更改当前游戏语言的字号缩放。相对调整限于 50% 至 200%。", "fontscale +5"),
             new("reload", "", 0, 0, "Reload translations and reflow current text.", "重载译文并重新排版当前文字。", "reload", "F9"),
             new("layout", "[on|off]", 0, 1, "Toggle, show or hide layout bounds.", "切换、显示或隐藏布局边框。", "layout on", "F10")),
         new("Playback", "播放",

@@ -22,7 +22,7 @@ public sealed class UiSnapshotConsoleTests
 
     private sealed class SamplePlayer(string path) : IDebugPlayer
     {
-        public DebugPlayerStatus Status() => ConsoleInteractionTests.ExamplePlayer(path);
+        public DebugPlayerStatus Status() => ConsoleInteractionTests.ExamplePlayer(path) with { FontScale = 110 };
         public IEnumerable<string> Candidates(string command) => command == "font" ? ["Microsoft YaHei", "SimHei", "MS Gothic"] : [];
         public string Execute(CommandSpec command, string? argument, ConsoleLocale ui, string? operand = null) => command.Name == "reload" ? throw new FormatException("first line\nsecond line") : command.Name;
     }
@@ -83,6 +83,9 @@ public sealed class UiSnapshotConsoleTests
         Input("font pi"); Until(() => Text(hint).Contains("【pick|cancel|list|next|prev|default|NAME】", StringComparison.Ordinal), "Chinese usage hint");
         int pitch = CheckRowPitch(output);
         Image("console-zh.png"); DumpMenus(hwnd, port.Locale, Path.Combine(root, "console-menus-zh.txt"));
+        var rows = File.ReadAllLines(Path.Combine(root, "console-menus-zh.txt")).SkipWhile(s => !s.Contains("字号（110%）", StringComparison.Ordinal)).Take(4).ToArray();
+        Assert.Equal(["字号（110%）", "[ ] 放大 5%", "[ ] 缩小 5%", "[ ] 恢复 100%"], rows.Select(s => s.Trim()));
+        File.WriteAllLines(Path.Combine(root, "font-scale-menu-zh.txt"), rows);
         var english = port.Submit("lang en"); session.RunPending(); Assert.True(english.IsCompletedSuccessfully);
         Until(() => Text(hwnd).EndsWith("Debug Console", StringComparison.Ordinal) && Text(hint).Contains("Shortcut", StringComparison.Ordinal), "English UI");
         Input("perf 2"); Until(() => Text(hint).StartsWith("perf 【", StringComparison.Ordinal), "English performance hint");

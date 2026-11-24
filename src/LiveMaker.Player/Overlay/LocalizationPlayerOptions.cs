@@ -7,7 +7,7 @@ namespace LiveMaker.Player.Overlay;
 public static class LocalizationPlayerOptions
 {
     public const string Usage = """
-        Localization: [--lang LANG] [--translations DIR] [--font NAME] [--l10n-actions FILE.json]
+        Localization: [--lang LANG] [--translations DIR] [--font NAME] [--font-scale 50..200] [--l10n-actions FILE.json]
         F6 menu, F7 language, F8 choose font (Shift+F8 cycles), F9 reload, F10 layout bounds.
         """;
     public const string Shortcuts = "F3 console (help / help COMMAND, lang zh|en, fps, vsync, speed); F4 performance pages.\n" +
@@ -18,6 +18,8 @@ public static class LocalizationPlayerOptions
         new("--lang", "LANG", "Override the remembered game language (original or package ID).", (o,v) => o with { Language = v }),
         new("--translations", "DIR", "External root containing language subdirectories.", (o,v) => o with { TranslationsDirectory = v }),
         new("--font", "NAME", "Override font name.", (o,v) => o with { Font = v }),
+        new("--font-scale", "N", "Override game vector text size (50–200%, default 100%) for this run.", (o,v) => o with { FontScale =
+            int.TryParse(v, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int n) && n is >= 50 and <= 200 ? n : throw new ArgumentException("--font-scale requires an integer from 50 to 200.") }),
         new("--l10n-actions", "FILE.json", "Timed language/font/reload/layout/menu actions.", (o,v) => o with { LocalizationActions = ReadActions(v!) })
     };
 

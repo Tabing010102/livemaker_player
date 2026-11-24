@@ -77,6 +77,7 @@ internal sealed record CompletionWord(string Text, string Command, int Index, in
             1 when Command == "help" => ConsoleHelp.Names,
             1 when Command == "filter" => ["all", .. Enum.GetNames<LogSource>()],
             1 when Command == "language" => ["list", "next", "prev", "original", "add", "remove", "sources"],
+            1 when Command == "fontscale" => ["reset", "+5", "-5"],
             1 when ConsoleHelp.Find(Command) is { Args: var args } && args.StartsWith('[') => args.Trim('[', ']').Split('|')
                 .Where(s => s.Length > 0 && (s.All(char.IsAsciiLetterLower) || decimal.TryParse(s, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out _))),
             _ => []

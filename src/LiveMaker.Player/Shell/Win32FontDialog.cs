@@ -24,6 +24,9 @@ internal sealed unsafe partial class Win32FontDialog : IFontDialog
     private Exception? failure;
     [ThreadStatic] private static Win32FontDialog? current;
     private nint owner, window, instance, search, filter, list, count, previewLabel, preview, live, restore, ok, cancel;
+    private nint sizeLabel, sizeEdit, spin, percent;
+    private int sizePercent, wheelRemainder;
+    private bool settingSize;
     private int dpi = 96, selection;
     private FontDialogModel? model;
     private ConsoleLocale ui = new(false);
@@ -67,12 +70,14 @@ internal sealed unsafe partial class Win32FontDialog : IFontDialog
             int x = activate ? anchor.Left : -20000, y = activate ? anchor.Top : 0;
             window = Checked(CreateWindowExW(0, className, "", TopStyle, x, y, 1, 1, owner, 0, instance, 0));
             dpi = (int)GetDpiForWindow(window);
-            var size = OuterSize(520, 620);
+            var size = OuterSize(520, 652);
             if (activate) { x += (anchor.Right - x - size.X) / 2; y += (anchor.Bottom - y - size.Y) / 2; }
             SetWindowPos(window, 0, x, y, size.X, size.Y, 0x14); // NOZORDER | NOACTIVATE
             CreateControls(); ready.Set();
             while (GetMessageW(out var msg, 0, 0, 0) > 0)
             {
+                // Intercept before comctl32's buddy subclass applies the system wheel-lines multiplier.
+                if (model is not null && msg.Id == 0x20a && (msg.Window == sizeEdit || msg.Window == spin)) { SizeWheel(msg.W); continue; }
                 if (model is not null && msg.Id is >= 0x100 and <= 0x109)
                 {
                     if (PreTranslate(ref msg)) continue;
@@ -99,7 +104,18 @@ internal sealed unsafe partial class Win32FontDialog : IFontDialog
         list = Control(ListId, "LISTBOX", Tab | 0x200000 | 0x20 | 0x100 | 1, 0x200); // VSCROLL, OWNERDRAWVARIABLE, NOINTEGRALHEIGHT, NOTIFY
         if (!SetWindowSubclass(list, &ListProc, 1, 0)) throw new Win32Exception("Could not subclass the font list.");
         previewLabel = Control(PreviewLabelId, "STATIC", 0x200); preview = Control(PreviewId, "STATIC", 0xd); // SS_OWNERDRAW
-        live = Control(LiveId, "BUTTON", Tab | 3); restore = Control(RestoreId, "BUTTON", Tab);
+        live = Control(LiveId, "BUTTON", Tab | 3);
+        CommonControls controls = new() { Size = sizeof(CommonControls), Classes = 0x10 }; // ICC_UPDOWN_CLASS
+        if (!InitCommonControlsEx(ref controls)) throw new Win32Exception("Could not initialize the text size spinner.");
+        sizeLabel = Control(ScaleLabelId, "STATIC", 0x200);
+        sizeEdit = Control(ScaleId, "EDIT", Tab | 0x2000 | 2, 0x200); // ES_NUMBER | ES_RIGHT
+        spin = Control(SpinId, "msctls_updown32", 0x1a6); // BUDDYINT | ALIGNRIGHT | ARROWKEYS | HOTTRACK | NOTHOUSANDS
+        SendMessageW(spin, SetRange32, 50, 200);
+        SendMessageW(spin, SetBuddy, sizeEdit, 0);
+        var accel = new UpDownAccel { Increment = 5 }; SendMessageW(spin, SetAccel, 1, (nint)(&accel));
+        if (!SetWindowSubclass(sizeEdit, &SizeProc, 1, 0) || !SetWindowSubclass(spin, &SizeProc, 1, 0)) throw new Win32Exception("Could not initialize text size input.");
+        percent = Control(PercentId, "STATIC", 0x200); SetWindowTextW(percent, "%");
+        restore = Control(RestoreId, "BUTTON", Tab);
         ok = Control(OkId, "BUTTON", Tab | 1); cancel = Control(CancelId, "BUTTON", Tab);
     }
     private nint Control(int id, string cls, uint style, uint ex = 0) => Checked(CreateWindowExW(ex, cls, "", Child | Visible | style,
@@ -132,7 +148,7 @@ internal sealed unsafe partial class Win32FontDialog : IFontDialog
                 }
                 return 0;
             case WmClose: Finish(FontDialogAction.Cancel); return 0;
-            case WmMinMax: ((MinMax*)l)->MinTrack = OuterSize(420, 440); return 0;
+            case WmMinMax: ((MinMax*)l)->MinTrack = OuterSize(420, 472); return 0;
             case WmDpi:
                 dpi = (int)(w & 0xffff); var suggested = *(Rect*)l;
                 if (model is not null) RecreateFonts();
@@ -147,17 +163,21 @@ internal sealed unsafe partial class Win32FontDialog : IFontDialog
             case WmTimer when model is not null:
                 KillTimer(window, w);
                 if (w == SearchTimer) Rebuild();
+                if (w == ScaleTimer) ApplySizeInput();
                 if (w == PreviewTimer && IsChecked(live)) SendEvent(FontDialogAction.Preview, model.Rows[selection].Value);
                 return 0;
             case WmCommand when model is not null:
                 Command((int)(w & 0xffff), (int)((w >> 16) & 0xffff)); return 0;
+            case 0x4e when model is not null && l != 0 && ((UpDownNotification*)l)->Control == spin && ((UpDownNotification*)l)->Code == -722: // UDN_DELTAPOS
+                ApplySizeInput(); SetSize(sizePercent + ((UpDownNotification*)l)->Delta); return 1;
         }
         return null;
     }
     private void OpenView(FontDialogModel snapshot)
     {
-        model = snapshot; selection = snapshot.Current; rebuilding = true;
+        model = snapshot; selection = snapshot.Current; rebuilding = true; wheelRemainder = 0;
         RecreateFonts(); SetWindowTextW(search, ""); SendMessageW(filter, BmSetCheck, 1, 0); SendMessageW(live, BmSetCheck, 1, 0);
+        SetSize(snapshot.Scale);
         Labels(); rebuilding = false; Layout(); Rebuild(center: true);
         ShowWindow(window, activate ? 5 : 4); // SW_SHOW / SW_SHOWNOACTIVATE
         if (activate) { SetForegroundWindow(window); SetFocus(list); }
@@ -166,18 +186,20 @@ internal sealed unsafe partial class Win32FontDialog : IFontDialog
     {
         ui = new(model!.Chinese); SetWindowTextW(window, ui[UiText.ChooseFont]); SendText(search, EmCue, 1, ui[UiText.FontSearch]);
         SetWindowTextW(filter, ui[model.FilterLabel]); SetWindowTextW(previewLabel, ui[UiText.FontPreview]); SetWindowTextW(live, ui[UiText.FontLive]);
+        SetWindowTextW(sizeLabel, ui[UiText.SizeLabel]);
         SetWindowTextW(restore, ui[UiText.FontRestore]); SetWindowTextW(ok, ui[UiText.FontOk]); SetWindowTextW(cancel, ui[UiText.FontCancel]);
     }
     private void CloseView()
     {
-        KillTimer(window, SearchTimer); KillTimer(window, PreviewTimer); ShowWindow(window, 0);
+        KillTimer(window, SearchTimer); KillTimer(window, PreviewTimer); KillTimer(window, ScaleTimer); ShowWindow(window, 0);
         model = null; visibleRows = []; DropFonts();
     }
     private void SendEvent(FontDialogAction action, string? value = null)
-    { if (model is not null) events.Enqueue(new(model.Session, action, value)); }
+    { if (model is not null) events.Enqueue(new(model.Session, action, value, sizePercent)); }
     private void Finish(FontDialogAction action)
     {
         if (model is null) return;
+        if (action == FontDialogAction.Commit) ApplySizeInput();
         SendEvent(action, action == FontDialogAction.Commit ? model.Rows[selection].Value : null);
         CloseView();
     }
@@ -200,7 +222,7 @@ internal sealed unsafe partial class Win32FontDialog : IFontDialog
         GetClientRect(window, out var rect); int pad = Scale(10), gap = Scale(6), width = rect.Right - 2 * pad;
         int inputH = Scale(26), checkH = Scale(22), buttonH = Scale(28), previewH = Scale(104), labelH = Scale(20);
         int filterY = pad + inputH + gap, listY = filterY + checkH + gap, buttonsY = rect.Bottom - pad - buttonH,
-            liveY = buttonsY - gap - checkH, previewY = liveY - gap - previewH, labelY = previewY - gap - labelH;
+            sizeY = buttonsY - gap - inputH, liveY = sizeY - gap - checkH, previewY = liveY - gap - previewH, labelY = previewY - gap - labelH;
         nint dc = GetDC(window);
         try
         {
@@ -211,6 +233,12 @@ internal sealed unsafe partial class Win32FontDialog : IFontDialog
             Place(count, rect.Right - pad - countW, filterY, countW, checkH);
             Place(list, pad, listY, width, labelY - gap - listY); Place(previewLabel, pad, labelY, width, labelH);
             Place(preview, pad, previewY, width, previewH); Place(live, pad, liveY, width, checkH);
+            int labelW = Width(dc, uiFont, Text(sizeLabel).Replace("&", "", StringComparison.Ordinal)), editX = pad + labelW + gap;
+            Place(sizeLabel, pad, sizeY, labelW, inputH);
+            int spinWidth = GetSystemMetricsForDpi(2, (uint)dpi); // SM_CXVSCROLL, the themed up-down width
+            Place(sizeEdit, editX, sizeY, Scale(64) - spinWidth + 1, inputH);
+            Place(spin, editX + Scale(64) - spinWidth, sizeY, spinWidth, inputH);
+            Place(percent, editX + Scale(64) + gap, sizeY, Scale(24), inputH);
             Place(restore, pad, buttonsY, dw, buttonH); Place(ok, rect.Right - pad - cw - gap - ow, buttonsY, ow, buttonH);
             Place(cancel, rect.Right - pad - cw, buttonsY, cw, buttonH);
         }
@@ -249,6 +277,8 @@ internal sealed unsafe partial class Win32FontDialog : IFontDialog
         switch (id)
         {
             case SearchId when notification == 0x300: SetTimer(window, SearchTimer, 150, 0); break; // EN_CHANGE
+            case ScaleId when notification == 0x300 && !settingSize: SetTimer(window, ScaleTimer, 300, 0); break;
+            case ScaleId when notification == 0x200: ApplySizeInput(); break; // EN_KILLFOCUS
             case FilterId when notification == 0: Rebuild(); break;
             case LiveId when notification == 0:
                 KillTimer(window, PreviewTimer);
@@ -258,7 +288,7 @@ internal sealed unsafe partial class Win32FontDialog : IFontDialog
                 int row = Array.FindIndex(model!.Rows, r => !r.Header && r.Value is null);
                 if (!model.Filter(Text(search), IsChecked(filter), out _).Contains(row)) SetWindowTextW(search, "");
                 KillTimer(window, SearchTimer); Rebuild();
-                SelectRow(Array.IndexOf(visibleRows, row)); break;
+                SelectRow(Array.IndexOf(visibleRows, row)); SetSize(100); break;
             case ListId when notification == 1: SelectRow((int)SendMessageW(list, LbSelection, 0, 0)); break;
             case OkId: Finish(FontDialogAction.Commit); break;
             case CancelId: Finish(FontDialogAction.Cancel); break;
@@ -277,6 +307,40 @@ internal sealed unsafe partial class Win32FontDialog : IFontDialog
     {
         InvalidateRect(preview, 0, false);
         if (IsChecked(live)) SetTimer(window, PreviewTimer, 200, 0);
+    }
+
+    private void ApplySizeInput()
+    {
+        string input = Text(sizeEdit);
+        // Accumulate only up to the upper bound, so even very long pasted numeric input clamps.
+        int n = 0;
+        foreach (char c in input) { if (!char.IsAsciiDigit(c)) { SetSize(sizePercent); return; } n = Math.Min(200, n * 10 + c - '0'); }
+        SetSize(input.Length == 0 ? sizePercent : n);
+    }
+    private void SetSize(int value)
+    {
+        KillTimer(window, ScaleTimer);
+        int n = Math.Clamp(value, 50, 200); bool changed = n != sizePercent; sizePercent = n;
+        settingSize = true;
+        try
+        {
+            string normalized = n.ToString(CultureInfo.InvariantCulture);
+            if (changed || Text(sizeEdit) != normalized) { SendMessageW(spin, SetPos32, 0, n); SetWindowTextW(sizeEdit, normalized); }
+        }
+        finally { settingSize = false; }
+        if (changed && !rebuilding && IsChecked(live)) SetTimer(window, PreviewTimer, 200, 0);
+    }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    private static nint SizeProc(nint hwnd, uint msg, nuint w, nint l, nuint id, nuint data)
+    {
+        if (msg == 0x20a && current is { model: not null } d) // WM_MOUSEWHEEL
+        { d.SizeWheel(w); return 0; }
+        return DefSubclassProc(hwnd, msg, w, l);
+    }
+    private void SizeWheel(nuint w)
+    {
+        wheelRemainder += (short)(w >> 16); int ticks = wheelRemainder / 120; wheelRemainder %= 120;
+        if (ticks != 0) { ApplySizeInput(); SetSize(sizePercent + ticks * 5); }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]

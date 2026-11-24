@@ -11,6 +11,7 @@ internal sealed class PlayerFontSettings
     private readonly string path;
     private readonly Action<string> warn, info;
     private readonly Dictionary<string, string> fonts = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, int> scales = new(StringComparer.OrdinalIgnoreCase);
     private string[] sources = [];
     private SavedLanguage? selected;
     private Dictionary<string, Dictionary<string, string>> packages = new(StringComparer.OrdinalIgnoreCase);
@@ -27,6 +28,14 @@ internal sealed class PlayerFontSettings
             var saved = JsonSerializer.Deserialize(File.ReadAllBytes(path), FontSettingsJson.Default.FontPreferences);
             if (saved is not { Version: 1 or 2, Fonts: not null }) throw new JsonException("Invalid player settings version or fonts object.");
             foreach (var (key, value) in saved.Fonts) if (!string.IsNullOrWhiteSpace(value)) fonts[key] = value;
+            if (saved.FontScales.ValueKind == JsonValueKind.Object)
+                foreach (var property in saved.FontScales.EnumerateObject())
+                {
+                    if (property.Value.ValueKind == JsonValueKind.Number && property.Value.TryGetInt32(out int n) && n is >= 50 and <= 200)
+                    { if (n != 100) scales[property.Name] = n; }
+                    else info($"Ignoring invalid font scale for '{property.Name}'. Expected an integer from 50 to 200.");
+                }
+            else if (saved.FontScales.ValueKind != JsonValueKind.Undefined) info("Ignoring invalid fontScales object.");
             if (saved.Version == 2)
             {
                 sources = (saved.TranslationSources ?? []).Where(s => !string.IsNullOrWhiteSpace(s) && Path.IsPathFullyQualified(s)).Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -44,9 +53,18 @@ internal sealed class PlayerFontSettings
         info($"Ignoring unavailable saved font '{name}' for '{language}'."); return null;
     }
 
-    internal void Set(string language, string? name)
+    internal int GetScale(string language) => scales.GetValueOrDefault(language, 100);
+    private void RememberScale(string language, int n)
+    {
+        if (n is < 50 or > 200) throw new ArgumentOutOfRangeException(nameof(n));
+        if (n == 100) scales.Remove(language); else scales[language] = n;
+    }
+    internal void SetScale(string language, int n) { RememberScale(language, n); Save(); }
+
+    internal void Set(string language, string? name, int? scale = null)
     {
         if (name is null) fonts.Remove(language); else fonts[language] = name;
+        if (scale is int n) RememberScale(language, n);
         Save();
     }
 
@@ -89,7 +107,8 @@ internal sealed class PlayerFontSettings
     }
     private void Save()
     {
-        try { PlayerJsonFile.Replace(path, new FontPreferences(2, fonts, sources, selected, packages.Count == 0 ? null : packages), FontSettingsJson.Default.FontPreferences); }
+        try { PlayerJsonFile.Replace(path, new FontPreferences(2, fonts, sources, selected, packages.Count == 0 ? null : packages)
+            { FontScales = scales.Count == 0 ? default : JsonSerializer.SerializeToElement(scales, FontSettingsJson.Default.DictionaryStringInt32) }, FontSettingsJson.Default.FontPreferences); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { ReportError(e); }
     }
     private void ReportError(Exception e) => warn($"Player settings ({path}): {e.Message}");
@@ -97,7 +116,11 @@ internal sealed class PlayerFontSettings
 
 internal sealed record SavedLanguage(string? Source, string Name);
 internal sealed record FontPreferences(int Version, Dictionary<string, string> Fonts, string[]? TranslationSources, SavedLanguage? Language,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, Dictionary<string, string>>? SourcePackages);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, Dictionary<string, string>>? SourcePackages)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public JsonElement FontScales { get; init; }
+}
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(FontPreferences))]
+[JsonSerializable(typeof(Dictionary<string, int>))]
 internal sealed partial class FontSettingsJson : JsonSerializerContext;
