@@ -138,7 +138,7 @@ public sealed partial class PresentationRenderer : IDisposable
         {
             Raylib.BeginDrawing(); Raylib.ClearBackground(Color.Black);
             Raylib.DrawTexturePro(final.Texture, new(0, 0, OutputWidth, -OutputHeight), new(0, 0, Raylib.GetScreenWidth(), Raylib.GetScreenHeight()), Vector2.Zero, 0, Color.White);
-            Raylib.EndDrawing();
+            Shell.GameScreenshots.EndDrawing();
         }
     }
 
