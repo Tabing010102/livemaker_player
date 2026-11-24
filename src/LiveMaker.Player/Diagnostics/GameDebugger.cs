@@ -21,14 +21,16 @@ internal sealed class GameDebugger : IDisposable
     private readonly RaylibLog rayLog;
     private IDebugWindows? windows;
     private DebugSession? session;
+    private readonly DialogSlot? dialogs;
+    internal bool ConsoleVisible => OperatingSystem.IsWindows() && windows is Win32DebugWindows w && w.ConsoleVisible;
 
-    public GameDebugger(GameOptions options, LmVm vm, PlayerLog log, Win32ConsoleShortcut? shortcut, PlayerCommands? player, RaylibLog rayLog, ConsoleLocale locale)
+    public GameDebugger(GameOptions options, LmVm vm, PlayerLog log, Win32ConsoleShortcut? shortcut, PlayerCommands? player, RaylibLog rayLog, ConsoleLocale locale, DialogSlot? dialogs = null, PlayerPathCommands? paths = null)
     {
         this.vm = vm; this.log = log;
         this.shortcut = shortcut; this.player = player; this.rayLog = rayLog;
-        this.locale = locale;
+        this.locale = locale; this.dialogs = dialogs;
         log.View = new(options.ConsoleLevel);
-        if (options.DebugCommands is { } port) { port.Locale = locale; session = new(vm, port, log) { RayLog = rayLog }; }
+        if (options.DebugCommands is { } port) { port.Locale = locale; session = new(vm, port, log) { RayLog = rayLog, Paths = paths }; }
         if (options.DebugConsole && shortcut is not null) Toggle();
     }
 
@@ -38,7 +40,7 @@ internal sealed class GameDebugger : IDisposable
         if (windows is null)
         {
             var queue = new DebugCommandQueue { Locale = locale };
-            try { windows = new Win32DebugWindows(queue, log); }
+            try { windows = new Win32DebugWindows(queue, log, dialogs); }
             catch (InvalidOperationException ex) { log.Write(LogLevel.Error, LogSource.Player, ex.Message); return; }
             session = new(vm, queue, log, windows.OpenInspector) { ToggleConsole = windows.ToggleConsole, Player = player, RayLog = rayLog };
             log.Write(LogLevel.Info, LogSource.Console, locale[UiText.Ready]);

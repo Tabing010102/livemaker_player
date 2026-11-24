@@ -1,0 +1,205 @@
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using LiveMaker.Player.Diagnostics;
+
+namespace LiveMaker.Player.Shell;
+
+[SupportedOSPlatform("windows")]
+internal sealed unsafe partial class Win32Launcher(RecentGames store, ConsoleLocale ui, string logPath, Action<string> log)
+{
+    private const uint Style = 0xcf0000, Lv = 0x1000;
+    private const int OpenId = 101, RemoveId = 102, PlayId = 1;
+    internal const int ListId = 103;
+    private readonly string className = "LiveMaker.Launcher." + Guid.NewGuid().ToString("N");
+    [ThreadStatic] private static Win32Launcher? current;
+    private readonly DialogSlot slot = new();
+    private nint hwnd, instance, heading, list, pathLine, open, remove, play, font, bold, largeIcon, smallIcon;
+    private uint dpi = 96;
+    private RecentGame[] games = [];
+    private bool[] available = [];
+    private bool rebuilding;
+    private string? result;
+
+    internal string? Choose(bool activate = true, Action<nint>? shown = null)
+    {
+        Exception? failure = null;
+        var thread = new Thread(() => { try { Run(activate, shown); } catch (Exception e) { failure = e; } }) { Name = "LiveMaker launcher", IsBackground = true };
+        thread.SetApartmentState(ApartmentState.STA); thread.Start(); thread.Join();
+        if (failure is not null) throw new InvalidOperationException("Launcher: " + failure.Message, failure);
+        return result;
+    }
+    private void Run(bool activate, Action<nint>? shown)
+    {
+        current = this; PathNative.SetThreadDpiAwarenessContext(-4); instance = GetModuleHandleW(null);
+        var init = new PathNative.Point { X = 8, Y = 1 }; InitCommonControlsEx(ref init);
+        try
+        {
+            if (Environment.ProcessPath is { } exe) ExtractIconExW(exe, 0, out largeIcon, out smallIcon, 1);
+            fixed (char* name = className)
+            {
+                var cls = new WindowClass { Name = name, Instance = instance, Proc = &Proc, Cursor = LoadCursorW(0, 32512), Icon = largeIcon != 0 ? largeIcon : LoadIconW(0, 32512), Brush = GetSysColorBrush(15) };
+                if (RegisterClassW(ref cls) == 0) throw new Win32Exception(Marshal.GetLastWin32Error());
+            }
+            SystemParametersInfoW(0x30, 0, out var work, 0); // SPI_GETWORKAREA (primary monitor)
+            hwnd = Check(PathNative.CreateWindowExW(0, className, "LiveMaker Player", Style, activate ? work.Left : -20000, work.Top, 1, 1, 0, 0, instance, 0));
+            if (smallIcon != 0) SendMessageW(hwnd, 0x80, 0, smallIcon);
+            dpi = GetDpiForWindow(hwnd); var size = Outer(640, 400);
+            PathNative.SetWindowPos(hwnd, 0, activate ? (work.Left + work.Right - size.X) / 2 : -20000, (work.Top + work.Bottom - size.Y) / 2, size.X, size.Y, 0x14);
+            heading = Control("STATIC", ui[UiText.PathRecent], 0x200); list = Control("SysListView32", "", 0x10000 | 1 | 4 | 8, ListId, 0x200);
+            SendMessageW(list, Lv + 54, 0, 0x10020); SetWindowTheme(list, "Explorer", null);
+            pathLine = Control("STATIC", "", 0x8000 | 0x200 | 0x80); // SS_PATHELLIPSIS | CENTERIMAGE | NOPREFIX
+            open = Control("BUTTON", ui[UiText.PathOpen], 0x10000, OpenId); remove = Control("BUTTON", ui[UiText.PathRemoveRecent], 0x10000, RemoveId);
+            play = Control("BUTTON", ui[UiText.PathPlay], 0x10001, PlayId);
+            foreach (var (id, i) in new[] { UiText.PathGame, UiText.PathTranslation, UiText.PathLastPlayed }.Select((v, i) => (v, i)))
+                fixed (char* p = ui[id]) { var c = new Column { Mask = 4, Text = p }; SendMessageW(list, Lv + 97, i, (nint)(&c)); }
+            Refont(); Refresh(0); DragAcceptFiles(hwnd, true); ShowWindow(hwnd, activate ? 5 : 4);
+            if (activate) { PathNative.SetForegroundWindow(hwnd); SetFocus(list); }
+            if (shown != null) PathNative.PostMessageW(hwnd, 0x8159, 0, 0);
+            while (PathNative.GetMessageW(out var m, 0, 0, 0) > 0)
+            {
+                if (m.Window == hwnd && m.Id == 0x8159) { shown?.Invoke(hwnd); continue; }
+                bool ime = m.Id is 0x100 or 0x104 && m.W is 9 or 13 or 27 or >= 0x21 and <= 0x28 && Composing(m.Window);
+                if (!ime && (Key(m) || IsDialogMessageW(hwnd, ref m))) continue;
+                PathNative.TranslateMessage(ref m); PathNative.DispatchMessageW(ref m);
+            }
+        }
+        finally
+        {
+            if (hwnd != 0) PathNative.DestroyWindow(hwnd); UnregisterClassW(className, instance);
+            if (font != 0) DeleteObject(font); if (bold != 0) DeleteObject(bold);
+            if (largeIcon != 0) DestroyIcon(largeIcon); if (smallIcon != 0) DestroyIcon(smallIcon); current = null;
+        }
+    }
+    private static nint Check(nint h) => h != 0 ? h : throw new Win32Exception(Marshal.GetLastWin32Error());
+    private nint Control(string cls, string text, uint style, int id = 0, uint ex = 0) => Check(PathNative.CreateWindowExW(ex, cls, text, 0x50000000 | style, 0, 0, 1, 1, hwnd, id, instance, 0));
+    private int S(int n) => (int)Math.Round(n * dpi / 96d);
+    private PathNative.Point Outer(int width, int height)
+    {
+        var r = new PathNative.Rect { Right = S(width), Bottom = S(height) }; AdjustWindowRectExForDpi(ref r, Style, false, 0, dpi);
+        return new() { X = r.Right - r.Left, Y = r.Bottom - r.Top };
+    }
+    private void Refont()
+    {
+        var old = (font, bold);
+        nint Make(int weight) => CreateFontW(-S(14), 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, "Microsoft YaHei UI");
+        font = Make(400); bold = Make(700);
+        foreach (var h in new[] { list, SendMessageW(list, Lv + 31, 0, 0), heading, pathLine, open, remove, play }) SendMessageW(h, 0x30, h == heading ? bold : font, 1);
+        if (old.font != 0) DeleteObject(old.font); if (old.bold != 0) DeleteObject(old.bold);
+    }
+    private void Layout()
+    {
+        if (play == 0) return;
+        GetClientRect(hwnd, out var r); int pad = S(10), gap = S(6), width = r.Right - 2 * pad, buttons = r.Bottom - pad - S(26), path = buttons - gap - S(20), listH = path - gap - S(36);
+        void Place(nint h, int x, int y, int w, int height) => PathNative.SetWindowPos(h, 0, x, y, Math.Max(1, w), Math.Max(1, height), 0x14);
+        Place(heading, pad, pad, width, S(20)); Place(list, pad, S(36), width, listH); Place(pathLine, pad, path, width, S(20));
+        GetClientRect(list, out var lc); int a = S(280), b = S(170); SendMessageW(list, Lv + 30, 0, a); SendMessageW(list, Lv + 30, 1, b); SendMessageW(list, Lv + 30, 2, Math.Max(1, lc.Right - a - b));
+        nint dc = GetDC(hwnd), old = SelectObject(dc, font);
+        int W(UiText id) { string text = ui[id].Replace("&", "", StringComparison.Ordinal); GetTextExtentPoint32W(dc, text, text.Length, out var size); return Math.Max(S(80), size.X + S(24)); }
+        try { int ow = W(UiText.PathOpen), pw = W(UiText.PathPlay); Place(open, pad, buttons, ow, S(26)); Place(remove, pad + ow + gap, buttons, W(UiText.PathRemoveRecent), S(26)); Place(play, r.Right - pad - pw, buttons, pw, S(26)); }
+        finally { SelectObject(dc, old); ReleaseDC(hwnd, dc); }
+    }
+    private int Selected => (int)SendMessageW(list, Lv + 12, -1, 2);
+    private void Refresh(int select)
+    {
+        rebuilding = true; games = store.Read(); available = games.Select(g => g.Exists).ToArray(); SendMessageW(list, Lv + 9, 0, 0);
+        for (int i = 0; i < games.Length; i++)
+        {
+            var g = games[i]; string[] cells = [g.Title, g.Translation ?? ui[UiText.COriginal], g.TimeLabel(ui, DateTime.Today)];
+            for (int j = 0; j < cells.Length; j++) fixed (char* s = cells[j])
+            { var item = new Item { Mask = 1, Row = i, Sub = j, Text = s }; SendMessageW(list, Lv + (j == 0 ? 77u : 116u), i, (nint)(&item)); }
+        }
+        if (games.Length > 0) { var item = new Item { State = 3, StateMask = 3 }; SendMessageW(list, Lv + 43, Math.Min(select, games.Length - 1), (nint)(&item)); }
+        rebuilding = false; Layout(); Selection();
+    }
+    private void Selection()
+    {
+        int i = Selected; var g = (uint)i < games.Length ? games[i] : null;
+        bool exists = g != null && (available[i] = g.Exists); string text = g is null ? "" : exists ? g.Path : ui.Format(UiText.PathMissingGame, g.Path);
+        SetWindowTextW(pathLine, text); EnableWindow(remove, g != null); EnableWindow(play, exists);
+    }
+    private static bool Composing(nint h)
+    { nint im = ImmGetContext(h); if (im == 0) return false; try { return ImmGetCompositionStringW(im, 8, 0, 0) > 0; } finally { ImmReleaseContext(h, im); } }
+    private bool Key(PathNative.Message m)
+    {
+        if (m.Id != 0x100) return false;
+        switch (m.W)
+        {
+            case 27: PostQuitMessage(0); return true;
+            case 13 when m.Window == list || m.Window == hwnd: Play(); return true;
+            case 0x2e: Remove(); return true;
+            case 'O' when GetKeyState(0x11) < 0: Browse(); return true;
+            default: return false;
+        }
+    }
+    private void Remove() { int i = Selected; if ((uint)i < games.Length) { store.Remove(games[i].Path); Refresh(i); } }
+    private void Play() { int i = Selected; if ((uint)i < games.Length) { Selection(); if (available[i]) Start(games[i].Path); } }
+    private void Browse() { if (Win32PathDialogs.Modal(hwnd, new(PathPurpose.Game, ui.Chinese), slot) is { } path) Start(path); }
+    private void Start(string path, bool drop = false)
+    {
+        try
+        {
+            if (drop && !GameOpening.GameExtension(path) && !Directory.Exists(path)) { NotGame(); return; }
+            GameOpening.Probe(path); result = Path.GetFullPath(path); PostQuitMessage(0);
+        }
+        catch (Exception e)
+        {
+            log($"{path}: {e}");
+            if (drop && Directory.Exists(path) && e is FileNotFoundException) { NotGame(); return; }
+            GameOpening.Fault(new(path) { ConsoleLanguage = ui.Code }, e, logPath, (title, text) => PathNative.MessageBoxW(hwnd, text, title, 0x10));
+        }
+        void NotGame() => PathNative.MessageBoxW(hwnd, ui.Format(UiText.PathNotGame, Path.GetFileName(path)), "LiveMaker Player", 0x10);
+    }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    private static nint Proc(nint h, uint msg, nuint w, nint l)
+    {
+        if (current is { } app && h == app.hwnd)
+        {
+            try { if (app.Handle(msg, w, l) is { } r) return r; }
+            catch (Exception e) { app.Failure(e); }
+        }
+        return DefWindowProcW(h, msg, w, l);
+    }
+    private void Failure(Exception e) { log(e.ToString()); PathNative.MessageBoxW(hwnd, ui.Format(UiText.Failure, e.Message), "LiveMaker Player", 0x10); }
+    private nint? Handle(uint msg, nuint w, nint l)
+    {
+        switch (msg)
+        {
+            case 0x10: PostQuitMessage(0); return 0;
+            case 5: Layout(); return 0;
+            case 0x24: ((MinMax*)l)->MinTrack = Outer(520, 320); return 0;
+            case 0x2e0:
+                dpi = (uint)(w & 0xffff); var r = *(PathNative.Rect*)l; if (play != 0) Refont();
+                PathNative.SetWindowPos(hwnd, 0, r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top, 0x14); Layout(); return 0;
+            case 0x111:
+                switch ((int)(w & 0xffff)) { case OpenId: Browse(); break; case RemoveId: Remove(); break; case PlayId: Play(); break; case 2: PostQuitMessage(0); break; } return 0;
+            case 0x138 when l == pathLine:
+                int selected = Selected; uint color = (uint)selected < available.Length && !available[selected] ? 0x1c2bc4u : GetSysColor(17);
+                SetTextColor((nint)w, color); SetBkColor((nint)w, GetSysColor(15)); return GetSysColorBrush(15);
+            case 0x4e when ((Header*)l)->Window == list:
+                switch (((Header*)l)->Code)
+                {
+                    case -101 when !rebuilding: Selection(); break;
+                    case -3: Play(); break;
+                    case -12:
+                        var draw = (ListDraw*)l; if (draw->Stage == 1) return games.Length == 0 ? 0x10 : 0x20;
+                        if (draw->Stage == 2 && games.Length == 0)
+                        {
+                            string cue = ui[UiText.PathEmptyRecent] + "\r\n" + ui[UiText.PathEmptyHelp];
+                            var dc = draw->Dc; var old = SelectObject(dc, font); GetClientRect(list, out var box); var size = box;
+                            uint flags = 1 | 0x10 | 0x800; DrawTextW(dc, cue, -1, ref size, flags | 0x400); // CENTER, WORDBREAK, NOPREFIX, CALCRECT
+                            box.Top = (box.Bottom - size.Bottom) / 2; SetTextColor(dc, GetSysColor(17)); SetBkColor(dc, GetSysColor(5));
+                            DrawTextW(dc, cue, -1, ref box, flags); SelectObject(dc, old);
+                        }
+                        if (draw->Stage == 0x10001 && draw->Item < (nuint)available.Length && !available[(int)draw->Item]) draw->Color = GetSysColor(17);
+                        return 0;
+                }
+                break;
+            case 0x233:
+                try { int n = (int)DragQueryFileW(w, 0, null, 0); if (n > 0) { var buf = new char[n + 1]; fixed (char* p = buf) DragQueryFileW(w, 0, p, (uint)buf.Length); Start(new(buf, 0, n), drop: true); } }
+                finally { DragFinish(w); } return 0;
+        }
+        return null;
+    }
+}

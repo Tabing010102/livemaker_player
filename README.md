@@ -28,8 +28,9 @@ dotnet run --project src/LiveMaker.Player -- 'D:/Games/MyGame/Game.exe' `
 
 For the **end-user distribution**, extract `LiveMakerPlayer-<version>-win-x64.zip`.
 Drag a game EXE or folder onto **`LiveMaker.Player.exe`** in the extracted directory,
-or run `.\LiveMaker.Player.exe 'D:\Games\MyGame'`. Double-clicking the Player alone
-shows drag-and-drop instructions. The [Chinese user guide](build/dist/readme.zh-CN.txt)
+or run `.\LiveMaker.Player.exe 'D:\Games\MyGame'`. Double-clicking the Player opens
+the launcher: choose **Open game…**, drop a game, or play a recent title. To switch
+games while playing, use the F3 File menu or drop the next game on the window. The [Chinese user guide](build/dist/readme.zh-CN.txt)
 ships as `使用说明.txt`. Translation/inspection commands are in `tools/lmplayer.exe`.
 Saves and the font cache live under `%LOCALAPPDATA%/LiveMakerPlayer/saves/<game-id>/`.
 
@@ -102,9 +103,11 @@ window scale (50%, 75%, 100%, 150%, 200%). Escape belongs to the game's own UI.
 The interactive title shows the actual fitted framebuffer scale when it differs from 100%, then any non-default game speed, then the performance page.
 Try `fps 30`, `vsync on`, `speed 2`, `perf 2` in F3; F4 measures real frames and VM ticks per wall second. Device audio and external movies keep their tempo.
 Alt+F4 closes the window. [性能指标说明](docs/debug-console.md#f4性能标题)
-F6 opens the localization panel; F7 cycles languages. **F8 opens the font dialog**: click to preview, double-click or press Enter to confirm,
+F6 opens the localization panel; **Load a translation from another folder…** or drop a translation folder on the game window.
+The Player remembers external packages and your selected language for this game. F7 cycles languages. **F8 opens the font dialog**: click to preview, double-click or press Enter to confirm,
 or press Esc to cancel. The player remembers your choice for each game language. Shift+F8 cycles fonts. F9 reloads
-translations, and F10 toggles layout bounds. F12 takes a raylib screenshot; `shot [file.png]` saves a PNG in the game's save directory under `screenshots/` by default.
+translations, and F10 toggles layout bounds. **F12** and `shot` save a PNG under `screenshots/` in the game's save directory.
+Use **F3 → File → Save screenshot as…** or `shot "file.png"` to choose another destination.
 The initial title comes from the project; logical coordinates and letterboxing
 are preserved when resizing. Windows uses a PerMonitorV2 DPI manifest.
 

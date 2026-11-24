@@ -68,6 +68,6 @@ dotnet run --project src/LiveMaker.Player -- --demo --hidden --frames 90 `
   --font '微软雅黑' --effect White --screenshot tmp/demo-midi.png
 ```
 
-`--demo` 默认180帧、最多36000帧；可重复指定图像/声音。正式游戏无参数启动会显示拖放说明。真实图形断言需 `LM_GPU_TESTS=1` 与可用桌面/OpenGL；设备音频测试需声卡。
+`--demo` 默认180帧、最多36000帧；可重复指定图像/声音。正式游戏无参数启动会显示启动器（D-P6-PATHS-01）。真实图形断言需 `LM_GPU_TESTS=1` 与可用桌面/OpenGL；设备音频测试需声卡。
 
 [原始证据与阶段记录](../archive/docs/design/presentation.md)。

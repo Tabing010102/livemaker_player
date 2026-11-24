@@ -15,17 +15,18 @@ public sealed partial class LocalizationOverlay
     private IFontDialog? nativeDialog;
     private FontDialogModel? dialogModel;
     private int dialogSession;
-    private (bool Chinese, float Scale) bannerKey;
+    private (UiText Message, bool Chinese, float Scale) bannerKey;
     private PresentationItem[]? banner;
 
     internal bool OpenFontPicker()
     {
-        if (dialogModel is not null) { nativeDialog!.Raise(); return true; }
+        if (Dialogs.RaiseIfBusy()) return true;
         if (dialogFactory is not null)
         {
             try
             {
                 nativeDialog ??= dialogFactory(dialogEvents);
+                if (!Dialogs.Enter(nativeDialog.Raise)) return true;
                 dialogModel = Snapshot(++dialogSession);
                 nativeDialog.Show(dialogModel);
                 return true;
@@ -85,22 +86,34 @@ public sealed partial class LocalizationOverlay
     {
         picker = null;
         if (dialogModel is null) return;
-        dialogModel = null; nativeDialog!.Hide(); banner = null;
+        dialogModel = null; nativeDialog!.Hide(); Dialogs.Leave(nativeDialog.Raise); banner = null;
     }
     internal void CloseFontPicker()
     {
         if (dialogModel is not null) SetDisplayFont(SelectedFont);
         DismissFontPicker();
     }
-    public void Dispose() => nativeDialog?.Dispose();
+    public void Dispose() { CloseFontPicker(); nativeDialog?.Dispose(); }
 
-    private PresentationItem[] DialogBanner()
+    private PresentationItem[] DialogBanner(UiText message)
     {
-        var key = (PickerLocale.Chinese, text.OutputScale);
+        var key = (message, PickerLocale.Chinese, text.OutputScale);
         if (banner is not null && key == bannerKey) return banner;
-        var layout = new TextLayout(fonts).Layout([new TextRun(PickerLocale[UiText.FontBanner],
-            new() { FontFamily = "Microsoft YaHei UI", Size = 16, Color = TextColor.White })], new(vm.Width, OutputScale: text.OutputScale) { Wrap = false });
-        int w = (int)Math.Ceiling(layout.Lines[0].Width) + 24, h = (int)Math.Ceiling(layout.Size.Y) + 12;
+        bannerKey = key; return banner = MakeBanner(PickerLocale[message], 12, TextColor.White, wrap: false);
+    }
+    private PresentationItem[] MakeBanner(string value, float top, TextColor color, bool wrap)
+    {
+        int limit = Math.Max(1, (int)(vm.Width * .8f) - 24);
+        TextLayoutResult Layout(string s) => new TextLayout(fonts).Layout([new TextRun(s,
+            new() { FontFamily = "Microsoft YaHei UI", Size = 16, Color = color })], new(limit, OutputScale: text.OutputScale) { Wrap = wrap });
+        var layout = Layout(value);
+        if (wrap && layout.Lines.Count > 2)
+        {
+            int lo = 0, hi = value.Length;
+            while (lo < hi) { int mid = (lo + hi + 1) / 2; if (Layout(value[..mid] + "…").Lines.Count <= 2) lo = mid; else hi = mid - 1; }
+            layout = Layout(value[..lo].TrimEnd() + "…");
+        }
+        int w = (int)Math.Ceiling(layout.Lines.Max(l => l.Width)) + 24, h = (int)Math.Ceiling(layout.Size.Y) + 12;
         var pixels = new byte[w * h * 4]; const int radius = 6;
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
         {
@@ -109,7 +122,6 @@ public sealed partial class LocalizationOverlay
             pixels[i + 3] = (byte)(220 * Math.Clamp(radius + .5f - MathF.Sqrt(dx * dx + dy * dy), 0, 1));
         }
         float left = (vm.Width - w) / 2f;
-        bannerKey = key;
-        return banner = [new SpriteItem(new(w, h, pixels), new(left, 12, w, h)), new TextItem(layout, new(left + 12, 18))];
+        return [new SpriteItem(new(w, h, pixels), new(left, top, w, h)), new TextItem(layout, new(left + 12, top + 6))];
     }
 }

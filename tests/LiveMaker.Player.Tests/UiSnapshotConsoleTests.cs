@@ -24,7 +24,7 @@ public sealed class UiSnapshotConsoleTests
     {
         public DebugPlayerStatus Status() => ConsoleInteractionTests.ExamplePlayer(path);
         public IEnumerable<string> Candidates(string command) => command == "font" ? ["Microsoft YaHei", "SimHei", "MS Gothic"] : [];
-        public string Execute(CommandSpec command, string? argument, ConsoleLocale ui) => command.Name == "reload" ? throw new FormatException("first line\nsecond line") : command.Name;
+        public string Execute(CommandSpec command, string? argument, ConsoleLocale ui, string? operand = null) => command.Name == "reload" ? throw new FormatException("first line\nsecond line") : command.Name;
     }
     private sealed class LogClock : TimeProvider
     {

@@ -18,6 +18,8 @@ public sealed partial class Win32TextInput : IDisposable
     private bool positioning, disposed;
     private (string? Name, int Mode, bool ReadOnly)? inputMode;
     internal Win32ConsoleShortcut? ConsoleShortcut { private get; init; }
+    private bool screenshot;
+    internal bool TakeScreenshotPress() { bool pressed = screenshot; screenshot = false; return pressed; }
     public string Composition { get; private set; } = "";
     public int CompositionCursor { get; private set; }
     public Exception? LastError { get; private set; }
@@ -79,6 +81,8 @@ public sealed partial class Win32TextInput : IDisposable
         try
         {
             if (ConsoleShortcut?.Consume(message, wParam, lParam) == true) return 0;
+            if (wParam == 0x7b && message is 0x100 or 0x101 or 0x104 or 0x105) // VK_F12: before GLFW/raylib's hard-coded native screenshot
+            { if (message is 0x100 or 0x104 && (lParam & (1 << 30)) == 0) screenshot = true; return 0; }
             switch (message)
             {
                 case 0x102: committed.Append((char)wParam); break; // WM_CHAR

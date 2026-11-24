@@ -99,7 +99,7 @@ public sealed class PlayerWindow : IDisposable
         }
         string committed = "", composition = ""; int cursor = 0;
         if (OperatingSystem.IsWindows() && textInput is not null)
-        { committed = textInput.DrainCommittedText(); composition = textInput.Composition; cursor = textInput.CompositionCursor; }
+        { if (textInput.TakeScreenshotPress()) pressed.Add((int)KeyboardKey.F12); committed = textInput.DrainCommittedText(); composition = textInput.Composition; cursor = textInput.CompositionCursor; }
         else
         {
             var builder = new StringBuilder(); int codepoint;

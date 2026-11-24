@@ -30,7 +30,14 @@ internal enum UiText
     FontOpened, FontSearch, FontCount, FontFilterJa, FontFilterHans, FontFilterHant, FontFilterKo, FontFilterOther,
     FontGroupPackage, FontGroupCommon, FontGroupAll, FontDefaultPackage, FontDefaultScript, FontCurrent, FontRecommended,
     FontMissingGlyphs, FontSymbol, FontUnavailable, FontEmpty, FontPreview, FontLive, FontRestore, FontOk, FontCancel, FontBanner,
-    FontSampleJa, FontSampleHans, FontSampleHant, FontSampleOther
+    FontSampleJa, FontSampleHans, FontSampleHant, FontSampleOther,
+    // P6-PATHS: file dialogs, localization sources, launcher and game-to-game navigation.
+    PathOpen, PathRecent, PathEmpty, PathShotAs, PathSaveShot, PathPng, PathChooseGame, PathGameFilter, PathAllFiles,
+    PathChooseTranslation, PathLoad, PathBanner, PathAddMenu, PathRemoveMenu, PathAddRow, PathRemoveRow, PathPanel,
+    PathLanguage, PathFont, PathReload, PathLayout, PathHint, PathOriginal, PathBuiltInDir, PathSource, PathMissing,
+    PathNoPackages, PathBadPackage, PathSwitched, PathLoaded, PathLoadedMany, PathRemoved, PathFixed, PathBuiltIn, PathPackageCount,
+    PathGame, PathTranslation, PathLastPlayed, PathToday, PathYesterday, PathRemoveRecent, PathPlay, PathMissingGame, PathEmptyRecent,
+    PathEmptyHelp, PathNotGame, PathConfirmOpen, PathOpening, PathFaultTitle, PathFault, PathOneDrop, PathBadDrop
 }
 
 /// <summary>One game/UI-thread language choice; no CultureInfo construction or satellite resources in invariant/AOT builds.</summary>
@@ -42,6 +49,7 @@ internal sealed class ConsoleLocale(bool chinese)
     public string Select(string en, string zh) => Chinese ? zh : en;
     public string State(bool enabled) => this[enabled ? UiText.On : UiText.Off];
     public string Format(UiText id, object argument) => string.Format(CultureInfo.InvariantCulture, this[id], argument);
+    public string Format(UiText id, params object[] arguments) => string.Format(CultureInfo.InvariantCulture, this[id], arguments);
     public string this[UiText id] => Entries.TryGetValue(id, out var pair) ? Select(pair.En, pair.Zh) : throw new ArgumentOutOfRangeException(nameof(id));
 
     public static ConsoleLocale Create(string? option = null)
@@ -168,6 +176,28 @@ internal sealed class ConsoleLocale(bool chinese)
         [UiText.FontSampleJa] = ("いろはにほへと　カタカナ　漢字\nABCabc 0123", "いろはにほへと　カタカナ　漢字\nABCabc 0123"),
         [UiText.FontSampleHans] = ("天地玄黄，宇宙洪荒。日月盈昃，辰宿列张。\nABCabc 0123", "天地玄黄，宇宙洪荒。日月盈昃，辰宿列张。\nABCabc 0123"),
         [UiText.FontSampleHant] = ("天地玄黃，宇宙洪荒。日月盈昃，辰宿列張。\nABCabc 0123", "天地玄黃，宇宙洪荒。日月盈昃，辰宿列張。\nABCabc 0123"),
-        [UiText.FontSampleOther] = ("The quick brown fox jumps over the lazy dog.\n0123456789", "The quick brown fox jumps over the lazy dog.\n0123456789")
+        [UiText.FontSampleOther] = ("The quick brown fox jumps over the lazy dog.\n0123456789", "The quick brown fox jumps over the lazy dog.\n0123456789"),
+
+        // P6-PATHS
+        [UiText.PathOpen] = ("&Open game…", "打开游戏(&O)…"), [UiText.PathRecent] = ("Recently played", "最近玩过的游戏"), [UiText.PathEmpty] = ("(empty)", "（空）"),
+        [UiText.PathShotAs] = ("Save screenshot &as…", "截图另存为(&A)…"), [UiText.PathSaveShot] = ("Save screenshot", "保存截图"), [UiText.PathPng] = ("PNG image (*.png)", "PNG 图片 (*.png)"),
+        [UiText.PathChooseGame] = ("Choose a LiveMaker 3 game", "选择 LiveMaker 3 游戏"), [UiText.PathGameFilter] = ("LiveMaker games (*.exe;*.ext;*.dat)", "LiveMaker 游戏 (*.exe;*.ext;*.dat)"), [UiText.PathAllFiles] = ("All files (*.*)", "所有文件 (*.*)"),
+        [UiText.PathChooseTranslation] = ("Choose a translation folder", "选择译文文件夹"), [UiText.PathLoad] = ("Load", "载入"),
+        [UiText.PathBanner] = ("Choosing a translation folder… (Esc to cancel)", "正在选择译文文件夹…（Esc 取消）"),
+        [UiText.PathAddMenu] = ("L&oad a translation from another folder…", "载入其他位置的译文(&O)…"), [UiText.PathRemoveMenu] = ("&Remove the current translation source", "移除当前译文来源(&R)"),
+        [UiText.PathAddRow] = ("Load a translation from another folder… (or drop a folder on the game)", "载入其他位置的译文…（也可以把文件夹拖进游戏窗口）"), [UiText.PathRemoveRow] = ("Remove this translation source", "移除此译文来源"),
+        [UiText.PathPanel] = ("Localization  ·  F6 close", "本地化设置  ·  F6 关闭"), [UiText.PathLanguage] = ("Language: {0}", "语言：{0}"), [UiText.PathFont] = ("Font: {0}", "字体：{0}"),
+        [UiText.PathReload] = ("Reload translations (also watches file changes)", "重新加载译文（文件变化时自动重载）"), [UiText.PathLayout] = ("Layout bounds: {0}", "布局边界：{0}"),
+        [UiText.PathHint] = ("↑↓ select, ←→ change, Enter to run; {0} diagnostics", "↑↓ 选择，←→ 切换，Enter 执行；诊断 {0} 条"),
+        [UiText.PathOriginal] = ("Source: original (game files)", "来源：原文（游戏文件）"), [UiText.PathBuiltInDir] = ("game folder", "游戏目录"), [UiText.PathSource] = ("Source: {0}", "来源：{0}"), [UiText.PathMissing] = (" (missing)", "（找不到）"),
+        [UiText.PathNoPackages] = ("No translation package (manifest.json) was found in “{0}”.", "“{0}”里没有找到译文包（manifest.json）。"),
+        [UiText.PathBadPackage] = ("Cannot load translation: {0}", "无法载入译文：{0}"), [UiText.PathSwitched] = ("Switched to: {0}", "已切换到：{0}"), [UiText.PathLoaded] = ("Loaded translation: {0}", "已载入译文：{0}"), [UiText.PathLoadedMany] = ("Loaded {0} translations, current: {1}", "已载入 {0} 个译文，当前：{1}"),
+        [UiText.PathRemoved] = ("Removed translation source: {0}", "已移除译文来源：{0}"), [UiText.PathFixed] = ("Built-in translations cannot be removed.", "内置译文不能移除。"), [UiText.PathBuiltIn] = ("built-in", "内置"), [UiText.PathPackageCount] = ("{0} translations", "{0} 个译文"),
+        [UiText.PathGame] = ("Game", "游戏"), [UiText.PathTranslation] = ("Translation", "译文"), [UiText.PathLastPlayed] = ("Last played", "上次游玩"),
+        [UiText.PathToday] = ("Today {0}", "今天 {0}"), [UiText.PathYesterday] = ("Yesterday {0}", "昨天 {0}"), [UiText.PathRemoveRecent] = ("&Remove from list", "从列表中移除(&R)"), [UiText.PathPlay] = ("&Play", "开始游戏(&S)"),
+        [UiText.PathMissingGame] = ("Game file not found: {0}", "找不到游戏文件：{0}"), [UiText.PathEmptyRecent] = ("No games yet.", "还没有游玩记录。"), [UiText.PathEmptyHelp] = ("Click \"Open game…\", or drop a game EXE or folder here.", "点击“打开游戏…”，或把游戏 EXE、游戏文件夹拖到这里。"),
+        [UiText.PathNotGame] = ("This is not a LiveMaker 3 game: {0}", "这不是 LiveMaker 3 游戏：{0}"), [UiText.PathConfirmOpen] = ("Close the current game and open “{0}”? Unsaved progress will be lost.", "要关闭当前游戏并打开“{0}”吗？未保存的进度会丢失。"), [UiText.PathOpening] = ("Opening game: {0}", "正在打开游戏：{0}"),
+        [UiText.PathFaultTitle] = ("LiveMaker Player — Cannot open the game", "LiveMaker Player — 无法打开游戏"), [UiText.PathFault] = ("Cannot open this game:\n{0}\n\nReason: {1}\n\nLog: {2}", "无法打开这个游戏：\n{0}\n\n原因：{1}\n\n详细日志：{2}"),
+        [UiText.PathOneDrop] = ("Drop only one file or folder at a time.", "一次只能拖入一个文件或文件夹。"), [UiText.PathBadDrop] = ("Unrecognized item: {0}. Drop a translation folder, game EXE or game folder.", "不能识别拖入的内容：{0}。可以拖入译文文件夹、游戏 EXE 或游戏文件夹。")
     };
 }

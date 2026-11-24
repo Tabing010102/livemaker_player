@@ -15,7 +15,7 @@ public static class LocalizationPlayerOptions
         "F11 / Alt+Enter fullscreen, Ctrl+= / Ctrl+- scale, F12 screenshot, Alt+F4 close. Non-100% display scale appears in the interactive title.";
     public static IReadOnlyList<PlayerOption> Definitions { get; } = new PlayerOption[]
     {
-        new("--lang", "LANG", "Select a translation language (default original).", (o,v) => o with { Language = v }),
+        new("--lang", "LANG", "Override the remembered game language (original or package ID).", (o,v) => o with { Language = v }),
         new("--translations", "DIR", "External root containing language subdirectories.", (o,v) => o with { TranslationsDirectory = v }),
         new("--font", "NAME", "Override font name.", (o,v) => o with { Font = v }),
         new("--l10n-actions", "FILE.json", "Timed language/font/reload/layout/menu actions.", (o,v) => o with { LocalizationActions = ReadActions(v!) })

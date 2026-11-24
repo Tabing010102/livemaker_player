@@ -34,6 +34,7 @@ public sealed class GameFrame(LmVm vm, ScenePresenter presenter, SceneInput inpu
     public PlayerWindow? Window { get; init; }
     public Action<PlayerInput>? InputRouter { get; init; }
     public Func<bool>? IsInputBlocked { get; init; }
+    internal LocalizationOverlay Localization { get; init; } = null!;
 }
 public sealed record GameCapture(string Kind, string Path, long TimeMs, string Text, int TextElements, int TextPixels)
 {
@@ -59,23 +60,35 @@ public sealed record GameRunResult(VmState State, long TimeMs, long Instructions
 
 public static class GameApplication
 {
-    public static int Run(string[] args, PlayerLog? log = null)
+    public static int Run(string[] args, PlayerLog? log = null) => Run(args, log, null);
+    internal static int Run(string[] args, PlayerLog? log, Action? startupFailed, Action<string, string>? showFault = null)
     {
         if (args.Length == 0 || args.Any(a => a is "--help" or "-h"))
         {
             Console.WriteLine(PlayerCommandLine.Help);
             return 0;
         }
+        GameOptions? options = null; bool started = false;
         try
         {
-            var options = PlayerCommandLine.Parse(args);
-            var result = Execute(options, log);
+            options = PlayerCommandLine.Parse(args);
+            var result = Execute(options, log, () => started = true);
             Console.WriteLine(PlayerReports.Serialize(result));
             return result.State == VmState.Faulted || result.Scenario is { Status: not "passed" } || options.ExitAfterPages > result.Captures.Count(c => c.Kind == "page") ? 1 : 0;
         }
-        catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
+        catch (Exception ex)
+        {
+            if (log is null) Console.Error.WriteLine(ex); else log.Write(LogLevel.Error, LogSource.Player, ex.ToString());
+            if (options != null && !started)
+            {
+                GameOpening.Fault(options, ex, log?.FilePath, showFault ?? ((title, text) => PathNative.MessageBoxW(0, text, title, 0x10)));
+                startupFailed?.Invoke();
+            }
+            return 1;
+        }
     }
-    public static GameRunResult Execute(GameOptions options, PlayerLog? log = null)
+    public static GameRunResult Execute(GameOptions options, PlayerLog? log = null) => Execute(options, log, null);
+    private static GameRunResult Execute(GameOptions options, PlayerLog? log, Action? started)
     {
         PlayerCommandLine.Validate(options);
         log ??= new PlayerLog(stdout: Console.Out, stderr: Console.Error);
@@ -92,13 +105,16 @@ public static class GameApplication
         long wallTimeout = options.WallTimeoutMs > 0 ? options.WallTimeoutMs : scenario is not null ? 120000 : 0;
         var encoding = new LmEncoding(options.Encoding);
         var saveDirectory = options.SaveDirectory ?? PlayerDataPaths.SaveDirectory(options.Game);
-        using var files = GameFileSystem.Open(options.Game, options.Language, saveDirectory, encoding: encoding.GameEncoding, translationsDirectory: options.TranslationsDirectory);
+        using var files = GameFileSystem.Open(options.Game, saveDirectory: saveDirectory, encoding: encoding.GameEncoding, translationsDirectory: options.TranslationsDirectory);
         var midiBank = Task.Run(() => MidiBank.Load(new(options.MidiBank, options.SoundFont, AppContext.BaseDirectory, files.GameDirectory),
             line => log.Write(LogLevel.Info, LogSource.Audio, line), warning => log.Write(LogLevel.Warn, LogSource.Audio, warning)).Font);
-        var project = VmProjectLoader.Load(files, encoding);
         var scripts = new VfsScriptSource(files, encoding);
         var translations = new TranslationSession(files, scripts, encoding);
-        translations.Select(options.Language);
+        void FontWarning(string message) => log.Write(LogLevel.Warn, LogSource.Resource, message);
+        var fontSettings = PlayerFontSettings.ForGame(options, saveDirectory, FontWarning, message => log.Write(LogLevel.Info, LogSource.Resource, message));
+        string? language = fontSettings is null ? options.Language : fontSettings.Restore(translations, options.Language);
+        translations.Select(language == "original" ? null : language);
+        var project = VmProjectLoader.Load(files, encoding);
         Startup("vfs-project-translations");
         var warnings = new List<string>();
         void ResourceWarning(string warning) { warnings.Add(warning); log.Write(LogLevel.Warn, LogSource.Resource, warning); }
@@ -149,11 +165,13 @@ public static class GameApplication
         var presenter = new ScenePresenter(vm, media, text, fonts); capture.Presenter = presenter;
         var input = new SceneInput(vm, presenter) { ReadClipboard = Raylib.GetClipboardText_, WriteClipboard = Raylib.SetClipboardText };
         var consoleLocale = ConsoleLocale.Create(options.ConsoleLanguage);
-        void FontWarning(string message) => log.Write(LogLevel.Warn, LogSource.Resource, message);
-        var fontSettings = PlayerFontSettings.ForGame(options, saveDirectory, FontWarning, message => log.Write(LogLevel.Info, LogSource.Resource, message));
+        var dialogs = new DialogSlot();
+        using var paths = OperatingSystem.IsWindows() && options.AllowsDeveloperWindows ? new Win32PathDialogs(window.Handle, dialogs) : null;
         using var localization = new LocalizationOverlay(translations, files, vm, fonts, text, fontCatalog, options.Font, options.LocalizationActions,
             FontWarning, fontSettings, OperatingSystem.IsWindows() && options.AllowsDeveloperWindows ? Win32FontDialog.ForWindow(window.Handle) : null)
-            { PickerLocale = consoleLocale };
+            { PickerLocale = consoleLocale, Dialogs = dialogs, PathDialogs = paths, ShowToasts = options.AllowsDeveloperWindows || options.ForceToasts, FeedbackTime = options.FeedbackTime,
+                ScenarioPanelV1 = scenarioDocument?.Version == 1,
+                FeedbackLog = (s, error) => log.Write(error ? LogLevel.Warn : LogLevel.Info, LogSource.Console, s) };
         media.Diagnostic = vm.ReportMissingResource;
         var pages = new Queue<(VmTraceEntry Entry, PresentationList Scene, IReadOnlyList<ScenarioControl> Controls)>();
         int visiblePages = 0;
@@ -185,12 +203,23 @@ public static class GameApplication
         double startupMs = totalClock.Elapsed.TotalMilliseconds;
         GameFrame? lastFrame = null;
         var perfTitle = PerformanceTitle.Create(options, window.Caption, () => new(vm.Project?.ProjectName.Text, vm.InstructionCount, vm.State, vm.Location));
+        var recent = options.AllowsDeveloperWindows ? new RecentGames(s => log.Write(LogLevel.Warn, LogSource.Player, s)) : null;
+        recent?.Started(options.Game, project?.ProjectName.Text, translations.Package?.Manifest.DisplayName, DateTimeOffset.Now);
+        var screenshots = new GameScreenshots(saveDirectory, renderer.SavePng, name => localization.Notify(consoleLocale.Format(UiText.Shot, name)));
+        GameDebugger? debugHost = null;
+        void OpenGame(string path)
+        {
+            try { GameOpening.Open(path, debugHost?.ConsoleVisible == true, info => (Process.Start(info) ?? throw new IOException("Could not start Player.")).Dispose(), window.RequestClose); }
+            catch (Exception e) { throw new FormatException(consoleLocale.Format(UiText.Failure, e.Message.Split(['\r', '\n'], 2)[0]), e); }
+        }
+        var pathCommands = new PlayerPathCommands(localization, screenshots, OpenGame);
         PlayerCommands? controls = perfTitle is null ? null : new(window, perfTitle, localization, vm,
             new(playbackClock, Raylib.SetTargetFPS, enabled =>
             {
                 if (enabled) Raylib.SetWindowState(ConfigFlags.VSyncHint); else Raylib.ClearWindowState(ConfigFlags.VSyncHint);
-            }, perfTitle.SetTiming), saveDirectory, renderer.SavePng);
-        using var debugger = new GameDebugger(options, vm, log, consoleShortcut, controls, rayLog, consoleLocale) { InspectorTranslations = translations };
+            }, perfTitle.SetTiming), saveDirectory, pathCommands, recent?.Read() ?? []);
+        using var debugger = debugHost = new GameDebugger(options, vm, log, consoleShortcut, controls, rayLog, consoleLocale, dialogs, pathCommands) { InspectorTranslations = translations };
+        started?.Invoke();
         Dictionary<string, CacheStatistics> CacheStats() => new() { ["images"] = media.Statistics, ["textures"] = renderer.TextureStatistics, ["audio"] = audio.Statistics,
             ["fontAtlases"] = renderer.FontAtlasStatistics, ["fontFaces"] = fonts.Statistics, ["renderTargets"] = renderer.RenderTargetStatistics };
         for (int frame = 0; frame < options.Frames && !window.ShouldClose; frame++)
@@ -199,7 +228,7 @@ public static class GameApplication
             var stages = perf is null ? null : new Dictionary<string, double>();
             long stageTick = frameStart;
             void Stage(string name) { long tick = Stopwatch.GetTimestamp(); if (stages is not null) stages[name] = Stopwatch.GetElapsedTime(stageTick, tick).TotalMilliseconds; stageTick = tick; }
-            bool paused = pauseInactive && !window.Focused;
+            bool paused = pauseInactive && !window.Focused && !localization.ChoosingPath;
             output?.SetSuspended(paused);
             long now = options.VirtualTime ? (long)frame * options.FrameMs : playbackClock.Update(clock.ElapsedMilliseconds, paused);
             bool limit = exitMs > 0 && now > exitMs || wallTimeout > 0 && totalClock.ElapsedMilliseconds >= wallTimeout;
@@ -208,9 +237,17 @@ public static class GameApplication
             renderer.BeginFrame();
             debugger.BetweenFrames();
             var actual = window.ReadInput();
+            if (options.AllowsDeveloperWindows && OperatingSystem.IsWindows() && Raylib.IsFileDropped())
+                HandleDrop(Raylib.GetDroppedFiles(), localization, path => GameOpening.Confirm(window.Handle, Path.GetFileName(path), consoleLocale), OpenGame);
+            if (actual.PressedKeys.Contains((int)KeyboardKey.F12) && !localization.DialogOpen)
+            {
+                try { screenshots.Save(null); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { localization.Notify(consoleLocale.Format(UiText.Failure, e.Message), true); }
+            }
+            if (actual.PressedKeys.Contains((int)KeyboardKey.F12) || actual.DownKeys.Contains((int)KeyboardKey.F12) || actual.ReleasedKeys.Contains((int)KeyboardKey.F12))
+                actual = actual with { PressedKeys = WithoutShot(actual.PressedKeys), DownKeys = WithoutShot(actual.DownKeys), ReleasedKeys = WithoutShot(actual.ReleasedKeys) };
             if (perfTitle is not null) actual = perfTitle.FilterInput(actual);
             bool wasFullscreen = window.Fullscreen;
-            actual = window.ApplyShortcuts(actual);
+            if (!localization.ChoosingPath) actual = window.ApplyShortcuts(actual);
             if (wasFullscreen != window.Fullscreen) vm.Expressions.Resolve("@FullScr")!.Set(window.Fullscreen);
             void RouteInput(PlayerInput snapshot)
             {
@@ -226,7 +263,8 @@ public static class GameApplication
             }
             var scripted = new GameFrame(vm, presenter, input, now)
             {
-                GameTime = startup.GameTime, Window = window, InputRouter = RouteInput, IsInputBlocked = () => localization.BlocksGameInput || startup.Playing
+                GameTime = startup.GameTime, Window = window, Localization = localization, InputRouter = RouteInput,
+                IsInputBlocked = () => localization.BlocksGameInput || startup.Playing
             };
             lastFrame = scripted;
             options.FrameObserver?.Invoke(scripted);
@@ -342,10 +380,28 @@ public static class GameApplication
                 vm.Expressions.Evaluator.TextCacheHits, vm.Expressions.Evaluator.TextParseCount)
         };
         if (options.Report is not null) PlayerReports.Write(options.Report, result);
+        recent?.Finished(options.Game, translations.Package?.Manifest.DisplayName);
         if (OperatingSystem.IsWindows() && Environment.UserInteractive && options.AllowsFaultDialog &&
             vm.State == VmState.Faulted && vm.Diagnostics.Errors.LastOrDefault() is { } fault)
             NativeSystemDialogs.ScriptError(window.Handle, FormatScriptFault(fault, log.FilePath));
         return result;
+
+        static int[] WithoutShot(IReadOnlyList<int> keys) => keys.Where(k => k != (int)KeyboardKey.F12).ToArray();
+    }
+
+    internal static void HandleDrop(string[] paths, LocalizationOverlay overlay, Func<string, bool> confirm, Action<string> open)
+    {
+        if (paths.Length == 0 || overlay.DialogOpen) return;
+        var path = paths[0]; var ui = overlay.PickerLocale;
+        try
+        {
+            if (Directory.Exists(path) && TranslationSources.Identify(path).Packages.Length > 0) overlay.TryAddTranslation(path);
+            else if (GameOpening.GameExtension(path) && File.Exists(path) || Directory.Exists(path) && IsGameDirectory()) { if (confirm(path)) open(path); }
+            else overlay.Notify(ui.Format(UiText.PathBadDrop, Path.GetFileName(Path.TrimEndingDirectorySeparator(path))), true);
+        }
+        catch (Exception e) { overlay.Notify(e is FormatException ? e.Message : ui.Format(UiText.Failure, e.Message), true); }
+        if (paths.Length > 1) overlay.Notify(ui[UiText.PathOneDrop]);
+        bool IsGameDirectory() { try { GameOpening.Probe(path); return true; } catch (Exception) { return false; } }
     }
 
     internal static string FormatScriptFault(VmTraceEntry fault, string? logPath) =>

@@ -30,7 +30,8 @@ internal sealed class ConsoleHistory
 /// <summary>Ranges are UTF-16 edit positions. The prefix may be an unfinished quoted argument.</summary>
 internal sealed record CompletionWord(string Text, string Command, int Index, int Start, int End, string Prefix)
 {
-    public bool IsDynamic => Index == 1 && Command is "language" or "font" or "get" or "set" or "find";
+    public bool IsDynamic => Index == 1 && Command is "language" or "font" or "get" or "set" or "find" ||
+        Index == 2 && Command == "language" && Text[..Start].TrimEnd().EndsWith("remove", StringComparison.OrdinalIgnoreCase);
 
     public static CompletionWord At(string text, int caret)
     {
@@ -65,7 +66,7 @@ internal sealed record CompletionWord(string Text, string Command, int Index, in
         return result.ToString();
     }
 
-    internal static string Quote(string word) => word.Any(c => char.IsWhiteSpace(c) || c == '"')
+    internal static string Quote(string word, bool always = false) => always || word.Any(c => char.IsWhiteSpace(c) || c == '"')
         ? "\"" + word.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"" : word;
 
     public string[] Candidates(IEnumerable<string>? dynamic = null)
@@ -75,6 +76,7 @@ internal sealed record CompletionWord(string Text, string Command, int Index, in
             0 => ConsoleHelp.Names,
             1 when Command == "help" => ConsoleHelp.Names,
             1 when Command == "filter" => ["all", .. Enum.GetNames<LogSource>()],
+            1 when Command == "language" => ["list", "next", "prev", "original", "add", "remove", "sources"],
             1 when ConsoleHelp.Find(Command) is { Args: var args } && args.StartsWith('[') => args.Trim('[', ']').Split('|')
                 .Where(s => s.Length > 0 && (s.All(char.IsAsciiLetterLower) || decimal.TryParse(s, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out _))),
             _ => []

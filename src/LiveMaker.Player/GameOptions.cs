@@ -16,6 +16,8 @@ public sealed record GameOptions(string Game)
     public string MidiBank { get; init; } = "auto";
     public string? Font { get; init; }
     public bool Hidden { get; init; }
+    internal bool ForceToasts { get; init; } // offscreen UI acceptance only
+    internal TimeProvider FeedbackTime { get; init; } = TimeProvider.System;
     public bool NoAudio { get; init; }
     public bool NoSplash { get; init; }
     public bool VirtualTime { get; init; }

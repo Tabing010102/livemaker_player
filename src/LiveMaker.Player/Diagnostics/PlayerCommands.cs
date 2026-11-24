@@ -7,10 +7,11 @@ namespace LiveMaker.Player.Diagnostics;
 
 /// <summary>Only constructed for interactive games. Effects run at the same frame boundary as VM inspection.</summary>
 internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title, LocalizationOverlay overlay, LmVm vm,
-    PlaybackTuning tuning, string saveDirectory, Action<string> savePng) : IDebugPlayer
+    PlaybackTuning tuning, string saveDirectory, PlayerPathCommands paths, RecentGame[] recent) : IDebugPlayer
 {
-    public string Execute(CommandSpec cmd, string? arg, ConsoleLocale ui)
+    public string Execute(CommandSpec cmd, string? arg, ConsoleLocale ui, string? operand = null)
     {
+        if (PlayerPathCommands.Handles(cmd.Name)) return paths.Execute(cmd, arg, ui, operand);
         string? option = arg?.ToLowerInvariant();
         switch (cmd.Name)
         {
@@ -24,19 +25,6 @@ internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title
                 bool menu = cmd.Name == "overlay";
                 overlay.ApplyAction(menu ? "menu" : "layout", option);
                 return $"{ui[menu ? UiText.Overlay : UiText.Layout]}: {ui.State(menu ? overlay.Visible : overlay.DebugLayout)}";
-            case "language":
-                switch (option)
-                {
-                    case "list": return string.Join('\n', overlay.Languages.Select(l => $"{l.Language} · {l.DisplayName}").Prepend("original"));
-                    case "next": case "prev": overlay.ApplyAction("language", overlay.NextLanguage(option == "next" ? 1 : -1)); break;
-                    case "original": overlay.ApplyAction("language"); break;
-                    case null: break;
-                    default:
-                        var language = overlay.Languages.FirstOrDefault(l => l.Language.Equals(arg, StringComparison.OrdinalIgnoreCase));
-                        if (language is null) throw new FormatException(ui.Format(UiText.LanguageMissing, arg!));
-                        overlay.ApplyAction("language", language.Language); break;
-                }
-                return $"{ui[UiText.GameLanguage]}: {overlay.Language ?? "original"}";
             case "font":
                 switch (option)
                 {
@@ -64,16 +52,11 @@ internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title
                 }
                 if (arg is not null) SyncFullscreen();
                 return $"{ui[UiText.Scale]}: {WindowCaption.ScaleLabel(window.Viewport.Scale)}";
-            case "shot":
-                if (arg is not null && !string.Equals(Path.GetExtension(arg), ".png", StringComparison.OrdinalIgnoreCase)) throw cmd.Invalid(ui);
-                string path = Path.GetFullPath(arg ?? Path.Combine(saveDirectory, "screenshots", $"shot-{DateTime.Now:yyyyMMdd-HHmmss-fff}-{++shotNumber}.png"));
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!); savePng(path); return ui.Format(UiText.Shot, path);
             case "quit": window.RequestClose(); return ui[UiText.Closing];
             default: return tuning.Execute(cmd, arg, ui);
         }
         void SyncFullscreen() => vm.Expressions.Resolve("@FullScr")!.Set(window.Fullscreen);
     }
-    private int shotNumber;
     private int actualFps, frames;
     private long? sampleStart;
     private string[]? fontFamilies;
@@ -91,11 +74,11 @@ internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title
     public DebugPlayerStatus Status() => new(window.Fullscreen, window.Viewport.Scale, tuning.Speed, tuning.FrameCap, tuning.Vsync,
         title.Page, overlay.Visible, overlay.DebugLayout, overlay.Language,
         overlay.Languages.FirstOrDefault(l => l.Language.Equals(overlay.Language, StringComparison.OrdinalIgnoreCase))?.DisplayName,
-        [.. overlay.Languages], overlay.FontOverride, actualFps, saveDirectory);
+        [.. overlay.Languages], overlay.FontOverride, actualFps, saveDirectory) { GameDirectory = overlay.GameDirectory, Recent = [.. recent] };
 
     public IEnumerable<string> Candidates(string command) => command switch
     {
-        "language" => overlay.Languages.Select(l => l.Language),
+        "language" => paths.LanguageIds,
         "font" => fontFamilies ??= OperatingSystem.IsWindows() ? Win32ConsoleFontNames.EnglishFamilies().Where(overlay.HasFont).ToArray()
             : overlay.FontChoices().OfType<string>().ToArray(),
         _ => []

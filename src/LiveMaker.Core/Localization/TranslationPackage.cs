@@ -16,7 +16,7 @@ public sealed class TranslationPackage
     public IReadOnlyDictionary<string, TranslationCatalog> Catalogs => catalogs;
     public LiteralCatalog? Literals { get; private set; }
 
-    public static TranslationPackage Load(string languageDirectory)
+    internal static TranslationManifest ReadManifest(string languageDirectory)
     {
         var manifest = LocalizationJson.Read(GamePath.GetContainedPath(languageDirectory, "manifest.json"), LocalizationJson.Context.TranslationManifest);
         if (manifest.FormatVersion != 1 || string.IsNullOrWhiteSpace(manifest.Language) || string.IsNullOrWhiteSpace(manifest.DisplayName)
@@ -26,7 +26,12 @@ public sealed class TranslationPackage
         foreach (var slide in manifest.Splash ?? [])
             if (slide is null || string.IsNullOrWhiteSpace(slide.Image) || GamePath.Normalize(slide.Image).Length == 0)
                 throw new InvalidDataException("A splash image needs a relative game path.");
-        var package = new TranslationPackage(manifest);
+        return manifest;
+    }
+
+    public static TranslationPackage Load(string languageDirectory)
+    {
+        var package = new TranslationPackage(ReadManifest(languageDirectory));
         try { package.Literals = LiteralCatalog.Load(languageDirectory); }
         catch (Exception ex) when (ex is IOException or JsonException or ArgumentException or InvalidDataException)
         { package.LoadReport.Warn("catalog-load", LiteralCatalog.DataFile, null, ex.Message); }

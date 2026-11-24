@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text;
+using LiveMaker.Core.Localization;
 
 namespace LiveMaker.Core.Archive;
 
@@ -29,7 +30,8 @@ public sealed class GameFileSystem : IDisposable
     {
         GameDirectory = System.IO.Path.GetFullPath(directory);
         Archive = archive;
-        TranslationsDirectory = System.IO.Path.GetFullPath(translationsDirectory ?? System.IO.Path.Combine(GameDirectory, "translations"));
+        TranslationSources = new(translationsDirectory ?? System.IO.Path.Combine(GameDirectory, "translations"));
+        HasTranslationsOverride = translationsDirectory is not null;
         SetLanguage(language);
         SaveDirectory = saveDirectory == null ? null : System.IO.Path.GetFullPath(saveDirectory);
         if (SaveDirectory != null)
@@ -46,7 +48,9 @@ public sealed class GameFileSystem : IDisposable
     }
 
     public string GameDirectory { get; }
-    public string TranslationsDirectory { get; }
+    public TranslationSources TranslationSources { get; }
+    public string TranslationsDirectory => TranslationSources.BuiltIn;
+    public bool HasTranslationsOverride { get; }
     public string? Language { get; private set; }
     public string? TranslationFilesDirectory { get; private set; }
     public long TranslationRevision { get; private set; }
@@ -92,12 +96,7 @@ public sealed class GameFileSystem : IDisposable
         return result.Order(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
-    public string LanguageDirectory(string language)
-    {
-        if (string.IsNullOrWhiteSpace(language) || language is "." or ".." || language.IndexOfAny(['/', '\\', ':', '\0']) >= 0)
-            throw new ArgumentException("Language must be a single directory name.", nameof(language));
-        return GamePath.GetContainedPath(TranslationsDirectory, language);
-    }
+    public string LanguageDirectory(string language) => TranslationSources.ResolveDirectory(language);
 
     /// <summary>Switches the read-only mount and discards generated overrides, including the previous name table.</summary>
     public void SetLanguage(string? language)

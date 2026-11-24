@@ -124,8 +124,8 @@ public sealed class LocalizationPresentationTests
         var catalog = ScriptLocalization.Export(script, "main.lsb"); catalog.Entries[0] = catalog.Entries[0] with { Message = "这是中文翻译。" };
         LocalizationJson.Write(Path.Combine(lang, "manifest.json"), new TranslationManifest { Language = "zh", DisplayName = "简体中文", Fonts = ["Microsoft YaHei"] }, LocalizationJson.Context.TranslationManifest);
         TranslationPackage.WriteCatalog(lang, catalog);
-        using var files = GameFileSystem.Open(game, translationsDirectory: translations); var scripts = new VfsScriptSource(files, new());
-        var session = new TranslationSession(files, scripts, new()); session.Select(null);
+        using var files = GameFileSystem.Open(game); var scripts = new VfsScriptSource(files, new());
+        var session = new TranslationSession(files, scripts, new()); session.Discover(); session.Sources.Add(translations); session.Select(null);
         using var window = new PlayerWindow(360, 320, 360, 320, true);
         var systemFonts = SystemFontCatalog.ScanSystem(); using var fonts = new FontProvider(systemFonts);
         using var renderer = new PresentationRenderer(360, 320, 360, 320, fonts);
