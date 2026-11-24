@@ -41,6 +41,40 @@ public sealed class GameFileSystemTests
     }
 
     [Fact]
+    public void RuntimeOnlyExeAndItsDirectoryUseTheSameCompanionOrder()
+    {
+        using var directory = new ArchiveTemporaryDirectory();
+        var exe = directory.File("novel.exe");
+        File.WriteAllBytes(exe, "MZ-runtime"u8.ToArray());
+        foreach (var name in new[] { "other.ext", "game.ext", "Novel.ext" })
+        {
+            using var writer = new VfWriter(directory.File(name));
+            writer.Add("which", Encoding.ASCII.GetBytes(name));
+            writer.Write();
+        }
+        foreach (var expected in new[] { "Novel.ext", "game.ext", "other.ext" })
+        {
+            foreach (var input in new[] { exe, directory.Path })
+            {
+                using var files = GameFileSystem.Open(input);
+                Assert.Equal(expected, Encoding.ASCII.GetString(files.ReadAllBytes("which")));
+            }
+            File.Delete(directory.File(expected));
+        }
+        Assert.Throws<InvalidDataException>(() => VfArchive.Open(exe));
+    }
+
+    [Fact]
+    public void DamagedAttachedArchiveIsNotTreatedAsARuntimeOnlyExe()
+    {
+        using var directory = new ArchiveTemporaryDirectory();
+        using (var writer = new VfWriter(directory.File("game.ext"))) writer.Write();
+        var exe = directory.File("novel.exe");
+        File.WriteAllBytes(exe, [.. "MZ"u8, 0, 0, 0, 0, .. "lv"u8]);
+        Assert.Throws<InvalidDataException>(() => GameFileSystem.Open(exe));
+    }
+
+    [Fact]
     public void LooseDirectoryWorksWithoutArchiveAndRefreshesOverrides()
     {
         using var directory = new ArchiveTemporaryDirectory();

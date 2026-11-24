@@ -54,6 +54,11 @@ public sealed class VfArchive : IDisposable
             return TryOpenDirectory(path, encoding, volumeSize) ??
                 throw new FileNotFoundException("No game VF archive found in the directory.", path);
         }
+        if (ExtensionPriority(path) == 1 && IsRuntimeOnly(path))
+        {
+            return FindArchive(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path))!, encoding, volumeSize,
+                System.IO.Path.GetFileNameWithoutExtension(path)) ?? throw new InvalidDataException("EXE has no LiveMaker trailer or companion VF archive.");
+        }
         return new VfArchive(path, encoding ?? LmEncoding.Cp932, volumeSize);
     }
 
@@ -61,23 +66,46 @@ public sealed class VfArchive : IDisposable
     public static VfArchive? TryOpenDirectory(string directory, Encoding? encoding = null, long volumeSize = DefaultVolumeSize)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(volumeSize);
+        return FindArchive(directory, encoding, volumeSize, null);
+    }
+
+    private static VfArchive? FindArchive(string directory, Encoding? encoding, long volumeSize, string? runtimeName)
+    {
         var candidates = Directory.EnumerateFiles(directory)
             .Where(path => !string.Equals(System.IO.Path.GetFileName(path), "save.dat", StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(System.IO.Path.GetFileName(path), "INSTALL.DAT", StringComparison.OrdinalIgnoreCase))
-            .Where(path => ExtensionPriority(path) < 3)
-            .OrderBy(ExtensionPriority)
+            .Where(path => ExtensionPriority(path) < 3).ToArray();
+        var paired = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (runtimeName is not null) paired.Add(runtimeName);
+        else
+        {
+            var indexes = candidates.Where(p => ExtensionPriority(p) == 0).Select(System.IO.Path.GetFileNameWithoutExtension).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var exe in candidates.Where(p => ExtensionPriority(p) == 1 && indexes.Contains(System.IO.Path.GetFileNameWithoutExtension(p))))
+                if (IsRuntimeOnly(exe)) paired.Add(System.IO.Path.GetFileNameWithoutExtension(exe));
+        }
+        var ordered = candidates.OrderBy(ExtensionPriority)
+            .ThenBy(path => ExtensionPriority(path) == 0 && paired.Contains(System.IO.Path.GetFileNameWithoutExtension(path)) ? 0 : 1)
             .ThenBy(path => string.Equals(System.IO.Path.GetFileNameWithoutExtension(path), "Game", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
-            .ThenBy(path => path, StringComparer.OrdinalIgnoreCase);
-        foreach (var candidate in candidates)
+            .ThenBy(path => path, StringComparer.OrdinalIgnoreCase).ThenBy(path => path, StringComparer.Ordinal);
+        foreach (var candidate in ordered)
         {
             try
             {
-                return Open(candidate, encoding, volumeSize);
+                return new VfArchive(candidate, encoding ?? LmEncoding.Cp932, volumeSize);
             }
             catch (InvalidDataException) { }
             catch (EndOfStreamException) { }
         }
         return null;
+    }
+
+    private static bool IsRuntimeOnly(string path)
+    {
+        using var stream = File.OpenRead(path);
+        if (stream.ReadByte() != 'M' || stream.ReadByte() != 'Z') return false;
+        if (stream.Length < 6) return true;
+        stream.Seek(-2, SeekOrigin.End);
+        return stream.ReadByte() != 'l' || stream.ReadByte() != 'v';
     }
 
     public VfEntry GetEntry(string name) => FindEntry(name) ?? throw new FileNotFoundException("VF entry not found.", name);

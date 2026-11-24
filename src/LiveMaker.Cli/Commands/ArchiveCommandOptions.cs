@@ -28,7 +28,7 @@ internal sealed record ArchiveCommandOptions(string Source, string? Destination,
             action(archive, options);
             return 0;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             context.Error.WriteLine(exception.Message);
             return 1;
