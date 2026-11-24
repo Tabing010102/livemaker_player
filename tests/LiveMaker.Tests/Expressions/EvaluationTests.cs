@@ -8,6 +8,54 @@ namespace LiveMaker.Tests.Expressions;
 public sealed class EvaluationTests
 {
     [Fact]
+    public void AllOperandReferencesResolveBeforeAnyScalarReadAndADestinationWriteIsLast()
+    {
+        var runtime = new ExpressionRuntime(); var events = new List<string>();
+        bool failExtra = false;
+        runtime.SystemResolver = name =>
+        {
+            events.Add("resolve:" + name);
+            return new(() =>
+            {
+                events.Add("read:" + name);
+                if (name == "@extra" && failExtra) throw new InvalidOperationException("extra");
+                return 1;
+            }, value => events.Add($"write:{name}={value}"));
+        };
+        var parser = new LiveParser();
+        var op = new ParserOperation { Operator = OperatorType.Plus, Result = ExecutionTests.Str("@dest") };
+        foreach (string name in new[] { "@a", "@b", "@extra" }) op.Operands.Add(new Operand.Variable(ExecutionTests.Str(name)));
+        parser.Operations.Add(op);
+        string[] reads = ["resolve:@a", "resolve:@b", "resolve:@extra", "resolve:@dest", "read:@a", "read:@b", "read:@extra"];
+        runtime.Evaluator.Evaluate(parser);
+        Assert.Equal([.. reads, "read:@dest", "write:@dest=2", "read:@dest"], events);
+        events.Clear(); failExtra = true;
+        Assert.Throws<InvalidOperationException>(() => runtime.Evaluator.Evaluate(parser)); Assert.Equal(reads, events);
+    }
+
+    [Fact]
+    public void NestedHostCallsKeepTheirOwnArgumentsAndWritableArrayReferences()
+    {
+        var runtime = new ExpressionRuntime();
+        var array = runtime.Variables.Declare("a", OperandType.Integer, VariableScope.Global, () => 0);
+        array.Resize(2); var held = array.Hold([1], 31);
+        List<IReadOnlyList<FunctionArgument>> captured = [];
+        runtime.HostFunction = (_, args) =>
+        {
+            captured.Add(args);
+            if (captured.Count == 1) runtime.Evaluator.Evaluate("GetProp(a[0], 7)");
+            args[0].Set(args[1].Value); return 0;
+        };
+        runtime.Evaluator.Evaluate("GetProp(a[1], 17)");
+        Assert.Equal(7, array.Get(0).AsInt()); Assert.Equal(31, array.Get(1).AsInt()); Assert.Equal(1, held.BlockedWrites);
+        array.Release(held); captured[0][0].Set(captured[0][1].Value);
+        Assert.Equal(17, array.Get(1).AsInt()); Assert.Equal(7, captured[1][0].Value.AsInt());
+        runtime.HostFunction = (_, _) => runtime.Evaluator.Evaluate("GetProp(1, 2)");
+        Assert.Throws<ExpressionEvaluationException>(() => runtime.Evaluator.Evaluate("GetProp(1, 2)"));
+        Assert.Equal(24, runtime.Evaluator.Evaluate("a[0] + a[1]").AsInt());
+    }
+
+    [Fact]
     public void NumericPageExpressionIsEvaluatedBeforeAssigningTheStringCaption()
     {
         var runtime = new ExpressionRuntime();
