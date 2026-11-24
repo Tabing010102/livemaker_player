@@ -29,7 +29,7 @@ public sealed partial class LocalizationOverlay
         if (ShowToasts) toast = (shortMessage ?? message, error, FeedbackTime.GetTimestamp());
     }
 
-    internal string AddTranslation(string path)
+    internal string AddTranslation(string path, bool commandReply = false)
     {
         var ui = PickerLocale;
         try
@@ -38,8 +38,9 @@ public sealed partial class LocalizationOverlay
             var added = session.Sources.Add(path) ?? throw new FormatException(ui.Format(UiText.PathNoPackages, Path.GetFileName(Path.TrimEndingDirectorySeparator(path))));
             languages = session.Sources.Languages; ApplyAction("language", added.First.Language);
             string Message(string name) => added.Added > 1 ? ui.Format(UiText.PathLoadedMany, added.Added, name) : ui.Format(added.Added == 0 ? UiText.PathSwitched : UiText.PathLoaded, name);
-            var reply = Message($"{added.First.Language} · {added.First.DisplayName} ({added.First.Source ?? added.First.Directory})");
-            Notify(Message(added.First.DisplayName)); FeedbackLog?.Invoke(reply, false); return reply;
+            var location = added.First.Source ?? added.First.Directory;
+            var reply = Message($"{added.First.Language} · {added.First.DisplayName}" + ui.Select($" ({location})", $"（{location}）"));
+            Notify(Message(added.First.DisplayName)); if (!commandReply) FeedbackLog?.Invoke(reply, false); return reply;
         }
         catch (Exception e) when (TranslationSources.IsSourceError(e) || e is FormatException)
         {

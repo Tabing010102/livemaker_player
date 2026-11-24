@@ -165,6 +165,7 @@ public static class GameApplication
         using var localization = new LocalizationOverlay(translations, files, vm, fonts, text, fontCatalog, options.Font, options.LocalizationActions,
             FontWarning, fontSettings, OperatingSystem.IsWindows() && options.AllowsDeveloperWindows ? Win32FontDialog.ForWindow(window.Handle) : null)
             { PickerLocale = consoleLocale, Dialogs = dialogs, PathDialogs = paths, ShowToasts = options.AllowsDeveloperWindows || options.ForceToasts, FeedbackTime = options.FeedbackTime,
+                ScenarioPanelV1 = scenarioDocument?.Version == 1,
                 FeedbackLog = (s, error) => log.Write(error ? LogLevel.Warn : LogLevel.Info, LogSource.Console, s) };
         media.Diagnostic = vm.ReportMissingResource;
         var pages = new Queue<(VmTraceEntry Entry, PresentationList Scene, IReadOnlyList<ScenarioControl> Controls)>();

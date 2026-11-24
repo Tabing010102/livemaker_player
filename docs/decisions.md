@@ -347,3 +347,4 @@
 - 系统选择框用 Common Item Dialog 的手写 COM vtable，无 RCW；每种用途独立 ClientGuid。启动器/控制台使用自己的 STA 和 owner。游戏请求复用延迟启动的 STA，1×1 隐藏 owner 对齐游戏窗口中心，取消、提到前台只投递消息，结果在帧间消费；字体与路径窗口共用一个占用位。toast 仅交互游玩绘制，信息/错误同时记录 Info/Warn，自动化可重复生成相同的游戏画面。
 - raylib 6.0 的 [`EndDrawing`](https://github.com/raysan5/raylib/blob/6.0/src/rcore.c) 在轮询输入后用编译开关 `SUPPORT_SCREEN_CAPTURE` 检测 F12，`TakeScreenshot` 自行拼接 `screenshotNNN.png`；没有运行时按键开关。Windows 窗口过程在 GLFW 前截住 F12 按下、重复和释放，只将首个按下交给 Player。其他后端在 `EndDrawing` 期间用 raylib 的保存回调丢弃内置帧导出。Player 的 F12 与 `shot` 共用上一呈现帧、PNG 写出和存档下的命名规则，无需更改工作目录。
 - 无参数启动器只负责选择、试读与最近记录；选好后同进程启动一次，游戏结束即退出。游戏内切换先试读目标，再以独立参数启动后继 Player 并正常退出；后继等前一进程释放默认日志。菜单/拖放会确认，直接输入 `open` 与 `quit` 一样不确认。[操作说明](debug-console.md)
+- v1 场景支持显式回放 F6 并捕获已打开的面板。它没有系统路径选择器，继续提供四项可回放操作，保留按游戏语言显示的原布局；不能让 Windows 界面语言或新增的交互入口改变既有场景证据。交互游玩及隐藏 GPU 的路径 UI 验收使用六行面板。

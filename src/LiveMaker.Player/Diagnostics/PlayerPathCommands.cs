@@ -21,7 +21,7 @@ internal sealed class PlayerPathCommands(LocalizationOverlay overlay, GameScreen
         if (operand is not null && option is not ("add" or "remove")) throw cmd.Invalid(ui);
         switch (option)
         {
-            case "add": return overlay.AddTranslation(!string.IsNullOrWhiteSpace(operand) ? operand : throw cmd.Invalid(ui));
+            case "add": return overlay.AddTranslation(!string.IsNullOrWhiteSpace(operand) ? operand : throw cmd.Invalid(ui), commandReply: true);
             case "remove": return overlay.RemoveTranslation(operand);
             case "sources": return overlay.ListSources();
             case "list": return string.Join('\n', overlay.Languages.Select(l => LocalizationOverlay.LanguageLabel(l, ui, false)).Prepend("original"));

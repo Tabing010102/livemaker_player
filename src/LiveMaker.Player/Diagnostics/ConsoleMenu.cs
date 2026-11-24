@@ -44,7 +44,7 @@ internal static class ConsoleMenu
         if (p is not null) languages.AddRange(p.Languages.Select(l => Radio(LocalizationOverlay.LanguageLabel(l, ui, true).Replace("&", "&&", StringComparison.Ordinal),
             "language " + CompletionWord.Quote(l.Language), string.Equals(p.Language, l.Language, StringComparison.OrdinalIgnoreCase), !l.Missing)));
         var recent = p?.Recent.Take(10).Select(g => new ConsoleMenuItem("recent:" + g.Path, g.Title.Replace("&", "&&", StringComparison.Ordinal), "open " + CompletionWord.Quote(g.Path, true)) { OpenTitle = g.Title }).ToArray();
-        bool external = p?.Languages.Any(l => l.Language == p.Language && l.Source != null) == true;
+        bool external = p?.Languages.Any(l => StringComparer.OrdinalIgnoreCase.Equals(l.Language, p.Language) && l.Source != null) == true;
         return [Menu(UiText.CFile, Local(UiText.PathOpen, p is not null), Menu(UiText.PathRecent, recent is { Length: > 0 } ? recent : [Local(UiText.PathEmpty, false)]) with { Enabled = p is not null }, sep,
                 Cmd(UiText.CShot, "shot"), Local(UiText.PathShotAs, p is not null), Local(UiText.CShotFolder, p is not null), Local(UiText.CSaveFolder, p is not null),
                 Local(UiText.CLogFile, snapshot?.LogPath is not null), Local(UiText.CLogFolder, snapshot?.LogPath is not null), sep, Local(UiText.CHide), Cmd(UiText.CQuit, "quit")),

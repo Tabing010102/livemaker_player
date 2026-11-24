@@ -40,6 +40,7 @@ public sealed partial class LocalizationOverlay : IDisposable
     private FontPicker? picker;
     private ConsoleLocale? pickerLocale;
     internal ConsoleLocale PickerLocale { get => pickerLocale ??= ConsoleLocale.Create(); init => pickerLocale = value; }
+    internal bool ScenarioPanelV1 { get; init; }
     private bool ChoosingFont => picker is not null || dialogModel is not null;
     public bool BlocksGameInput => Visible || ChoosingFont || ChoosingPath || blockedFrame;
     public bool DebugLayout { get; private set; }
@@ -111,11 +112,11 @@ public sealed partial class LocalizationOverlay : IDisposable
                 case KeyboardKey.Escape when Visible: Visible = false; break;
                 case KeyboardKey.Up when Visible: MoveRow(-1); break;
                 case KeyboardKey.Down when Visible: MoveRow(1); break;
-                case KeyboardKey.Left or KeyboardKey.Right when Visible && row is 0 or 1 or 3: ActivateRow(key == (int)KeyboardKey.Left ? -1 : 1); break;
+                case KeyboardKey.Left or KeyboardKey.Right when Visible && (row is 0 or 1 or 3 || ScenarioPanelV1): ActivateRow(key == (int)KeyboardKey.Left ? -1 : 1); break;
                 case KeyboardKey.Enter when Visible: ActivateRow(1, enter: true); break;
             }
         }
-        if (Visible && !wasNative && !wasPath && dialog is null && !DialogOpen && input.MouseInside && input.LeftPressed && input.Mouse.X >= 23 && input.Mouse.X < 9 + PanelWidth && input.Mouse.Y is >= 65 and < 301)
+        if (Visible && !wasNative && !wasPath && dialog is null && !ChoosingFont && !ChoosingPath && input.MouseInside && input.LeftPressed && input.Mouse.X >= 23 && input.Mouse.X < 9 + PanelWidth && input.Mouse.Y is >= 65 and < 301)
         { int hit = (int)((input.Mouse.Y - 65) / 40); if ((input.Mouse.Y - 65) % 40 < 36 && RowEnabled(hit)) { row = hit; ActivateRow(1, enter: true); } }
         if (now >= nextPoll)
         {
@@ -206,7 +207,7 @@ public sealed partial class LocalizationOverlay : IDisposable
     internal string? NextLanguage(int direction)
     {
         var choices = new string?[] { null }.Concat(languages.Where(l => !l.Missing).Select(l => l.Language)).ToArray();
-        int current = Array.IndexOf(choices, session.Language);
+        int current = Array.FindIndex(choices, id => StringComparer.OrdinalIgnoreCase.Equals(id, session.Language));
         return choices[(Math.Max(0, current) + direction + choices.Length) % choices.Length];
     }
     private string? SelectedFont => launchFont ?? (selectedFonts.TryGetValue(session.Language ?? "", out var font) ? font :
@@ -220,7 +221,7 @@ public sealed partial class LocalizationOverlay : IDisposable
         return choices[(Math.Max(0, current) + direction + choices.Length) % choices.Length];
     }
     private float PanelWidth => Math.Min(vm.Width - 32, 640);
-    private bool RowEnabled(int i) => i switch { 4 => OperatingSystem.IsWindows(), 5 => CurrentSource is not null, _ => true };
+    private bool RowEnabled(int i) => i switch { 4 => !ScenarioPanelV1 && OperatingSystem.IsWindows(), 5 => !ScenarioPanelV1 && CurrentSource is not null, _ => true };
     private void MoveRow(int direction) { do row = (row + 6 + direction) % 6; while (!RowEnabled(row)); }
     private void ActivateRow(int direction, bool enter = false)
     {
@@ -261,7 +262,8 @@ public sealed partial class LocalizationOverlay : IDisposable
                 Outline(bounds, color); Label(obj.Name + (overflow ? " [overflow]" : ""), new(bounds.X + 2, Math.Max(0, bounds.Y - 15)), 12, color);
             }
         }
-        if (Visible && !ChoosingFont && !ChoosingPath)
+        if (Visible && !ChoosingFont && !ChoosingPath && ScenarioPanelV1) ComposeScenarioPanel(items, Label);
+        else if (Visible && !ChoosingFont && !ChoosingPath)
         {
             drawingPanel = true;
             var ui = PickerLocale; TextColor blue = new(170, 205, 240);
@@ -277,7 +279,7 @@ public sealed partial class LocalizationOverlay : IDisposable
                 if (i < 4) Label($"F{i + 7}", new(30, 71 + i * 40), 18, blue);
                 Label(rows[i], new(78, 71 + i * 40), 18, RowEnabled(i) ? TextColor.White : new(120, 130, 150));
             }
-            var lang = languages.FirstOrDefault(l => l.Language == Language);
+            var lang = languages.FirstOrDefault(l => StringComparer.OrdinalIgnoreCase.Equals(l.Language, Language));
             Label(SourceLabel(lang), new(30, 314), 14, lang?.Missing == true ? new(255, 133, 128) : blue);
             Label(ui.Format(UiText.PathHint, Warnings.Count), new(30, 344), 14, TextColor.White);
         }
