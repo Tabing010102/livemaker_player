@@ -54,7 +54,10 @@ No .NET runtime installation is required. The Player is a
 Windows GUI executable; application output/errors go to
 `%LOCALAPPDATA%/LiveMakerPlayer/logs/player.log`, or `--log FILE`.
 For a live Windows debug console, press **F3** or pass `--debug-console`.
-Type `help` for commands and shortcuts, `help font` for examples, or `vars` to inspect and edit VM variables.
+Its menu bar runs the common actions as console commands; the command line has history, Tab completion and live usage hints.
+Type `help` for commands and shortcuts, `help font` for examples, or `vars` (Ctrl+E) to open the variable inspector:
+it browses by category, searches names or values (including array elements and, with a translation, original or translated text),
+shows arrays and tables as grids, and can lock values for the session.
 `lang zh` / `lang en` switches console UI language without changing the game translation. Select the console level in the drop-down or with `level`;
 `filelevel` and `raylevel` control file and native logging independently. [Command and shortcut reference / 调试控制台](docs/debug-console.md)
 `lmplayer.exe help` lists the CLI's archive, image, script, trace and VNTT commands.
