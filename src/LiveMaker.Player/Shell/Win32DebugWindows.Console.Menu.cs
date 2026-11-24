@@ -113,10 +113,22 @@ internal sealed unsafe partial class Win32DebugWindows
         if (item.Command is { } cmd)
         {
             if (cmd == "quit" && MessageBoxW(console, Ui[UiText.CConfirmQuit], Ui[UiText.ConsoleTitle], 0x124) != 6) return; // Yes/No; default No
+            if (item.OpenTitle is { } title && (!CanOpenDialog() || !GameOpening.Confirm(console, title, Ui))) return;
             SubmitConsoleCommand(cmd); return;
         }
         switch (item.Id)
         {
+            case nameof(UiText.PathOpen):
+                if (Choose(new(PathPurpose.Game, Ui.Chinese, snapshot?.Player?.GameDirectory)) is { } game && GameOpening.Confirm(console, Path.GetFileName(game), Ui))
+                    SubmitConsoleCommand("open " + CompletionWord.Quote(game, true)); break;
+            case nameof(UiText.PathAddMenu):
+                if (Choose(new(PathPurpose.Translation, Ui.Chinese, snapshot?.Player?.GameDirectory)) is { } folder)
+                    SubmitConsoleCommand("language add " + CompletionWord.Quote(folder, true)); break;
+            case nameof(UiText.PathShotAs):
+                if (!CanOpenDialog()) break;
+                var shots = Directory.CreateDirectory(Path.Combine(snapshot!.Player!.SaveDirectory, "screenshots"));
+                if (Choose(new(PathPurpose.Screenshot, Ui.Chinese, shots.FullName, GameScreenshots.NextName())) is { } shot)
+                    SubmitConsoleCommand("shot " + CompletionWord.Quote(shot, true)); break;
             case nameof(UiText.CHide): ShowWindow(console, 0); break;
             case nameof(UiText.CFind): SetFocus(findBox); SendMessageW(findBox, EditSel, 0, -1); break;
             case nameof(UiText.CFindNext): SelectFind(1); break;
@@ -133,6 +145,12 @@ internal sealed unsafe partial class Win32DebugWindows
             case nameof(UiText.CLogFolder): OpenLogTarget(Path.GetDirectoryName(snapshot!.LogPath!)!, directory: true); break;
             case nameof(UiText.CLogFile): OpenLogTarget(snapshot!.LogPath!, directory: false); break;
         }
+        bool CanOpenDialog() => !dialogs.RaiseIfBusy();
+        string? Choose(PathRequest request) => shuttingDown ? null : Win32PathDialogs.Modal(console, request, dialogs, h =>
+        {
+            Volatile.Write(ref modalReceiver, h);
+            if (shuttingDown) { if (h != 0) Win32PathDialogs.CancelModal(h); else PostMessageW(console, Shutdown, 0, 0); }
+        });
     }
     private void OpenLogTarget(string path, bool directory)
     {

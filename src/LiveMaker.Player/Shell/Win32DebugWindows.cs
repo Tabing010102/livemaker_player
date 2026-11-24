@@ -17,6 +17,10 @@ internal sealed unsafe partial class Win32DebugWindows : IDebugWindows
 {
     private readonly DebugCommandQueue commands;
     private readonly PlayerLog log;
+    private readonly DialogSlot dialogs;
+    private nint modalReceiver;
+    private volatile bool shuttingDown;
+    internal bool ConsoleVisible => IsWindowVisible(console);
     private readonly Thread thread;
     private readonly ManualResetEventSlim ready = new();
     private readonly string className = "LiveMaker.Debug." + Guid.NewGuid().ToString("N");
@@ -26,9 +30,9 @@ internal sealed unsafe partial class Win32DebugWindows : IDebugWindows
     private ConsoleLocale Ui => commands.Locale;
     private bool? displayedChinese;
 
-    public Win32DebugWindows(DebugCommandQueue commands, PlayerLog log)
+    public Win32DebugWindows(DebugCommandQueue commands, PlayerLog log, DialogSlot? dialogs = null)
     {
-        this.commands = commands; this.log = log;
+        this.commands = commands; this.log = log; this.dialogs = dialogs ?? new();
         thread = new(Run) { Name = "LiveMaker developer windows", IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start(); ready.Wait();
@@ -36,7 +40,7 @@ internal sealed unsafe partial class Win32DebugWindows : IDebugWindows
     }
     public void ToggleConsole() => PostMessageW(console, Toggle, 0, 0);
     public void OpenInspector() => PostMessageW(console, Inspect, 0, 0);
-    public void Dispose() { PostMessageW(console, Shutdown, 0, 0); thread.Join(); ready.Dispose(); }
+    public void Dispose() { shuttingDown = true; Win32PathDialogs.CancelModal(Volatile.Read(ref modalReceiver)); PostMessageW(console, Shutdown, 0, 0); thread.Join(); ready.Dispose(); }
 
     private void Run()
     {
@@ -114,7 +118,9 @@ internal sealed unsafe partial class Win32DebugWindows : IDebugWindows
                 {
                     case Toggle: ui.ChangeVisibility(); return 0;
                     case Inspect: ui.ShowEditor(activate: w == 0); return 0;
-                    case Shutdown: PostQuitMessage(0); return 0;
+                    case Shutdown:
+                        if (ui.modalReceiver != 0) Win32PathDialogs.CancelModal(ui.modalReceiver); else PostQuitMessage(0);
+                        return 0;
                     case Close: ShowWindow(hwnd, 0); return 0;
                     case Timer: ui.Tick(); return 0;
                 }

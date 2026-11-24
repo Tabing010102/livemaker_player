@@ -1,4 +1,5 @@
 using System.Globalization;
+using LiveMaker.Player.Overlay;
 
 namespace LiveMaker.Player.Diagnostics;
 
@@ -6,6 +7,7 @@ internal sealed record ConsoleMenuItem(string Id, string Text, string? Command =
     bool Radio = false, ConsoleMenuItem[]? Items = null)
 {
     public static readonly ConsoleMenuItem Separator = new("-", "", Enabled: false);
+    public string? OpenTitle { get; init; }
 }
 
 /// <summary>Virtual keys, captions and native command IDs share one binding (F3 remains the shared toggle).</summary>
@@ -14,7 +16,7 @@ internal sealed record ConsoleKey(string Id, string Caption, ushort Key, byte Mo
 internal static class ConsoleMenu
 {
     private const byte Shift = 4, Ctrl = 8;
-    public static readonly ConsoleKey[] Keys = [new("shot", "F12", 0x7b), new(nameof(UiText.CHide), "F3", 0x72), new("full", "F11", 0x7a),
+    public static readonly ConsoleKey[] Keys = [new(nameof(UiText.PathOpen), "Ctrl+O", 'O', Ctrl), new("shot", "F12", 0x7b), new(nameof(UiText.CHide), "F3", 0x72), new("full", "F11", 0x7a),
         new("scale +", "Ctrl+=", 0xbb, Ctrl), new("scale -", "Ctrl+-", 0xbd, Ctrl), new("perf next", "F4", 0x73), new("overlay", "F6", 0x75),
         new("language next", "F7", 0x76), new("font pick", "F8", 0x77), new("font next", "Shift+F8", 0x77, Shift), new("reload", "F9", 0x78),
         new("layout", "F10", 0x79), new(nameof(UiText.CFind), "Ctrl+F", 'F', Ctrl), new(nameof(UiText.CFindNext), "Ctrl+G", 'G', Ctrl),
@@ -39,9 +41,12 @@ internal static class ConsoleMenu
         var caps = presets.Select(n => Radio(n == 0 ? ui[UiText.CUnlimited] : N(n), "fps " + (n == 0 ? "unlimited" : N(n)), p?.FrameCap == n, p is not null)).ToList();
         if (p is not null && !presets.Contains(p.FrameCap)) caps.Add(new("custom-cap", ui.Format(UiText.CCustom, p.FrameCap), Enabled: false, Checked: true, Radio: true));
         var languages = new List<ConsoleMenuItem> { Radio(ui[UiText.COriginal], "language original", p is { Language: null }, p is not null) };
-        if (p is not null) languages.AddRange(p.Languages.Select(l => Radio((l.Language + " · " + l.DisplayName).Replace("&", "&&", StringComparison.Ordinal),
-            "language " + CompletionWord.Quote(l.Language), string.Equals(p.Language, l.Language, StringComparison.OrdinalIgnoreCase), true)));
-        return [Menu(UiText.CFile, Cmd(UiText.CShot, "shot"), Local(UiText.CShotFolder, p is not null), Local(UiText.CSaveFolder, p is not null),
+        if (p is not null) languages.AddRange(p.Languages.Select(l => Radio(LocalizationOverlay.LanguageLabel(l, ui, true).Replace("&", "&&", StringComparison.Ordinal),
+            "language " + CompletionWord.Quote(l.Language), string.Equals(p.Language, l.Language, StringComparison.OrdinalIgnoreCase), !l.Missing)));
+        var recent = p?.Recent.Take(10).Select(g => new ConsoleMenuItem("recent:" + g.Path, g.Title.Replace("&", "&&", StringComparison.Ordinal), "open " + CompletionWord.Quote(g.Path, true)) { OpenTitle = g.Title }).ToArray();
+        bool external = p?.Languages.Any(l => l.Language == p.Language && l.Source != null) == true;
+        return [Menu(UiText.CFile, Local(UiText.PathOpen, p is not null), Menu(UiText.PathRecent, recent is { Length: > 0 } ? recent : [Local(UiText.PathEmpty, false)]) with { Enabled = p is not null }, sep,
+                Cmd(UiText.CShot, "shot"), Local(UiText.PathShotAs, p is not null), Local(UiText.CShotFolder, p is not null), Local(UiText.CSaveFolder, p is not null),
                 Local(UiText.CLogFile, snapshot?.LogPath is not null), Local(UiText.CLogFolder, snapshot?.LogPath is not null), sep, Local(UiText.CHide), Cmd(UiText.CQuit, "quit")),
             Menu(UiText.CGame, Cmd(UiText.CFull, "full", p?.Fullscreen == true),
                 Menu(UiText.CSize, [.. WindowSizing.Scales.Select(s => Radio(N(s * 100) + "%", "scale " + N(s), p is not null && Math.Abs(p.Scale - s) < .00001, p is not null)),
@@ -51,6 +56,7 @@ internal static class ConsoleMenu
                 Menu(UiText.CPerf, Radio(ui[UiText.COff], "perf off", p?.Perf == PerformancePage.Off, p is not null), Radio(ui[UiText.CFrames], "perf 1", p?.Perf == PerformancePage.Frames, p is not null),
                     Radio("VM", "perf 2", p?.Perf == PerformancePage.Vm, p is not null), Radio(ui[UiText.CRuntime], "perf 3", p?.Perf == PerformancePage.Runtime, p is not null), sep, Cmd(UiText.CNextPage, "perf next"))),
             Menu(UiText.CLocalization, Cmd(UiText.COverlay, "overlay", p?.Overlay == true), Menu(UiText.CLanguage, [.. languages, sep, Cmd(UiText.CNextLanguage, "language next")]),
+                Local(UiText.PathAddMenu, p is not null), Cmd(UiText.PathRemoveMenu, "language remove", enabled: external), sep,
                 Cmd(UiText.CFont, "font pick"), Cmd(UiText.CNextFont, "font next"), Cmd(UiText.CDefaultFont, "font default"), Cmd(UiText.CReload, "reload"), Cmd(UiText.CLayout, "layout", p?.Layout == true)),
             Menu(UiText.CLog, Levels(UiText.CDisplayLevel, "level", snapshot?.View.Minimum),
                 Menu(UiText.CSource, [Radio(ui[UiText.CAll], "filter all", snapshot is { View.Source: null }, snapshot is not null), .. Enum.GetValues<LogSource>().Select(s =>

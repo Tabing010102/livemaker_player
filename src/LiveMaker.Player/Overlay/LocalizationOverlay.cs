@@ -41,7 +41,7 @@ public sealed partial class LocalizationOverlay : IDisposable
     private ConsoleLocale? pickerLocale;
     internal ConsoleLocale PickerLocale { get => pickerLocale ??= ConsoleLocale.Create(); init => pickerLocale = value; }
     private bool ChoosingFont => picker is not null || dialogModel is not null;
-    public bool BlocksGameInput => Visible || ChoosingFont || blockedFrame;
+    public bool BlocksGameInput => Visible || ChoosingFont || ChoosingPath || blockedFrame;
     public bool DebugLayout { get; private set; }
     public static PlayerInput EmptyInput { get; } = new(Vector2.Zero, false, false, false, false, 0, [], [], [], "", "", 0);
     public List<string> Changes { get; } = [];
@@ -69,11 +69,20 @@ public sealed partial class LocalizationOverlay : IDisposable
 
     public PlayerInput Update(PlayerInput input, long now)
     {
-        bool wasVisible = Visible || ChoosingFont, wasNative = dialogModel is not null;
+        bool wasPath = ChoosingPath, wasVisible = Visible || ChoosingFont || wasPath, wasNative = dialogModel is not null;
         while (actions.TryPeek(out var action) && now >= action.TimeMs) { actions.Dequeue(); Perform(action.Action, action.Value); }
-        DrainDialogEvents();
+        DrainDialogEvents(); DrainPathResult();
         var dialog = picker;
-        if (wasNative || dialogModel is not null)
+        if (wasPath || ChoosingPath)
+        {
+            if (OperatingSystem.IsWindows() && ChoosingPath)
+            {
+                PathDialogs!.TranslationLocale(PickerLocale.Chinese);
+                if (input.PressedKeys.Contains((int)KeyboardKey.Escape)) PathDialogs!.CancelRequest();
+                else if (input.LeftPressed || input.RightPressed || input.PressedKeys.Any(k => k is (int)KeyboardKey.Enter or (int)KeyboardKey.F6 or (int)KeyboardKey.F8)) PathDialogs!.Foreground();
+            }
+        }
+        else if (wasNative || dialogModel is not null)
         {
             if (dialogModel is not null)
             {
@@ -100,22 +109,25 @@ public sealed partial class LocalizationOverlay : IDisposable
                 case KeyboardKey.F9: Perform("reload"); break;
                 case KeyboardKey.F10: Perform("layout"); break;
                 case KeyboardKey.Escape when Visible: Visible = false; break;
-                case KeyboardKey.Up when Visible: row = (row + 3) % 4; break;
-                case KeyboardKey.Down when Visible: row = (row + 1) % 4; break;
-                case KeyboardKey.Left when Visible: ActivateRow(-1); break;
-                case KeyboardKey.Enter when Visible && row == 1: OpenFontPicker(); break;
-                case KeyboardKey.Right or KeyboardKey.Enter when Visible: ActivateRow(1); break;
+                case KeyboardKey.Up when Visible: MoveRow(-1); break;
+                case KeyboardKey.Down when Visible: MoveRow(1); break;
+                case KeyboardKey.Left or KeyboardKey.Right when Visible && row is 0 or 1 or 3: ActivateRow(key == (int)KeyboardKey.Left ? -1 : 1); break;
+                case KeyboardKey.Enter when Visible: ActivateRow(1, enter: true); break;
             }
         }
-        if (Visible && !wasNative && dialog is null && !ChoosingFont && input.MouseInside && input.LeftPressed && input.Mouse.X is >= 16 and <= 640 && input.Mouse.Y is >= 65 and < 225)
-        { row = Math.Clamp((int)((input.Mouse.Y - 65) / 40), 0, 3); if (row == 1) OpenFontPicker(); else ActivateRow(1); }
+        if (Visible && !wasNative && !wasPath && dialog is null && !DialogOpen && input.MouseInside && input.LeftPressed && input.Mouse.X >= 23 && input.Mouse.X < 9 + PanelWidth && input.Mouse.Y is >= 65 and < 301)
+        { int hit = (int)((input.Mouse.Y - 65) / 40); if ((input.Mouse.Y - 65) % 40 < 36 && RowEnabled(hit)) { row = hit; ActivateRow(1, enter: true); } }
         if (now >= nextPoll)
         {
             nextPoll = now + 1000;
-            try { var current = Signature(); if (current != signature) Perform("reload"); }
+            try
+            {
+                languages = session.Sources.Languages;
+                var current = Signature(); if (current == "missing") signature = current; else if (current != signature) Perform("reload");
+            }
             catch (IOException ex) { status = ex.Message; }
         }
-        bool blocked = blockedFrame = Visible || wasVisible || ChoosingFont;
+        bool blocked = blockedFrame = Visible || wasVisible || ChoosingFont || ChoosingPath;
         var previouslySwallowed = swallowedKeys.ToHashSet();
         swallowedKeys.RemoveWhere(k => !input.DownKeys.Contains(k) && !input.PressedKeys.Contains(k));
         if (blocked) swallowedKeys.UnionWith(input.DownKeys.Concat(input.PressedKeys));
@@ -155,7 +167,7 @@ public sealed partial class LocalizationOverlay : IDisposable
                 CloseFontPicker(); var previousLanguage = session.Language;
                 session.Select(string.IsNullOrEmpty(value) || value == "original" ? null : value, vm);
                 if (!string.Equals(previousLanguage, session.Language, StringComparison.OrdinalIgnoreCase)) launchFont = null;
-                ApplyFont(); break;
+                ApplyFont(); settings?.Remember(session, true); if (!RowEnabled(row)) MoveRow(-1); break;
             case "reload": CloseFontPicker(); session.Reload(vm); languages = session.Discover(); ApplyFont(); break;
             case "font":
                 if (value is not null && !HasFont(value)) throw new ArgumentException("Font was not found: " + value);
@@ -193,7 +205,7 @@ public sealed partial class LocalizationOverlay : IDisposable
     internal bool HasFont(string name) => catalog.Find(name) is not null;
     internal string? NextLanguage(int direction)
     {
-        var choices = new string?[] { null }.Concat(languages.Select(l => l.Language)).ToArray();
+        var choices = new string?[] { null }.Concat(languages.Where(l => !l.Missing).Select(l => l.Language)).ToArray();
         int current = Array.IndexOf(choices, session.Language);
         return choices[(Math.Max(0, current) + direction + choices.Length) % choices.Length];
     }
@@ -207,9 +219,18 @@ public sealed partial class LocalizationOverlay : IDisposable
         int current = Array.FindIndex(choices, f => string.Equals(f, SelectedFont, StringComparison.OrdinalIgnoreCase));
         return choices[(Math.Max(0, current) + direction + choices.Length) % choices.Length];
     }
-    private void ActivateRow(int direction)
+    private float PanelWidth => Math.Min(vm.Width - 32, 640);
+    private bool RowEnabled(int i) => i switch { 4 => OperatingSystem.IsWindows(), 5 => CurrentSource is not null, _ => true };
+    private void MoveRow(int direction) { do row = (row + 6 + direction) % 6; while (!RowEnabled(row)); }
+    private void ActivateRow(int direction, bool enter = false)
     {
-        switch (row) { case 0: Perform("language", NextLanguage(direction)); break; case 1: Perform("font", NextFont(direction)); break; case 2: Perform("reload"); break; case 3: Perform("layout"); break; }
+        switch (row)
+        {
+            case 0: Perform("language", NextLanguage(direction)); break;
+            case 1: if (enter) OpenFontPicker(); else Perform("font", NextFont(direction)); break;
+            case 2: Perform("reload"); break; case 3: Perform("layout"); break;
+            case 4: OpenPathPicker(); break; case 5 when CurrentSource is not null: RemoveTranslation(null); break;
+        }
     }
     private string Signature()
     {
@@ -223,8 +244,9 @@ public sealed partial class LocalizationOverlay : IDisposable
 
     public PresentationList Compose(PresentationList scene, ScenePresenter presenter)
     {
-        if (!Visible && !DebugLayout && !ChoosingFont) return scene;
+        if (!Visible && !DebugLayout && !ChoosingFont && !ChoosingPath && toast is null) return scene;
         var items = scene.Items.ToList();
+        bool drawingPanel = false;
         if (DebugLayout)
         {
             foreach (var obj in vm.Scene.DrawOrder().Where(o => o.Get(PropertyType.PR_VISIBLE).AsBool()))
@@ -239,34 +261,41 @@ public sealed partial class LocalizationOverlay : IDisposable
                 Outline(bounds, color); Label(obj.Name + (overflow ? " [overflow]" : ""), new(bounds.X + 2, Math.Max(0, bounds.Y - 15)), 12, color);
             }
         }
-        if (Visible && !ChoosingFont)
+        if (Visible && !ChoosingFont && !ChoosingPath)
         {
-            bool zh = session.Language?.StartsWith("zh", StringComparison.OrdinalIgnoreCase) == true;
-            float panelWidth = Math.Min(vm.Width - 32, 640);
-            items.Add(new SolidItem(new(16, 16, panelWidth, 294), new(18, 24, 38, 245)));
-            Label(zh ? "本地化设置  ·  F6 关闭" : "Localization  ·  F6 close", new(30, 28), 22, TextColor.White);
-            string[] rows = [
-                $"F7  {(zh ? "语言" : "Language")}: {session.Package?.Manifest.DisplayName ?? "Original / 原文"}",
-                $"F8  {(zh ? "字体" : "Font")}: {text.FontOverride ?? (zh ? "脚本默认" : "Script default")}",
-                zh ? "F9  重新加载译文（文件变化时自动重载）" : "F9  Reload translations (also watches file changes)",
-                $"F10 {(zh ? "布局边界" : "Layout bounds")}: {(DebugLayout ? "ON" : "OFF")}" ];
+            drawingPanel = true;
+            var ui = PickerLocale; TextColor blue = new(170, 205, 240);
+            items.Add(new SolidItem(new(16, 16, PanelWidth, 370), new(18, 24, 38, 245)));
+            Label(ui[UiText.PathPanel], new(30, 28), 22, TextColor.White);
+            string[] rows = [ui.Format(UiText.PathLanguage, session.Package?.Manifest.DisplayName ?? ui[UiText.COriginal]),
+                ui.Format(UiText.PathFont, text.FontOverride ?? ui[UiText.DefaultFont]), ui[UiText.PathReload], ui.Format(UiText.PathLayout, DebugLayout ? "ON" : "OFF"),
+                ui[UiText.PathAddRow], ui[UiText.PathRemoveRow]];
             for (int i = 0; i < rows.Length; i++)
             {
-                if (i == row) items.Add(new SolidItem(new(23, 65 + i * 40, panelWidth - 14, 36), new(44, 66, 95)));
-                Label(rows[i], new(30, 71 + i * 40), 18, TextColor.White);
+                if (i == 4 && !OperatingSystem.IsWindows()) continue;
+                if (i == row) items.Add(new SolidItem(new(23, 65 + i * 40, PanelWidth - 14, 36), new(44, 66, 95)));
+                if (i < 4) Label($"F{i + 7}", new(30, 71 + i * 40), 18, blue);
+                Label(rows[i], new(78, 71 + i * 40), 18, RowEnabled(i) ? TextColor.White : new(120, 130, 150));
             }
-            Label(status, new(30, 238), 14, new(170, 205, 240));
-            Label(zh ? $"↑↓ 选择，←→ 切换；诊断 {Warnings.Count} 条" : $"Up/Down select, Left/Right change; {Warnings.Count} diagnostics", new(30, 274), 14, TextColor.White);
+            var lang = languages.FirstOrDefault(l => l.Language == Language);
+            Label(SourceLabel(lang), new(30, 314), 14, lang?.Missing == true ? new(255, 133, 128) : blue);
+            Label(ui.Format(UiText.PathHint, Warnings.Count), new(30, 344), 14, TextColor.White);
         }
         if (picker is not null) items.AddRange(picker.Items(fonts, text.OutputScale, PickerLocale));
-        if (dialogModel is not null) items.AddRange(DialogBanner());
+        float toastTop = 12;
+        if (dialogModel is not null || ChoosingPath)
+        {
+            var bar = DialogBanner(ChoosingPath ? UiText.PathBanner : UiText.FontBanner); items.AddRange(bar);
+            toastTop += ((SpriteItem)bar[0]).Destination.Height + 8;
+        }
+        ComposeToasts(items, toastTop);
         return scene with { Items = items };
 
         void Label(string value, Vector2 position, int size, TextColor color)
         {
-            var layout = new TextLayout(fonts).Layout([new TextRun(value, new() { FontFamily = "Microsoft YaHei", Size = size, Color = color, OutlineWidth = 1 })],
+            var layout = new TextLayout(fonts).Layout([new TextRun(value, new() { FontFamily = drawingPanel ? "Microsoft YaHei UI" : "Microsoft YaHei", Size = size, Color = color, OutlineWidth = 1 })],
                 new(Math.Max(1, vm.Width - position.X - 20), OutputScale: text.OutputScale) { Wrap = false });
-            items.Add(new TextItem(layout, position));
+            items.Add(new TextItem(layout, position) { Clip = drawingPanel ? new(23, 16, PanelWidth - 14, 370) : null });
         }
         void Outline(RectF b, TextColor c)
         {

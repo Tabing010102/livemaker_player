@@ -68,6 +68,7 @@ public sealed class DebugSession : IDisposable
     private readonly Action? openInspector;
     internal Action? ToggleConsole { get; init; }
     internal IDebugPlayer? Player { get; init; }
+    internal PlayerPathCommands? Paths { get; init; }
     internal RaylibLog? RayLog { get; init; }
     private ConsoleLocale Ui => queue.Locale;
     internal VariableInspector Variables { get; }
@@ -138,7 +139,10 @@ public sealed class DebugSession : IDisposable
             case "lock": return Variables.Lock(parts[1], parts.ElementAtOrDefault(2));
             case "unlock": return Variables.Unlock(parts[1]);
             case "locks": return Variables.Locks();
-            default: return Player?.Execute(cmd, arg, Ui) ?? throw Unavailable();
+            default:
+                var operand = parts.ElementAtOrDefault(2);
+                if (Paths is not null && PlayerPathCommands.Handles(cmd.Name)) return Paths.Execute(cmd, arg, Ui, operand);
+                return Player?.Execute(cmd, arg, Ui, operand) ?? throw Unavailable();
         }
         FormatException Unavailable() => new(Ui.Format(UiText.Unavailable, cmd.Name));
         T Named<T>(string value) where T : struct, Enum => Enum.GetNames<T>().Contains(value, StringComparer.OrdinalIgnoreCase) ? Enum.Parse<T>(value, true) : throw cmd.Invalid(Ui);
@@ -147,7 +151,7 @@ public sealed class DebugSession : IDisposable
         static string Rows(VariablePage page) => string.Join('\n', page.Rows.Select(r => r.ToString()).Append(page.Range));
     });
 
-    private string[] Tokenize(string input)
+    internal string[] Tokenize(string input)
     {
         var words = new List<string>(); var token = new StringBuilder(); bool quoted = false, started = false;
         for (int i = 0; i < input.Length; i++)
@@ -171,7 +175,7 @@ public sealed class DebugSession : IDisposable
     internal string[] Candidates(string command, string prefix)
     {
         if (command is not ("get" or "set" or "find"))
-            return Player?.Candidates(command).Where(Matches).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() ?? [];
+            return (Player?.Candidates(command) ?? (command == "language" ? Paths?.LanguageIds : null) ?? []).Where(Matches).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var matches = new List<string>();
         for (int offset = 0; matches.Count < 200;)
         {

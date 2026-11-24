@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using LiveMaker.Core.Localization;
 using LiveMaker.Core.Vm;
+using LiveMaker.Player.Shell;
 
 namespace LiveMaker.Player.Diagnostics;
 
@@ -10,12 +11,16 @@ public sealed record DebugStatus(VmState State, ScriptLocation? Location, DebugP
 
 public sealed record DebugPlayerStatus(bool Fullscreen, double Scale, double Speed, int FrameCap, bool Vsync, PerformancePage Perf,
     bool Overlay, bool Layout, string? Language, string? LanguageName, ImmutableArray<AvailableLanguage> Languages,
-    string? Font, int ActualFps, string SaveDirectory);
+    string? Font, int ActualFps, string SaveDirectory)
+{
+    internal string? GameDirectory { get; init; }
+    internal ImmutableArray<RecentGame> Recent { get; init; } = [];
+}
 
 /// <summary>Interactive game-thread operations. A headless command session needs none of these.</summary>
 internal interface IDebugPlayer
 {
     DebugPlayerStatus Status();
     IEnumerable<string> Candidates(string command);
-    string Execute(CommandSpec command, string? argument, ConsoleLocale ui);
+    string Execute(CommandSpec command, string? argument, ConsoleLocale ui, string? operand = null);
 }

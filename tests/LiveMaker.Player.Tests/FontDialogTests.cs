@@ -113,10 +113,10 @@ public sealed class FontDialogTests
         dialog.Events.Enqueue(new(first, FontDialogAction.Commit, "SimSun")); dialog.Events.Enqueue(new(second, FontDialogAction.Commit, "SimHei"));
         overlay.Update(none, 3); Assert.Equal("SimHei", text.FontOverride);
         using var json = JsonDocument.Parse(File.ReadAllBytes(path)); Assert.Equal("SimHei", json.RootElement.GetProperty("fonts").GetProperty("").GetString());
-        var saved = File.ReadAllBytes(path);
         overlay.OpenFontPicker(); int third = dialog.Model.Session;
         dialog.Events.Enqueue(new(third, FontDialogAction.Preview, "SimSun")); overlay.Update(none, 4);
         overlay.Update(none with { PressedKeys = [(int)KeyboardKey.F7] }, 5); Assert.Null(dialog.Model); Assert.Equal("zh", overlay.Language);
+        var saved = File.ReadAllBytes(path); // F7 persists a language choice; a late font commit must not change it.
         dialog.Events.Enqueue(new(third, FontDialogAction.Commit, "SimSun")); overlay.Update(none, 6);
         Assert.Null(text.FontOverride); Assert.Equal(saved, File.ReadAllBytes(path));
         overlay.ApplyAction("font", "SimSun"); overlay.ApplyAction("language", "original"); Assert.Equal("SimHei", text.FontOverride);
