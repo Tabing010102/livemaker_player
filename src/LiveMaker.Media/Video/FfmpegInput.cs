@@ -62,7 +62,8 @@ internal sealed unsafe class FfmpegInput : IDisposable
         catch { return -ffmpeg.EINVAL; }
     }
 
-    internal static double Milliseconds(long timestamp, AVRational timeBase) => timestamp * (1000.0 * timeBase.num / timeBase.den);
+    // Divide last: e.g. tick 30 at 1/30 is exactly 1000 ms, not 1000.0000000000001 (a future frame).
+    internal static double Milliseconds(long timestamp, AVRational timeBase) => timestamp * (1000.0 * timeBase.num) / timeBase.den;
     internal static int Check(int code, string operation)
     {
         if (code >= 0) return code;

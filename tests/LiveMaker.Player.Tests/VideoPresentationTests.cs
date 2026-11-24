@@ -91,8 +91,9 @@ public sealed class VideoPresentationTests
         var first = renderer.Capture();
         audio.Update(1000); var position = video.GetPlayback(movie.Name).PositionMs;
         Assert.Equal(1000, position);
-        while (video.GetFramePositionMs(movie.Name) < position - 40 && clock.ElapsedMilliseconds < 10000) { video.GetFrame(movie.Name); Thread.Sleep(10); }
-        Assert.InRange(position - video.GetFramePositionMs(movie.Name), 0, 40); // slowest fixture: 25 fps
+        // All five generated streams have an actual picture at exactly 1 s, including the 1/30 AVI time base.
+        while (video.GetFramePositionMs(movie.Name) < position && clock.ElapsedMilliseconds < 10000) { video.GetFrame(movie.Name); Thread.Sleep(10); }
+        Assert.Equal(position, video.GetFramePositionMs(movie.Name));
         double framePosition = video.GetFramePositionMs(movie.Name);
         renderer.SetScene(presenter.Build()); renderer.Render(TimeSpan.FromSeconds(1));
         renderer.SavePng(Path.Combine(evidence, "one-second.png"));
