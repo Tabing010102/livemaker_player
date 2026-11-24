@@ -78,3 +78,4 @@ i32 opacity[由重建后的源节点结构决定]
 **P4-T01、P4-T02、P4-T03、P4-T04**（`text.html`、官方/样例播放脚本、`13033C/135AD0/135B10`）：TextIns 等待清空而非揭示完；TEXTDELAY 256 等速，0 不等但负 WAIT 忽略普通倍率，−1 连负 WAIT 也跳过。快进/自动/光标是作者脚本：页末光标按 CARET 几何摆循环 GAL，Auto Timer 周期为 StatusAutoTextWait 加最大未循环语音剩余 ms，回调置标志，下次 idle 再推进。已读键是脚本/命令/页，当前候选另带 Mes 名；中途 TextClr、多个 Mes 和半页首次 ONPLAYSTART 的交错未全证。
 
 [原始证据与阶段记录](../archive/docs/design/text.md)。
+- 脚本对 Mes 的 `PR_TEXT` 按当页各行拼接已可见字符，Return 节点贡献 CRLF，事件不贡献字串。与布局/截图用的 `VisibleText` 有意区分：只含事件和翻页的标题画面可以没有正文像素，同时 `PR_TEXT != ""`。原生 getter 与脚本证据见 COMP-DRILL-MES。

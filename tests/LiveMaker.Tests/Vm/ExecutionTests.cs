@@ -104,7 +104,7 @@ public sealed class ExecutionTests
         vm.Start("main.lsb"); vm.Update(0); vm.Update(1);
         Assert.Equal("a", vm.GetProperty("message", PropertyType.PR_TEXT).AsString());
         vm.Update(49); Assert.Empty(pages);
-        vm.Update(50); Assert.Equal("ab", vm.GetProperty("message", PropertyType.PR_TEXT).AsString());
+        vm.Update(50); Assert.Equal("ab\r\n", vm.GetProperty("message", PropertyType.PR_TEXT).AsString());
         vm.Update(100); Assert.Equal("ab", Assert.Single(pages).Detail);
         vm.AutoInput(); vm.Update(101); vm.Update(102);
         Assert.Equal(["ab", "c"], pages.Select(p => p.Detail));
@@ -113,6 +113,18 @@ public sealed class ExecutionTests
         vm.AdvanceText(vm.Scene.Find("message")!); vm.Update(103);
         Assert.Equal(VmState.Completed, vm.State);
     }
+    [Fact]
+    public void EventOnlyPageExposesItsReturnToTheScriptBeforeThePageBreakPlays()
+    {
+        var word = new TpWord(); word.Glyphs.Add(new EventGlyph(Str("\x01PAUSE")));
+        word.Glyphs.Add(new ReturnGlyph(TextBreak.Page)); word.Glyphs.Add(new CharacterGlyph(Str("x")));
+        var source = new MemoryScriptSource(); source.Add("main.lsb", Script(Text(word, true)));
+        using var vm = new LmVm(source); vm.Start("main.lsb"); vm.Update(0); vm.Update(1);
+        Assert.Equal("\r\n", vm.GetProperty("message", PropertyType.PR_TEXT).AsString());
+        Assert.Equal("", vm.Scene.Find("message")!.TextPlayback!.VisibleText);
+        Assert.True(vm.GetProperty("message", PropertyType.PR_TEXTPAUSED).AsBool());
+    }
+
     [Fact]
     public void NumericBranchesUseInstructionIndicesAndEndSentinelMeansEof()
     {

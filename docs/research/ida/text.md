@@ -102,3 +102,5 @@
 ## RJ102113 paradise.exe：目标消息框条件
 
 `157610` 读 TWdCondition 的引用数/目标字符串；`15750C` 检查目标，`15752C..157534` 空串直接返回真。非空按可选 `!` 去前缀并装入字符串列表，`15759A..1575B2` 以传入框名调用 IndexOf，按前缀取反。`15EAA5` 在排版前据此保留/移除该源 glyph。与官方 `text.html` 的 `IF TARGET` 规则一致。
+
+`1869B8`（GetProp 50）→ Mes VMT `1222BC +240h` → `135C98`：按当前页号取 Page 的 `+CCh` 文本。Page/Row `15B7C8` 拼接子节点字符串，遇 `+ACh <= 0` 截止该层；Row、Event、Return 的 `15B2D0` 恒 255，字符 `15C078` 读 opacity。Event/Img 的 `15B3E4` 贡献空串，Return（各 kind）、VarReturn 的 `15D420` 贡献 `15D43C` 的 CRLF。故只含事件和翻页的页在 PAUSE 回调中也能读到非空文本。标题脚本依此区别已清空的 Mes。

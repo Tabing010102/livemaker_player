@@ -26,6 +26,8 @@ public sealed partial class TextPlayback
     private readonly Dictionary<int, double> revealedAt = [];
     private double fadeUntil;
     private bool negativeWait;
+    private long propertyLayoutRevision = -1;
+    private IReadOnlyList<int> propertyRows = [];
     internal TextPlayback(TpWord text, ScriptLocation origin, bool history, long now)
     { Text = text; Origin = origin; RecordHistory = history; NextGlyphAt = now; }
     public TpWord Text { get; private set; }
@@ -50,6 +52,38 @@ public sealed partial class TextPlayback
         }
     }
     public string VisibleText => visible.ToString();
+    // The native PR_TEXT getter walks the current page's rows, not the revealed character buffer.
+    // Return operators (including page breaks) have constant opacity and contribute CRLF even
+    // before playback reaches them. An unrevealed real glyph stops that row's prefix.
+    internal string GetPropertyText(LmVm vm, SceneObject owner)
+    {
+        if (Finished || pages.Count == 0) return "";
+        var page = pages[PageIndex];
+        if (propertyLayoutRevision != LayoutRevision)
+        {
+            propertyRows = vm.TextMeasurer.RowStarts(new(Text, prepared, owner, page.Start, page.End));
+            propertyLayoutRevision = LayoutRevision;
+        }
+        var result = new StringBuilder();
+        int delay = owner.Get(PropertyType.PR_DELAY).AsInt();
+        for (int row = 0; row < propertyRows.Count; row++)
+        {
+            int end = row + 1 < propertyRows.Count ? propertyRows[row + 1] : page.End;
+            for (int i = propertyRows[row]; i < end; i++)
+            {
+                var token = prepared[i];
+                if (token.Glyph is ReturnGlyph || token.Glyph is VariableGlyph { IsHistory: false } && token.Value is "\r\n" or "\r" or "\n")
+                    result.Append("\r\n");
+                else if (token.Glyph is CharacterGlyph or ImageGlyph or VariableGlyph { IsHistory: false })
+                {
+                    if (Opacity(i, owner.SuspendedAt ?? vm.Now, delay) <= 0) break;
+                    if (token.Glyph is CharacterGlyph c) result.Append(c.Character.Text);
+                    else if (token.Glyph is VariableGlyph) result.Append(token.Value);
+                }
+            }
+        }
+        return result.ToString();
+    }
     public string HistoryText => history.ToString();
     public IReadOnlyList<PlayedGlyph> PlayedGlyphs => played;
     public long Revision { get; private set; }

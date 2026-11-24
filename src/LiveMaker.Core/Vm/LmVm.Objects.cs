@@ -96,7 +96,7 @@ public sealed partial class LmVm
         {
             switch (property)
             {
-                case PropertyType.PR_TEXT: return text.VisibleText;
+                case PropertyType.PR_TEXT: return text.GetPropertyText(this, item);
                 case PropertyType.PR_INDEX: return text.DisplayOnly ? -1 : text.PageIndex;
                 case PropertyType.PR_COUNT: return text.PageCount;
                 case PropertyType.PR_PLAYING: return text.Playing;
