@@ -175,13 +175,18 @@ name/names 互斥及按上述源码规则得到的完整字符串序列。全量
   "displayName": "简体中文",
   "fonts": ["Microsoft YaHei", "Noto Sans CJK SC"],
   "nameTablePath": "グラフィック/名前/名前.TXT",
-  "windowTitle": "本地化工程名"
+  "windowTitle": "本地化工程名",
+  "splash": [{"image":"images/credits.gal","durationMs":8000}]
 }
 ```
 
 language 为语言代码，displayName 为界面显示名，fonts 为按优先级排列的字体名称/宿主支持的字体引用；字体解析由 Media/Player 接入。
 nameTablePath 可省略并使用默认值。未知格式版本拒绝加载。脚本引用路径按序数忽略大小写，`.lsc:标签` 经 GamePath 映射后查找目录。
 可选 `windowTitle` 替换当前语言的窗口基础标题（也用于隐藏运行报告的 `title`）。导出时从 `live.lpb`、或无 LPB 时从 `live.lpr` 预填原工程名。切换回原文或未设置标题的语言自动恢复工程名；缩放、速度、F4 性能信息仍为独立后缀。
+
+可选 `splash` 是**启动语言**的有序开场图列表；`image` 是游戏内相对路径，先从该包的 `files/` 找，再从游戏 VFS 找，支持 GAL（首帧）、PNG、JPG、BMP。`durationMs` 仅计停留，默认 3000，限制 500–30000；前后各有 300 ms 渐变。黑底居中，过大的图按游戏逻辑尺寸等比缩小，小图不放大。左键、Enter、Space、Esc 跳到当前图的渐隐；Player 快捷键仍可用。`--no-splash` 跳过全部开场图。切换/重载语言不会再次播放。
+
+开场与游戏共用输入、截图、窗口和自动化时钟；VM 在开场结束时才启动，游戏计时从零开始。隐藏窗口/虚拟时钟也播放，可用 `--capture-at-ms 500` 截开场，用 `--auto-click-after-ms` 控制首次自动跳过。报告 `splash[]` 记录 `image`、`displayedMs`（实际占用的播放时间，含渐变；截断运行只计到最后一帧）和 `skipped`。无图列表为 `[]`。
 
 ```csharp
 var package = TranslationPackage.Load(languageDirectory);

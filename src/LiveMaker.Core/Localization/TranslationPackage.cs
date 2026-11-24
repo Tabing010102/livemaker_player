@@ -23,6 +23,9 @@ public sealed class TranslationPackage
             || manifest.Fonts is null || manifest.Fonts.Any(string.IsNullOrWhiteSpace) || string.IsNullOrWhiteSpace(manifest.NameTablePath))
             throw new InvalidDataException("Unsupported or incomplete translation manifest.");
         _ = GamePath.Normalize(manifest.NameTablePath);
+        foreach (var slide in manifest.Splash ?? [])
+            if (slide is null || string.IsNullOrWhiteSpace(slide.Image) || GamePath.Normalize(slide.Image).Length == 0)
+                throw new InvalidDataException("A splash image needs a relative game path.");
         var package = new TranslationPackage(manifest);
         try { package.Literals = LiteralCatalog.Load(languageDirectory); }
         catch (Exception ex) when (ex is IOException or JsonException or ArgumentException or InvalidDataException)

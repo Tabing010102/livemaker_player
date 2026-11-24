@@ -43,6 +43,12 @@ public sealed class TranslationManifest
     public List<string> Fonts { get; init; } = [];
     public string NameTablePath { get; init; } = NameTable.DefaultPath;
     public string? WindowTitle { get; set; }
+    public List<TranslationSplash>? Splash { get; init; }
+}
+
+public sealed record TranslationSplash(string Image, int DurationMs = 3000)
+{
+    public int DurationMs { get; } = Math.Clamp(DurationMs, 500, 30000);
 }
 
 public sealed record LocalizationDiagnostic(string Code, string Script, int? Entry, string Message);
