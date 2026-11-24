@@ -28,23 +28,14 @@ internal sealed unsafe partial class Win32DebugWindows
 
     [DllImport("comctl32")] private static extern bool InitCommonControlsEx(ref Pair init);
     [DllImport("uxtheme", CharSet = CharSet.Unicode)] private static extern int SetWindowTheme(nint window, string? app, string? id);
-    [DllImport("user32")] private static extern bool SetWindowPos(nint window, nint after, int x, int y, int w, int h, uint flags);
-    [DllImport("user32")] private static extern bool KillTimer(nint hwnd, nuint id);
-    [DllImport("user32")] private static extern nint GetSysColorBrush(int color);
-    [DllImport("user32")] private static extern uint GetSysColor(int color);
     [DllImport("user32")] private static extern int FillRect(nint dc, ref Rect rect, nint brush);
     [DllImport("user32", CharSet = CharSet.Unicode)] private static extern int DrawTextW(nint dc, string text, int length, ref Rect rect, uint flags);
     [DllImport("gdi32")] private static extern nint CreateSolidBrush(uint color);
     [DllImport("gdi32")] private static extern uint SetTextColor(nint dc, uint color);
     [DllImport("gdi32")] private static extern int SetBkMode(nint dc, int mode);
-    [DllImport("gdi32")] private static extern nint SelectObject(nint dc, nint obj);
     [DllImport("user32")] private static extern bool ScreenToClient(nint hwnd, ref Pair point);
-    [DllImport("user32")] private static extern bool ClientToScreen(nint hwnd, ref Pair point);
     [DllImport("user32")] private static extern bool GetWindowRect(nint hwnd, out Rect rect);
-    [DllImport("user32")] private static extern nint CreatePopupMenu();
-    [DllImport("user32", CharSet = CharSet.Unicode)] private static extern bool AppendMenuW(nint menu, uint flags, nuint id, string? text);
     [DllImport("user32")] private static extern int TrackPopupMenu(nint menu, uint flags, int x, int y, int reserved, nint hwnd, nint rect);
-    [DllImport("user32")] private static extern bool DestroyMenu(nint menu);
     [DllImport("user32")] private static extern bool OpenClipboard(nint owner);
     [DllImport("user32")] private static extern bool CloseClipboard();
     [DllImport("user32")] private static extern bool EmptyClipboard();
@@ -53,8 +44,6 @@ internal sealed unsafe partial class Win32DebugWindows
     [DllImport("kernel32")] private static extern nint GlobalLock(nint memory);
     [DllImport("kernel32")] private static extern bool GlobalUnlock(nint memory);
     [DllImport("kernel32")] private static extern nint GlobalFree(nint memory);
-    [DllImport("user32")] private static extern nint GetDC(nint hwnd);
-    [DllImport("user32")] private static extern int ReleaseDC(nint hwnd, nint dc);
 
     private void CopyInspectorText(string text)
     {

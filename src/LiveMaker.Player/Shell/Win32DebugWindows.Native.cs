@@ -68,4 +68,16 @@ internal sealed unsafe partial class Win32DebugWindows
     [DllImport("imm32")] private static extern nint ImmGetContext(nint window);
     [DllImport("imm32")] private static extern int ImmGetCompositionStringW(nint context, uint index, nint buffer, uint length);
     [DllImport("imm32")] private static extern bool ImmReleaseContext(nint window, nint context);
+    // Shared by the console and the inspector.
+    [DllImport("user32")] private static extern bool SetWindowPos(nint window, nint after, int x, int y, int w, int h, uint flags);
+    [DllImport("user32")] private static extern bool KillTimer(nint hwnd, nuint id);
+    [DllImport("user32")] private static extern nint GetSysColorBrush(int color);
+    [DllImport("user32")] private static extern uint GetSysColor(int color);
+    [DllImport("gdi32")] private static extern nint SelectObject(nint dc, nint obj);
+    [DllImport("user32")] private static extern bool ClientToScreen(nint hwnd, ref Pair point);
+    [DllImport("user32")] private static extern nint CreatePopupMenu();
+    [DllImport("user32", CharSet = CharSet.Unicode)] private static extern bool AppendMenuW(nint menu, uint flags, nuint id, string? text);
+    [DllImport("user32")] private static extern bool DestroyMenu(nint menu);
+    [DllImport("user32")] private static extern nint GetDC(nint hwnd);
+    [DllImport("user32")] private static extern int ReleaseDC(nint hwnd, nint dc);
 }

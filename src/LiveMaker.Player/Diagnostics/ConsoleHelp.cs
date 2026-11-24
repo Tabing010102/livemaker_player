@@ -4,8 +4,9 @@ namespace LiveMaker.Player.Diagnostics;
 internal sealed record CommandSpec(string Name, string Args, int Min, int Max, string English, string Chinese, string Example, string? Keys = null)
 {
     public string Usage => Args.Length == 0 ? Name : Name + " " + Args;
+    public string? Shortcut => Keys ?? ConsoleMenu.Keys.FirstOrDefault(k => k.Id == Name)?.Caption;
     public string Detail(ConsoleLocale ui) => $"{ui[UiText.Usage]}: {Usage}\n{ui.Select(English, Chinese)}\n{ui[UiText.Example]}: {Example}" +
-        (Keys is null ? "" : $"\n{ui[UiText.Shortcut]}: {Keys}");
+        (Shortcut is not { } key ? "" : $"\n{ui[UiText.Shortcut]}: {key}");
     public FormatException Invalid(ConsoleLocale ui) => new($"{ui[UiText.Usage]}: {Usage}\n{ui[UiText.Example]}: {Example}");
 }
 
@@ -20,7 +21,7 @@ internal static class ConsoleHelp
             new("lang", "[zh|en]", 0, 1, "Show or set the console UI language.", "查看或切换控制台界面语言。", "lang zh"),
             new("console", "", 0, 0, "Show or hide the console.", "显示或隐藏控制台。", "console", "F3")),
         new("Logs", "日志",
-            new("level", $"[{Levels}]", 0, 1, "Show or set the console minimum; replies stay visible.", "查看或设置控制台显示下限；命令回复始终可见。", "level debug"),
+            new("level", $"[{Levels}]", 0, 1, "Show or set the console minimum; commands and replies stay visible.", "查看或设置控制台显示下限；命令回显与回复始终可见。", "level debug"),
             new("filelevel", $"[{Levels}]", 0, 1, "Show or set the minimum for new player.log entries.", "查看或设置此后写入 player.log 的最低级别。", "filelevel warn"),
             new("raylevel", $"[{Levels}]", 0, 1, "Show or set raylib's native minimum before routing.", "查看或设置 raylib 在日志分流前的最低输出级别。", "raylevel error"),
             new("filter", "[all|Player|VM|Script|Resource|Audio|Media|Save|Console]", 0, 1, "Show or filter the console source.", "查看或筛选控制台日志来源。", "filter Audio"),
@@ -52,6 +53,8 @@ internal static class ConsoleHelp
     ];
 
     private static readonly Dictionary<string, CommandSpec> ByName = Groups.SelectMany(g => g.Commands).ToDictionary(c => c.Name, StringComparer.OrdinalIgnoreCase);
+    internal static IEnumerable<string> Names => ByName.Keys.Order(StringComparer.OrdinalIgnoreCase);
+    internal static CommandSpec? Find(string name) => ByName.GetValueOrDefault(name);
     public static CommandSpec Lookup(string name, ConsoleLocale ui) => ByName.TryGetValue(name, out var command) ? command : throw new FormatException(ui.Format(UiText.UnknownCommand, name));
-    public static string Summary(ConsoleLocale ui) => string.Join('\n', Groups.SelectMany(g => g.Commands.Select(c => "  " + c.Name + (c.Keys is null ? "" : $" [{c.Keys}]") + " — " + ui.Select(c.English, c.Chinese)).Prepend(ui.Select(g.En, g.Zh) + ":")));
+    public static string Summary(ConsoleLocale ui) => string.Join('\n', Groups.SelectMany(g => g.Commands.Select(c => "  " + c.Name + (c.Shortcut is not { } key ? "" : $" [{key}]") + " — " + ui.Select(c.English, c.Chinese)).Prepend(ui.Select(g.En, g.Zh) + ":")));
 }

@@ -13,7 +13,7 @@ internal sealed unsafe partial class Win32DebugWindows
         bound = item; bool can = item?.Row.Writable == true, locked = item is { Locks: > 0, Row.Expandable: false };
         bool pair = item?.Original is not null || item?.Translation is not null;
         EnableWindow(number, can); EnableWindow(multiline, can); EnableWindow(boolean, can); EnableWindow(apply, can);
-        EnableWindow(hold, can || locked); EnableWindow(copy, item is not null); EnableWindow(history, can && editorOptions.Length != 0);
+        EnableWindow(hold, can || locked); EnableWindow(copy, item is not null); EnableWindow(recentValues, can && editorOptions.Length != 0);
         EnableWindow(original, can && pair); EnableWindow(translation, can && pair);
         SetWindowTextW(hold, Ui[locked ? UiText.VarUnlock : UiText.VarLock]);
         string value = item is { Row.Expandable: false } ? item.Row.Value : "";
@@ -90,7 +90,7 @@ internal sealed unsafe partial class Win32DebugWindows
         }
         else if (h == apply) ApplyEdit(); else if (h == hold) ToggleHold(); else if (h == copy && bound is not null) CopyInspectorText(bound.Row.Address);
         else if (Array.IndexOf(steps, h) is var step && step >= 0) Nudge(new[] { -10, -1, 1, 10 }[step], true);
-        else if (h == history) HistoryMenu();
+        else if (h == recentValues) HistoryMenu();
         else if (bound is { } item && (h == original || h == translation)) FillValue((h == original ? item.Original : item.Translation) ?? item.Row.Value);
     }
 
@@ -140,7 +140,7 @@ internal sealed unsafe partial class Win32DebugWindows
         try
         {
             for (int i = 0; i < editorOptions.Length; i++) AppendMenuW(menu, 0, (nuint)(i + 1), VariableLabels.SingleLine(editorOptions[i]).Replace("&", "&&", StringComparison.Ordinal));
-            GetWindowRect(history, out var r); int id = TrackPopupMenu(menu, 0x180, r.Left, r.Bottom, 0, editor, 0);
+            GetWindowRect(recentValues, out var r); int id = TrackPopupMenu(menu, 0x180, r.Left, r.Bottom, 0, editor, 0);
             if (id > 0 && id <= editorOptions.Length) FillValue(editorOptions[id - 1]);
         }
         finally { DestroyMenu(menu); }

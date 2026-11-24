@@ -53,6 +53,9 @@ public sealed class DebugCommandQueue
     internal Task<bool> HideBrowser() => Post(s => { s.Variables.HideBrowser(); return true; });
     internal Task<DebugReply> Hold(VariableRow row, string? value) => Post(s => s.Reply(() => s.Variables.Lock(row.Address, value, row)));
     internal Task<DebugReply> Release(VariableRow row) => Post(s => s.Reply(() => s.Variables.Unlock(row.Address, row)));
+
+    public Task<DebugStatus> Status() => Post(s => s.Status());
+    internal Task<string[]> Candidates(string command, string prefix) => Post(s => s.Candidates(command, prefix));
 }
 
 /// <summary>Single game-thread consumer. The platform layer receives only the queue and the log.</summary>
@@ -64,7 +67,7 @@ public sealed class DebugSession : IDisposable
     private readonly PlayerLog log;
     private readonly Action? openInspector;
     internal Action? ToggleConsole { get; init; }
-    internal PlayerCommands? Player { get; init; }
+    internal IDebugPlayer? Player { get; init; }
     internal RaylibLog? RayLog { get; init; }
     private ConsoleLocale Ui => queue.Locale;
     internal VariableInspector Variables { get; }
@@ -95,7 +98,7 @@ public sealed class DebugSession : IDisposable
 
     internal DebugReply Command(string input) => Reply(() =>
     {
-        log.Write(LogLevel.Debug, LogSource.Player, "> " + input);
+        log.Write(LogLevel.Info, LogSource.Console, "> " + input);
         var parts = Tokenize(input);
         if (parts.Length == 0) throw new FormatException(Ui[UiText.EnterCommand]);
         var cmd = ConsoleHelp.Lookup(parts[0], Ui);
@@ -158,5 +161,27 @@ public sealed class DebugSession : IDisposable
         if (quoted) throw new FormatException(Ui[UiText.Quote]);
         if (started) words.Add(token.ToString());
         return words.ToArray();
+    }
+
+    internal DebugStatus Status() => new(vm.State, vm.Location, Player?.Status(), log.View, log.FileMinimum,
+        RayLog?.Minimum, vm.Options.TraceInstructions, Ui.Code, openInspector is not null, log.FilePath,
+        vm.State == VmState.Waiting && vm.Scene.Objects.Any(o => o.TextPlayback is { AtPageBoundary: true, Finished: false }
+            || o.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu && vm.IsInputAvailable(o)));
+
+    internal string[] Candidates(string command, string prefix)
+    {
+        if (command is not ("get" or "set" or "find"))
+            return Player?.Candidates(command).Where(Matches).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() ?? [];
+        var matches = new List<string>();
+        for (int offset = 0; matches.Count < 200;)
+        {
+            var page = Variables.Inspect(new VariableQuery(Search: prefix, Offset: offset));
+            foreach (var row in page.Rows)
+                if (Matches(row.Address)) { matches.Add(row.Address); if (matches.Count == 200) break; }
+            offset += page.Rows.Length;
+            if (page.Rows.Length == 0 || offset >= page.Total) break;
+        }
+        return matches.ToArray();
+        bool Matches(string word) => word.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
     }
 }

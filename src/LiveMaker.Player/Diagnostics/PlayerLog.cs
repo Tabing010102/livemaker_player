@@ -8,6 +8,9 @@ public enum LogLevel { Trace, Debug, Info, Warn, Error }
 public enum LogSource { Player, VM, Script, Resource, Audio, Media, Save, Console }
 public readonly record struct LogLine(long Sequence, DateTimeOffset Time, LogLevel Level, LogSource Source, string Message)
 {
+    public bool Continuation { get; init; }
+    internal string DisplayText() => (Continuation ? new string(' ', 31) : string.Create(CultureInfo.InvariantCulture,
+        $"{Time:HH:mm:ss.fff}  {Level.ToString().ToUpperInvariant(),-5}  {Source,-8}  ")) + Message.Replace('\0', '�');
     public override string ToString() => string.Create(CultureInfo.InvariantCulture,
         $"{Time:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level.ToString().ToUpperInvariant()}] [{Source}] {Message}");
 }
@@ -30,6 +33,7 @@ public sealed class PlayerLog(TextWriter? file = null, TextWriter? stdout = null
     private LogLevel fileMinimum;
     public LogLevel FileMinimum { get { lock (gate) return fileMinimum; } set { lock (gate) fileMinimum = value; } }
     public LogView View { get { lock (gate) return view; } set { lock (gate) view = value; } }
+    internal long LatestSequence { get { lock (gate) return sequence; } }
     internal void Complete() { lock (gate) completed = true; }
 
     public static T ParseName<T>(string name) where T : struct, Enum => Enum.GetNames<T>().Contains(name, StringComparer.OrdinalIgnoreCase)
@@ -44,9 +48,11 @@ public sealed class PlayerLog(TextWriter? file = null, TextWriter? stdout = null
         {
             if (completed) return;
             // Split multiline diagnostics, exception stacks, and reports into independently labelled lines.
+            bool continuation = false;
             foreach (var line in text.AsSpan().EnumerateLines())
             {
-                var entry = new LogLine(++sequence, (clock ?? TimeProvider.System).GetLocalNow(), level, source, line.ToString());
+                var entry = new LogLine(++sequence, (clock ?? TimeProvider.System).GetLocalNow(), level, source, line.ToString()) { Continuation = continuation };
+                continuation = true;
                 if (level >= fileMinimum) file?.WriteLine(entry.ToString());
                 (level >= LogLevel.Warn ? stderr : stdout)?.WriteLine(entry.Message);
                 if (history.Count == HistoryLimit) history.Dequeue();
@@ -56,13 +62,15 @@ public sealed class PlayerLog(TextWriter? file = null, TextWriter? stdout = null
     }
 
     /// <summary>UI cursor. A filter change or falling behind the ring replaces the visible tail.</summary>
-    public LogLine[] Read(ref long cursor, ref LogView? previous, out bool reset)
+    public LogLine[] Read(ref long cursor, ref LogView? previous, out bool reset) => Read(ref cursor, ref previous, out reset, 0);
+
+    internal LogLine[] Read(ref long cursor, ref LogView? previous, out bool reset, long clearedThrough)
     {
         lock (gate)
         {
             reset = previous != view || history.TryPeek(out var first) && cursor < first.Sequence - 1;
             if (!reset && cursor == sequence) return [];
-            var after = reset ? 0 : cursor;
+            var after = reset ? clearedThrough : Math.Max(clearedThrough, cursor);
             cursor = sequence; previous = view;
             return history.Where(e => e.Sequence > after && view.Includes(e)).ToArray();
         }

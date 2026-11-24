@@ -52,7 +52,7 @@ internal sealed unsafe partial class Win32DebugWindows : IDebugWindows
                 if (RegisterClassW(ref cls) == 0) throw new Win32Exception(Marshal.GetLastWin32Error());
             }
             registered = true;
-            console = Top(Ui[UiText.ConsoleTitle], 920, 480);
+            console = Top(Ui[UiText.ConsoleTitle], 960, 600);
             font = CreateFontW(-Scale(16), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, "Microsoft YaHei UI");
             CreateConsoleControls();
             SetTimer(console, 1, 120, 0);

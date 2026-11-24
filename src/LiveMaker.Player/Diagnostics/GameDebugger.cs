@@ -52,6 +52,7 @@ internal sealed class GameDebugger : IDisposable
         if (session is not null) session.Variables.Package = InspectorTranslations?.Package;
         session?.Variables.MaintainLocks();
         session?.RunPending();
+        if (windows is not null) player?.CountFrame();
     }
 
     public void Dispose() { session?.Dispose(); windows?.Dispose(); }

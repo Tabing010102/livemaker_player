@@ -7,7 +7,7 @@ internal sealed unsafe partial class Win32DebugWindows
 {
     private nint editor, searchLabel, search, matchLabel, match, textLabel, textMode, typeLabel, typeMode, refresh,
         categories, back, breadcrumb, pathTail, gridButton, listButton, range, list,
-        detail, gameValue, editLabel, number, boolean, multiline, history, original, translation, apply, hold, copy, status;
+        detail, gameValue, editLabel, number, boolean, multiline, recentValues, original, translation, apply, hold, copy, status;
     private readonly nint[] steps = new nint[4];
     private readonly Dictionary<nint, UiText> editorLabels = [];
     private readonly List<nint> editorControls = [];
@@ -55,7 +55,7 @@ internal sealed unsafe partial class Win32DebugWindows
             editLabel = Label(220, UiText.VarEditValue); number = Combo(221, true); boolean = Combo(222);
             multiline = C(223, "EDIT", TabStop | VScroll | 4 | 0x40 | 0x1000, true); SendMessageW(multiline, 0xc5, 0x7ffffffe, 0);
             for (int i = 0; i < steps.Length; i++) { steps[i] = C(224 + i, "BUTTON", TabStop); SetWindowTextW(steps[i], new[] { "−10", "−1", "+1", "+10" }[i]); }
-            history = Button(228, UiText.VarHistory); original = Button(229, UiText.VarFillOriginal); translation = Button(230, UiText.VarFillTranslation);
+            recentValues = Button(228, UiText.VarHistory); original = Button(229, UiText.VarFillOriginal); translation = Button(230, UiText.VarFillTranslation);
             apply = Button(231, UiText.VarApply); hold = Button(232, UiText.VarLock); copy = Button(233, UiText.VarCopyAddress); status = C(234, "STATIC", 0x4200);
             lightBrush = CreateSolidBrush((uint)Rgb(229, 241, 251));
             EditorFonts(); TranslateEditor(); editorInitializing = false; LayoutEditor(); BindEditor(null, false);
@@ -157,7 +157,7 @@ internal sealed unsafe partial class Win32DebugWindows
         Shown(number, !str && !isBool); Shown(boolean, isBool); Shown(multiline, str);
         Place(str ? multiline : isBool ? boolean : number, inputW, str ? editH : E(285));
         for (int i = 0; i < steps.Length; i++) { Shown(steps[i], ints); if (ints) { Place(steps[i], E(44), line); EnableWindow(steps[i], writable); } }
-        for (int i = 0; i < 3; i++) { var h = i == 0 ? history : i == 1 ? original : translation; Shown(h, str); if (str) Move(h, x, y + i * E(22), extra - gap, E(22)); }
+        for (int i = 0; i < 3; i++) { var h = i == 0 ? recentValues : i == 1 ? original : translation; Shown(h, str); if (str) Move(h, x, y + i * E(22), extra - gap, E(22)); }
         x = right - actionsW; if (str) y += (editH - line) / 2;
         Place(apply, ButtonWidth(apply), line); Place(hold, ButtonWidth(hold), line); Place(copy, ButtonWidth(copy), line);
         Move(status, pad, resultY, width, E(22));
