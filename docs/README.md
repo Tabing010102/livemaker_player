@@ -33,7 +33,7 @@
 | 控件、图片字体 | [controls](design/controls.md)：分组/选中/原始索引、命中/捕获、输入与属性速查；[captions](design/captions.md)：Caption 自然尺寸、CGCaption 图集及模板图片诊断。 |
 | 场景和画面 | [player](design/player.md)：VFS/宿主接线、覆盖层和截图；[presentation](design/presentation.md)：显示列表、离屏面与 alpha；[cinema](design/cinema.md)：时间轴、插值公式与动作属性所有权。 |
 | 动效 | [effects](design/effects.md)：PropMotion、39 种 Flip、亮度与缺图；[particles](design/particles.md)：粒子、火焰、残像以及 MapImg/Memo/Wave。 |
-| 声音和影片 | [audio](design/audio.md)：PCM 时钟、渐进缓冲、MIDI/DLS 与循环；[video](design/video.md)：FFmpeg 发现、外部进程、音视频同步及原版 Movie 差异。 |
+| 声音和影片 | [audio](design/audio.md)：PCM 时钟、渐进缓冲、MIDI/DLS 与循环；[video](design/video.md)：FFmpeg DLL 发现、内存解码、音视频同步及原版 Movie 差异。 |
 | 保存与发行 | [save](design/save.md)：两种状态的保存顺序、恢复和互通矩阵；[release](design/release.md)：发布、窗口、选项注册及 JSON 场景；[performance](design/performance.md)：缓存预算、性能指标和复现实验。 |
 
 [IDA 地图](research/ida-landmarks.md)列明二进制身份；确认目标后才按需打开 [VM/格式](research/ida/vm.md)、[文字](research/ida/text.md)、[场景](research/ida/scene.md)、[媒体](research/ida/media.md) 或[存档](research/ida/save.md)地址表。

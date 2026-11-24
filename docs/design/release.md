@@ -6,6 +6,8 @@
 
 用户 ZIP 自包含、无需 SDK，把同提交项目源码 ZIP、FFmpeg 对应源码 ZIP、清单与 SHA256SUMS 同址提供；已验过的旧版本可并存。默认不包含游戏、系统字体或音色库。底层发布按需添加 SF2 时须同时提供 `-SoundFont` 和 `-SoundFontLicense`；系统 `gm.dls` 不落盘/不随包。
 
+`media/` 的白名单为 FFmpeg 8.1.3 的 `avcodec-62`、`avformat-62`、`avutil-60`、`swresample-6`、`swscale-9` 五个 DLL，放在 bundle 外以便独立替换。FFmpeg.AutoGen 8.1.0 的 MIT 正文并入 `THIRD-PARTY-NOTICES.txt`。`licenses/ffmpeg/build.txt` 取每库导出的版本、configure 配置和许可；同址源码 ZIP 附未修改源码、签名、工具链运行库源码、探针和构建脚本。见[视频设计](video.md)。
+
 两个 `Properties/PublishProfiles/win-x64.pubxml` 固定 win-x64、自包含、单文件和原生库自解包。
 需要落盘的原生 raylib 文件由 .NET bundle loader 解包；默认缓存位置由 .NET 决定，
 可用 `DOTNET_BUNDLE_EXTRACT_BASE_DIR` 覆盖。发布后的可执行文件不依赖开发目录、NuGet 缓存或已安装 SDK。
@@ -19,6 +21,7 @@ CLI 保持 `false`：反射 `Assembly.GetTypes()` / `Activator.CreateInstance` �
 P5-PERF 另提供 `build/publish.ps1 -NativeAot` 可选开关：仅 Player 使用 Native AOT，
 发布为 EXE＋同目录 `raylib.dll`，CLI 仍使用原先的未裁剪自包含包。
 默认保持 ReadyToRun 单文件；AOT 的体积/启动测量和验证范围见 [`performance.md`](performance.md)。
+媒体加载器通过具名导出和 AutoGen 强类型委托绑定，不枚举程序集类型；AVIO 使用静态非托管函数指针，不需要为 AutoGen 整程序集关闭裁剪。`--media-probe` 可复核单文件或 AOT Player 内实际解码出的 PCM 与像素。
 不要对 AOT 目录只复制 EXE，旧 `smoke-publish.ps1` 的单文件复制假设仅适用于默认包。
 
 WinExe 写 UTF-8 日志，默认 `%LOCALAPPDATA%/LiveMakerPlayer/logs/player.log`，`--log` 可覆盖；退出 1 表示异常/VM fault/目标未完成，自动化写 JSON report。普通无时限交互若 VM 无法继续，关闭前弹一次中英错误框，确认后仍退出 1；依据 [D-P6-RJ035854](../decisions.md#d-p6-rj035854)。

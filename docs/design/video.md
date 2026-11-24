@@ -1,41 +1,31 @@
-# 视频、WMA 与可选 ffmpeg 后端（P6-MEDIA）
+# 视频、WMA 与进程内 FFmpeg 后端
 
 ## 组件与分发
 
-`LiveMaker.Media.Video.FfmpegBackend` 使用外部 `ffprobe` 读取头部元数据，`ffmpeg` 子进程输出 float32 stereo PCM / RGBA。
+`LiveMaker.Media.Video.FfmpegBackend` 通过 FFmpeg.AutoGen 8.1.0 直接调用 avformat、avcodec、avutil、swscale 和 swresample。Windows 发行 ZIP 的 `media/` 附 LGPL 版 FFmpeg 8.1.3；`publish.ps1` 只发布 .NET 程序。
 Core 新增 `IVideoHost`，没有后端时用 `NullVideoHost`：视频长度为 0，`PLAYING=false`，不产生伪造完成事件，脚本继续执行。
 已有 COMP-ACC2-01 的缺失源行为保留。WMA/MP3 后端不可用时也得到停止的零时长声音。
 
-查找顺序：显式路径 / 环境变量 `LM_FFMPEG`、`LM_FFPROBE`；程序旁 `media/`；PATH。
-如果只设置 ffmpeg，优先找同目录 ffprobe。不存在对本机 MediaCoder 安装路径的产品依赖。
-Windows 用户发行 ZIP 的 `media/` 已含 FFmpeg 9.1 LGPL 共享版。开发用 `publish.ps1` 只发布 .NET 程序；可自行指定后端。
+`LM_FFMPEG_DIR` 存在时只读该目录，否则只查程序旁 `media/`。使用绝对 Unicode 路径加载；不搜 PATH。先按依赖顺序验证每库的 `_version()`：大版本等于绑定（62/62/60/9/6），小版本不低于绑定，再发布给各 worker。AutoGen 的函数委托是进程全局的；替换库后须重启。缺库或 ABI 不符时写启动诊断，仍按缺后端处理。
 
 正式包使用[固定的官网稳定版源码与工具链](../../build/dist/ffmpeg/lock.psd1)，附 LGPL 正文和独立的 `-ffmpeg-source.zip`；**不得把 GPL/nonfree 构建混入发布包**。
 下载物和测试媒体都在 `tmp/p6-media/`，没有第三方二进制入库。
 
-## VFS 与进程生命周期
+## VFS 与所有权
 
-归档/覆盖层/内存源经 VFS 读取，以内容哈希写入 `save-dir/cache/media-<随机标识>/`，给解码进程提供可 seek 的本地只读输入。
-相同内容在同一后端实例内共享。正常退出时先关闭音频设备与媒体 worker，再删除该实例临时目录。
-崩溃遗留的缓存目录可删除；它不改变游戏原文件。
+归档、覆盖层和内存源共享 VFS 交付的只读压缩字节。探测、每个音频 voice 和每个视频 worker 另建独立的 AVFormatContext 和可 seek 的自定义 AVIO；不生成临时媒体文件，不按内容哈希永久保留 Movie。静态非托管回调以 GCHandle 找到自己的游标，捕获异常并返回 FFmpeg 错误码。
 
-进程使用 `ProcessStartInfo.ArgumentList`，不经过 shell。ffprobe 限时 5 秒；输出流每次读取限时 5 秒；
-停止/替换在后台终止旧进程，宿主最终清理至多等待 7 秒。解析失败或无可用后端按停止媒体处理。
-ffmpeg 音频读出、视频帧读取、文件访问都不在音频回调中进行。
+Movie 停止后移除具名音轨和缓存项；最后一个使用者退出即可回收源。外部声音的 128 MiB LRU 计入源字节和 PCM 窗口；带声音的 Movie 复用同一源、只计一次。无音轨 Movie 的源独立由活动视频对象持有（每个对象一份压缩源，另计）。解码器内部工作集与 RGBA 显示帧另计。解码上下文只在所属线程调用和释放；音频回调只取已发布 PCM。进程内没有管道超时，原生崩溃会影响整个 Player（[用户决定](../decisions.md#d-p6-media-04)）。
 
 ## 时间与音视频同步
 
 - `PR_COUNT`/`PR_INDEX` 使用毫秒。视频 `live.dll` 两种实现均检查 IMediaSeeking 时间格式，MEDIA_TIME 路径将 100ns 除以 10000，见 COMP-P6MEDIA-01。
 - 视频音轨进入与 BGM/SE 相同的混音器；无音轨时创建只有时间线的静音声音。输出设备实际消耗的帧数是主时钟。
-- RGBA 输出使用 `fps=30`，保留至多 3 张预取帧与一张已呈现帧。显示选择不晚于音频位置的最近帧，落后帧快速丢弃。
-  这是 30fps CFR 呈现，源 VFR/更高帧率会被重采样；目标采样精度约 33.3ms。
-  `GetFramePositionMs` 表示该 CFR 索引时间，不是直接保留的输入 demux PTS。
-- 暂停冻结时钟和当前图像；seek/循环由主时钟驱动视频解码器重启或向前丢弃，末尾保留最后图像。
-  很远的 seek 使用输入后的 `-ss` 精确输出定位，耗时留在 worker。
-- 容器/音轨 duration 不同的尾部用 `apad` 补零，以容器/最长流长度作为时间线。
-  当前后端将各解码流起点归一化，带有刻意非零音视频流偏移的复杂文件尚无兼容证明。
+- **显示源时间戳，不再重采样到 30 fps。** 以流 time_base 换算 `best_effort_timestamp`，各流首个解码时间戳归零；个别帧缺时间戳时用前帧时长外推。保留一张原生前瞻帧；取时钟之前最近的画面，`GetFramePositionMs` 为该帧真实的相对时间。追帧只对最后到期的画面转 RGBA，不重开解码器或 seek。
+- 显式跳转、重播或时钟循环回卷时，`av_seek_frame(BACKWARD)` 定位目标前关键帧并 flush 解码器，再往前解到目标。有索引文件的解码工作量由 GOP 而不是影片前缀决定；无索引格式的搜索取决于解封装器。暂停冻结；短视频轨 EOF 后条件等待，较长音轨继续而画面保留最后一帧。
+- 时间线为容器和所有流声明时长的最大值（必须正、有限且 ≤24 小时），首个视频流须有有效尺寸且 ≤16,777,216 像素。音频为交错 48 kHz 双声道 float，单声道不衰减复制，短音轨补零到时间线末尾。非零起点沿用各流归零；刻意设置 A/V 流间偏移的文件未与原版对齐。
 
-外部进程首开可能欠载（本机 WMA 设备测试初轮记录 3840 输出帧、约 80ms）；它输出静音但不阻塞帧或延长位置。
+工作线程尚未就绪时可能欠载；设备输出静音但不阻塞帧或延长位置。
 常规已预取 PCM 无缺页时与解码结果一致。真实设备录音/唇音同步仍需 MEDIA-M2，不能由位置日志推导主观听感。
 
 ## Movie / MediaPlay 的语义
@@ -65,14 +55,16 @@ MP3 是本后端自然支持的扩展；未把它写成所有原版 LiveMaker �
 ```powershell
 ./build/generate-media.ps1 -Ffmpeg '<仅用于生成文件的 ffmpeg>' -OutputDirectory '<工作区 tmp>/p6-media/media'
 $env:LM_TEST_MEDIA='<工作区 tmp>/p6-media/media'
-$env:LM_FFMPEG='<可选 LGPL 后端>/bin/ffmpeg.exe'
+$env:LM_FFMPEG_DIR='<FFmpeg 8.1.3>/media'
 $env:LM_GPU_TESTS='1'
 dotnet test --project tests/LiveMaker.Tests -- --filter-class '*ExternalMediaTests'
 dotnet test --project tests/LiveMaker.Player.Tests -- --filter-class '*VideoPresentationTests'
 ```
 
 生成的 3 秒、160×96 测试源覆盖 MPEG-1/MP2、MPEG-2/MP2、AVI/MPEG4/PCM、WMV/WMV2/WMA、ASF/WMV2/WMA，以及独立 WMA/MP3。
-无 `LM_TEST_MEDIA` 或后端时对应测试自动跳过；缺后端行为始终用独立测试验证。
+`generate-media.ps1 -TimelineDirectory DIR` 另生成 72 秒 24fps 带 B 帧的 AVI、短视频/长音轨、VFR 间隙素材；设置 `LM_TEST_MEDIA_TIMELINES=DIR` 运行 `InProcessMediaTests`。测首帧耗时、GOP 解码帧数、两秒追帧、循环、EOF 空转和向后 seek 的重采样相位。`-ReferenceDirectory REF` 生成七种格式的参考 PCM 和五种视频的逐帧像素，设置 `LM_TEST_MEDIA_REFERENCE=REF` 运行 `ExternalMediaTests` 逐样本对照。未配置素材或 DLL 时门控用例跳过；缺后端与 Media 程序集无 Process.Start 的检查独立运行。
+
+`LiveMaker.Player.exe --media-probe FILE OUTDIR [--log LOG]` 用发行版自身后端离线导出 `stereo.f32le`、`video.rgba` 与 `video-ms.txt`（按轨道存在与否；目标文件须不存在）。可与参考 CLI 的 `-af 'pan=stereo|c0=c0|c1=c0,apad' -t DURATION -ar 48000 -ac 2 -f f32le`（单声道）和 `-fps_mode passthrough -pix_fmt rgba -f rawvideo` 比较。CLI 的 `-t` 可能因 WMA 帧时间戳提早结束，将其未输出的声明尾部补零，与混音器交付的完整时间线比较。
 
 ## 交给统一实机包的最小实验
 

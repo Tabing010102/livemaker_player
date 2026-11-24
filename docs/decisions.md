@@ -40,11 +40,12 @@
 | StbImageSharp | 2.30.16 | Core | Unlicense 或 MIT，NuGet nuspec |
 | StbImageWriteSharp | 1.16.7 | Core | Public Domain，上游 README 的 License 小节；nuspec 无许可字段 |
 | NVorbis | 0.10.5 | Media | MIT，包内 `LICENSE` |
+| FFmpeg.AutoGen | 8.1.0 | Media | MIT，包内 `LICENSE.txt`，随二进制列入第三方声明 |
 | MeltySynth | 2.4.1 | Media | MIT，包内 `LICENSE.txt` |
 | xunit.v3 | 4.0.3 | Tests | Apache-2.0，NuGet nuspec |
 | Microsoft.Testing.Platform.MSBuild | 2.5.3 | Tests | MIT，NuGet nuspec |
 
-- 传递许可：FontStashSharp.Base/Rasterizers.StbTrueTypeSharp 1.2.9 Zlib；Cyotek.Drawing.BitmapFont 2.0.4 MIT、StbTrueTypeSharp 1.26.13 Unlicense 或 MIT；xUnit 4.0.3 runner/断言及 analyzers 2.3.0 Apache-2.0。MTP 2.5.3、扩展2.5.2、ApplicationInsights、Bcl.AsyncInterfaces、Win32.Registry、System.Security.AccessControl 均 MIT。测试依赖 PrivateAssets=all。[StbImageWriteSharp 许可](https://github.com/StbSharp/StbImageWriteSharp#license)。FFmpeg 和可选音色库分别见 D-P6-MEDIA-02、D011。
+- 传递许可：FontStashSharp.Base/Rasterizers.StbTrueTypeSharp 1.2.9 Zlib；Cyotek.Drawing.BitmapFont 2.0.4 MIT、StbTrueTypeSharp 1.26.13 Unlicense 或 MIT；xUnit 4.0.3 runner/断言及 analyzers 2.3.0 Apache-2.0。MTP 2.5.3、扩展2.5.2、ApplicationInsights、Bcl.AsyncInterfaces、Win32.Registry、System.Security.AccessControl 均 MIT。测试依赖 PrivateAssets=all。[StbImageWriteSharp 许可](https://github.com/StbSharp/StbImageWriteSharp#license)。FFmpeg 和可选音色库分别见 [D-P6-MEDIA-04](#d-p6-media-04)、D011。
 
 <a id="d004"></a><a id="d004cli-命令发现2026-11-14已采用"></a>
 ### D004：CLI 命令发现
@@ -231,14 +232,22 @@
 <a id="d-p6-media-02"></a>
 ### D-P6-MEDIA-02：可选外部进程媒体组件
 
+**历史决定**：2026-11-24 起，[D-P6-MEDIA-04](#d-p6-media-04) 取代子进程、9.1 锁、PATH 发现、固定 30fps 和临时文件；保留随包可替换的 LGPL 后端、音频主钟和缺后端降级。
+
 - FFprobe 取时间线/原始尺寸；FFmpeg 子进程音频入混音器，30fps RGBA 最多3帧，以音频消费为主钟。2026-11-23 用户决定 Windows dist **自带**（取代默认不带）；显式环境→程序旁 media→PATH，配套 ffprobe 优先，无后端降为零时长/停止/继续。首次启动/远 seek 的欠载如实记录；VFR/流偏移/设备唇同步待 MEDIA-M2。
 
-- [锁定 FFmpeg 9.1 / n9.1 与工具链](../build/dist/ffmpeg/lock.psd1)：官方签名验证，固定 w64devkit/NASM 自建 LGPL-2.1-or-later，共享六 DLL，仅系统依赖，保软件解码/管道/PCM/RGBA，不开外部库自动检测、硬件加速、网络、GPL/nonfree。校验下载物、两 EXE/六 DLL、许可/构建记录；哈希错、缺/多件即停。配套源码 ZIP 含 FFmpeg/GCC/MinGW 源码、w64devkit 配方/补丁/构建脚本；升级重新审核，不追 latest，二进制不入 git。[视频](design/video.md)。
+- 当时锁定 FFmpeg 9.1 / n9.1 与工具链：官方签名验证，固定 w64devkit/NASM 自建 LGPL-2.1-or-later，共享六 DLL，仅系统依赖，保软件解码/管道/PCM/RGBA，不开外部库自动检测、硬件加速、网络、GPL/nonfree。校验下载物、两 EXE/六 DLL、许可/构建记录；哈希错、缺/多件即停。配套源码 ZIP 含 FFmpeg/GCC/MinGW 源码、w64devkit 配方/补丁/构建脚本；升级重新审核，不追 latest，二进制不入 git。
 
 <a id="d-p6-media-03"></a>
 ### D-P6-MEDIA-03：`.lft` 静态证据实现
 
 - 依静态原生 loader/注册键实现 LivePixelFont v100，按内部名/字号/粗体/斜体匹配、复用布局/纹理。真实 `.lft` 仍缺；结构有原生证据，灰阶、行向与复杂基线需真样本，不把合成像素当原版验收。[格式](formats/lft.md)。
+
+<a id="d-p6-media-04"></a>
+### D-P6-MEDIA-04：进程内媒体解码与 FFmpeg 8.1 系列（2026-11-24）
+
+- 用户决定：老引擎不要求最新 FFmpeg。选 MIT 绑定 **FFmpeg.AutoGen 8.1.0** 和 ABI 兼容的 **FFmpeg 8.1.3** 五个可替换 LGPL 共享库。签名、工具链、源码与二进制 SHA-256 见[构建锁](../build/dist/ffmpeg/lock.psd1)。只按 `LM_FFMPEG_DIR` 或程序旁 `media/` 载入，验证每库大版本相同、小版本不低于绑定。
+- 取代 D-P6-MEDIA-02 的写临时文件、ffprobe/ffmpeg 管道、超时、重开进程追帧及 30fps 重采样。每个工作线程用独立 AVIO/解码上下文，关键帧定位后按真实帧时间戳追到消费时钟；音频仍走原渐进混音器。用户接受原生解码器崩溃可终止 Player。保留无后端/ABI 不符时记录原因、零时长、停止、脚本继续，以及同址对应源码发行。[同步与边界](design/video.md)。
 
 ## 窗口、性能与发布
 

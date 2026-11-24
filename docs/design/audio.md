@@ -39,10 +39,10 @@ MIDI PCM 仅覆盖事件时间线，不额外把 release/reverb 尾音计入时�
 
 ### 长度和启动
 
-- WAV 来自 RIFF fmt/data 长度；OGG 来自最后 granule；MIDI 来自事件 tempo-map；外部格式来自 ffprobe 的容器/流 duration。
+- WAV 来自 RIFF fmt/data 长度；OGG 来自最后 granule；MIDI 来自事件 tempo-map；FFmpeg 格式来自内存 AVIO 的容器/流 duration 最大值。
   `COUNT` 不随已解码长度增长。首个同步 PCM 块最多 **4096 源帧**（48 kHz 约 85.3ms 的音频内容，实际解码耗时远小于内容时长）。
 - 不超过一个块的短声音保留为普通不可变 clip；长声音保留压缩源和首块，每个播放实例建立自己的窗口。
-- SoundFont 尚未就绪时不在主线程等待。ffmpeg 的进程启动/PCM 读取也在 worker 上，首个同步块为空。
+- SoundFont 尚未就绪时不在主线程等待。FFmpeg 音频的解封、解码、swresample（48 kHz、双声道 float）、尾部补零在各自的 worker 上，首个同步块为空。
   这两种情况下如果设备已经索取 PCM，就按下面的欠载策略处理；不把后台等待移入回调。
 
 ### 线程、窗口与预算
@@ -54,7 +54,7 @@ MIDI PCM 仅覆盖事件时间线，不额外把 release/reverb 尾音计入时�
 
 worker 发布不可变块；回调只查已发布块、更新整数相位和原子请求位置。回调不读文件、不调用解码器、不分配、不等待 worker。
 加载、替换、删除均在回调外建立/取消 worker；宿主退出时在关闭设备后限时等待 worker 清理。
-PCM 计费包括首块、已发布窗口和 seek 缓冲；解码器内部状态、压缩源、SoundFont 和解码中的临时块另计。
+PCM 计费包括首块、已发布窗口和 seek 缓冲；FFmpeg 声音还计入只读压缩源。Movie 停止即移除专用音轨。其它格式的压缩源、解码器内部状态、SoundFont 和解码中的临时块另计。
 `Trim` 刷新动态大小后沿用 LRU 和活动对象保护。即使预算设 0，活动声音的有限窗口仍是必要工作集。
 
 ### 边界策略
@@ -62,7 +62,7 @@ PCM 计费包括首块、已发布窗口和 seek 缓冲；解码器内部状态�
 | 操作 | PCM 行为 | 可见时钟与事件 |
 | --- | --- | --- |
 | 欠载 | 未就绪的插值帧输出 0；不播放过期样本；累加 `audio.underrunFrames` | `INDEX`、fade 按输出帧继续推进，结尾和 `ONPLAYEND` 不被慢解码无限拖延 |
-| seek | 立即请求新窗口；OGG/WAV 从源头重建；MIDI 按 P6-MIDI 事件追溯，旧代页面立即不可见 | `INDEX` 立即改变，暂停状态与当前 fade 不被重置 |
+| seek | 立即请求新窗口；OGG/WAV 从源头重建；MIDI 按 P6-MIDI 事件追溯；FFmpeg 按流时间定位，给编解码器/重采样器预留 500ms，再丢弃到目标采样，回卷复用同一解码器。旧代页面立即不可见 | `INDEX` 立即改变，暂停状态与当前 fade 不被重置 |
 | 普通循环 | 到尾部前预取循环首段；MIDI 首事件、OGG/WAV 显式 REPEATPOS；环接插值也检查就绪 | 整数余数回卷，无累计漂移；循环不触发 `ONPLAYEND` |
 | OGG 标签扩展 | `ProgressiveDecoders.Ogg(..., useLoopTags:true)` 验证 LOOPSTART/END/LENGTH 的帧范围 | 默认仍关闭，保持 COMP-FX-04；无效标签拒绝 |
 | 暂停 | 留住现有窗口，最多填满预取范围 | 位置与 fade 停止；恢复接原相位 |

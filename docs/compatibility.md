@@ -630,7 +630,7 @@
 <a id="comp-native-p6-r3"></a><a id="comp-native-p6-r3原版第2轮确认与剩余采集修复2026-11-15"></a>
 ### COMP-NATIVE-P6-R3：原版标题、流媒体与采样
 
-- **原版确认**（`eefdf96` 及手册 `option8/menu_scenario.html`）：归档 None 的 MPG/AVI/RGB-AVI 可见；WMP/overlay 的逻辑 GAL 可为黑，另看显示面。原版可选择归档影片，默认 DirectShow，可设 `[Video]UseWMP=1`；无 WMV 必须散放的手册依据。Player 解压到临时文件供 FFmpeg，无此约束。标题须等选择/idle 至少3次、跨≥1200ms 后采；transient warm 要有预热分支，cold 禁有，黑底菜单显式设对比色。散文件 WMV 假设已被下一条对照否定。
+- **原版确认**（`eefdf96` 及手册 `option8/menu_scenario.html`）：归档 None 的 MPG/AVI/RGB-AVI 可见；WMP/overlay 的逻辑 GAL 可为黑，另看显示面。原版可选择归档影片，默认 DirectShow，可设 `[Video]UseWMP=1`；无 WMV 必须散放的手册依据。Player 以可定位的内存 AVIO 读取 VFS 解压字节，无此约束。标题须等选择/idle 至少3次、跨≥1200ms 后采；transient warm 要有预热分支，cold 禁有，黑底菜单显式设对比色。散文件 WMV 假设已被下一条对照否定。
 
 <a id="comp-native-p6-r4"></a><a id="comp-native-p6-r4wmv原版专用集成路径限制与wmp参考2026-11-16"></a>
 ### COMP-NATIVE-P6-R4：WMV 原版专用集成路径与 WMP 参考

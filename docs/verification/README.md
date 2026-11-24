@@ -12,6 +12,8 @@
 
 从仓库根使用 PowerShell 7 和项目 SDK。`$ws` 为工作区，`$kit` 为 `tmp/verify-kit/` 下新的空目录，`$evidence` 为**套件外**本次证据目录。`$runtime` 是样例 EXE 的 VF 前缀，`$modern` 是从官方安装包解出的新版 LivePlayer；`$ffmpeg` 指可生成实验媒体的 LGPL 构建（[生成脚本](../../verification/Generate-KitMedia.ps1)使用 lavfi、drawtext、音视频编码器，不能假定面向播放的发行包具备这些功能）。
 
+验证套件中的 Player 使用与发行包相同的五个 FFmpeg 8.1.3 DLL；`Prepare-Kit.ps1 -FfmpegCacheDirectory` 可覆盖构建缓存。`-Ffmpeg` 仅用于生成输入素材。
+
 ```powershell
 dotnet build -m:1
 pwsh -File verification/Prepare-Kit.ps1 -Output $kit -Runtime $runtime -ModernRuntime $modern `

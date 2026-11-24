@@ -90,9 +90,10 @@ so a deep save can resume without synthesizing the entire skipped song.
 See [audio.md](docs/design/audio.md) for conversion limits and listening experiments.
 
 WAV/OGG/MIDI playback uses bounded background PCM prefetch. Video, WMA and MP3
-work out of the box in the Windows ZIP: the Player runs the matching `ffmpeg`,
-`ffprobe` and shared DLLs in `media/`. To override the bundle, set `LM_FFMPEG`
-to your own executable with `ffprobe` alongside it (`LM_FFPROBE` overrides that path).
+work out of the box in the Windows ZIP: the Player decodes VFS bytes in memory
+using FFmpeg.AutoGen 8.1.0 and the five FFmpeg 8.1.3 shared DLLs in `media/`.
+To use a compatible build, set `LM_FFMPEG_DIR` to its DLL directory before launch.
+The Player checks the library ABIs and never searches `PATH` for FFmpeg.
 See [video.md](docs/design/video.md) for configuration and timing limits.
 LivePixelFont `.lft` loading and rendering is available, with the remaining
 real-sample validation boundary documented in [lft.md](docs/formats/lft.md).

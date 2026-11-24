@@ -84,13 +84,12 @@ F3 调试控制台（交互游玩）
   接着查播放器 soundfonts、游戏 soundfonts、游戏目录，再试系统 gm.dls。
   --midi-bank system 强制系统音色；--midi-bank none 仅静音 MIDI。
 
-  视频、WMA 和 MP3 解压即用。播放器旁的 media 文件夹包含 FFmpeg 的两个工具
-  ffmpeg.exe（解码）、ffprobe.exe（读取媒体信息），以及两者共用的六个 DLL。
-  请保留整个文件夹。要查看随包版本，可运行 .\media\ffmpeg.exe -version。
+  视频、WMA 和 MP3 解压即用。播放器旁的 media 文件夹包含 FFmpeg 8.1.3 的五个
+  DLL，由播放器在进程内读取游戏资源并解码。各库的版本见 licenses\ffmpeg\build.txt。
   若想换成自己的 Windows x64 构建，在启动播放器的同一 PowerShell 窗口执行：
-    $env:LM_FFMPEG = 'D:\媒体工具\bin\ffmpeg.exe'
-  将配套的 ffprobe.exe 和 DLL 留在该工具旁；如 ffprobe 在别处，可设置 LM_FFPROBE。
-  清除这些变量即可恢复随包组件。也可整套替换 media，避免混用不同版本的 DLL。
+    $env:LM_FFMPEG_DIR = 'D:\媒体工具\media'
+  指向 FFmpeg 8.1 系列兼容的 DLL 目录。清除变量并重启即可恢复随包组件。
+  也可整套替换 media；播放器不从 PATH 查找 FFmpeg。
   显式路径无效时请更正或清除变量；没有可用后端时这些媒体不播放，脚本继续运行。
   FFmpeg 许可为 LGPL 2.1 或更高版本；全文、构建配置和内含组件声明在 licenses\ffmpeg。
   对应源码和构建脚本见同一下载位置的 @FFMPEG_SOURCE@。
