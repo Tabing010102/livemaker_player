@@ -14,6 +14,8 @@ public sealed class FfmpegVideoHost(FfmpegBackend backend, MixerAudioHost audio)
     }
     private readonly Dictionary<string, Track> tracks = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<Task> retiring = [];
+    /// <summary>Presentation-thread notification: a retired Movie's image will never be reused.</summary>
+    public Action<RgbaImage>? ImageInvalidated { get; set; }
     private static string Key(string name) => "\x04video:" + name;
     public void Load(string name, string source, ReadOnlyMemory<byte> data, long now)
     {
@@ -35,6 +37,7 @@ public sealed class FfmpegVideoHost(FfmpegBackend backend, MixerAudioHost audio)
     {
         if (frames is null) return;
         frames.Dispose(); retiring.RemoveAll(t => t.IsCompleted); retiring.Add(frames.Completion);
+        if (frames.Display is { } image) ImageInvalidated?.Invoke(image);
     }
     public void SetPaused(string name, bool paused, long now) => audio.SetPaused(Key(name), paused, now);
     public void Seek(string name, double positionMs, long now)
@@ -48,11 +51,14 @@ public sealed class FfmpegVideoHost(FfmpegBackend backend, MixerAudioHost audio)
     public AudioPlayback GetPlayback(string name) => audio.GetPlayback(Key(name));
     public void Update(long now) => audio.Update(now);
     public VideoSize GetSize(string name) => tracks.TryGetValue(name, out var track) ? new(track.Asset.Info.Width, track.Asset.Info.Height) : default;
-    public RgbaImage? GetFrame(string name)
+    public RgbaImage? GetFrame(string name) => GetFrame(name, out _);
+    public RgbaImage? GetFrame(string name, out long revision)
     {
+        revision = 0;
         if (!tracks.TryGetValue(name, out var track)) return null;
-        track.Frames ??= new(backend, track.Asset, GetPlayback(name).PositionMs);
-        return track.Frames.Get(GetPlayback(name).PositionMs);
+        double ms = GetPlayback(name).PositionMs;
+        track.Frames ??= new(backend, track.Asset, ms);
+        return track.Frames.Get(ms, out revision);
     }
     public double GetFramePositionMs(string name) => tracks.TryGetValue(name, out var track) ? track.Frames?.PositionMs ?? -1 : -1;
     public void Dispose()
@@ -70,64 +76,89 @@ public sealed class FfmpegVideoHost(FfmpegBackend backend, MixerAudioHost audio)
         private double requested, nextMs;
         private int generation;
         private long seeks, decoded, reads;
-        private RgbaImage? current;
+        private readonly VideoSize size;
+        // One producer-owned native buffer, one presentation-thread image and hence one texture per Movie.
+        // A non-null pending transfers read access to Get: the worker cannot overwrite or free it.
+        private FfmpegPicture? pending;
+        private double pendingMs;
+        private bool firstReadDone, finished;
+        public RgbaImage? Display { get; private set; }
+        private long revision;
         private double position = -1;
         public double PositionMs { get { lock (gate) return position; } }
         public (long, long, long) Statistics { get { lock (gate) return (seeks, decoded, reads); } }
         public Task Completion { get; }
         public VideoFrames(FfmpegBackend backend, FfmpegAsset asset, double initialMs)
         {
+            size = new(asset.Info.Width, asset.Info.Height);
             requested = initialMs; generation = initialMs > 0 ? 1 : 0;
             Completion = Task.Factory.StartNew(() => Run(backend, asset), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         }
-        public RgbaImage? Get(double ms)
+        public RgbaImage? Get(double ms, out long currentRevision)
         {
             lock (gate)
             {
                 if (ms < requested) Reposition(ms); // mixer looped
-                else
+                else requested = ms;
+                // Only first paint needs to wait: do not draw the background in place of a valid first frame.
+                while (Display is null && !firstReadDone && !finished && !cancellation.IsCancellationRequested) Monitor.Wait(gate);
+                if (pending is not null)
                 {
-                    bool wake = requested < nextMs && ms >= nextMs;
-                    requested = ms;
-                    if (wake) Monitor.Pulse(gate);
+                    Display ??= new(size.Width, size.Height, new byte[size.Width * size.Height * 4]);
+                    pending.CopyPixels(Display.Pixels);
+                    position = pendingMs; revision++; pending = null;
                 }
-                return current;
+                if (requested >= nextMs) Monitor.Pulse(gate);
+                currentRevision = revision;
+                return Display;
             }
         }
         public void Seek(double ms) { lock (gate) Reposition(ms); }
         private void Reposition(double ms)
         {
-            current = null; position = -1; requested = ms; generation++; Monitor.Pulse(gate);
+            // Discard only unpublished work. The last presented picture and its revision survive the seek.
+            pending = null; firstReadDone = false; requested = ms; generation++; Monitor.Pulse(gate);
         }
         private void Run(FfmpegBackend backend, FfmpegAsset asset)
         {
+            FfmpegPicture? picture = null;
             try
             {
-                using var picture = new FfmpegPicture(asset);
-                int revision = 0;
+                picture = new(asset);
+                int decodingGeneration = 0;
+                Func<bool> superseded = () => Volatile.Read(ref generation) != decodingGeneration;
                 while (true)
                 {
                     double target; bool seek;
                     lock (gate)
                     {
                         // At stream EOF nextMs is infinity. Sleep even as the longer audio stream continues.
-                        while (!cancellation.IsCancellationRequested && revision == generation && requested < nextMs) Monitor.Wait(gate);
+                        while (!cancellation.IsCancellationRequested && decodingGeneration == generation && (pending is not null || requested < nextMs)) Monitor.Wait(gate);
                         if (cancellation.IsCancellationRequested) return;
-                        seek = revision != generation; revision = generation; target = requested;
+                        seek = decodingGeneration != generation; decodingGeneration = generation; target = requested;
                     }
                     if (seek) picture.Seek(target);
-                    var (ms, image) = picture.ReadThrough(target, cancellation.Token, () => Volatile.Read(ref generation) != revision);
+                    double ms = picture.ReadThrough(target, cancellation.Token, superseded);
                     lock (gate)
                     {
                         if (seek) seeks++; reads++; decoded = picture.Decoded;
                         nextMs = picture.NextMs;
-                        if (generation == revision && image is not null) { position = ms; current = image; }
+                        if (generation == decodingGeneration)
+                        {
+                            if (ms >= 0) { pending = picture; pendingMs = ms; }
+                            if (!firstReadDone) { firstReadDone = true; Monitor.PulseAll(gate); }
+                        }
                     }
                 }
             }
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
             catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException)
             { if (!cancellation.IsCancellationRequested) backend.Diagnostic?.Invoke(ex.Message); }
+            finally
+            {
+                lock (gate) { pending = null; finished = true; Monitor.PulseAll(gate); }
+                picture?.Dispose();
+            }
         }
         public void Dispose()
         {

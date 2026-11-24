@@ -1,5 +1,4 @@
 using FFmpeg.AutoGen;
-using LiveMaker.Core.Imaging;
 using static LiveMaker.Media.Video.FfmpegInput;
 
 namespace LiveMaker.Media.Video;
@@ -44,25 +43,31 @@ internal sealed unsafe class FfmpegPicture : IDisposable
         }
     }
 
-    public (double Ms, RgbaImage? Image) ReadThrough(double target, CancellationToken cancel, Func<bool>? superseded = null)
+    /// <summary>Convert the last due picture into the reusable, swscale-aligned RGBA frame; -1 if none.</summary>
+    public double ReadThrough(double target, CancellationToken cancel, Func<bool>? superseded = null)
     {
         double ms = -1;
         while (NextMs <= target)
         {
             cancel.ThrowIfCancellationRequested();
-            if (superseded?.Invoke() == true) return (-1, null);
+            if (superseded?.Invoke() == true) return -1;
             ms = NextMs;
             ffmpeg.av_frame_unref(candidate); ffmpeg.av_frame_move_ref(candidate, decoder.Frame);
             decoder.Advance();
         }
-        if (ms < 0) return (ms, null);
-        // Only the last due picture is converted/copied. Dropped frames never allocate a managed RGBA array.
+        if (ms < 0) return ms;
         rgba->color_primaries = candidate->color_primaries; rgba->color_trc = candidate->color_trc;
         Check(ffmpeg.sws_scale_frame(scale, rgba, candidate), "convert video to RGBA");
-        var pixels = new byte[checked(width * height * 4)];
-        for (int y = 0, stride = width * 4; y < height; y++)
-            new ReadOnlySpan<byte>(rgba->data[0] + y * rgba->linesize[0], stride).CopyTo(pixels.AsSpan(y * stride));
-        return (ms, new(width, height, pixels));
+        return ms;
+    }
+
+    // No FFmpeg calls. The mailbox grants exclusive read access until the consumer has copied the pixels.
+    public void CopyPixels(Span<byte> pixels)
+    {
+        int stride = width * 4, pitch = rgba->linesize[0];
+        if (pitch == stride) new ReadOnlySpan<byte>(rgba->data[0], stride * height).CopyTo(pixels);
+        else for (int y = 0; y < height; y++)
+            new ReadOnlySpan<byte>(rgba->data[0] + y * pitch, stride).CopyTo(pixels[(y * stride)..]);
     }
 
     public void Dispose()

@@ -70,23 +70,23 @@ public sealed class VideoPresentationTests
         using var files = GameFileSystem.Open(root);
         using var window = new PlayerWindow(200, 140, 200, 140, true);
         using var fonts = new FontProvider(SystemFontCatalog.ScanSystem());
-        using var renderer = new PresentationRenderer(200, 140, 200, 140, fonts);
+        using var renderer = new PresentationRenderer(200, 140, 200, 140, fonts) { TextureBudgetBytes = 0 };
+        video.ImageInvalidated = renderer.Invalidate;
         var media = new GameMediaCache(files, LmEncoding.Cp932); var text = new VmTextMeasurer(fonts, media);
         using var vm = new LmVm(new MemoryScriptSource(), textMeasurer: text, audio: audio, video: video) { Files = files };
         var movie = vm.Scene.Create("movie", SceneObjectKind.Movie);
         vm.SetProperty(movie.Name, PropertyType.PR_SOURCE, name);
         vm.SetProperty(movie.Name, PropertyType.PR_LEFT, 20); vm.SetProperty(movie.Name, PropertyType.PR_TOP, 20);
+        vm.SetProperty(movie.Name, PropertyType.PR_OVERLAY, name is "movie.wmv" or "movie.asf");
         video.Play(movie.Name, false, 0);
         Assert.True(vm.GetProperty(movie.Name, PropertyType.PR_PLAYING).AsBool());
         var presenter = new ScenePresenter(vm, media, text, fonts);
         var clock = Stopwatch.StartNew();
-        void WaitFrame()
-        {
-            while (video.GetFrame(movie.Name) is null && clock.ElapsedMilliseconds < 10000) Thread.Sleep(10);
-            Assert.NotNull(video.GetFrame(movie.Name));
-        }
-        WaitFrame();
-        renderer.SetScene(presenter.Build()); renderer.Render(TimeSpan.Zero);
+        var initial = presenter.Build(); var firstSprite = Assert.Single(initial.Items.OfType<SpriteItem>());
+        Assert.NotNull(firstSprite.TextureRevision); // first paint already has a real frame
+        var snapshot = presenter.Build(updateHits: false, retainMovieFrames: true);
+        renderer.SetScene(initial); renderer.Render(TimeSpan.Zero);
+        renderer.TrimTextures([]); var textureStats = renderer.TextureStatistics;
         renderer.SavePng(Path.Combine(evidence, "start.png"));
         var first = renderer.Capture();
         audio.Update(1000); var position = video.GetPlayback(movie.Name).PositionMs;
@@ -95,15 +95,24 @@ public sealed class VideoPresentationTests
         while (video.GetFramePositionMs(movie.Name) < position && clock.ElapsedMilliseconds < 10000) { video.GetFrame(movie.Name); Thread.Sleep(10); }
         Assert.Equal(position, video.GetFramePositionMs(movie.Name));
         double framePosition = video.GetFramePositionMs(movie.Name);
-        renderer.SetScene(presenter.Build()); renderer.Render(TimeSpan.FromSeconds(1));
+        var later = presenter.Build(); var nextSprite = Assert.Single(later.Items.OfType<SpriteItem>());
+        Assert.Same(firstSprite.Image, nextSprite.Image); Assert.True(nextSprite.TextureRevision > firstSprite.TextureRevision);
+        renderer.TransitionTo(later, FlipEffect.Fade, TimeSpan.FromSeconds(1), TimeSpan.Zero);
+        renderer.Render(TimeSpan.Zero); Assert.Equal(first.Pixels, renderer.Capture().Pixels);
+        renderer.Render(TimeSpan.FromSeconds(1)); renderer.TrimTextures([]);
+        Assert.Equal(textureStats.Misses, renderer.TextureStatistics.Misses); Assert.Equal(0, renderer.TextureStatistics.Evictions);
         renderer.SavePng(Path.Combine(evidence, "one-second.png"));
         Assert.False(first.Pixels.SequenceEqual(renderer.Capture().Pixels));
+        Assert.Equal(first.Pixels, renderer.CaptureScene(snapshot).Pixels);
         vm.SetProperty(movie.Name, PropertyType.PR_ANIPAUSED, true); audio.Update(1500);
         Assert.Equal(position, video.GetPlayback(movie.Name).PositionMs);
         vm.SetProperty(movie.Name, PropertyType.PR_ANIPAUSED, false); audio.Update(5500);
         Assert.False(vm.GetProperty(movie.Name, PropertyType.PR_PLAYING).AsBool());
         Assert.NotNull(video.GetFrame(movie.Name));
         File.WriteAllText(Path.Combine(evidence, "positions.txt"), $"count_ms={video.GetPlayback(movie.Name).DurationMs:R}\nindex_at_1000={position:R}\nvideo_at_1000={framePosition:R}\nindex_at_end={video.GetPlayback(movie.Name).PositionMs:R}\nunderrun_frames={audio.Mixer.UnderrunFrames}\n");
+        int entries = renderer.TextureStatistics.Entries;
+        vm.Scene.Delete(movie.Name); Assert.Null(video.GetFrame(movie.Name)); Assert.Equal(entries - 1, renderer.TextureStatistics.Entries);
+        renderer.SetScene(presenter.Build()); renderer.TrimTextures([]); Assert.Equal(0, renderer.TextureStatistics.Bytes);
     }
 
     private static FfmpegBackend RequireBackend()

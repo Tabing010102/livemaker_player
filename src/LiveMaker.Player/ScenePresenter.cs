@@ -71,7 +71,7 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
     public IReadOnlyList<SceneHit> Hits => hits;
     public SceneHit? Hover { get; set; }
     public bool Pressed { get; set; }
-    public PresentationList Build(bool backSurface = false, bool updateHits = true)
+    public PresentationList Build(bool backSurface = false, bool updateHits = true, bool retainMovieFrames = false)
     {
         var items = new List<PresentationItem>();
         var overlays = new List<PresentationItem>();
@@ -186,12 +186,15 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                         }
                         break;
                     case SceneObjectKind.Movie:
-                        if (vm.Video.GetFrame(obj.Name) is { } movie)
+                        if (vm.Video.GetFrame(obj.Name, out long revision) is { } movie)
                         {
+                            // Queued page captures may be drawn after the next Build. Live scenes are drawn on
+                            // this thread before the next pull; Flip freezes its outgoing scene in a GPU target.
+                            if (retainMovieFrames) movie = new(movie.Width, movie.Height, (byte[])movie.Pixels.Clone());
                             bounds = new(position.X, position.Y, (width > 0 ? width : movie.Width) * zoom.X, (height > 0 ? height : movie.Height) * zoom.Y);
-                            if (obj.Get(PropertyType.PR_OVERLAY).AsBool()) overlays.Add(new SpriteItem(movie, bounds));
+                            if (obj.Get(PropertyType.PR_OVERLAY).AsBool()) overlays.Add(new SpriteItem(movie, bounds) { TextureRevision = revision });
                             else Add(new SpriteItem(movie, bounds, new(0, 0, N(PropertyType.PR_FLIPH) != 0 ? -movie.Width : movie.Width, N(PropertyType.PR_FLIPV) != 0 ? -movie.Height : movie.Height))
-                                { Rotation = (float)obj.Get(PropertyType.PR_FLOATANGLE).AsFloat(), RotationOrigin = new Vector2(N(PropertyType.PR_OFFSETX), N(PropertyType.PR_OFFSETY)) * zoom });
+                                { TextureRevision = revision, Rotation = (float)obj.Get(PropertyType.PR_FLOATANGLE).AsFloat(), RotationOrigin = new Vector2(N(PropertyType.PR_OFFSETX), N(PropertyType.PR_OFFSETY)) * zoom });
                         }
                         if (HasMouseEvents(obj)) Hit(bounds);
                         break;

@@ -70,7 +70,11 @@ public sealed class InProcessMediaTests
         video.Seek("v", duration - 100, 2000); WaitFrame(video, duration - 100, 43);
         prev = video.Statistics("v"); audio.Update(2200);
         double wrap = video.GetPlayback("v").PositionMs;
-        Assert.InRange(wrap, 99, 101); double loop = WaitFrame(video, wrap, 42);
+        // The first pull detects the wrap while holding the mailbox lock. The new seek cannot have
+        // published yet, so this must still be the old picture, including its timestamp.
+        Assert.InRange(wrap, 99, 101); double last = video.GetFramePositionMs("v");
+        Assert.NotNull(video.GetFrame("v")); Assert.Equal(last, video.GetFramePositionMs("v"));
+        double loop = WaitFrame(video, wrap, 42);
         Assert.Equal(prev.Seeks + 1, video.Statistics("v").Seeks); Assert.InRange(loop, 0, 500);
         log.Add($"loop_ms={loop:F3} clock_ms={wrap:F3} pts={video.GetFramePositionMs("v"):F3}");
         File.WriteAllLines(Path.Combine(TestArtifacts.DirectoryFor("media-timeline"), "timings.txt"), log);
@@ -84,11 +88,15 @@ public sealed class InProcessMediaTests
         using var video = new FfmpegVideoHost(backend, audio);
         video.Load("v", "short-video.avi", Fixture("short-video.avi"), 0); video.Play("v", false, 0);
         WaitFrame(video, 0, 0); audio.Update(2000); WaitFrame(video, 1500, 650);
-        var image = video.GetFrame("v"); double pts = video.GetFramePositionMs("v"); var eof = video.Statistics("v");
+        var image = video.GetFrame("v", out long revision)!; var lastPixels = (byte[])image.Pixels.Clone();
+        double pts = video.GetFramePositionMs("v"); var eof = video.Statistics("v");
         for (int time = 2010; time <= 4950; time += 10) { audio.Update(time); Assert.Same(image, video.GetFrame("v")); }
         Assert.Equal(eof, video.Statistics("v")); Assert.Equal(pts, video.GetFramePositionMs("v"));
         File.WriteAllText(Path.Combine(TestArtifacts.DirectoryFor("media-timeline"), "eof.txt"), $"last_pts={pts:R} decoded={eof.Decoded} reads={eof.Reads} seeks={eof.Seeks}\n");
-        video.Seek("v", 4000, 4950); WaitFrame(video, pts, 0); Assert.Equal(image!.Pixels, video.GetFrame("v")!.Pixels);
+        video.Seek("v", 4000, 4950); Assert.Equal(pts, video.GetFramePositionMs("v")); Assert.Same(image, video.GetFrame("v"));
+        Assert.True(SpinWait.SpinUntil(() => video.Statistics("v").Seeks > eof.Seeks, 5000));
+        Assert.Same(image, video.GetFrame("v", out long sought)); Assert.True(sought > revision);
+        Assert.Equal(pts, video.GetFramePositionMs("v")); Assert.Equal(lastPixels, image.Pixels);
     }
 
     [Fact]
@@ -98,9 +106,54 @@ public sealed class InProcessMediaTests
         using var audio = new MixerAudioHost(new(), virtualClock: true);
         using var video = new FfmpegVideoHost(backend, audio);
         video.Load("v", "vfr.mkv", Fixture("vfr.mkv"), 0); video.Play("v", false, 0);
-        audio.Update(500); WaitFrame(video, 360, 0); var held = video.GetFrame("v");
-        audio.Update(999); Assert.Same(held, video.GetFrame("v")); Assert.Equal(360, video.GetFramePositionMs("v"));
-        audio.Update(1001); WaitFrame(video, 1000, 0); Assert.NotSame(held, video.GetFrame("v"));
+        audio.Update(500); WaitFrame(video, 360, 0); var held = video.GetFrame("v", out long revision);
+        audio.Update(999); Assert.Same(held, video.GetFrame("v", out long inGap)); Assert.Equal(revision, inGap); Assert.Equal(360, video.GetFramePositionMs("v"));
+        audio.Update(1001); WaitFrame(video, 1000, 0); Assert.Same(held, video.GetFrame("v", out long next)); Assert.True(next > inGap);
+    }
+
+    [Fact]
+    public void DelayedUploadReadsOneCompleteRevisionWhileWorkerDecodesTheNext()
+    {
+        string media = TestResources.RequireEnvironmentDirectory("LM_TEST_MEDIA"), reference = TestResources.RequireEnvironmentDirectory("LM_TEST_MEDIA_REFERENCE");
+        var backend = ExternalMediaTests.RequireBackend(); using var audio = new MixerAudioHost(new(), virtualClock: true);
+        using var video = new FfmpegVideoHost(backend, audio);
+        byte[] source = File.ReadAllBytes(Path.Combine(media, "movie.avi"));
+        video.Load("v", "movie.avi", source, 0); video.Play("v", false, 0);
+        var display = video.GetFrame("v", out long revision); Assert.NotNull(display);
+        using var raw = File.OpenRead(Path.Combine(reference, "movie.avi.rgba")); // 30 fps
+        var expected = new byte[display.Pixels.Length]; var upload = new byte[expected.Length]; int half = upload.Length / 2;
+        raw.ReadExactly(expected); Assert.Equal(expected, display.Pixels);
+        for (int i = 1; i <= 24; i++)
+        {
+            long reads = video.Statistics("v").Reads;
+            audio.Update(i * 100); // request the next revision without publishing it to this display list yet
+            Assert.Same(display, video.GetFrame("v", out long held)); Assert.Equal(revision, held);
+            display.Pixels.AsSpan(0, half).CopyTo(upload);
+            Assert.True(SpinWait.SpinUntil(() => video.Statistics("v").Reads > reads, 5000));
+            display.Pixels.AsSpan(half).CopyTo(upload.AsSpan(half));
+            Assert.Equal(expected, upload);
+            Assert.Same(display, video.GetFrame("v", out revision)); Assert.True(revision > held);
+            raw.Position = (long)i * 3 * expected.Length; raw.ReadExactly(expected); Assert.Equal(expected, display.Pixels);
+        }
+        video.Load("v", "replacement.avi", source, 2400);
+        var replacement = video.GetFrame("v"); Assert.NotNull(replacement); Assert.NotSame(display, replacement);
+        raw.Position = 0; raw.ReadExactly(expected); Assert.Equal(expected, replacement.Pixels);
+        video.Stop("v"); Assert.Null(video.GetFrame("v"));
+    }
+
+    [Fact]
+    public void SteadyStatePictureConversionAllocatesLessThanOneFrameAcross120Frames()
+    {
+        var asset = Assert.IsType<FfmpegAsset>(ExternalMediaTests.RequireBackend().Prepare(Fixture("long.avi")));
+        using var picture = new FfmpegPicture(asset);
+        var pixels = new byte[asset.Info.Width * asset.Info.Height * 4];
+        void Read() { if (picture.ReadThrough(picture.NextMs, default) < 0) throw new EndOfStreamException(); picture.CopyPixels(pixels); }
+        for (int i = 0; i < 4; i++) Read();
+        long baseline = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 120; i++) Read();
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - baseline;
+        Assert.InRange(allocated, 0, pixels.Length - 1);
+        File.WriteAllText(Path.Combine(TestArtifacts.DirectoryFor("media-timeline"), "frame-allocation.txt"), $"frameBytes={pixels.Length} frames=120 allocated={allocated}\n");
     }
 
     [Fact]

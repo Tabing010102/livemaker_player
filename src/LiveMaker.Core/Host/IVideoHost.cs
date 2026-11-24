@@ -6,7 +6,10 @@ public readonly record struct VideoSize(int Width, int Height);
 public interface IVideoHost : IAudioHost
 {
     VideoSize GetSize(string name);
+    /// <summary>Presentation-thread pixels, valid until the next frame request for this Movie.</summary>
     RgbaImage? GetFrame(string name);
+    /// <summary>A changed revision on the same image requires a texture update. Immutable image hosts need no counter.</summary>
+    RgbaImage? GetFrame(string name, out long revision) { revision = 0; return GetFrame(name); }
 }
 
 /// <summary>Unavailable optional media behaves like a missing source: stopped, no synthetic end event.</summary>

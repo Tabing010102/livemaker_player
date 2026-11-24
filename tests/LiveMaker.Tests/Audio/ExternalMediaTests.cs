@@ -105,11 +105,12 @@ public sealed class ExternalMediaTests
         {
             using var raw = File.OpenRead(reference + ".rgba"); var buffer = new byte[asset.Info.Width * asset.Info.Height * 4];
             using var picture = new FfmpegPicture(asset);
+            var pixels = new byte[buffer.Length];
             while (double.IsFinite(picture.NextMs))
             {
-                var (_, img) = picture.ReadThrough(picture.NextMs, CancellationToken.None);
-                Assert.NotNull(img); raw.ReadExactly(buffer);
-                for (int i = 0; i < buffer.Length; i++) pixelDiff = Math.Max(pixelDiff, Math.Abs(buffer[i] - img.Pixels[i]));
+                Assert.True(picture.ReadThrough(picture.NextMs, CancellationToken.None) >= 0);
+                picture.CopyPixels(pixels); raw.ReadExactly(buffer);
+                for (int i = 0; i < buffer.Length; i++) pixelDiff = Math.Max(pixelDiff, Math.Abs(buffer[i] - pixels[i]));
                 frameCount++;
             }
             Assert.Equal(-1, raw.ReadByte()); Assert.Equal(0, pixelDiff);

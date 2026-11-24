@@ -24,11 +24,13 @@ public static class MediaDecodeProbe
             using var raw = Create("video.rgba");
             using var times = new StreamWriter(Create("video-ms.txt"));
             using var picture = new FfmpegPicture(asset);
+            var pixels = new byte[asset.Info.Width * asset.Info.Height * 4];
             while (double.IsFinite(picture.NextMs))
             {
-                var (ms, image) = picture.ReadThrough(picture.NextMs, CancellationToken.None);
-                if (image is null) continue;
-                raw.Write(image.Pixels); times.WriteLine(ms.ToString("R", CultureInfo.InvariantCulture));
+                double ms = picture.ReadThrough(picture.NextMs, CancellationToken.None);
+                if (ms < 0) continue;
+                picture.CopyPixels(pixels);
+                raw.Write(pixels); times.WriteLine(ms.ToString("R", CultureInfo.InvariantCulture));
             }
         }
     }
