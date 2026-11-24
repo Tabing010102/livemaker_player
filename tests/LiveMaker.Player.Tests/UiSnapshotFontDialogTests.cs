@@ -106,7 +106,7 @@ public sealed class UiSnapshotFontDialogTests
     }
 
     // A top-down DIB avoids screen sampling/occlusion and needs no System.Drawing or desktop focus.
-    private static void Capture(nint hwnd, string directory, string name)
+    internal static void Capture(nint hwnd, string directory, string name)
     {
         Assert.True(GetWindowRect(hwnd, out var r)); int width = r.Right - r.Left, height = r.Bottom - r.Top;
         var header = new BitmapHeader { Size = 40, Width = width, Height = -height, Planes = 1, BitCount = 32 };
@@ -130,9 +130,10 @@ public sealed class UiSnapshotFontDialogTests
                 RestoreDC(dc, state);
                 GdiFlush(); Marshal.Copy(bits, pixels, 0, pixels.Length);
             }
-            Assert.True(PaintedClient(), "Offscreen client did not paint its controls.");
+            bool painted = PaintedClient();
             for (int i = 0; i < pixels.Length; i += 4) { (pixels[i], pixels[i + 2]) = (pixels[i + 2], pixels[i]); pixels[i + 3] = 255; }
             using var output = File.Create(Path.Combine(directory, name + ".png")); StandardImageCodec.WritePng(new(width, height, pixels), output);
+            Assert.True(painted, "Offscreen client did not paint its controls: " + name);
 
             bool PaintedClient()
             {

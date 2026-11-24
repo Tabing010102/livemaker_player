@@ -78,12 +78,14 @@ public sealed class ConsoleInteractionTests
     }
 
     internal static DebugPlayerStatus ExamplePlayer(string root) => new(true, 1, 1, 90, true, PerformancePage.Vm, true, false, "zh-Hans", "简体中文",
-        [new("en", "English"), new("zh-Hans", "简体中文")], "SimHei", 60, Path.Combine(root, "saves"));
+        [new("en", "English"), new("zh-Hans", "简体中文"), new("zh-Hans#2", "简体中文（RJ124341 汉化版）", @"D:\Games\tr_test\translations")], "SimHei", 60, Path.Combine(root, "saves"))
+        { Recent = [new(@"D:\Games\Foo Bar\Game.exe", "物語", null, DateTimeOffset.Now)] };
 
     [Fact]
     public void MenuCommandsAndAcceleratorsExistInBothLanguagesAndUnavailableHostsAreDisabled()
     {
         var s = new DebugStatus(VmState.Running, null, ExamplePlayer("."), new(LogLevel.Info), LogLevel.Trace, LogLevel.Debug, true, "en", true, "player.log");
+        using var vm = new LmVm(new MemoryScriptSource()); using var parser = new DebugSession(vm, new(), new());
         static IEnumerable<ConsoleMenuItem> Walk(ConsoleMenuItem[] items) => items.SelectMany(i => i.Items is { } children ? Walk(children).Prepend(i) : [i]);
         foreach (bool zh in new[] { false, true })
         {
@@ -92,11 +94,16 @@ public sealed class ConsoleInteractionTests
             {
                 Assert.False(string.IsNullOrWhiteSpace(item.Text));
                 if (item.Command is not { } cmd) return;
-                string[] parts = cmd.Split(' '); var spec = ConsoleHelp.Lookup(parts[0], ui); Assert.InRange(parts.Length - 1, spec.Min, spec.Max);
+                string[] parts = parser.Tokenize(cmd); var spec = ConsoleHelp.Lookup(parts[0], ui); Assert.InRange(parts.Length - 1, spec.Min, spec.Max);
             });
             foreach (var key in ConsoleMenu.Keys) Assert.EndsWith("\t" + key.Caption, ConsoleMenu.Caption(Assert.Single(all, i => i.Id == key.Id)), StringComparison.Ordinal);
             Assert.Contains(all, i => i.Text == (zh ? "游戏(&G)" : "&Game"));
             Assert.Contains(all, i => i.Checked && !i.Enabled && i.Text == (zh ? "自定义（90）" : "Custom (90)"));
+            Assert.Contains(all, i => i.Command == "language remove" && !i.Enabled);
+            var offline = s.Player! with { Language = "zh-Hans#2", Languages = [s.Player!.Languages[^1] with { Missing = true }] };
+            var offlineMenu = Walk(ConsoleMenu.Build(ui, s with { Player = offline }, true, false)).ToArray();
+            Assert.Contains(offlineMenu, i => i.Command == "language zh-Hans#2" && !i.Enabled && i.Text.EndsWith(ui[UiText.PathMissing], StringComparison.Ordinal));
+            Assert.Contains(offlineMenu, i => i.Command == "language remove" && i.Enabled);
             Assert.Contains(all, i => i.Command == "language zh-Hans" && i.Checked && i.Radio);
             Assert.Contains(all, i => i.Command == "vsync off" && i.Checked); Assert.Contains(all, i => i.Command == "trace off" && i.Checked);
         }
