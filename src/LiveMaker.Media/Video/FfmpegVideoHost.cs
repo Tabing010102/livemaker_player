@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using LiveMaker.Core.Host;
 using LiveMaker.Core.Imaging;
 using LiveMaker.Media.Audio;
@@ -14,8 +15,10 @@ public sealed class FfmpegVideoHost(FfmpegBackend backend, MixerAudioHost audio)
     }
     private readonly Dictionary<string, Track> tracks = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<Task> retiring = [];
+    private const int FirstFrameWaitMs = 100;
     /// <summary>Presentation-thread notification: a retired Movie's image will never be reused.</summary>
     public Action<RgbaImage>? ImageInvalidated { get; set; }
+    public Action<string>? DebugDiagnostic { get; init; }
     private static string Key(string name) => "\x04video:" + name;
     public void Load(string name, string source, ReadOnlyMemory<byte> data, long now)
     {
@@ -58,7 +61,9 @@ public sealed class FfmpegVideoHost(FfmpegBackend backend, MixerAudioHost audio)
         if (!tracks.TryGetValue(name, out var track)) return null;
         double ms = GetPlayback(name).PositionMs;
         track.Frames ??= new(backend, track.Asset, ms);
-        return track.Frames.Get(ms, out revision);
+        var image = track.Frames.Get(ms, out revision, out bool firstWaitExpired);
+        if (firstWaitExpired) DebugDiagnostic?.Invoke($"Movie '{name}': first frame still decoding after {FirstFrameWaitMs} ms.");
+        return image;
     }
     public double GetFramePositionMs(string name) => tracks.TryGetValue(name, out var track) ? track.Frames?.PositionMs ?? -1 : -1;
     public void Dispose()
@@ -81,7 +86,7 @@ public sealed class FfmpegVideoHost(FfmpegBackend backend, MixerAudioHost audio)
         // A non-null pending transfers read access to Get: the worker cannot overwrite or free it.
         private FfmpegPicture? pending;
         private double pendingMs;
-        private bool firstReadDone, finished;
+        private bool firstReadDone, deferredFirstPaint, finished;
         public RgbaImage? Display { get; private set; }
         private long revision;
         private double position = -1;
@@ -94,14 +99,16 @@ public sealed class FfmpegVideoHost(FfmpegBackend backend, MixerAudioHost audio)
             requested = initialMs; generation = initialMs > 0 ? 1 : 0;
             Completion = Task.Factory.StartNew(() => Run(backend, asset), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         }
-        public RgbaImage? Get(double ms, out long currentRevision)
+        public RgbaImage? Get(double ms, out long currentRevision, out bool firstWaitExpired)
         {
             lock (gate)
             {
                 if (ms < requested) Reposition(ms); // mixer looped
                 else requested = ms;
-                // Only first paint needs to wait: do not draw the background in place of a valid first frame.
-                while (Display is null && !firstReadDone && !finished && !cancellation.IsCancellationRequested) Monitor.Wait(gate);
+                // Give normal first paint a chance to show the picture. After the budget is spent,
+                // later ticks just poll the mailbox, even if the demuxer stays stalled.
+                firstWaitExpired = Display is null && !deferredFirstPaint && !WaitForFirstRead();
+                if (firstWaitExpired) deferredFirstPaint = true;
                 if (pending is not null)
                 {
                     Display ??= new(size.Width, size.Height, new byte[size.Width * size.Height * 4]);
@@ -112,6 +119,17 @@ public sealed class FfmpegVideoHost(FfmpegBackend backend, MixerAudioHost audio)
                 currentRevision = revision;
                 return Display;
             }
+        }
+        private bool WaitForFirstRead()
+        {
+            long start = Stopwatch.GetTimestamp();
+            while (!firstReadDone && !finished && !cancellation.IsCancellationRequested)
+            {
+                int remainingMs = (int)(FirstFrameWaitMs - Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                if (remainingMs <= 0) return false;
+                Monitor.Wait(gate, remainingMs);
+            }
+            return true;
         }
         public void Seek(double ms) { lock (gate) Reposition(ms); }
         private void Reposition(double ms)

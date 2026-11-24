@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Diagnostics;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
@@ -35,6 +36,40 @@ public sealed class InProcessMediaTests
             Thread.Yield();
         }
         return elapsed.Elapsed.TotalMilliseconds;
+    }
+
+    [Fact]
+    public void StalledFirstReadYieldsToPresentationThenShowsTheRequestedSeek()
+    {
+        using var readable = new ManualResetEventSlim(true);
+        using var source = new GatedBytes(Fixture("long.avi"), readable);
+        using var audio = new MixerAudioHost(new(), virtualClock: true);
+        var messages = new List<string>();
+        using var video = new FfmpegVideoHost(ExternalMediaTests.RequireBackend(), audio) { DebugDiagnostic = messages.Add };
+        video.Load("v", "long.avi", source.Memory, 0);
+        video.Seek("v", 60123, 0); // restore a position before the first paint
+        readable.Reset(); // the probe succeeded; now the decode worker cannot read a single byte
+        try
+        {
+            var clock = Stopwatch.StartNew();
+            for (int tick = 0; tick < 10; tick++) Assert.Null(video.GetFrame("v"));
+            Assert.InRange(clock.ElapsedMilliseconds, 0, 750); // one 100 ms grace period, with scheduling slack
+            Assert.Single(messages);
+        }
+        finally { readable.Set(); }
+        WaitFrame(video, 60123, 42);
+    }
+
+    private sealed class GatedBytes(byte[] bytes, ManualResetEventSlim readable) : MemoryManager<byte>
+    {
+        public override Span<byte> GetSpan()
+        {
+            if (!readable.Wait(TimeSpan.FromSeconds(5))) readable.Set(); // fail an unbounded wait without hanging the suite
+            return bytes;
+        }
+        public override MemoryHandle Pin(int elementIndex = 0) => throw new NotSupportedException();
+        public override void Unpin() => throw new NotSupportedException();
+        protected override void Dispose(bool disposing) { }
     }
 
     [Fact]

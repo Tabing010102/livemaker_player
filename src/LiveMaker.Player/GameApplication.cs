@@ -139,7 +139,10 @@ public static class GameApplication
         var text = new VmTextMeasurer(fonts, media, options.Font ?? translations.Package?.Manifest.Fonts.FirstOrDefault()) { OutputScale = renderer.Viewport.Scale };
         var backend = new LiveMaker.Media.Video.FfmpegBackend(diagnostic: message => log.Write(LogLevel.Warn, LogSource.Media, message));
         using var audio = new MixerAudioHost(new AudioMixer(), options.SoundFont, options.VirtualTime || options.NoAudio, options.AudioBudgetBytes, backend, midiBank);
-        using var video = new LiveMaker.Media.Video.FfmpegVideoHost(backend, audio) { ImageInvalidated = renderer.Invalidate };
+        using var video = new LiveMaker.Media.Video.FfmpegVideoHost(backend, audio)
+        {
+            ImageInvalidated = renderer.Invalidate, DebugDiagnostic = message => log.Write(LogLevel.Debug, LogSource.Media, message)
+        };
         using var output = audio.VirtualClock ? null : new RaylibAudioOutput(audio.Mixer);
         if (perf is not null) { media.Operation = perf.Operation; audio.Operation = perf.Operation; fonts.Operation = perf.Operation; renderer.Operation = perf.Operation; }
         Startup("renderer-audio");
