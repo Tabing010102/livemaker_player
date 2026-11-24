@@ -25,7 +25,7 @@ public sealed class GameScenarioHost : IScenarioHost
     }
     public void BeginStep() { phase = 0; }
     private PlayerInput Mouse(Vector2 point) => new(point, true, false, false, false, 0, [], [], [], "", "", 0);
-    private bool Stable => (frame.Vm.Flip?.Progress(Now) ?? 1) >= 1;
+    private bool Stable => (frame.Vm.Flip?.Progress(frame.GameTime) ?? 1) >= 1;
     private static bool Named(string name, ScenarioStep step) => step.Prefix ? name.StartsWith(step.Target!, StringComparison.Ordinal) : name == step.Target;
     private SceneHit? Find(ScenarioStep step, bool requireInput = true) => frame.Presenter.Hits.LastOrDefault(h => (!requireInput || frame.Vm.IsInputAvailable(h.Owner)) &&
         (step.Index is null || h.MenuIndex == step.Index) && (Named(h.Owner.Name, step) || h.MenuIndex >= 0 && Named(h.Owner.MenuItems[h.MenuIndex].Name, step)) &&
@@ -92,6 +92,7 @@ public sealed class GameScenarioHost : IScenarioHost
     }
     public bool Perform(ScenarioStep step)
     {
+        if (frame.Vm.State == VmState.Ready && step.Action is "load" or "save") return false;
         if (frame.IsInputBlocked?.Invoke() == true && (step.Action is "text" or "drag" || step.Target is not null && step.Action is "click" or "move")) return false;
         switch (step.Action)
         {

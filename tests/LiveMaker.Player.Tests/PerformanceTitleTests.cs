@@ -38,6 +38,17 @@ public sealed class PerformanceTitleTests
     }
 
     [Fact]
+    public void TranslationSwitchPreservesSuffixesAndRestoresCurrentProjectTitle()
+    {
+        string? translated = "译名"; var titles = new List<string>();
+        var caption = new WindowCaption("原題", titles.Add, () => translated);
+        Assert.Equal("译名", caption.GameTitle);
+        caption.Set("新原題", "metrics", .5f, 2);
+        translated = null; caption.Refresh();
+        Assert.Equal(new[] { "译名 | 50% | 2× | metrics", "新原題 | 50% | 2× | metrics" }, titles);
+    }
+
+    [Fact]
     public void SamplesActualElapsedTimeAndImmediatelyShowsEachPageAndLatestGameTitle()
     {
         var s = new Session();

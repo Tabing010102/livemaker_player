@@ -1,7 +1,7 @@
 namespace LiveMaker.Core.Formats.Lsb.Survey;
 
 /// <summary>Tracks literals and symbolic property IDs assigned to compiler temporaries; never executes code.</summary>
-internal sealed class LiteralAssignments
+internal sealed class LiteralAssignments(bool keepPropertySymbols = false)
 {
     private readonly Dictionary<string, Operand> values = new(StringComparer.Ordinal);
 
@@ -11,7 +11,7 @@ internal sealed class LiteralAssignments
         if (values.TryGetValue(variable.Name.Text, out var value)) return value;
         return variable.Name.Text.StartsWith("PR_", StringComparison.Ordinal)
             && Enum.TryParse<PropertyType>(variable.Name.Text, out var property) && Enum.IsDefined(property)
-            ? new Operand.Integer((int)property) : null;
+            ? keepPropertySymbols ? operand : new Operand.Integer((int)property) : null;
     }
 
     public void Observe(ParserOperation operation)
@@ -23,9 +23,9 @@ internal sealed class LiteralAssignments
             values[operation.Result.Text] = value;
     }
 
-    public static Operand? Result(LiveParser expression)
+    public static Operand? Result(LiveParser expression, bool keepPropertySymbols = false)
     {
-        var tracker = new LiteralAssignments();
+        var tracker = new LiteralAssignments(keepPropertySymbols);
         Operand? result = null;
         foreach (var operation in expression.Operations)
         {

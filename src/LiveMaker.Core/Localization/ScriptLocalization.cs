@@ -211,5 +211,14 @@ public static class ScriptLocalization
 
     private static Property FromExpression(string slot, string category, LiveParser expression) => new(slot, category,
         (LiteralAssignments.Result(expression) as Operand.String)?.Value.Text,
-        text => expression.Operations[^1].Operands[0] = new Operand.String(LsbString.FromText(text, LsbExtendedFormat.Utf8)), expression.Render());
+        text =>
+        {
+            // The native compiler commonly emits temp = "text"; result = temp. Keep the backing literal
+            // in sync only for that private copy; never rewrite a shared or side-effecting definition.
+            if (expression.Operations is [{ Operator: OperatorType.Assign, Operands: [Operand.String source] } first,
+                    { Operator: OperatorType.Assign, Operands: [Operand.Variable temp] }]
+                && first.Result.Text.StartsWith("____", StringComparison.Ordinal) && temp.Name.Text == first.Result.Text)
+                source.Value.Text = text;
+            expression.Operations[^1].Operands[0] = new Operand.String(LsbString.FromText(text, LsbExtendedFormat.Utf8));
+        }, expression.Render());
 }

@@ -28,6 +28,7 @@ public sealed class GameFrame(LmVm vm, ScenePresenter presenter, SceneInput inpu
     public ScenePresenter Presenter { get; } = presenter;
     public SceneInput Input { get; } = input;
     public long Now { get; } = now;
+    public long GameTime { get; init; } = now;
     public string? CaptureName { get; set; }
     public bool Stop { get; set; }
     public PlayerWindow? Window { get; init; }
@@ -53,6 +54,7 @@ public sealed record GameRunResult(VmState State, long TimeMs, long Instructions
     public IReadOnlyList<ResourceNotice> ResourceNotices { get; init; } = [];
     public IReadOnlyList<string> Warnings { get; init; } = [];
     public long SelectionCount { get; init; }
+    public IReadOnlyList<SplashResult> Splash { get; init; } = [];
 }
 
 public static class GameApplication
@@ -104,7 +106,7 @@ public static class GameApplication
         var initialSize = WindowSizing.Size(width, height, options.Scale);
         var consoleShortcut = Win32ConsoleShortcut.ForGame(options);
         using var window = new PlayerWindow(width, height, options.Width > 0 ? options.Width : initialSize.Width, options.Height > 0 ? options.Height : initialSize.Height,
-            options.Hidden, project?.ProjectName.Text, consoleShortcut);
+            options.Hidden, project?.ProjectName.Text, consoleShortcut, () => translations.Package?.Manifest.WindowTitle);
         if (options.Width == 0 && options.Height == 0) window.SetScale(options.Scale);
         window.SetFullscreen(options.Fullscreen);
         bool pauseInactive = FocusPolicy.PauseOnInactive(options, files, encoding);
@@ -137,10 +139,13 @@ public static class GameApplication
         };
         vm.AttachSaves(new(encoding, saveDirectory, files.GameDirectory));
         if (project is not null) vm.LoadProject(project);
-        vm.Start(project?.InitialScript.Text ?? "ゲームメイン.lsb");
-        if (options.LoadSlot is { } slot && !vm.LoadGame(slot)) throw new InvalidDataException($"Save slot {slot} is unavailable.");
-        vm.Expressions.Resolve("@FullScr")!.Set(window.Fullscreen);
-        if (options.LoadSlot is not null) translations.Reload(vm);
+        var startup = StartupPresentation.Create(options.NoSplash ? null : translations.Package?.Manifest.Splash, width, height, files, encoding.GameEncoding, ResourceWarning, () =>
+        {
+            vm.Start(project?.InitialScript.Text ?? "ゲームメイン.lsb");
+            if (options.LoadSlot is { } slot && !vm.LoadGame(slot)) throw new InvalidDataException($"Save slot {slot} is unavailable.");
+            vm.Expressions.Resolve("@FullScr")!.Set(window.Fullscreen);
+            if (options.LoadSlot is not null) translations.Reload(vm);
+        });
         var presenter = new ScenePresenter(vm, media, text, fonts); capture.Presenter = presenter;
         var input = new SceneInput(vm, presenter) { ReadClipboard = Raylib.GetClipboardText_, WriteClipboard = Raylib.SetClipboardText };
         var consoleLocale = ConsoleLocale.Create(options.ConsoleLanguage);
@@ -199,6 +204,7 @@ public static class GameApplication
             long now = options.VirtualTime ? (long)frame * options.FrameMs : playbackClock.Update(clock.ElapsedMilliseconds, paused);
             bool limit = exitMs > 0 && now > exitMs || wallTimeout > 0 && totalClock.ElapsedMilliseconds >= wallTimeout;
             if (limit && scenario is null) break;
+            startup.Advance(now);
             renderer.BeginFrame();
             debugger.BetweenFrames();
             var actual = window.ReadInput();
@@ -206,14 +212,21 @@ public static class GameApplication
             bool wasFullscreen = window.Fullscreen;
             actual = window.ApplyShortcuts(actual);
             if (wasFullscreen != window.Fullscreen) vm.Expressions.Resolve("@FullScr")!.Set(window.Fullscreen);
+            void RouteInput(PlayerInput snapshot)
+            {
+                var filtered = localization.Update(snapshot, now);
+                if (localization.BlocksGameInput) input.Suspend();
+                else if (startup.Playing) startup.Input(filtered);
+                else input.Apply(filtered, startup.GameTime);
+            }
             if (scenario is null)
             {
-                if (options.FrameDriver is null && !paused) localization.ApplyInput(input, actual, now);
+                if (options.FrameDriver is null && !paused) RouteInput(actual);
                 else localization.Update(LocalizationOverlay.EmptyInput, now);
             }
             var scripted = new GameFrame(vm, presenter, input, now)
             {
-                Window = window, InputRouter = snapshot => localization.ApplyInput(input, snapshot, now), IsInputBlocked = () => localization.BlocksGameInput
+                GameTime = startup.GameTime, Window = window, InputRouter = RouteInput, IsInputBlocked = () => localization.BlocksGameInput || startup.Playing
             };
             lastFrame = scripted;
             options.FrameObserver?.Invoke(scripted);
@@ -226,13 +239,14 @@ public static class GameApplication
             }
             options.FrameDriver?.Invoke(scripted);
             if (localization.BlocksGameInput) input.Suspend();
-            if (options.AutoClick && !localization.BlocksGameInput && now >= nextClick) { input.AutoClick(); nextClick = now + options.ClickMs; }
+            if (options.AutoClick && !localization.BlocksGameInput && now >= nextClick)
+            { if (startup.Playing) startup.Skip(); else input.AutoClick(); nextClick = now + options.ClickMs; }
             renderer.Resize(window.FramebufferWidth, window.FramebufferHeight); text.OutputScale = renderer.Viewport.Scale;
             Stage("input");
-            if (!paused) { vm.Update(now); perfTitle?.VmUpdated(); }
+            if (!paused && !startup.Playing) { vm.Update(startup.GameTime); perfTitle?.VmUpdated(); }
             Stage("vm");
-            window.SetFullscreen(vm.Expressions.Resolve("@FullScr")!.Value.AsBool());
-            var scene = localization.Compose(presenter.Build(), presenter);
+            if (!startup.Playing) window.SetFullscreen(vm.Expressions.Resolve("@FullScr")!.Value.AsBool());
+            var scene = localization.Compose(startup.Scene ?? presenter.Build(), presenter);
             string cursorSource = localization.BlocksGameInput ? "" : presenter.Hover?.Owner.Get(PropertyType.PR_CURSOR).AsString() ?? "";
             if (cursorSource.Length == 0) cursorSource = vm.Expressions.Resolve("@Cursor")!.Value.AsString();
             window.SetCursorSource(cursorSource, path => files.ReadAllBytes(path), ResourceWarning);
@@ -252,11 +266,11 @@ public static class GameApplication
             if (scenario is null || frame % 4 == 0 || scripted.CaptureName is not null || scripted.Stop ||
                 captureTimes.TryPeek(out var due) && now >= due || options.ScreenshotMs is { } shot && now >= shot)
             {
-                renderer.Render(TimeSpan.FromMilliseconds(now));
-                perfTitle?.Presented(vm.Project?.ProjectName.Text, renderer.Viewport.Scale);
+                renderer.Render(TimeSpan.FromMilliseconds(startup.GameTime));
+                if (perfTitle is null) window.Caption.Refresh(); else perfTitle.Presented(vm.Project?.ProjectName.Text, renderer.Viewport.Scale);
             }
             Stage("render-and-present");
-            if (scenario is null && !titleTaken && presenter.ConfirmTarget() is { MenuIndex: >= 0 } && (vm.Flip?.Progress(now) ?? 1) >= 1)
+            if (scenario is null && !titleTaken && presenter.ConfirmTarget() is { MenuIndex: >= 0 } && (vm.Flip?.Progress(startup.GameTime) ?? 1) >= 1)
             {
                 if (options.ScreenshotDirectory is not null || options.ExitAfterPages > 0) Save("title", "title.png", "");
                 titleTaken = true;
@@ -318,7 +332,7 @@ public static class GameApplication
         var result = new GameRunResult(vm.State, vm.Now, vm.InstructionCount, width, height, captures, selections, vm.Diagnostics.Errors.Select(e => e.Detail).ToArray(),
             warnings.Concat(vm.Diagnostics.Unimplemented.Select(i => i.Kind + ":" + i.Name)).Distinct(StringComparer.Ordinal).ToArray())
         {
-            Scenario = scenario?.Report(vm.Now), StartupMs = startupMs, WallMs = totalClock.Elapsed.TotalMilliseconds,
+            Scenario = scenario?.Report(lastFrame?.Now ?? vm.Now), StartupMs = startupMs, WallMs = totalClock.Elapsed.TotalMilliseconds, Splash = startup.Report,
             Title = window.Title, Cursor = window.CursorSource, LoadedCursors = window.LoadedCursors, Fullscreen = window.Fullscreen, DpiScale = window.Dpi.X,
             LocalizationChanges = localization.Changes,
             ResourceNotices = vm.Diagnostics.ResourceNotices.ToArray(),

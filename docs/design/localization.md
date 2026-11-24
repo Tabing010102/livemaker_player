@@ -22,6 +22,8 @@ dotnet run --project src/LiveMaker.Cli -- import-vntt <游戏exe或目录> <tran
 ```text
 translations/zh-Hans/
   manifest.json
+  literals.json
+  literals.vntt.meta.json
   scripts/场景/0001.lsb.json
   scripts/场景/0001.lsb.vntt.meta.json
   scripts/演出/字幕.lcm.json
@@ -110,6 +112,23 @@ name/names 互斥及按上述源码规则得到的完整字符串序列。全量
 - LPM 在清单中注明 XML/二进制并列出按钮字段；已测样例字段是图片/预览路径、脚本、标识及数值参数，
   没有独立的显示正文/Caption 字段。整文件覆盖用于翻译后的图片及相关引用；不能直接翻译按钮 Name 标识来代替画面翻译。
 
+## 全游戏表达式字面量
+
+`export-vntt` 默认另写 `literals.json`（`--no-literals` 关闭）。每个原文只出现一次，仅含 `message`；精确区分大小写、空格、换行。不改 `scripts/` 的格式、排序和内容。旁车按原文的序数顺序与译文一一对应：
+
+```json
+{"formatVersion":1,"entries":[{"original":"薬草","originalHash":"sha256:…","occurrences":[
+  {"script":"shop.lsb","commandIndex":14,"lineNumber":27,"slot":"Params[0]","operationIndex":0,"operandIndex":0,"role":"param"}
+]}]}
+```
+
+- 哈希覆盖原文 UTF-8 字节；命令、操作、操作数均从零开始。`slot` 是组件属性名、LSB 参数名或带下标的参数（含旧版 TpWord 的编译变量表达式）。`objectNames`、`eventSymbols` 记录跨脚本识别到的对象名和事件/分派符号，用于避免把间接传递的名称当成正文。
+- `menu`（文字菜单数组）、`compare`（等值/顺序/字符串查找）、`assign`（赋值、数组写入、变量初值）、`param`（调用参数）、`property`（动态文字属性）、`other` 是用途提示。编译器通常先把每个字符串放进临时变量；从实际使用它的参数沿赋值、拼接反向追踪，共用临时变量只要有受保护的用途便不替换。`LiteralRoles.cs` 的表按 Core 内建函数的参数序号区分对象/变量/DB 键、属性值、文件路径和可译文字。
+- 标识符、代码、路径、纯标点数字不导出；已由每脚本静态 PR_TEXT 覆盖的源值不再导出。`VarExists("薬草")` 保留，但菜单的「薬草」可译。VFS 比较完整相对路径及不带扩展名的相对路径，不把目录下每个文件的末段都当作根目录资源。菜单选项和选择比较有时恰与根目录的脚本词干同名（样例「シーン回想」）；这种无路径、无后缀的显示值仍可译，实际脚本引用不改。
+- `import-vntt` 和 `RuntimeTranslation.Install` 使用同一个 `TranslationPackage.Apply`：先在原脚本上判用途和收集替换，再验证逐脚本锚点，最后提交字面量替换。以原文及**该处实际用途**匹配，位置移动仍能替换，A→B 不会再套用 B→C。物理脚本覆盖整份优先。嵌入方直接调用 Apply 时传 `resources: new LiteralResources(files.EnumerateResourcePaths())`，否则不应用字面量。
+- 译者通常只改 `literals.json`。比较用的字串必须与产生它的菜单、变量、名字表等数据源同译，含对齐空格也参与比较。系统值、用户自定义脚本协议、以拼接生成的资源名无法总从操作数推断；用途不明时保持原文。不能靠同一个全局词条给不同行写不同的译法。
+- 导入报告 `literalHits` 包括零命中项；`literalRejections` 逐位置给出保护原因。空译文、新增 TAB/CR/LF、比较字串与有效名字表译名不一致时告警，不阻止回填。为忠实移植**有意只译部分位置**的旧补丁，可给旁车中特定位置显式加 `"keepOriginal":true`；这只对原文、脚本、命令、行、slot、操作、操作数和角色都匹配的该处保留原文，报告为 `KeepOriginal`。普通译包不需要此字段，自动导出也不会生成它。
+
 ## 锚点与拒绝策略
 
 元数据格式版本 1，示意：
@@ -155,12 +174,19 @@ name/names 互斥及按上述源码规则得到的完整字符串序列。全量
   "language": "zh-Hans",
   "displayName": "简体中文",
   "fonts": ["Microsoft YaHei", "Noto Sans CJK SC"],
-  "nameTablePath": "グラフィック/名前/名前.TXT"
+  "nameTablePath": "グラフィック/名前/名前.TXT",
+  "windowTitle": "本地化工程名",
+  "splash": [{"image":"images/credits.gal","durationMs":8000}]
 }
 ```
 
 language 为语言代码，displayName 为界面显示名，fonts 为按优先级排列的字体名称/宿主支持的字体引用；字体解析由 Media/Player 接入。
 nameTablePath 可省略并使用默认值。未知格式版本拒绝加载。脚本引用路径按序数忽略大小写，`.lsc:标签` 经 GamePath 映射后查找目录。
+可选 `windowTitle` 替换当前语言的窗口基础标题（也用于隐藏运行报告的 `title`）。导出时从 `live.lpb`、或无 LPB 时从 `live.lpr` 预填原工程名。切换回原文或未设置标题的语言自动恢复工程名；缩放、速度、F4 性能信息仍为独立后缀。
+
+可选 `splash` 是**启动语言**的有序开场图列表；`image` 是游戏内相对路径，先从该包的 `files/` 找，再从游戏 VFS 找，支持 GAL（首帧）、PNG、JPG、BMP。`durationMs` 仅计停留，默认 3000，限制 500–30000；前后各有 300 ms 渐变。黑底居中，过大的图按游戏逻辑尺寸等比缩小，小图不放大。左键、Enter、Space、Esc 跳到当前图的渐隐；Player 快捷键仍可用。`--no-splash` 跳过全部开场图。切换/重载语言不会再次播放。
+
+开场与游戏共用输入、截图、窗口和自动化时钟；VM 在开场结束时才启动，游戏计时从零开始。隐藏窗口/虚拟时钟也播放，可用 `--capture-at-ms 500` 截开场，用 `--auto-click-after-ms` 控制首次自动跳过。报告 `splash[]` 记录 `image`、`displayedMs`（实际占用的播放时间，含渐变；截断运行只计到最后一帧）和 `skipped`。无图列表为 `[]`。
 
 ```csharp
 var package = TranslationPackage.Load(languageDirectory);

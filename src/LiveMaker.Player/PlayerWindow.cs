@@ -39,11 +39,11 @@ public sealed class PlayerWindow : IDisposable
     public PlayerWindow(int logicalWidth, int logicalHeight, int width, int height, bool hidden = false, string? title = null)
         : this(logicalWidth, logicalHeight, width, height, hidden, title, null) { }
 
-    internal PlayerWindow(int logicalWidth, int logicalHeight, int width, int height, bool hidden, string? title, Win32ConsoleShortcut? consoleShortcut)
+    internal PlayerWindow(int logicalWidth, int logicalHeight, int width, int height, bool hidden, string? title, Win32ConsoleShortcut? consoleShortcut, Func<string?>? translatedTitle = null)
     {
         _ = Viewport.Fit(logicalWidth, logicalHeight, width, height);
         LogicalWidth = logicalWidth; LogicalHeight = logicalHeight;
-        Caption = new(title, Raylib.SetWindowTitle);
+        Caption = new(title, Raylib.SetWindowTitle, translatedTitle);
         Raylib.SetConfigFlags(ConfigFlags.ResizableWindow | ConfigFlags.HighDpiWindow | ConfigFlags.AlwaysRunWindow | (hidden ? ConfigFlags.HiddenWindow : 0));
         Raylib.InitWindow(width, height, Title);
         if (!Raylib.IsWindowReady()) throw new InvalidOperationException("Window initialization failed.");

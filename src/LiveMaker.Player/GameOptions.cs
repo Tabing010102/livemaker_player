@@ -17,6 +17,7 @@ public sealed record GameOptions(string Game)
     public string? Font { get; init; }
     public bool Hidden { get; init; }
     public bool NoAudio { get; init; }
+    public bool NoSplash { get; init; }
     public bool VirtualTime { get; init; }
     public bool AutoClick { get; init; }
     public long AutoClickAfterMs { get; init; }
@@ -80,6 +81,7 @@ public static class PlayerCommandLine
         new("--soundfont", "FILE", "MIDI SoundFont (or LM_SOUNDFONT).", (o,v) => o with { SoundFont = v }),
         new("--midi-bank", "auto|system|none|FILE", "MIDI bank source (default auto); explicit source overrides --soundfont / LM_SOUNDFONT.", (o,v) => o with { MidiBank = v! }),
         new("--no-audio", null, "Offline audio clock, no device.", (o,_) => o with { NoAudio = true }),
+        new("--no-splash", null, "Skip the startup language's splash images. / 跳过启动语言包的开场图。", (o,_) => o with { NoSplash = true }),
         new("--save-dir", "DIR", "Writable saves, separate from game assets.", (o,v) => o with { SaveDirectory = v }),
         new("--load-slot", "N", "Load a zero-based save slot at startup.", (o,v) => o with { LoadSlot = Int(v) }),
         new("--fullscreen", null, "Start borderless fullscreen (F11 / Alt+Enter).", (o,_) => o with { Fullscreen = true }),

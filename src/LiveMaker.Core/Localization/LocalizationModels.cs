@@ -42,6 +42,13 @@ public sealed class TranslationManifest
     public required string DisplayName { get; init; }
     public List<string> Fonts { get; init; } = [];
     public string NameTablePath { get; init; } = NameTable.DefaultPath;
+    public string? WindowTitle { get; set; }
+    public List<TranslationSplash>? Splash { get; init; }
+}
+
+public sealed record TranslationSplash(string Image, int DurationMs = 3000)
+{
+    public int DurationMs { get; } = Math.Clamp(DurationMs, 500, 30000);
 }
 
 public sealed record LocalizationDiagnostic(string Code, string Script, int? Entry, string Message);
@@ -67,6 +74,11 @@ public sealed class LocalizationReport
     public Dictionary<string, int> PropertyKinds { get; } = new(StringComparer.Ordinal);
     public List<TextResource> Resources { get; } = [];
     public List<LocalizationDiagnostic> Diagnostics { get; } = [];
+    public Dictionary<string, int> LiteralRoles { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, int> LiteralHits { get; } = new(StringComparer.Ordinal);
+    public List<LiteralRejection> LiteralRejections { get; } = [];
+    internal HashSet<string> AuditedLiteralScripts { get; } = new(StringComparer.OrdinalIgnoreCase);
+    internal HashSet<string> ComparedLiterals { get; } = new(StringComparer.Ordinal);
 
     internal void Warn(string code, string script, int? entry, string message) => Diagnostics.Add(new(code, script, entry, message));
     internal static void Count(Dictionary<string, int> counts, string key) => counts[key] = counts.GetValueOrDefault(key) + 1;
@@ -96,6 +108,7 @@ public static class LocalizationJson
 
 [JsonSerializable(typeof(List<VnttEntry>))]
 [JsonSerializable(typeof(TranslationMetadata))]
+[JsonSerializable(typeof(LiteralMetadata))]
 [JsonSerializable(typeof(TranslationManifest))]
 [JsonSerializable(typeof(LocalizationReport))]
 public partial class LocalizationJsonContext : JsonSerializerContext;
