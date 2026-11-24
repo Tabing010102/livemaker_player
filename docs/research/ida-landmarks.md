@@ -24,3 +24,5 @@
 | 互通 | [原生 slot/Status、提交/回调、两个运行时的字段](ida/save.md)：`18DD5C/18E000` 游戏、`18DB04` Status、`18FBCC/18DABC` 请求与提交；`171620` 待发去重，modern `14EEDC` 轨覆盖。 |
 
 需要定位某次旧库、核实是否 `idb_save`、复查 probe 的逐地址论证时，查[完整原始地标](../archive/docs/research/ida-landmarks.md)。
+
+P6-DRILL 的 `paradise.exe`：RJ102113 v1.10，ImageBase `0x10000`，SHA-256 `92fd3e48afdcf3c112ef5419d6aa9fba7fa4a6997b59115943e96b8740c9d4c3`。见 [VF](ida/vm.md) 与 [TpWord 条件](ida/text.md)，不要和 sample / modern 地址混用。

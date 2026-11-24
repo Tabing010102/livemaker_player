@@ -5,6 +5,13 @@ internal sealed class VfObfuscator
 {
     private uint key;
     public uint Next() => key = unchecked(key * 5 + 0x75D6EE39);
+
+    // VF101+ uses CDQ on the next 32-bit key before XORing the entire little-endian offset.
+    public long TransformOffset(long value, uint version)
+    {
+        var next = Next();
+        return value ^ (version >= 101 ? unchecked((int)next) : (long)next);
+    }
 }
 
 public static class VfChecksum

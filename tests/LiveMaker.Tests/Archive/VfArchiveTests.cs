@@ -108,6 +108,21 @@ public sealed class VfArchiveTests(ITestOutputHelper output)
         Assert.Equal(fileName.EndsWith("ext", StringComparison.Ordinal) ? VfSourceKind.SplitIndex : VfSourceKind.SplitData, archive.SourceKind);
     }
 
+    [Fact]
+    public void SplitIndexOffsetsPreserveHighWordsWithEitherKeySign()
+    {
+        long[] positions = [0, 0xFFFF_FFFE, 0x1_0000_0002, 0x3_D8CB_4C34];
+        byte[] table = Convert.FromHexString("39EED67500000000A86AF63CFFFFFFFFE5D806450100000088663216FCFFFFFF");
+        var encoder = new VfObfuscator();
+        var decoder = new VfObfuscator();
+        for (int i = 0; i < positions.Length; i++)
+        {
+            long stored = BinaryPrimitives.ReadInt64LittleEndian(table.AsSpan(8 * i));
+            Assert.Equal(stored, encoder.TransformOffset(positions[i], 102));
+            Assert.Equal(positions[i], decoder.TransformOffset(stored, 102));
+        }
+    }
+
     [Theory]
     [InlineData("zero.dat")]
     [InlineData("zero.ext")]

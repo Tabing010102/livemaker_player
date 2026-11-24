@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | `vf` 目录、三个独立 XOR 密钥流、CRC、偏移高字段的特殊写法 | `ref/pylivemaker/src/livemaker/archive.py` 的 `LMArchiveDirectory`、`LMObfuscator`；样例及官方存档验证 | 高 |
 | TScramble PRNG、块置换及头部 | `ref/pylivemaker/src/livemaker/scramble.py`；独立 `scrambled.bin / scrambled.plain` 夹具及全部样例条目验证 | 高 |
-| `.ext` 独立目录与 `.dat / .001…` 分卷寻址 | pylivemaker `LMArchive`；本项目小分卷合成测试 | 中高，尚无真实分卷样本 |
+| `.ext` 独立目录与 `.dat / .001…` 分卷寻址 | RJ102113、RJ01230478 实包；paradise.exe 读目录及小分卷合成测试 | 高 |
 | 原版 `save.dat` 是 VF | 官方 `mes-control/runimage/save.dat`，实际 v102、两个条目 | 高 |
 | 语言覆盖层、图片回退、Unicode 路径比较 | 实施计划 §6.1 的播放器设计 | 设计决策 |
 
@@ -26,9 +26,9 @@
 6. `count` 个 `u32 checksum`。
 7. `count` 个 `u8 encryptionFlag`。
 
-三个密钥流分别用于所有名字字节、所有低位偏移、所有高位偏移；各自从 0 开始，每步 `key = key * 5 + 0x75D6EE39`，按 u32 溢出。名字每字节使用下一密钥的低 8 位。v100 的高字段不异或；v101 起高字段用独立密钥。原版写入时把异或后高字段的符号位扩展成 `0` 或 `0xFFFFFFFF`，不能直接把它当普通 u64 高 32 位。
+名字、偏移各自从 0 开始，每步 `key = key * 5 + 0x75D6EE39`，按 u32 溢出。名字每字节使用下一密钥的低 8 位；**VF101 起每个 i64 偏移用一个符号扩展的 i32 key 异或**。高字段既可以是 0/FFFFFFFF，也可以含非零高位。见 [COMP-DRILL-VF](../compatibility.md#comp-drill-vf)。
 
-**大偏移边界：** 两个参考实现的有效高位组合都使用 `((high & 0x80000000) << 32) | low`，而写入侧又只保留高位的符号信息；它们并未提供可信的普通 64 位偏移模型。当前实现只接受该符号位解码后为 0 的布局，写入逻辑范围为 `0…UInt32.MaxValue`（约 4 GiB）。没有伪造大于此范围的兼容性；需要真实大归档或后续专门逆向才能扩展。这是本阶段的明确限制。
+大分卷的位置计算、条目长度与读写均保留 long。EXE 尾标中的**目录起点**仍只有 u32。VF100 原有本项目合成布局（高字不异或）与 VF101+ 的实包证据分开看待。
 
 ## 来源与分卷
 

@@ -231,22 +231,12 @@ public sealed class VfArchive : IDisposable
             names[i] = name;
         }
         var offsets = new long[count + 1];
-        var lowKeys = new VfObfuscator();
-        var highKeys = new VfObfuscator();
+        var offsetKeys = new VfObfuscator();
         for (var i = 0; i <= count; i++)
         {
-            var low = reader.ReadUInt32() ^ lowKeys.Next();
-            var high = reader.ReadUInt32();
-            if (Version >= 101)
-            {
-                high ^= highKeys.Next();
-            }
-            // Only the sign bit of the high field is meaningful to the known VF implementation.
-            if ((high & 0x80000000) != 0)
-            {
-                throw new NotSupportedException("VF high-offset sign bit is set; no supported reference layout defines a usable offset.");
-            }
-            offsets[i] = low;
+            offsets[i] = offsetKeys.TransformOffset(reader.ReadInt64(), Version);
+            if (offsets[i] < 0 || offsets[i] > long.MaxValue - ArchiveOffset)
+                throw new InvalidDataException("VF offset is outside the addressable stream.");
             if (i > 0 && offsets[i] < offsets[i - 1])
             {
                 throw new InvalidDataException("VF offsets are not monotonically increasing.");

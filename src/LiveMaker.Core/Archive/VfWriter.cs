@@ -106,15 +106,11 @@ public sealed class VfWriter : IDisposable
         var directorySize = checked(18L + entries.Sum(entry => 22L + entry.Name.Length));
         var dataStart = HasExternalIndex ? 0 : directorySize;
         var total = checked(dataStart + spool.Length);
-        if (total > uint.MaxValue)
-        {
-            throw new NotSupportedException("The verified VF offset layout is limited to UInt32 offsets.");
-        }
         if (IsSplit && !HasExternalIndex && directorySize > options.VolumeSize)
         {
             throw new InvalidOperationException("VF directory must fit in the first data volume.");
         }
-        var partCount = IsSplit ? Math.Max(1, (total + options.VolumeSize - 1) / options.VolumeSize) : 1;
+        var partCount = IsSplit && total > 0 ? (total - 1) / options.VolumeSize + 1 : 1;
         if (partCount > 10000)
         {
             throw new InvalidOperationException("VF requires too many split volumes.");
@@ -204,13 +200,10 @@ public sealed class VfWriter : IDisposable
                 writer.Write((byte)(value ^ nameKeys.Next()));
             }
         }
-        var lowKeys = new VfObfuscator();
-        var highKeys = new VfObfuscator();
+        var offsetKeys = new VfObfuscator();
         foreach (var offset in entries.Select(entry => entry.Offset).Append(spool.Length))
         {
-            writer.Write(checked((uint)(offset + dataStart)) ^ lowKeys.Next());
-            // Native writers sign-extend the obfuscated high field instead of writing the whole key.
-            writer.Write(options.Version >= 101 && (highKeys.Next() & 0x80000000) != 0 ? uint.MaxValue : 0);
+            writer.Write(offsetKeys.TransformOffset(checked(offset + dataStart), options.Version));
         }
         foreach (var entry in entries) { writer.Write((byte)entry.Method); }
         foreach (var entry in entries) { writer.Write(entry.Unknown); }
