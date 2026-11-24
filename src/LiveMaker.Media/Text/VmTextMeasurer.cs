@@ -17,27 +17,53 @@ public sealed class VmTextMeasurer(FontProvider fonts, GameMediaCache media, str
         set { if (fontOverride == value) return; fontOverride = value; cache.Clear(); }
     }
     public float OutputScale { get; set; } = 1;
+    public int FontScale
+    {
+        get; private set { if (field == value) return; field = value; cache.Clear(); }
+    } = 100;
+    public void SetFontScale(int percent) => FontScale = percent is >= 50 and <= 200 ? percent : throw new ArgumentOutOfRangeException(nameof(percent));
+    private TextStyle Resolve(TextStyle raw)
+    {
+        float factor = FontScale / 100f;
+        return raw with { ScriptFont = raw.FontFamily, FontFamily = fontOverride ?? raw.FontFamily, Size = raw.Size * factor, UserScale = factor,
+            OutlineWidth = raw.OutlineWidth * factor, ShadowOffset = raw.ShadowOffset * factor, LetterSpacing = raw.LetterSpacing * factor };
+    }
+    private float LineScale(TextStyle style) => fonts.PixelFont(style) is null ? style.UserScale : 1;
+    public float LineSpace(SceneObject owner) => owner.Get(PropertyType.PR_LINESPACE).AsInt() * LineScale(Style(owner));
+    private TextLayoutOptions Options(SceneObject owner, TextStyle style) => new(Math.Max(1, owner.Get(PropertyType.PR_WIDTH).AsInt()),
+        LineSpacing: owner.Get(PropertyType.PR_LINESPACE).AsInt() * LineScale(style), OutputScale: OutputScale)
+        { EmptyLineHeight = fonts.EmptyRowHeight(style), Wrap = owner.Kind != SceneObjectKind.Caption };
     public TextMetrics Measure(TextMeasureRequest request)
     {
-        var result = request.Owner is { } owner ? Layout(owner) : new TextLayout(fonts).Layout(
-            [new TextRun(request.Text, new() { FontFamily = fontOverride ?? request.FontName, Size = Math.Max(1, Math.Abs(request.FontHeight)) })],
-            new(Math.Max(1, request.Width), LineSpacing: request.LineSpace, OutputScale: OutputScale));
-        int visible = request.Owner?.TextPlayback is { } playback ? result.VisibleCount(playback.GlyphIndex) : result.RevealCount;
+        var result = request.Owner is { } owner ? Layout(owner) : MeasureRun(request);
+        var playback = request.Owner?.TextPlayback;
+        int visible = playback is null ? result.RevealCount : result.VisibleCount(playback.GlyphIndex);
         var caret = result.GetCursor(visible);
         var line = result.Lines.LastOrDefault(l => l.StartIndex <= visible);
+        if (playback is { DisplayOnly: false } && result.Lines.Count > 0)
+        {
+            line = result.Lines.FirstOrDefault(l => l.LastToken >= playback.GlyphIndex) ?? result.Lines[^1];
+            if (line.StartIndex == line.EndIndex) caret = new(0, line.Y);
+            else if (visible == line.EndIndex && visible < result.RevealCount && result.Elements.LastOrDefault(e => !e.IsRuby && e.RevealIndex == visible - 1) is { } last)
+                caret = last.Position + new Vector2(last.Size.X, 0);
+        }
         return new((int)MathF.Round(caret.X), (int)MathF.Round(caret.Y),
             (int)MathF.Ceiling(line?.Height ?? Math.Max(1, Math.Abs(request.FontHeight))), (int)MathF.Ceiling(result.Size.Y))
         { Width = (int)MathF.Ceiling(result.Lines.Select(l => l.Width).DefaultIfEmpty(0).Max()) };
+    }
+    private TextLayoutResult MeasureRun(TextMeasureRequest request)
+    {
+        var style = request.StyleOwner is { } owner ? Style(owner) : Resolve(new() { FontFamily = string.IsNullOrEmpty(request.FontName) ? "MS Gothic" : request.FontName, Size = Math.Max(1, Math.Abs(request.FontHeight)) });
+        return new TextLayout(fonts).Layout([new TextRun(request.Text, style)], new(Math.Max(1, request.Width), LineSpacing: request.LineSpace * LineScale(style), OutputScale: OutputScale)
+            { EmptyLineHeight = fonts.EmptyRowHeight(style) });
     }
     public TextLayoutResult Layout(SceneObject owner)
     {
         var playback = owner.TextPlayback;
         if (cache.TryGetValue(owner, out var old) && old.ObjectRevision == owner.Revision && old.Playback == playback && old.TextRevision == (playback?.LayoutRevision ?? 0) && old.Scale == OutputScale) return old.Layout;
         var style = Style(owner);
-        var width = Math.Max(1, owner.Get(PropertyType.PR_WIDTH).AsInt());
         var fragments = playback is null ? [new TextRun(owner.Get(PropertyType.PR_TEXT).AsString(), style)] : Fragments(playback.Text, playback.LayoutGlyphs, style);
-        var result = new TextLayout(fonts).Layout(fragments, new(width, LineSpacing: owner.Get(PropertyType.PR_LINESPACE).AsInt(), OutputScale: OutputScale)
-        { Wrap = owner.Kind != SceneObjectKind.Caption });
+        var result = new TextLayout(fonts).Layout(fragments, Options(owner, style));
         if (owner.Kind == SceneObjectKind.Caption)
         {
             // Captions have intrinsic dimensions; HA_* aligns shorter rows inside the longest one.
@@ -63,16 +89,13 @@ public sealed class VmTextMeasurer(FontProvider fonts, GameMediaCache media, str
     {
         var height = request.Owner.Get(PropertyType.PR_HEIGHT).AsInt();
         if (height <= 0) return [];
-        var fragments = Fragments(request.Text, request.Glyphs.Skip(request.Start).Take(request.End - request.Start), Style(request.Owner));
-        var layout = new TextLayout(fonts).Layout(fragments, new(Math.Max(1, request.Owner.Get(PropertyType.PR_WIDTH).AsInt()),
-            LineSpacing: request.Owner.Get(PropertyType.PR_LINESPACE).AsInt(), OutputScale: OutputScale));
+        var layout = LayoutRange(request);
         var breaks = new List<int>(); float top = 0;
         foreach (var line in layout.Lines)
         {
             if (line.Y > top && line.Y + line.Height - top > height)
             {
-                var first = layout.Elements.FirstOrDefault(e => !e.IsRuby && e.RevealIndex >= line.StartIndex);
-                if (first is not null && first.Fragment.SourceIndex > request.Start) breaks.Add(first.Fragment.SourceIndex);
+                if (line.FirstToken > request.Start) breaks.Add(line.FirstToken);
                 top = line.Y;
             }
         }
@@ -80,23 +103,28 @@ public sealed class VmTextMeasurer(FontProvider fonts, GameMediaCache media, str
     }
     public IReadOnlyList<int> RowStarts(TextPageRequest request)
     {
-        var layout = new TextLayout(fonts).Layout(Fragments(request.Text, request.Glyphs.Skip(request.Start).Take(request.End - request.Start), Style(request.Owner)),
-            new(Math.Max(1, request.Owner.Get(PropertyType.PR_WIDTH).AsInt()), LineSpacing: request.Owner.Get(PropertyType.PR_LINESPACE).AsInt(), OutputScale: OutputScale));
-        return new[] { request.Start }.Concat(layout.Lines.Skip(1).Select(line => layout.Elements.FirstOrDefault(e => !e.IsRuby && e.RevealIndex >= line.StartIndex)?.Fragment.SourceIndex ?? request.End))
+        var layout = LayoutRange(request);
+        return new[] { request.Start }.Concat(layout.Lines.Skip(1).Select(line => line.FirstToken))
             .Where(i => i < request.End || i == request.Start).Distinct().ToArray();
+    }
+    private TextLayoutResult LayoutRange(TextPageRequest request)
+    {
+        var style = Style(request.Owner);
+        return new TextLayout(fonts).Layout(Fragments(request.Text, request.Glyphs.Skip(request.Start).Take(request.End - request.Start), style), Options(request.Owner, style));
     }
     public TextStyle Style(SceneObject owner)
     {
         int flags = owner.Get(PropertyType.PR_FONTSTYLE).AsInt();
-        return new()
+        return Resolve(new()
         {
-            FontFamily = fontOverride ?? (owner.Get(PropertyType.PR_FONTNAME).AsString() is { Length: > 0 } name ? name : "MS Gothic"),
+            FontFamily = owner.Get(PropertyType.PR_FONTNAME).AsString() is { Length: > 0 } name ? name : "MS Gothic",
+            FixedPitch = owner.Kind == SceneObjectKind.Message ? owner.Get(PropertyType.PR_FONTCHANGEABLED).AsBool() : null,
             Size = Math.Max(1, Math.Abs(owner.Get(PropertyType.PR_FONTHEIGHT).AsInt())),
             Color = Color(owner.Get(PropertyType.PR_FONTCOLOR).AsInt()),
             Bold = (flags & 1) != 0, Italic = (flags & 2) != 0, Underline = (flags & 4) != 0, Strikeout = (flags & 8) != 0,
             OutlineWidth = Math.Max(0, owner.Get(PropertyType.PR_FONTBORDER).AsInt()), OutlineColor = Color(owner.Get(PropertyType.PR_FONTBORDERCOLOR).AsInt()),
             ShadowOffset = new(Math.Max(0, owner.Get(PropertyType.PR_FONTSHADOW).AsInt())), ShadowColor = Color(owner.Get(PropertyType.PR_FONTSHADOWCOLOR).AsInt())
-        };
+        });
     }
     public static TextColor Color(int bgr) => new((byte)bgr, (byte)(bgr >> 8), (byte)(bgr >> 16));
     private TextStyle Decorate(TextDecorator d, TextStyle basis)
@@ -104,14 +132,15 @@ public sealed class VmTextMeasurer(FontProvider fonts, GameMediaCache media, str
         // COMP-INT-02: disk fields -> TDecorate offsets -> FONT markup setters, verified in IDA.
         return basis with
         {
+            ScriptFont = d.Unknown8.Text.Length > 0 ? d.Unknown8.Text : basis.ScriptFont,
             FontFamily = fontOverride ?? (d.Unknown8.Text.Length > 0 ? d.Unknown8.Text : basis.FontFamily),
-            Size = d.Unknown4 is > 0 and < 4096 ? d.Unknown4 : basis.Size,
+            Size = d.Unknown4 is > 0 and < 4096 ? d.Unknown4 * basis.UserScale : basis.Size,
             Color = d.Unknown2 == uint.MaxValue ? basis.Color : Color(unchecked((int)d.Unknown2)),
             OutlineColor = d.Unknown3 == uint.MaxValue ? basis.OutlineColor : Color(unchecked((int)d.Unknown3)),
             ShadowColor = d.Unknown11 == uint.MaxValue ? basis.ShadowColor : Color(unchecked((int)d.Unknown11)),
             Bold = (d.Unknown5 & 1) != 0, Italic = (d.Unknown5 & 2) != 0, Underline = (d.Unknown5 & 4) != 0, Strikeout = (d.Unknown5 & 8) != 0,
-            OutlineWidth = d.Unknown7 < 256 ? d.Unknown7 : basis.OutlineWidth,
-            ShadowOffset = d.Unknown10 < 256 ? new Vector2(d.Unknown10) : basis.ShadowOffset
+            OutlineWidth = d.Unknown7 < 256 ? d.Unknown7 * basis.UserScale : basis.OutlineWidth,
+            ShadowOffset = d.Unknown10 < 256 ? new Vector2(d.Unknown10 * basis.UserScale) : basis.ShadowOffset
         };
     }
     private List<TextFragment> Fragments(TpWord text, IEnumerable<PlayedGlyph> glyphs, TextStyle basis)

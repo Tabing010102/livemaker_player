@@ -20,8 +20,9 @@ public sealed class TextLayout(ITextMetrics metrics)
         bool noHeight = false;
         TextAlignment alignment = TextAlignment.Left;
         int reveal = 0;
+        int nextRowToken = -1;
 
-        void Flush(bool force = false)
+        void Flush(bool force = false, int terminator = -1)
         {
             if (line.Count == 0 && !force) return;
             float rubyHeight = line.Count == 0 ? 0 : line.Max(a => a.RubyHeight);
@@ -59,9 +60,12 @@ public sealed class TextLayout(ITextMetrics metrics)
                     if (atom.Ruby is { Length: > 0 } ruby)
                     {
                         float rx = x + (atom.Width - atom.RubyWidth) / 2;
-                        foreach (string text in TextElements(ruby))
+                        var readings = TextElements(ruby).ToArray();
+                        for (int i = 0; i < readings.Length; i++)
                         {
+                            string text = readings[i];
                             var size = metrics.Measure(text, atom.RubyStyle!, options.OutputScale);
+                            if (atom.Style!.FixedPitch.HasValue) rx = x + (i + .5f) * atom.Width / readings.Length - size.Advance / 2;
                             elements.Add(new(atom.Fragment, text, atom.RubyStyle, new(rx, y + rubyHeight - atom.RubyHeight), new(size.Advance, size.Height), rubyReveal, true));
                             rx += size.Advance;
                         }
@@ -69,7 +73,11 @@ public sealed class TextLayout(ITextMetrics metrics)
                 }
                 x += atom.Width;
             }
-            lines.Add(new(y, height, width, start, reveal));
+            int first = line.Count == 0 ? terminator : line[0].Fragment.SourceIndex;
+            int last = line.Count == 0 ? terminator : line[^1].Fragment is TextRun { SourceIndices.Count: > 0 } r ? r.SourceIndices[^1]
+                : Math.Max(line[^1].Fragment.SourceIndex, line[^1].Fragment.EndSourceIndex);
+            lines.Add(new(y, height, width, start, reveal) { FirstToken = nextRowToken >= 0 ? nextRowToken : first, LastToken = Math.Max(last, terminator) });
+            nextRowToken = terminator < 0 ? -1 : terminator + 1;
             if (!noHeight) y += height + options.LineSpacing;
             line.Clear(); width = 0;
         }
@@ -100,11 +108,15 @@ public sealed class TextLayout(ITextMetrics metrics)
                 case TextRun run:
                     if (run.Ruby is { Length: > 0 } && !run.Text.Contains('\n', StringComparison.Ordinal) && !run.Text.Contains('\r', StringComparison.Ordinal))
                     {
-                        var rubyStyle = run.RubyStyle ?? run.Style with { Size = run.Style.Size / 2 };
+                        var rubyStyle = run.RubyStyle ?? (run.Style.FixedPitch.HasValue ? run.Style with
+                        {
+                            Size = Math.Max(1, MathF.Floor(run.Style.Size / run.Style.UserScale / 2)) * run.Style.UserScale,
+                            FixedPitch = null, OutlineWidth = Math.Min(run.Style.UserScale, run.Style.OutlineWidth), ShadowOffset = Vector2.Min(new(run.Style.UserScale), run.Style.ShadowOffset)
+                        } : run.Style with { Size = run.Style.Size / 2 });
                         var textSizes = TextElements(run.Text).Select(t => metrics.Measure(t, run.Style, options.OutputScale)).ToArray();
                         var rubySizes = TextElements(run.Ruby).Select(t => metrics.Measure(t, rubyStyle, options.OutputScale)).ToArray();
                         float tw = textSizes.Sum(s => s.Advance), rw = rubySizes.Sum(s => s.Advance);
-                        if (textSizes.Length > 0) Add(new(run, run.Text, run.Style, Math.Max(tw, rw), textSizes.Max(s => s.Height), run.Ruby, rubyStyle, rw, rubySizes.Max(s => s.Height)));
+                        if (textSizes.Length > 0) Add(new(run, run.Text, run.Style, run.Style.FixedPitch.HasValue ? tw : Math.Max(tw, rw), textSizes.Max(s => s.Height), run.Ruby, rubyStyle, rw, rubySizes.Max(s => s.Height)));
                     }
                     else
                     {
@@ -114,7 +126,7 @@ public sealed class TextLayout(ITextMetrics metrics)
                             var indexedFragment = run.SourceIndices is { } indices && sourceOffset < indices.Count
                                 ? run with { SourceIndex = indices[sourceOffset], EndSourceIndex = indices[Math.Min(indices.Count - 1, sourceOffset + text.Length - 1)], SourceIndices = null } : run;
                             sourceOffset += text.Length;
-                            if (text is "\r" or "\n" or "\r\n") { Flush(true); carets[reveal] = new(left + indent, y); continue; }
+                            if (text is "\r" or "\n" or "\r\n") { Flush(true, indexedFragment.SourceIndex); carets[reveal] = new(left + indent, y); continue; }
                             var size = metrics.Measure(text, run.Style, options.OutputScale);
                             Add(new(indexedFragment, text, run.Style, size.Advance, size.Height));
                         }
@@ -130,7 +142,7 @@ public sealed class TextLayout(ITextMetrics metrics)
                         case TextControl.Line:
                         case TextControl.Page:
                         case TextControl.Clear:
-                            Flush(true); carets[reveal] = new(left + indent, y); break;
+                            Flush(true, control.SourceIndex); carets[reveal] = new(left + indent, y); break;
                         case TextControl.Paragraph:
                             Flush(); left = control.PaddingLeft; right = control.PaddingRight; alignment = control.Alignment; noHeight = control.NoHeight; break;
                         case TextControl.Indent: indents.Push(indent); indent = lineIndent + width; break;

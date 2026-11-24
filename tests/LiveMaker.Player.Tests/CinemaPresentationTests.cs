@@ -34,6 +34,8 @@ public sealed class CinemaPresentationTests
         vm.Scene.Create("movie", SceneObjectKind.Cinema); vm.SetProperty("movie", PropertyType.PR_SOURCE, "mem:test/movie.lcm");
         var presenter = new ScenePresenter(vm, media, text, fonts);
         var words = Assert.Single(presenter.Build().Items.OfType<TextItem>());
+        text.SetFontScale(200);
+        Assert.Same(words.Layout, Assert.Single(presenter.Build().Items.OfType<TextItem>()).Layout);
         Assert.Equal(600, words.Alpha); Assert.NotEqual(Matrix3x2.Identity, words.Transform);
         // A half-grey source with strength 344 must exceed 128: clamping alpha at 511 loses this.
         renderer.SetScene(new([new SolidItem(new(10, 10, 10, 10), new(100, 0, 0)) { Alpha = 600, Transform = Matrix3x2.CreateTranslation(20, 0) }]));

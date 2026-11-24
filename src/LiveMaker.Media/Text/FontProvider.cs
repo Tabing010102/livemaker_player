@@ -1,6 +1,10 @@
 using FontStashSharp;
+using FontStashSharp.Interfaces;
+using FontStashSharp.Rasterizers.StbTrueTypeSharp;
 using LiveMaker.Media.Diagnostics;
 using System.Diagnostics;
+using System.Numerics;
+using System.Text;
 
 namespace LiveMaker.Media.Text;
 
@@ -9,8 +13,30 @@ public sealed class FontProvider(SystemFontCatalog catalog, IEnumerable<string>?
 {
     private static readonly string[] Defaults = ["Microsoft YaHei", "MS Gothic", "Noto Sans CJK SC", "Segoe UI", "Arial", "DejaVu Sans"];
     private string[] fallbacks = (fallbackNames ?? []).Concat(Defaults).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-    private sealed record SystemEntry(FontSystem System, SystemFontFace[] Faces) { public long LastUse { get; set; } }
-    private readonly Dictionary<(string, bool, bool), SystemEntry> systems = [];
+    // Keep references to the actual rasterizer sources (owned/disposed by FontSystem).
+    // FontStash chooses the first drawable glyph's ascent, including for fallback glyphs.
+    private sealed class GlyphSources : IFontLoader
+    {
+        private readonly StbTrueTypeSharpLoader loader = new(new() { UseEmToPixelsScale = true });
+        private readonly List<IFontSource> sources = [];
+        private readonly Dictionary<(int, float), (int Ascent, int Advance, int Top, int Bottom)?> metrics = [];
+        public IFontSource Load(byte[] data) { var source = loader.Load(data); sources.Add(source); return source; }
+        public (int Ascent, int Advance, int Top, int Bottom)? Metric(FontSystem system, int code, float em)
+        {
+            if (metrics.TryGetValue((code, em), out var found)) return found;
+            if (((ITextShapingInfoProvider)system).GetFontSourceId(code) is int index && sources[index].GetGlyphId(code) is int glyph)
+            {
+                var source = sources[index]; source.GetMetricsForSize(em, out int ascent, out _, out _);
+                source.GetGlyphMetrics(glyph, em, out int advance, out _, out int top, out int right, out int bottom);
+                found = (ascent, Math.Max(advance, right), top, bottom); // ABC: A+B+max(C,0), including right overhang
+            }
+            return metrics[(code, em)] = found;
+        }
+    }
+    private sealed record SystemEntry(FontSystem System, SystemFontFace[] Faces, GlyphSources? Glyphs) { public long LastUse { get; set; } }
+    private readonly Dictionary<(string, bool, bool, bool), SystemEntry> systems = [];
+    private readonly Dictionary<(string, bool, bool, int), ScriptFontCell> cells = [];
+    private readonly Dictionary<(string, bool, bool, int, int), int[]?> abcWidths = [];
     private readonly Dictionary<SystemFontFace, byte[]> data = [];
     private readonly Dictionary<(string, int, bool, bool), LftFont> pixelFonts = [];
     public void AddPixelFont(LftFont font) => pixelFonts[(font.Name.ToUpperInvariant(), font.Height, font.Bold, font.Italic)] = font;
@@ -27,7 +53,12 @@ public sealed class FontProvider(SystemFontCatalog catalog, IEnumerable<string>?
             catch (Exception ex) when (ex is IOException or ArgumentException or OverflowException or NotSupportedException) { diagnostic?.Invoke($"LFT {name}: {ex.Message}"); }
         }
     }
-    public LftFont? PixelFont(TextStyle style) => pixelFonts.GetValueOrDefault((style.FontFamily.ToUpperInvariant(), (int)MathF.Round(style.Size), style.Bold, style.Italic));
+    public LftFont? PixelFont(TextStyle style) => pixelFonts.Count == 0 ? null : pixelFonts.GetValueOrDefault((style.FontFamily.ToUpperInvariant(), (int)MathF.Round(style.Size / style.UserScale), style.Bold, style.Italic));
+    public float EmptyRowHeight(TextStyle style)
+    {
+        float effects = style.FixedPitch.HasValue ? 2 * style.OutlineWidth + style.ShadowOffset.Y : 0;
+        return PixelFont(style) is { } pixel ? pixel.Height + effects / style.UserScale : style.Size + effects;
+    }
     public bool TryPixelGlyphs(string text, TextStyle style, out LftFont font, out IReadOnlyList<LftGlyph> glyphs)
     {
         font = PixelFont(style)!; glyphs = [];
@@ -62,18 +93,18 @@ public sealed class FontProvider(SystemFontCatalog catalog, IEnumerable<string>?
         systems.Clear(); data.Clear(); fallbacks = next;
     }
 
-    public SpriteFontBase GetFont(TextStyle style, float outputScale)
+    private SystemEntry GetSystem(TextStyle style)
     {
-        if (!(outputScale > 0) || !float.IsFinite(outputScale)) throw new ArgumentOutOfRangeException(nameof(outputScale));
-        if (!(style.Size > 0) || !float.IsFinite(style.Size)) throw new ArgumentOutOfRangeException(nameof(style));
-        var key = (style.FontFamily, style.Bold, style.Italic);
+        bool game = style.ScriptFont is not null || style.FixedPitch.HasValue;
+        var key = (style.FontFamily, style.Bold, style.Italic, game);
         if (!systems.TryGetValue(key, out var entry))
         {
             misses++;
             long started = Stopwatch.GetTimestamp();
             var faces = new[] { style.FontFamily }.Concat(fallbacks).Select(n => catalog.Find(n, style.Bold, style.Italic)).OfType<SystemFontFace>().Distinct().ToArray();
             if (faces.Length == 0) throw new InvalidOperationException($"No fonts found for {style.FontFamily} or the fallback chain.");
-            var system = new FontSystem(new FontSystemSettings { GlyphRenderResult = GlyphRenderResult.NonPremultiplied }) { UseKernings = false };
+            var sources = game ? new GlyphSources() : null;
+            var system = new FontSystem(new FontSystemSettings { GlyphRenderResult = GlyphRenderResult.NonPremultiplied, FontLoader = sources }) { UseKernings = false };
             try
             {
                 foreach (var face in faces)
@@ -81,23 +112,84 @@ public sealed class FontProvider(SystemFontCatalog catalog, IEnumerable<string>?
                     if (!data.TryGetValue(face, out var bytes)) data.Add(face, bytes = face.Load());
                     system.AddFont(bytes);
                 }
-                systems.Add(key, entry = new(system, faces));
+                systems.Add(key, entry = new(system, faces, sources));
                 Operation?.Invoke(new("font-load", style.FontFamily, Stopwatch.GetElapsedTime(started).TotalMilliseconds));
             }
             catch { system.Dispose(); throw; }
         }
         else hits++;
         entry.LastUse = generation;
-        return entry.System.GetFont(style.Size * outputScale);
+        return entry;
+    }
+
+    private ScriptFontCell Cell(TextStyle style)
+    {
+        int raw = Math.Max(1, (int)MathF.Round(style.Size / style.UserScale));
+        var key = (style.ScriptFont ?? style.FontFamily, style.Bold, style.Italic, raw);
+        if (!cells.TryGetValue(key, out var cell)) cells[key] = cell = ScriptFontCell.Resolve(catalog.Find(key.Item1, style.Bold, style.Italic), raw, style.Bold, style.Italic);
+        return new(cell.Em * style.UserScale, cell.Baseline * style.UserScale);
+    }
+
+    private int? NativeAdvance(TextStyle style, SystemEntry entry, Rune rune)
+    {
+        if (!OperatingSystem.IsWindows() || !rune.IsBmp || style.ScriptFont is not null && style.ScriptFont != style.FontFamily ||
+            ((ITextShapingInfoProvider)entry.System).GetFontSourceId(rune.Value) != 0) return null;
+        int height = Math.Max(1, (int)MathF.Round(style.Size / style.UserScale)), block = rune.Value & ~63;
+        var key = (style.FontFamily, style.Bold, style.Italic, height, block);
+        if (!abcWidths.TryGetValue(key, out var widths)) abcWidths[key] = widths = catalog.Find(style.FontFamily, style.Bold, style.Italic) is { } face
+            ? ScriptFontCell.Widths(face, height, style.Bold, style.Italic, block) : null;
+        return widths?[rune.Value - block];
+    }
+
+    public SpriteFontBase GetFont(TextStyle style, float outputScale)
+    {
+        if (!(outputScale > 0) || !float.IsFinite(outputScale)) throw new ArgumentOutOfRangeException(nameof(outputScale));
+        if (!(style.Size > 0) || !float.IsFinite(style.Size)) throw new ArgumentOutOfRangeException(nameof(style));
+        var entry = GetSystem(style);
+        return entry.System.GetFont((entry.Glyphs is null ? style.Size : Cell(style).Em) * outputScale);
+    }
+
+    /// <summary>Draw inside the outline inset, on the author's baseline, centering narrow ink in a fixed cell.</summary>
+    public SpriteFontBase DrawingFont(string text, TextStyle style, float outputScale, out Vector2 offset)
+    {
+        offset = Vector2.Zero;
+        var entry = GetSystem(style);
+        if (entry.Glyphs is null) return entry.System.GetFont(style.Size * outputScale);
+        var cell = Cell(style);
+        var font = entry.System.GetFont(cell.Em * outputScale);
+        int width = 0, top = 0, bottom = 0; int? ascent = null;
+        foreach (var rune in text.EnumerateRunes())
+            if (entry.Glyphs!.Metric(entry.System, rune.Value, font.FontSize) is { } glyph)
+            {
+                ascent ??= glyph.Ascent; width += glyph.Advance;
+                top = Math.Min(top, glyph.Top); bottom = Math.Max(bottom, glyph.Bottom);
+            }
+        // Keep the reference baseline whenever ink fits. A substitute's longer descender or accent
+        // may need the spare pixels at the opposite edge of the same cell (never clip per glyph).
+        int baseline = (int)MathF.Round(cell.Baseline * outputScale), room = (int)MathF.Round(style.Size * outputScale);
+        offset.Y = Math.Clamp(baseline, -top, Math.Max(-top, room - bottom)) - (ascent ?? 0);
+        if (style.FixedPitch.HasValue) offset += new Vector2(style.OutlineWidth * outputScale);
+        if (style.FixedPitch == true) offset.X += Math.Max(0, MathF.Floor((style.Size * outputScale - width) / 2));
+        return font;
     }
 
     public TextMeasure Measure(string text, TextStyle style, float outputScale)
     {
-        if (TryPixelGlyphs(text, style, out var pixel, out var glyphs)) return new(glyphs.Sum(g => g.Advance) + style.LetterSpacing, pixel.Height);
+        float border = style.FixedPitch.HasValue ? 2 * style.OutlineWidth : 0;
+        Vector2 effects = style.FixedPitch.HasValue ? new Vector2(border) + style.ShadowOffset : Vector2.Zero;
+        if (TryPixelGlyphs(text, style, out var pixel, out var glyphs)) return new(glyphs.Sum(g => g.Advance) + (style.LetterSpacing + effects.X) / style.UserScale, pixel.Height + effects.Y / style.UserScale);
+        if (style.FixedPitch == true) return new(style.Size + (style.Italic ? MathF.Floor(style.Size / 5) : 0) + effects.X + style.LetterSpacing, style.Size + effects.Y);
+        if (style.FixedPitch == false)
+        {
+            var entry = GetSystem(style); float em = Cell(style).Em * outputScale, width = 0;
+            foreach (var rune in text.EnumerateRunes()) width += NativeAdvance(style, entry, rune) is int native ? native * style.UserScale :
+                (entry.Glyphs!.Metric(entry.System, rune.Value, em)?.Advance ?? 0) / outputScale;
+            return new(width + effects.X + style.LetterSpacing + (style.Italic ? MathF.Floor(style.Size / 5) : 0), style.Size + effects.Y);
+        }
         var font = GetFont(style, outputScale);
         // Per-element advances deliberately disable kerning: reveal/caret positions stay stable.
         float advance = font.MeasureString(text).X / outputScale;
-        return new(advance + style.LetterSpacing, font.LineHeight / outputScale);
+        return new(advance + style.LetterSpacing, style.ScriptFont is not null ? style.Size : font.LineHeight / outputScale);
     }
 
     public void Dispose()

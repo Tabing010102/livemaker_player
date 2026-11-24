@@ -22,7 +22,7 @@ P5-PERF 的系统索引只读 sfnt 目录、name/OS2 表，结果写入播放器
 Raylib 适配器显式释放 GPU 纹理。最近重建帧的必要字形集可超过预算并保留到下一次增长触发重建，避免同一画面反复重建。
 详见 [`performance.md`](performance.md)。
 
-字形尺寸为 **逻辑字号 × 最终输出 scale**。排版的度量再除以 scale 返回逻辑坐标，
+游戏矢量字形先把脚本指定的正字高按原字体换算为 em，再乘用户字号比例、最终输出 scale。替换字体沿用原字体的 em/基线。TpWord 的行高仍取逻辑字格及边/影/Ruby，不读取替换字体的行高。详见 [字格度量与实验](../research/p6-text-metrics.md)。排版的度量再除以输出 scale 返回逻辑坐标，
 绘制时直接落在最终像素分辨率的场景目标上。窗口缩放后必须重排；
 `TextLayoutResult.OutputScale` 与 renderer 不一致会明确报错。
 不先在低分辨率场景纹理画字再放大。atlas 使用直通 alpha（NonPremultiplied），
@@ -61,6 +61,7 @@ Pause/Event 保留片段语义，但不占视觉面积、不触发任何脚本�
   行内图占一个，Ruby 不额外消耗 reveal index。原生按 glyph 的计数由适配器保留 SourceIndex 对照。
 - 字符级自动换行；Latin 也可在字母之间换行。禁用 kerning，使独立绘制与光标 advance 一致。
 - 依据同一行最高文字/图片计算行高，并额外为 Ruby 留顶部空间。支持固定最小行高和行距。
+- 行另有 layout token 范围（包括结束该行的 Return）；页裁取、行首与溢出分页用它，不用 reveal 区间猜行号。连续空行的 reveal 区间都可为空，但在当前页、历史与读档行列恢复中各有自己的高度。Memo 的末尾 CRLF 继续保留最终插入点。
 - Ruby 基字组作为不可拆整体，基字/Ruby 较宽者决定宽度，居中对齐；Ruby 随该组首字渐显。
 - 行首、居中、行末对齐、DIV padding/noheight；悬挂缩进只影响后续行，不回移已经排好的前缀。
 - `GetCursor(visibleElements)` 返回逻辑坐标；`Lines` 返回行高/宽和 reveal 区间；

@@ -12,6 +12,10 @@ public readonly record struct TextColor(byte R, byte G, byte B, byte A = 255)
 public sealed record TextStyle
 {
     public string FontFamily { get; init; } = "MS Gothic";
+    // Only game vectors have an authored GDI cell; UI/LiveCinema use their own metrics.
+    public string? ScriptFont { get; init; }
+    public float UserScale { get; init; } = 1;
+    public bool? FixedPitch { get; init; } // TpWord PR_FONTCHANGEABLED; null for other controls
     public float Size { get; init; } = 24;
     public TextColor Color { get; init; } = TextColor.White;
     public bool Bold { get; init; }
@@ -79,7 +83,13 @@ public sealed record TextLayoutOptions(float Width, float LineHeight = 0, float 
 
 public sealed record PositionedTextElement(TextFragment Fragment, string Text, TextStyle? Style,
     Vector2 Position, Vector2 Size, int RevealIndex, bool IsRuby = false);
-public sealed record TextLineInfo(float Y, float Height, float Width, int StartIndex, int EndIndex);
+public sealed record TextLineInfo(float Y, float Height, float Width, int StartIndex, int EndIndex)
+{
+    // Inclusive layout-token range. A hard return belongs to the row it terminates,
+    // even when both reveal indices are identical (nothing to draw on that row).
+    public int FirstToken { get; init; } = -1;
+    public int LastToken { get; init; } = -1;
+}
 
 public sealed class TextLayoutResult(IReadOnlyList<PositionedTextElement> elements, IReadOnlyList<TextLineInfo> lines,
     IReadOnlyList<Vector2> carets, float outputScale, Vector2 size)
@@ -95,14 +105,15 @@ public sealed class TextLayoutResult(IReadOnlyList<PositionedTextElement> elemen
     public TextLayoutResult SliceTokens(int start, int end)
     {
         var body = Elements.Where(e => !e.IsRuby && e.Fragment.SourceIndex >= start && e.Fragment.SourceIndex < end).ToArray();
-        if (body.Length == 0) return new([], [], [Vector2.Zero], OutputScale, new(Size.X, 0));
-        int first = body[0].RevealIndex, last = body[^1].RevealIndex + 1;
-        var lines = Lines.Where(l => l.StartIndex < last && l.EndIndex > first).ToArray();
+        var lines = Lines.Where(l => l.FirstToken < end && l.LastToken >= start).ToArray();
+        if (lines.Length == 0) return new([], [], [Vector2.Zero], OutputScale, new(Size.X, 0));
+        int first = body.Length == 0 ? lines[0].StartIndex : body[0].RevealIndex, last = body.Length == 0 ? first : body[^1].RevealIndex + 1;
         float top = lines[0].Y;
         var elements = Elements.Where(e => e.RevealIndex >= first && e.RevealIndex < last)
             .Select(e => e with { Position = e.Position - new Vector2(0, top), RevealIndex = e.RevealIndex - first }).ToArray();
         var carets = Carets.Skip(first).Take(last - first + 1).Select(p => p - new Vector2(0, top)).ToArray();
-        carets[^1] = body[^1].Position + new Vector2(body[^1].Size.X, -top);
+        if (body.Length == 0) carets[0] = Vector2.Zero;
+        else if (last < RevealCount) carets[^1] = body[^1].Position + new Vector2(body[^1].Size.X, -top);
         return new(elements, lines.Select(l => l with { Y = l.Y - top, StartIndex = Math.Max(0, l.StartIndex - first), EndIndex = Math.Min(last, l.EndIndex) - first }).ToArray(),
             carets, OutputScale, new(Size.X, lines[^1].Y + lines[^1].Height - top));
     }

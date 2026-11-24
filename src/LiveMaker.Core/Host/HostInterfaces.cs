@@ -8,6 +8,7 @@ namespace LiveMaker.Core.Host;
 public sealed record TextMeasureRequest(string Text, string FontName, int FontHeight, int Width, int LineSpace = 0)
 {
     public SceneObject? Owner { get; init; }
+    public SceneObject? StyleOwner { get; init; } // measure an individual menu label with its control's style
 }
 public readonly record struct TextMetrics(int CaretX, int CaretY, int LineHeight, int Height)
 {
@@ -17,6 +18,8 @@ public sealed record TextPageRequest(TpWord Text, IReadOnlyList<PlayedGlyph> Gly
 public interface ITextMeasurer
 {
     TextMetrics Measure(TextMeasureRequest request);
+    int FontScale => 100;
+    float LineSpace(SceneObject owner) => owner.Get(PropertyType.PR_LINESPACE).AsInt();
     /// <summary>Token indices at the beginning of overflow pages, excluding Start. Events are never executed by layout.</summary>
     IReadOnlyList<int> PageBreaks(TextPageRequest request) => HeadlessTextMeasurer.Paginate(request);
     IReadOnlyList<int> RowStarts(TextPageRequest request) => HeadlessTextMeasurer.Rows(request);

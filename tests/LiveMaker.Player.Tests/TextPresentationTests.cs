@@ -13,6 +13,27 @@ namespace LiveMaker.Player.Tests;
 public sealed class TextPresentationTests
 {
     [Fact]
+    public void ReplacementGlyphsWithAccentsDescendersAndRubyFitTheMessageViewport()
+    {
+        RequireGpu(); var catalog = SystemFontCatalog.ScanSystem();
+        if (catalog.Find("MS Gothic") is null || catalog.Find("SimHei") is null || catalog.Find("Source Han Sans SC") is null)
+            Assert.Skip("Requires MS Gothic, SimHei and Source Han Sans SC.");
+        using var window = new PlayerWindow(320, 96, 320, 96, true); using var fonts = new FontProvider(catalog);
+        using var renderer = new PresentationRenderer(320, 96, 320, 96, fonts);
+        foreach (string face in new[] { "SimHei", "Source Han Sans SC" })
+        {
+            var style = new TextStyle { ScriptFont = "MS Gothic", FontFamily = face, FixedPitch = true, Size = 18 };
+            var layout = new TextLayout(fonts).Layout([new TextRun("漢字", style) { Ruby = "かんじ" }, new TextRun("ÅÉgyp", style)], new(160));
+            var item = new TextItem(layout, new(16, 16));
+            byte[] Draw(TextItem t) { renderer.SetScene(new([t])); renderer.Render(TimeSpan.Zero, false); return renderer.Capture().Pixels; }
+            var ink = Draw(item); Assert.Contains(ink.Where((_, i) => i % 4 != 3), channel => channel > 128);
+            var framed = Draw(item with { Clip = new(16, 16, 160, layout.Size.Y) });
+            int i = 0; while (i < ink.Length && ink[i] == framed[i]) i++;
+            Assert.True(i == ink.Length, $"{face} lost ink at ({i / 4 % 320},{i / 4 / 320}) in a {layout.Size.Y}px row.");
+        }
+    }
+
+    [Fact]
     public void HiddenRubyPagesKeepGeometryDuringRevealAndHistoryShowsTheName()
     {
         RequireGpu();

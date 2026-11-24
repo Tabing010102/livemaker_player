@@ -30,6 +30,7 @@
 |---|---|
 | 脚本运行 | [vm](design/vm.md)：IR、作用域、调度、无头宿主与 trace；[functions](design/functions.md)：171 个函数、值栈、DB 与外部交互。 |
 | 文字与翻译 | [text](design/text.md)：分页、历史、已读与 GlyphState；[text-rendering](design/text-rendering.md)：字体链、Ruby、行布局和字形呈现；[localization](design/localization.md)：VNTT/锚点、热切换、名字牌与资源覆盖。 |
+| 复核字体/字号与空行 | [字体度量实证](research/p6-text-metrics.md)：GDI 正字高、固定/固有字距、边与影、替换字体和原版 PNG 测量。 |
 | 控件、图片字体 | [controls](design/controls.md)：分组/选中/原始索引、命中/捕获、输入与属性速查；[captions](design/captions.md)：Caption 自然尺寸、CGCaption 图集及模板图片诊断。 |
 | 场景和画面 | [player](design/player.md)：VFS/宿主接线、覆盖层和截图；[presentation](design/presentation.md)：显示列表、离屏面与 alpha；[cinema](design/cinema.md)：时间轴、插值公式与动作属性所有权。 |
 | 动效 | [effects](design/effects.md)：PropMotion、39 种 Flip、亮度与缺图；[particles](design/particles.md)：粒子、火焰、残像以及 MapImg/Memo/Wave。 |
