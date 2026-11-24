@@ -6,7 +6,7 @@
 
 | 事实 | 出处 | 可信度 |
 | --- | --- | --- |
-| `vf` 目录、三个独立 XOR 密钥流、CRC、偏移高字段的特殊写法 | `ref/pylivemaker/src/livemaker/archive.py` 的 `LMArchiveDirectory`、`LMObfuscator`；样例及官方存档验证 | 高 |
+| `vf` 目录、名字 XOR、CRC；VF101+ 偏移用符号扩展的单个 key | pylivemaker 的 `LMArchiveDirectory`、`LMObfuscator`；偏移以 [COMP-DRILL-VF](../compatibility.md#comp-drill-vf) 原生指令与 16 卷实包为准 | 高 |
 | TScramble PRNG、块置换及头部 | `ref/pylivemaker/src/livemaker/scramble.py`；独立 `scrambled.bin / scrambled.plain` 夹具及全部样例条目验证 | 高 |
 | `.ext` 独立目录与 `.dat / .001…` 分卷寻址 | RJ102113、RJ01230478 实包；paradise.exe 读目录及小分卷合成测试 | 高 |
 | 原版 `save.dat` 是 VF | 官方 `mes-control/runimage/save.dat`，实际 v102、两个条目 | 高 |

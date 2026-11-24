@@ -8,6 +8,13 @@ public static class TestResources
 
     public static string SampleExtractDirectory => RequireEnvironmentDirectory("LM_SAMPLE_EXTRACT");
 
+    public static string DrillGame(string id)
+    {
+        string root = RequireEnvironmentDirectory("LM_DRILL_DIR");
+        return Directory.EnumerateFiles(Directory.EnumerateDirectories(root, id + " *").Single(), "*.exe", SearchOption.AllDirectories)
+            .Single(p => !Path.GetFileName(p).Equals("Install.exe", StringComparison.OrdinalIgnoreCase));
+    }
+
     public static string FixturesDirectory => Path.Combine(AppContext.BaseDirectory, "fixtures");
 
     public static string FixturePath(params string[] segments) => Path.Combine([FixturesDirectory, .. segments]);

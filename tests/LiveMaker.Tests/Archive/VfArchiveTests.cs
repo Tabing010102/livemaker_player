@@ -301,10 +301,7 @@ public sealed class VfArchiveTests(ITestOutputHelper output)
     [InlineData("RJ102113", 2, 6306, 7, 0x4DDD_D579L)]
     public void PatchedDrillGamesResolveRuntimeAndReadAcrossVolumeBoundary(string id, int parts, int rows, int obsolete, long length)
     {
-        string root = TestResources.RequireEnvironmentDirectory("LM_DRILL_DIR");
-        string exe = Directory.EnumerateFiles(Directory.EnumerateDirectories(root, id + " *").Single(), "*.exe", SearchOption.AllDirectories)
-            .Single(p => !Path.GetFileName(p).Equals("Install.exe", StringComparison.OrdinalIgnoreCase));
-        using var game = GameFileSystem.Open(exe);
+        using var game = GameFileSystem.Open(TestResources.DrillGame(id));
         var archive = game.Archive!;
         Assert.Equal(VfSourceKind.SplitIndex, archive.SourceKind);
         Assert.Equal(parts, archive.VolumePaths.Count);

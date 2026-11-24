@@ -8,6 +8,7 @@
 | 解析或回写资源 | [formats/](formats/) 按下面扩展名查磁盘布局、版本、编码和无损边界。 |
 | 改运行时或宿主 | [design/](design/) 按下面子系统查 API、算法、适用范围和验证方法。 |
 | 找原生函数/检查某条玩家路线 | [二进制地标地图](research/ida-landmarks.md)、[合法路线与检查点](research/playthrough.md)、[神殿与世界地图的状态图/命中](research/p6-prevmenu.md)。 |
+| 复核ドリル三作的启动、标题和开场 | [归档、消息条件、隐藏运行与实机实验](research/p6-drill.md)。 |
 | 构建用户验证包、查实验 ID、判读用户结果 | [验证指南](verification/README.md)是入口；[guide](verification/guide.md)讲步骤 JSON、录音、进度与反馈 ZIP；[native-smoke](verification/native-smoke.md)讲原版独立冒烟与判停；[结果模板](verification/results-template.json)由运行器读取。 |
 | 追溯某次验收、旧数字、原始调查或被推翻的判断 | [archive/](archive/README.md) 是冻结的历史证据，**日常开发不读**。查旧资料时再按原编号/文件名进入；发现新结论写入现行文档。 |
 

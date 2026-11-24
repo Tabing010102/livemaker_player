@@ -222,6 +222,7 @@ Tests requiring external resources are opt-in:
 | `LM_SAMPLE_GAME` | Original sample game, including `Game.exe` | `SampleGameDirectory` |
 | `LM_OFFICIAL_DIR` | Extracted `adv-type1/` and `mes-control/` trees | `OfficialDirectory` |
 | `LM_SAMPLE_EXTRACT` | VF archive extracted by pylivemaker | `SampleExtractDirectory` |
+| `LM_DRILL_DIR` | Parent of the RJ146346, RJ102113 and RJ01230478 release folders | Optional split-VF and title-to-story regressions |
 
 Call these `TestResources` properties inside a test body. If the variable is
 unset or its directory is missing, the helper invokes xUnit v3's `Assert.Skip`
