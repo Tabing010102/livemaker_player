@@ -25,9 +25,11 @@ internal sealed class DialogSlot
 internal sealed record PathResult(string? Path, string? Error);
 
 [SupportedOSPlatform("windows")]
-internal sealed unsafe class Win32PathDialogs(nint game, DialogSlot slot) : IDisposable
+internal sealed unsafe class Win32PathDialogs(nint game, DialogSlot slot, Func<PathRequest, IPathDialog>? createDialog = null) : IDisposable
 {
     private const uint Begin = 0x8150, Raise = Begin + 1, Cancel = Begin + 2, Stop = Begin + 3, Relabel = Begin + 4;
+    private const uint WmCommand = 0x111, WmTimer = 0x113;
+    private const nuint IdCancel = 2, CancelRetry = 1;
     private readonly ConcurrentQueue<PathResult> results = new();
     private readonly ConcurrentQueue<PathRequest> requests = new();
     private readonly ManualResetEventSlim ready = new();
@@ -39,8 +41,9 @@ internal sealed unsafe class Win32PathDialogs(nint game, DialogSlot slot) : IDis
     private bool chinese;
 
     // This receiver exists on the calling apartment, including while IFileDialog::Show runs its nested message loop.
-    [ThreadStatic] private static ShellFileDialog? current;
+    [ThreadStatic] private static IPathDialog? current;
     [ThreadStatic] private static nint currentOwner;
+    [ThreadStatic] private static bool retryCancel;
     private static nint Receiver()
     {
         nint hwnd = PathNative.CreateWindowExW(0x80, "STATIC", "", 0x80000000, 0, 0, 1, 1, 0, 0, 0, 0);
@@ -51,16 +54,38 @@ internal sealed unsafe class Win32PathDialogs(nint game, DialogSlot slot) : IDis
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static nint Relay(nint hwnd, uint msg, nuint w, nint l, nuint id, nuint data)
     {
-        if (msg == Cancel) { current?.Cancel(); return 0; }
+        if (msg == Cancel || msg == WmTimer && w == CancelRetry && retryCancel)
+        {
+            if (current is { } dialog)
+            {
+                // Close() can report S_OK during Show's modal loop without dismissing the window.
+                // Deliver Cancel to that dialog just as its own Cancel button does, after this callback returns.
+                nint target = dialog.Window();
+                if (target != 0 && PathNative.PostMessageW(target, WmCommand, IdCancel, 0)) StopRetry(hwnd);
+                else if (!retryCancel)
+                {
+                    // Esc or shutdown can race shell initialization, before IOleWindow has an HWND.
+                    retryCancel = SetTimer(hwnd, CancelRetry, 50, 0) != 0;
+                    dialog.Close();
+                }
+            }
+            return 0;
+        }
         if (msg == Raise && currentOwner != 0) { nint h = current?.Window() ?? 0; PathNative.SetForegroundWindow(h != 0 ? h : GetLastActivePopup(currentOwner)); return 0; }
         if (msg == Relabel) { try { current?.LabelTranslation(w != 0); } catch (COMException) { /* The shell may already be closing. */ } return 0; }
         return DefSubclassProc(hwnd, msg, w, l);
     }
-    private static string? Show(nint owner, PathRequest request)
+    private static void StopRetry(nint receiver)
     {
-        using var dialog = new ShellFileDialog(request);
-        try { current = dialog; currentOwner = owner; return dialog.Show(owner); }
-        finally { current = null; currentOwner = 0; }
+        if (retryCancel) { retryCancel = false; KillTimer(receiver, CancelRetry); }
+    }
+    private static string? Show(nint owner, nint receiver, IPathDialog dialog)
+    {
+        using (dialog)
+        {
+            try { current = dialog; currentOwner = owner; return dialog.Show(owner); }
+            finally { StopRetry(receiver); current = null; currentOwner = 0; }
+        }
     }
     // Called by the launcher or console STA, with an HWND on *that* thread.
     internal static string? Modal(nint owner, PathRequest request, DialogSlot slot, Action<nint>? receiverChanged = null)
@@ -69,7 +94,7 @@ internal sealed unsafe class Win32PathDialogs(nint game, DialogSlot slot) : IDis
         try
         {
             if (!slot.Enter(Foreground)) return null;
-            receiverChanged?.Invoke(receiver); return Show(owner, request);
+            receiverChanged?.Invoke(receiver); return Show(owner, receiver, new ShellFileDialog(request));
         }
         finally { slot.Leave(Foreground); receiverChanged?.Invoke(0); PathNative.DestroyWindow(receiver); }
     }
@@ -109,7 +134,7 @@ internal sealed unsafe class Win32PathDialogs(nint game, DialogSlot slot) : IDis
                     try
                     {
                         if (PathNative.GetWindowRect(game, out var r)) PathNative.SetWindowPos(helper, 0, (r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2, 1, 1, 0x14);
-                        results.Enqueue(new(Show(helper, request), null));
+                        results.Enqueue(new(Show(helper, helper, createDialog?.Invoke(request) ?? new ShellFileDialog(request)), null));
                     }
                     catch (Exception e) { results.Enqueue(new(null, e.Message)); }
                 }
@@ -128,4 +153,6 @@ internal sealed unsafe class Win32PathDialogs(nint game, DialogSlot slot) : IDis
     [DllImport("comctl32")] private static extern bool SetWindowSubclass(nint hwnd, delegate* unmanaged[Stdcall]<nint, uint, nuint, nint, nuint, nuint, nint> proc, nuint id, nuint data);
     [DllImport("comctl32")] private static extern nint DefSubclassProc(nint hwnd, uint msg, nuint w, nint l);
     [DllImport("user32")] private static extern nint GetLastActivePopup(nint hwnd);
+    [DllImport("user32")] private static extern nuint SetTimer(nint hwnd, nuint id, uint ms, nint callback);
+    [DllImport("user32")] private static extern bool KillTimer(nint hwnd, nuint id);
 }

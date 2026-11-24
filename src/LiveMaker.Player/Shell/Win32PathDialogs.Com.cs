@@ -7,9 +7,17 @@ namespace LiveMaker.Player.Shell;
 internal enum PathPurpose { Translation, Game, Screenshot }
 internal sealed record PathRequest(PathPurpose Purpose, bool Chinese, string? InitialFolder = null, string? FileName = null);
 
+internal interface IPathDialog : IDisposable
+{
+    string? Show(nint owner);
+    nint Window();
+    void Close();
+    void LabelTranslation(bool chinese);
+}
+
 /// <summary>One STA-scoped COM reference. Explicit Windows SDK vtable slots; no RCWs or reflection-dependent marshalling.</summary>
 [SupportedOSPlatform("windows")]
-internal sealed unsafe class ShellFileDialog : IDisposable
+internal sealed unsafe class ShellFileDialog : IPathDialog
 {
     private const int Cancelled = unchecked((int)0x800704c7);
     private static readonly Guid OpenClass = new("dc1c5a9c-e88a-4dde-a5a1-60f82a20aef7"), OpenId = new("d57c7288-d4ad-4768-be02-9d969532d960"),
@@ -57,10 +65,10 @@ internal sealed unsafe class ShellFileDialog : IDisposable
     }
     private void Text(int slot, string value)
     { fixed (char* p = value) Check(((delegate* unmanaged[Stdcall]<nint, char*, int>)Table(dialog)[slot])(dialog, p)); }
-    internal void LabelTranslation(bool chinese)
+    public void LabelTranslation(bool chinese)
     { var ui = new ConsoleLocale(chinese); Text(17, ui[UiText.PathChooseTranslation]); Text(18, ui[UiText.PathLoad]); }
 
-    internal string? Show(nint owner)
+    public string? Show(nint owner)
     {
         int hr = ((delegate* unmanaged[Stdcall]<nint, nint, int>)Table(dialog)[3])(dialog, owner);
         if (hr == Cancelled) return null;
@@ -72,8 +80,8 @@ internal sealed unsafe class ShellFileDialog : IDisposable
         }
         finally { Release(item); }
     }
-    internal void Cancel() => _ = ((delegate* unmanaged[Stdcall]<nint, int, int>)Table(dialog)[23])(dialog, Cancelled);
-    internal nint Window()
+    public void Close() => _ = ((delegate* unmanaged[Stdcall]<nint, int, int>)Table(dialog)[23])(dialog, Cancelled);
+    public nint Window()
     {
         Guid iid = new("00000114-0000-0000-c000-000000000046"); nint windowInterface; // IOleWindow
         if (((delegate* unmanaged[Stdcall]<nint, Guid*, nint*, int>)Table(dialog)[0])(dialog, &iid, &windowInterface) < 0) return 0;
