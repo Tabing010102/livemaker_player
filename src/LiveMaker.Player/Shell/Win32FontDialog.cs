@@ -168,7 +168,7 @@ internal sealed unsafe partial class Win32FontDialog : IFontDialog
                 return 0;
             case WmCommand when model is not null:
                 Command((int)(w & 0xffff), (int)((w >> 16) & 0xffff)); return 0;
-            case 0x4e when model is not null && l != 0 && ((UpDownNotification*)l)->Control == spin && ((UpDownNotification*)l)->Code == -722: // UDN_DELTAPOS
+            case 0x4e when model is not null && l != 0 && ((UpDownNotification*)l)->Header.Control == spin && ((UpDownNotification*)l)->Header.Code == -722: // UDN_DELTAPOS
                 ApplySizeInput(); SetSize(sizePercent + ((UpDownNotification*)l)->Delta); return 1;
         }
         return null;

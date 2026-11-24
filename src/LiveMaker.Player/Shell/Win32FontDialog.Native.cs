@@ -38,7 +38,8 @@ internal sealed unsafe partial class Win32FontDialog
     [StructLayout(LayoutKind.Sequential)] private struct GlyphMetrics { public uint Width, Height; public Point Origin; public short CellX, CellY; }
     [StructLayout(LayoutKind.Sequential)] private struct Mat2 { public int M11, M12, M21, M22; } // Win32 FIXED (16.16)
     [StructLayout(LayoutKind.Sequential)] private struct UpDownAccel { public uint Seconds, Increment; }
-    [StructLayout(LayoutKind.Sequential)] private struct UpDownNotification { public nint Control; public nuint Id; public int Code, Position, Delta; }
+    [StructLayout(LayoutKind.Sequential)] private struct NotifyHeader { public nint Control; public nuint Id; public int Code; }
+    [StructLayout(LayoutKind.Sequential)] private struct UpDownNotification { public NotifyHeader Header; public int Position, Delta; }
     [StructLayout(LayoutKind.Sequential)] private struct CommonControls { public int Size, Classes; }
 
     [DllImport("kernel32", CharSet = CharSet.Unicode)] private static extern nint GetModuleHandleW(string? name);
