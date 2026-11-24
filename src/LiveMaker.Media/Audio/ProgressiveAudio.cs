@@ -11,6 +11,8 @@ public interface IPcmDecoder : IDisposable
 public interface ISeekablePcmDecoder : IPcmDecoder
 {
     void Seek(long frame);
+    // MIDI event chase deliberately differs from continuous synthesis at a loop point.
+    bool CanSeekForLoop => false;
 }
 
 /// <summary>Header-derived timeline and a bounded, independently seekable PCM window per voice.</summary>
@@ -21,6 +23,8 @@ public sealed class ProgressiveAudio
     private readonly Func<IPcmDecoder> open;
     private readonly float[]? prefix;
     private readonly bool nativeSeek;
+    private readonly Action<string>? diagnostic;
+    internal long RetainedSourceBytes { get; }
     private long residentBytes;
     public long PaddedFrames { get; internal set; }
     public long ResidentBytes => Interlocked.Read(ref residentBytes);
@@ -28,11 +32,13 @@ public sealed class ProgressiveAudio
     public int Channels { get; }
     public long FrameCount { get; }
 
-    public ProgressiveAudio(int sampleRate, int channels, long frames, Func<IPcmDecoder> open, bool warmStart = true, bool nativeSeek = false)
+    public ProgressiveAudio(int sampleRate, int channels, long frames, Func<IPcmDecoder> open, bool warmStart = true, bool nativeSeek = false,
+        long retainedSourceBytes = 0, Action<string>? diagnostic = null)
     {
         ArgumentNullException.ThrowIfNull(open);
         if (sampleRate is < 1 or > 384000 || channels is not (1 or 2) || frames < 0) throw new ArgumentOutOfRangeException(nameof(frames));
         SampleRate = sampleRate; Channels = channels; FrameCount = frames; this.open = open; this.nativeSeek = nativeSeek;
+        RetainedSourceBytes = retainedSourceBytes; this.diagnostic = diagnostic;
         if (warmStart && frames > 0)
         {
             using var decoder = open();
@@ -120,8 +126,11 @@ public sealed class ProgressiveAudio
                         activeSeek = pendingSeek;
                         foreach (long old in pages.Keys) RemovePage(old);
                         decoder ??= source.open();
-                        ((ISeekablePcmDecoder)decoder).Seek(activeSeek!.Frame);
-                        decoded = activeSeek.Frame;
+                        var seekable = (ISeekablePcmDecoder)decoder;
+                        // Sample-preserving decoders can fill the whole page, including samples a loop may revisit.
+                        decoded = activeSeek!.Frame;
+                        if (seekable.CanSeekForLoop) decoded -= decoded % BlockFrames;
+                        seekable.Seek(decoded);
                     }
                     long target = Volatile.Read(ref requested), start = Volatile.Read(ref loopStart);
                     long end = Volatile.Read(ref looping) != 0 ? Volatile.Read(ref loopEnd) : source.FrameCount;
@@ -149,7 +158,9 @@ public sealed class ProgressiveAudio
                         bool partialSeekPage = activeSeek is not null && first <= activeSeek.Frame && activeSeek.Frame < first + BlockFrames && decoded == activeSeek.Frame;
                         if (decoder is null || decoded > first && !partialSeekPage)
                         {
-                            decoder?.Dispose(); decoder = source.open(); decoded = 0;
+                            if (decoder is ISeekablePcmDecoder { CanSeekForLoop: true } loopingDecoder)
+                            { loopingDecoder.Seek(first); decoded = first; }
+                            else { decoder?.Dispose(); decoder = source.open(); decoded = 0; }
                         }
                         // Large gaps can chase MIDI state; forward-only codecs retain exact PCM reconstruction.
                         if (decoded + BlockFrames < first && decoder is ISeekablePcmDecoder seekable)
@@ -176,7 +187,7 @@ public sealed class ProgressiveAudio
                     cancellation.Token.WaitHandle.WaitOne(5);
                 }
             }
-            catch (Exception ex) { Volatile.Write(ref failure, ex); }
+            catch (Exception ex) { Volatile.Write(ref failure, ex); source.diagnostic?.Invoke(ex.Message); }
             finally
             {
                 decoder?.Dispose();

@@ -126,7 +126,7 @@ public static class PlayerCommandLine
     ];
     public static string Help => "LiveMaker.Player <Game.exe|directory> [options]\n" +
         string.Join('\n', Options.Select(o => $"  {o.Names} {o.Value}\n      {o.Description}")) +
-        "\n" + LocalizationPlayerOptions.Shortcuts + "\n--help / -h: show help. --demo: media demonstration. Escape is delivered to the game.";
+        "\n" + LocalizationPlayerOptions.Shortcuts + "\n--help / -h: show help. --demo: media demonstration. --media-probe FILE OUTDIR: decode PCM/RGBA evidence offline. Escape is delivered to the game.";
 
     public static GameOptions Parse(string[] args)
     {

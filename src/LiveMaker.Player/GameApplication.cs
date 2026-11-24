@@ -137,8 +137,7 @@ public static class GameApplication
         var media = new GameMediaCache(files, encoding.GameEncoding, options.ImageBudgetBytes);
         media.ImageInvalidated = renderer.Invalidate;
         var text = new VmTextMeasurer(fonts, media, options.Font ?? translations.Package?.Manifest.Fonts.FirstOrDefault()) { OutputScale = renderer.Viewport.Scale };
-        using var backend = new LiveMaker.Media.Video.FfmpegBackend(Path.Combine(saveDirectory, "cache"))
-            { Diagnostic = message => log.Write(LogLevel.Warn, LogSource.Media, message) };
+        var backend = new LiveMaker.Media.Video.FfmpegBackend(diagnostic: message => log.Write(LogLevel.Warn, LogSource.Media, message));
         using var audio = new MixerAudioHost(new AudioMixer(), options.SoundFont, options.VirtualTime || options.NoAudio, options.AudioBudgetBytes, backend, midiBank);
         using var video = new LiveMaker.Media.Video.FfmpegVideoHost(backend, audio);
         using var output = audio.VirtualClock ? null : new RaylibAudioOutput(audio.Mixer);

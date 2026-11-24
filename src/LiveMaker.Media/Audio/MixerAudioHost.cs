@@ -31,7 +31,7 @@ public sealed class MixerAudioHost(AudioMixer mixer, string? soundFont = null, b
     public CacheStatistics Statistics => cache.Statistics with { UnderrunFrames = Mixer.UnderrunFrames };
     public void Trim()
     {
-        foreach (var entry in cache.Entries) cache.UpdateSize(entry.Key, entry.Value.PcmBytes);
+        foreach (var entry in cache.Entries) cache.UpdateSize(entry.Key, entry.Value.BudgetBytes);
         var pinned = tracks.Values.Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
         cache.Trim((key, _) => pinned.Contains(key));
     }
@@ -48,7 +48,7 @@ public sealed class MixerAudioHost(AudioMixer mixer, string? soundFont = null, b
                 : data.Span.StartsWith("OggS"u8) ? ProgressiveDecoders.Ogg(data.ToArray())
                 : data.Span.StartsWith("RIFF"u8) && data.Length >= 12 && data.Span.Slice(8, 4).SequenceEqual("WAVE"u8) ? WaveDecoder.Open(data.ToArray())
                 : external?.Prepare(data) is { } asset ? external.Audio(asset) : AudioClip.Silence(48000, 0);
-            cache.Set(key, clip, clip.PcmBytes);
+            cache.Set(key, clip, clip.BudgetBytes);
             Operation?.Invoke(new(midi ? "midi-open-prefix" : "audio-open-prefix", source, Stopwatch.GetElapsedTime(started).TotalMilliseconds));
         }
         Mixer.Remove(Key(name)); tracks[name] = new(clip, data.Span.StartsWith("MThd"u8), key); Trim();
@@ -56,7 +56,7 @@ public sealed class MixerAudioHost(AudioMixer mixer, string? soundFont = null, b
     public void LoadClip(string name, AudioClip clip)
     {
         string key = "external:" + name;
-        Mixer.Remove(Key(name)); tracks[name] = new(clip, false, key); cache.Set(key, clip, clip.PcmBytes); Trim();
+        Mixer.Remove(Key(name)); tracks[name] = new(clip, false, key); cache.Set(key, clip, clip.BudgetBytes); Trim();
     }
     private static string Key(string name) => name.ToUpperInvariant();
     public void Play(string name, bool repeat, long now, double fadeInMs = 0)
@@ -66,7 +66,13 @@ public sealed class MixerAudioHost(AudioMixer mixer, string? soundFont = null, b
         if (track.StartPosition > 0) Mixer.Seek(Key(name), TimeSpan.FromMilliseconds(track.StartPosition));
         SetRepeat(name, repeat, track.RepeatPosition);
     }
-    public void Stop(string name) { Mixer.Remove(Key(name)); tracks.Remove(name); Trim(); }
+    public void Stop(string name)
+    {
+        Mixer.Remove(Key(name));
+        // Movie clips are per-track entries; unlike content-keyed audio, they can never yield a cache hit.
+        if (tracks.Remove(name, out var track) && track.Key.StartsWith("external:", StringComparison.Ordinal)) cache.Remove(track.Key);
+        Trim();
+    }
     public bool FadeOut(string name, double durationMs) { Mixer.Stop(Key(name), TimeSpan.FromMilliseconds(durationMs)); return true; }
     public void SetPaused(string name, bool paused, long now) => Mixer.Pause(Key(name), paused);
     public void Seek(string name, double positionMs, long now)

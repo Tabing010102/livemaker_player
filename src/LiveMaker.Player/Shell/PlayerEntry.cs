@@ -45,7 +45,14 @@ public static class PlayerEntry
             using var writer = new StreamWriter(path, append: false, new UTF8Encoding(false)) { AutoFlush = true };
             var log = new PlayerLog(writer, originalOut, originalError);
             Console.SetOut(log.Writer(LogLevel.Info, LogSource.Player)); Console.SetError(log.Writer(LogLevel.Error, LogSource.Player));
-            try { return args.Contains("--demo", StringComparer.Ordinal) ? DemoApplication.Run(args, log) : GameApplication.Run(args, log, startupFailed); }
+            try
+            {
+                if (args is ["--media-probe", _, _] or ["--media-probe", _, _, "--log", _])
+                {
+                    Media.Video.MediaDecodeProbe.Write(args[1], args[2]); return 0;
+                }
+                return args.Contains("--demo", StringComparer.Ordinal) ? DemoApplication.Run(args, log) : GameApplication.Run(args, log, startupFailed);
+            }
             catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
             finally
             {

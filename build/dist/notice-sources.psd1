@@ -1,5 +1,6 @@
 @{
     'Cyotek.Drawing.BitmapFont/2.0.4' = @('MIT', 'https://github.com/cyotek/Cyotek.Drawing.BitmapFont/blob/1a4324d8aa08626fa0bfeaea975614e62125c26b/LICENSE.txt')
+    'FFmpeg.AutoGen/8.1.0' = @('MIT', 'https://github.com/Ruslan-B/FFmpeg.AutoGen/tree/444925cd53d3611fd4c8c295873fb631be56ab21', 'LICENSE.txt')
     'FontStashSharp.Base/1.2.9' = @('Zlib', 'https://github.com/FontStashSharp/FontStashSharp.Base/blob/a02e0f602f81fb73856e9548a2c841302bc92cc3/LICENSE.txt')
     'FontStashSharp.PlatformAgnostic/1.6.2' = @('Zlib', 'https://github.com/FontStashSharp/FontStashSharp/blob/07c39c0aed7bf844f52e5544ebde814d37d3b12d/LICENSE.txt')
     'FontStashSharp.Rasterizers.StbTrueTypeSharp/1.2.9' = @('Zlib', 'https://github.com/FontStashSharp/FontStashSharp.Base/blob/a02e0f602f81fb73856e9548a2c841302bc92cc3/LICENSE.txt')

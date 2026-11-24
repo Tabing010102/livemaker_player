@@ -13,6 +13,7 @@ public sealed class AudioClip
     public bool IsSilent => samples is null && Stream is null;
     public bool IsProgressive => Stream is not null;
     public long PcmBytes => (long)(samples?.Length ?? 0) * sizeof(float) + (Stream?.ResidentBytes ?? 0);
+    internal long BudgetBytes => PcmBytes + (Stream?.RetainedSourceBytes ?? 0);
     public TimeSpan Duration => TimeSpan.FromTicks((long)((Int128)FrameCount * TimeSpan.TicksPerSecond / SampleRate));
 
     public AudioClip(int sampleRate, int channels, ReadOnlySpan<float> samples, long loopStartFrame = 0, long? loopEndFrame = null)

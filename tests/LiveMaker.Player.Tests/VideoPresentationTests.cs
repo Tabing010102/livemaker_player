@@ -37,8 +37,7 @@ public sealed class VideoPresentationTests
         string? root = Environment.GetEnvironmentVariable("LM_TEST_MEDIA");
         if (root is null || !Directory.Exists(root)) Assert.Skip("Set LM_TEST_MEDIA.");
         string evidence = TestArtifacts.DirectoryFor("wma-output");
-        using var backend = new FfmpegBackend(evidence);
-        if (!backend.Available) Assert.Skip("Optional ffmpeg/ffprobe is unavailable.");
+        var backend = RequireBackend();
         using var window = new PlayerWindow(160, 96, 160, 96, true);
         using var audio = new MixerAudioHost(new(), external: backend);
         using var output = new Audio.RaylibAudioOutput(audio.Mixer);
@@ -65,8 +64,7 @@ public sealed class VideoPresentationTests
         string? root = Environment.GetEnvironmentVariable("LM_TEST_MEDIA");
         if (root is null || !Directory.Exists(root)) Assert.Skip("Set LM_TEST_MEDIA to generated test media.");
         string evidence = TestArtifacts.DirectoryFor("video-" + name);
-        using var backend = new FfmpegBackend(evidence);
-        if (!backend.Available) Assert.Skip("Optional ffmpeg/ffprobe is unavailable.");
+        var backend = RequireBackend();
         using var audio = new MixerAudioHost(new(), virtualClock: true);
         using var video = new FfmpegVideoHost(backend, audio);
         using var files = GameFileSystem.Open(root);
@@ -93,8 +91,8 @@ public sealed class VideoPresentationTests
         var first = renderer.Capture();
         audio.Update(1000); var position = video.GetPlayback(movie.Name).PositionMs;
         Assert.Equal(1000, position);
-        while (video.GetFramePositionMs(movie.Name) < position - 34 && clock.ElapsedMilliseconds < 10000) { video.GetFrame(movie.Name); Thread.Sleep(10); }
-        Assert.InRange(position - video.GetFramePositionMs(movie.Name), 0, 34);
+        while (video.GetFramePositionMs(movie.Name) < position - 40 && clock.ElapsedMilliseconds < 10000) { video.GetFrame(movie.Name); Thread.Sleep(10); }
+        Assert.InRange(position - video.GetFramePositionMs(movie.Name), 0, 40); // slowest fixture: 25 fps
         double framePosition = video.GetFramePositionMs(movie.Name);
         renderer.SetScene(presenter.Build()); renderer.Render(TimeSpan.FromSeconds(1));
         renderer.SavePng(Path.Combine(evidence, "one-second.png"));
@@ -105,5 +103,14 @@ public sealed class VideoPresentationTests
         Assert.False(vm.GetProperty(movie.Name, PropertyType.PR_PLAYING).AsBool());
         Assert.NotNull(video.GetFrame(movie.Name));
         File.WriteAllText(Path.Combine(evidence, "positions.txt"), $"count_ms={video.GetPlayback(movie.Name).DurationMs:R}\nindex_at_1000={position:R}\nvideo_at_1000={framePosition:R}\nindex_at_end={video.GetPlayback(movie.Name).PositionMs:R}\nunderrun_frames={audio.Mixer.UnderrunFrames}\n");
+    }
+
+    private static FfmpegBackend RequireBackend()
+    {
+        string? dir = Environment.GetEnvironmentVariable("LM_FFMPEG_DIR");
+        if (string.IsNullOrWhiteSpace(dir)) Assert.Skip("Set LM_FFMPEG_DIR.");
+        var backend = new FfmpegBackend(dir);
+        if (!backend.Available) Assert.Skip(backend.LastError!);
+        return backend;
     }
 }

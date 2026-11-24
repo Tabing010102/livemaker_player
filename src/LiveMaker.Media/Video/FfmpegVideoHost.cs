@@ -25,8 +25,9 @@ public sealed class FfmpegVideoHost(FfmpegBackend backend, MixerAudioHost audio)
     public void Play(string name, bool repeat, long now, double fadeInMs = 0)
     {
         if (!tracks.TryGetValue(name, out var track)) return;
-        Retire(track.Frames); track.Frames = new(backend, track.Asset);
         audio.Play(Key(name), repeat, now, fadeInMs);
+        if (track.Frames is { } frames) frames.Seek(GetPlayback(name).PositionMs);
+        else track.Frames = new(backend, track.Asset, GetPlayback(name).PositionMs);
     }
     public void Stop(string name)
     { if (tracks.Remove(name, out var track)) Retire(track.Frames); audio.Stop(Key(name)); }
@@ -50,79 +51,87 @@ public sealed class FfmpegVideoHost(FfmpegBackend backend, MixerAudioHost audio)
     public RgbaImage? GetFrame(string name)
     {
         if (!tracks.TryGetValue(name, out var track)) return null;
-        track.Frames ??= new(backend, track.Asset);
+        track.Frames ??= new(backend, track.Asset, GetPlayback(name).PositionMs);
         return track.Frames.Get(GetPlayback(name).PositionMs);
     }
     public double GetFramePositionMs(string name) => tracks.TryGetValue(name, out var track) ? track.Frames?.PositionMs ?? -1 : -1;
     public void Dispose()
     {
         foreach (string name in tracks.Keys.ToArray()) Stop(name);
-        Task.WaitAll(retiring.ToArray(), TimeSpan.FromSeconds(7)); retiring.Clear();
+        Task.WaitAll(retiring.ToArray()); retiring.Clear();
     }
+
+    internal (long Seeks, long Decoded, long Reads) Statistics(string name) => tracks[name].Frames!.Statistics;
 
     private sealed class VideoFrames : IDisposable
     {
-        private sealed record Frame(long Index, RgbaImage Image);
-        private readonly FfmpegBackend backend;
-        private readonly FfmpegAsset asset;
-        private readonly System.Collections.Concurrent.ConcurrentQueue<Frame> frames = new();
+        private readonly object gate = new();
         private readonly CancellationTokenSource cancellation = new();
-        private long requested;
-        private long generation;
-        private int disposed;
-        private Frame? current;
-        public double PositionMs => current is { } frame ? frame.Index * 1000.0 / 30 : -1;
+        private double requested, nextMs;
+        private int generation;
+        private long seeks, decoded, reads;
+        private RgbaImage? current;
+        private double position = -1;
+        public double PositionMs { get { lock (gate) return position; } }
+        public (long, long, long) Statistics { get { lock (gate) return (seeks, decoded, reads); } }
         public Task Completion { get; }
-        public VideoFrames(FfmpegBackend backend, FfmpegAsset asset)
+        public VideoFrames(FfmpegBackend backend, FfmpegAsset asset, double initialMs)
         {
-            this.backend = backend; this.asset = asset;
-            Completion = Task.Factory.StartNew(Run, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            requested = initialMs; generation = initialMs > 0 ? 1 : 0;
+            Completion = Task.Factory.StartNew(() => Run(backend, asset), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         }
         public RgbaImage? Get(double ms)
         {
-            long index = Index(ms);
-            Volatile.Write(ref requested, index);
-            if (current is not null && index < current.Index) current = null;
-            while (frames.TryPeek(out var next) && next.Index <= index)
-                if (frames.TryDequeue(out var ready)) current = ready;
-            return current?.Image;
+            lock (gate)
+            {
+                if (ms < requested) Reposition(ms); // mixer looped
+                else
+                {
+                    bool wake = requested < nextMs && ms >= nextMs;
+                    requested = ms;
+                    if (wake) Monitor.Pulse(gate);
+                }
+                return current;
+            }
         }
-        private long Index(double ms) => Math.Clamp((long)(ms * .03), 0, Math.Max(0, (long)Math.Ceiling(asset.Info.DurationMs * .03) - 1));
-        public void Seek(double ms) { current = null; Volatile.Write(ref requested, Index(ms)); Interlocked.Increment(ref generation); }
-        private void Run()
+        public void Seek(double ms) { lock (gate) Reposition(ms); }
+        private void Reposition(double ms)
         {
-            FfmpegPipe? pipe = null;
-            long next = 0, lastTarget = -1, lastGeneration = -1;
+            current = null; position = -1; requested = ms; generation++; Monitor.Pulse(gate);
+        }
+        private void Run(FfmpegBackend backend, FfmpegAsset asset)
+        {
             try
             {
-                while (!cancellation.IsCancellationRequested)
+                using var picture = new FfmpegPicture(asset);
+                int revision = 0;
+                while (true)
                 {
-                    long target = Volatile.Read(ref requested);
-                    long revision = Volatile.Read(ref generation);
-                    bool restart = pipe is null || revision != lastGeneration || target < lastTarget || target > next + 30;
-                    lastTarget = target; lastGeneration = revision;
-                    if (restart)
+                    double target; bool seek;
+                    lock (gate)
                     {
-                        pipe?.Dispose(); while (frames.TryDequeue(out _)) { }
-                        next = target; pipe = backend.OpenVideo(asset, next);
+                        // At stream EOF nextMs is infinity. Sleep even as the longer audio stream continues.
+                        while (!cancellation.IsCancellationRequested && revision == generation && requested < nextMs) Monitor.Wait(gate);
+                        if (cancellation.IsCancellationRequested) return;
+                        seek = revision != generation; revision = generation; target = requested;
                     }
-                    if (frames.Count >= 3 || next > target + 3) { cancellation.Token.WaitHandle.WaitOne(5); continue; }
-                    var pixels = new byte[checked(asset.Info.Width * asset.Info.Height * 4)];
-                    int read = pipe!.Read(pixels);
-                    if (read == 0) { cancellation.Token.WaitHandle.WaitOne(10); continue; }
-                    if (read != pixels.Length) throw new InvalidDataException("Truncated video frame.");
-                    if (next >= Volatile.Read(ref requested)) frames.Enqueue(new(next, new(asset.Info.Width, asset.Info.Height, pixels)));
-                    next++;
+                    if (seek) picture.Seek(target);
+                    var (ms, image) = picture.ReadThrough(target, cancellation.Token, () => Volatile.Read(ref generation) != revision);
+                    lock (gate)
+                    {
+                        if (seek) seeks++; reads++; decoded = picture.Decoded;
+                        nextMs = picture.NextMs;
+                        if (generation == revision && image is not null) { position = ms; current = image; }
+                    }
                 }
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or System.ComponentModel.Win32Exception or InvalidOperationException)
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException)
             { if (!cancellation.IsCancellationRequested) backend.Diagnostic?.Invoke(ex.Message); }
-            finally { pipe?.Dispose(); }
         }
         public void Dispose()
         {
-            if (Interlocked.Exchange(ref disposed, 1) != 0) return;
-            cancellation.Cancel();
+            lock (gate) { cancellation.Cancel(); Monitor.Pulse(gate); }
             _ = Completion.ContinueWith(_ => cancellation.Dispose(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         }
     }

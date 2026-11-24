@@ -3,6 +3,7 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
   <ItemGroup>
+    <PackageVersion Include="FFmpeg.AutoGen" Version="8.1.0" />
     <PackageVersion Include="Raylib-cs" Version="8.1.0" />
     <PackageVersion Include="FontStashSharp.PlatformAgnostic" Version="1.6.2" />
     <PackageVersion Include="StbImageSharp" Version="2.30.16" />
