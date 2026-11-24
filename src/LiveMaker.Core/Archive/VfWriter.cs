@@ -177,7 +177,7 @@ public sealed class VfWriter : IDisposable
         {
             throw new ArgumentException("VF name must contain between 1 and 1048576 bytes.", nameof(name));
         }
-        if (!names.Add(VfArchive.NormalizeName(name)))
+        if (!name.StartsWith('/') && !names.Add(VfArchive.NormalizeName(name)))
         {
             throw new ArgumentException($"Duplicate VF name: {name}", nameof(name));
         }

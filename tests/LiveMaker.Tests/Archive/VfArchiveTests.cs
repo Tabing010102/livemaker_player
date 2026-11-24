@@ -275,6 +275,49 @@ public sealed class VfArchiveTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void RepeatedSlashPrefixedRecordsDoNotShadowTheActiveScript()
+    {
+        using var dir = new ArchiveTemporaryDirectory();
+        var path = dir.File("game.ext");
+        using (var writer = new VfWriter(path))
+        {
+            writer.Add("_x.lsb", "one"u8);
+            writer.Add("!x.lsb", "two"u8);
+            writer.Add("x.lsb", "current"u8);
+            writer.Write();
+        }
+        byte[] index = File.ReadAllBytes(path);
+        index[14] ^= (byte)('_' ^ '/'); index[24] ^= (byte)('!' ^ '/');
+        File.WriteAllBytes(path, index);
+        using var files = GameFileSystem.Open(path);
+        Assert.Equal(3, files.Archive!.Entries.Count);
+        Assert.Equal("x.lsb", Assert.Single(LiveMaker.Core.Vm.VfsScriptSource.EnumeratePaths(files)));
+        Assert.Equal("current"u8.ToArray(), files.ReadAllBytes("x.lsb"));
+        Assert.Throws<ArgumentException>(() => files.ReadAllBytes("/x.lsb"));
+    }
+
+    [Theory]
+    [InlineData("RJ01230478", 16, 29281, 1724, 0x3_D8CB4C34L)]
+    [InlineData("RJ102113", 2, 6306, 7, 0x4DDD_D579L)]
+    public void PatchedDrillGamesResolveRuntimeAndReadAcrossVolumeBoundary(string id, int parts, int rows, int obsolete, long length)
+    {
+        string root = TestResources.RequireEnvironmentDirectory("LM_DRILL_DIR");
+        string exe = Directory.EnumerateFiles(Directory.EnumerateDirectories(root, id + " *").Single(), "*.exe", SearchOption.AllDirectories)
+            .Single(p => !Path.GetFileName(p).Equals("Install.exe", StringComparison.OrdinalIgnoreCase));
+        using var game = GameFileSystem.Open(exe);
+        var archive = game.Archive!;
+        Assert.Equal(VfSourceKind.SplitIndex, archive.SourceKind);
+        Assert.Equal(parts, archive.VolumePaths.Count);
+        Assert.Equal(rows, archive.Entries.Count);
+        Assert.Equal(rows - obsolete, archive.ActiveEntries.Count());
+        Assert.Equal(length, archive.TotalStoredSize);
+        long boundary = (parts == 16 ? 4 : 1) * VfArchive.DefaultVolumeSize;
+        var crossing = Assert.Single(archive.Entries, e => e.Offset < boundary && e.Offset + e.StoredSize > boundary);
+        Assert.NotEmpty(archive.Read(crossing, verifyChecksum: true));
+        Assert.True(game.Exists("ゲームメイン.lsb"));
+    }
+
+    [Fact]
     public void ConcurrentReadsDoNotShareASeekPosition()
     {
         using var archive = VfArchive.Open(TestResources.FixturePath("game.exe"));

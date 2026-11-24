@@ -44,6 +44,7 @@ public sealed class VfArchive : IDisposable
     public bool HasTrailer { get; private set; }
     public IReadOnlyList<string> VolumePaths { get; private set; } = [];
     public IReadOnlyList<VfEntry> Entries { get; private set; } = [];
+    public IEnumerable<VfEntry> ActiveEntries => Entries.Where(entry => !entry.IsSuperseded);
     public long TotalStoredSize => Entries.Sum(entry => entry.StoredSize);
 
     public static VfArchive Open(string path, Encoding? encoding = null, long volumeSize = DefaultVolumeSize)
@@ -312,7 +313,7 @@ public sealed class VfArchive : IDisposable
             var entry = new VfEntry(this, NameEncoding.GetString(names[i]), names[i], offsets[i], offsets[i + 1] - offsets[i],
                 (VfCompressionMethod)methods[i], unknown[i], checksums[i], flags[i]);
             entries[i] = entry;
-            if (!index.TryAdd(NormalizeName(entry.Name), entry))
+            if (!entry.IsSuperseded && !index.TryAdd(NormalizeName(entry.Name), entry))
             {
                 throw new InvalidDataException($"Duplicate normalized VF name: {entry.Name}");
             }

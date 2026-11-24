@@ -17,7 +17,7 @@ public sealed class FontProvider(SystemFontCatalog catalog, IEnumerable<string>?
     public void LoadPixelFonts(LiveMaker.Core.Archive.GameFileSystem files, System.Text.Encoding encoding, Action<string>? diagnostic = null)
     {
         pixelFonts.Clear();
-        IEnumerable<string> names = files.Archive?.Entries.Select(e => e.Name) ?? [];
+        IEnumerable<string> names = files.Archive?.ActiveEntries.Select(e => e.Name) ?? [];
         foreach (string root in new[] { files.GameDirectory, files.TranslationFilesDirectory }.OfType<string>())
             if (Directory.Exists(root)) names = names.Concat(Directory.EnumerateFiles(root, "*.lft", SearchOption.AllDirectories).Select(p => Path.GetRelativePath(root, p))
                 .Where(p => !p.StartsWith("translations" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)));

@@ -38,6 +38,8 @@ public sealed class VfEntry
 
     internal VfArchive Owner { get; }
     public string Name { get; }
+    /// <summary>Patched VF directories retain old records under a leading forward slash.</summary>
+    public bool IsSuperseded => Name.StartsWith('/');
     /// <summary>Original name bytes after directory deobfuscation, before Unicode decoding.</summary>
     public ReadOnlyMemory<byte> RawNameBytes { get; }
     public long Offset { get; }

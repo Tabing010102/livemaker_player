@@ -35,8 +35,12 @@ internal sealed record ArchiveCommandOptions(string Source, string? Destination,
         }
     }
 
-    public IEnumerable<VfEntry> SelectEntries(VfArchive archive) => Filter == null ? archive.Entries :
-        archive.Entries.Where(entry => FileSystemName.MatchesSimpleExpression(Filter.Replace('/', '\\'), entry.Name, ignoreCase: true));
+    public IEnumerable<VfEntry> SelectEntries(VfArchive archive)
+    {
+        var pattern = Filter?.Replace('\\', '/'); // Backslash escapes the next character in MatchesSimpleExpression.
+        return pattern is null ? archive.ActiveEntries : archive.ActiveEntries.Where(entry =>
+            FileSystemName.MatchesSimpleExpression(pattern, entry.Name.Replace('\\', '/'), ignoreCase: true));
+    }
 
     private static ArchiveCommandOptions Parse(string[] arguments, string command)
     {

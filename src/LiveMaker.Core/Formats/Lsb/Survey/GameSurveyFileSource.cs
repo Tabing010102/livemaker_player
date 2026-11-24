@@ -15,7 +15,7 @@ public sealed class GameSurveyFileSource : ISurveyFileSource, IDisposable
         this.fileSystem = fileSystem;
         if (fileSystem.Archive is { } archive)
         {
-            Files = archive.Entries.Select(entry => new SurveyFile(GamePath.Normalize(entry.Name).Replace('\\', '/'),
+            Files = archive.ActiveEntries.Select(entry => new SurveyFile(GamePath.Normalize(entry.Name).Replace('\\', '/'),
                 entry.UncompressedSize, entry.CompressionMethod.ToString())).OrderBy(f => f.Name, StringComparer.Ordinal).ToArray();
             ArchiveInfo = new(archive.Version, archive.Entries.Count(e => e.IsEncrypted), archive.TotalStoredSize)
             {

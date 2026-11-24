@@ -84,7 +84,7 @@ public sealed class GameFileSystem : IDisposable
     public IReadOnlyList<string> EnumerateResourcePaths()
     {
         var result = new HashSet<string>(translations.Keys, StringComparer.OrdinalIgnoreCase);
-        if (Archive is not null) foreach (var entry in Archive.Entries) result.Add(entry.Name);
+        if (Archive is not null) foreach (var entry in Archive.ActiveEntries) result.Add(entry.Name);
         foreach (var root in new[] { GameDirectory, TranslationFilesDirectory })
             if (root is not null && Directory.Exists(root))
                 foreach (var path in Directory.EnumerateFiles(root, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }))

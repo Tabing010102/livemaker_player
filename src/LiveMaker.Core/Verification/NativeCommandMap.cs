@@ -31,7 +31,7 @@ public static class NativeCommandMap
     public static void WriteFromGame(string output, string game)
     {
         using var archive = VfArchive.Open(game);
-        Write(output, archive.Entries.Where(e => e.Name.EndsWith(".lsb", StringComparison.OrdinalIgnoreCase))
+        Write(output, archive.ActiveEntries.Where(e => e.Name.EndsWith(".lsb", StringComparison.OrdinalIgnoreCase))
             .Select(e => KeyValuePair.Create(e.Name, archive.Read(e, verifyChecksum: true))));
     }
 }
