@@ -40,10 +40,9 @@ public sealed partial class ScenePresenter
         float y0 = bounds.Y + (vertical == 1 ? (bounds.Height - image.Height) / 2 : vertical == 2 ? bounds.Height - image.Height : 0);
         x0 -= MathF.Ceiling((x0 - bounds.X) / image.Width) * image.Width;
         y0 -= MathF.Ceiling((y0 - bounds.Y) / image.Height) * image.Height;
-        int count = 0;
-        for (float y = y0; y < bounds.Y + bounds.Height && count < 100000; y += image.Height)
-            for (float x = x0; x < bounds.X + bounds.Width && count < 100000; x += image.Width, count++)
-                add(new SpriteItem(image, new(x, y, image.Width, image.Height)) { Clip = bounds });
+        var end = new Vector2(bounds.X + bounds.Width, bounds.Y + bounds.Height);
+        if (x0 < end.X && y0 < end.Y)
+            add(new TileRunItem(image, new(x0, y0, image.Width, image.Height), new(image.Width, image.Height), end) { Clip = bounds });
     }
     private RectF DrawMenu(SceneObject obj, RectF initial, RectF? clip, Action<PresentationItem> add, bool updateHits)
     {

@@ -7,6 +7,7 @@
 坐标累计、继承裁剪由 ScenePresenter 适配器展开，不依赖 Core/Host 接口。
 
 - `SolidItem`：色块；`SpriteItem`：`RgbaImage`、源矩形、目标矩形；`TextItem`：排版结果、位置、逐字进度。
+- Tile、菜单边框和滑条把相邻的同图平铺存为一个 `TileRunItem`。每格仍用整张图双线性采样，按原先从左到右、从上到下顺序绘制（每组最多 100000 格），共用一次纹理查找及绘制状态。
 - 每项有逻辑 `Clip`、`Alpha`（0–511）、`Brightness`（乘法亮度）。
   Clip 为显式空矩形时裁掉全部；适配原版“clip 宽或高为 0 表示不裁剪”时应传 null。
 - `SetScene` 更新当前目标场景；`TransitionTo(list, effect/settings, duration, now)` 冻结当前合成结果为前景。

@@ -50,6 +50,7 @@ public static class SceneResources
             switch (item)
             {
                 case SpriteItem sprite: images.Add(sprite.Image); break;
+                case TileRunItem run: images.Add(run.Image); break;
                 case ParticleBatchItem particles: foreach (var p in particles.Sprites) images.Add(p.Image); break;
                 case WaveItem wave: Images(wave.Children, images); break;
                 case TextItem text:
