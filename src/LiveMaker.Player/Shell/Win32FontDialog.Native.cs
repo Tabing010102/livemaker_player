@@ -32,6 +32,8 @@ internal sealed unsafe partial class Win32FontDialog
     { public uint Type, Id, Index, Action, State; public nint Window, Dc; public Rect Bounds; public nuint Data; }
     [StructLayout(LayoutKind.Sequential)] private struct MeasureItem
     { public uint Type, Id, Index, Width, Height; public nuint Data; }
+    [StructLayout(LayoutKind.Sequential)] private struct GlyphMetrics { public uint Width, Height; public Point Origin; public short CellX, CellY; }
+    [StructLayout(LayoutKind.Sequential)] private struct Mat2 { public int M11, M12, M21, M22; } // Win32 FIXED (16.16)
 
     [DllImport("kernel32", CharSet = CharSet.Unicode)] private static extern nint GetModuleHandleW(string? name);
     [DllImport("user32", SetLastError = true)] private static extern ushort RegisterClassW(ref WindowClass cls);
@@ -80,6 +82,9 @@ internal sealed unsafe partial class Win32FontDialog
     [DllImport("gdi32")] private static extern bool DeleteObject(nint obj);
     [DllImport("gdi32")] private static extern nint SelectObject(nint dc, nint obj);
     [DllImport("gdi32")] private static extern int GetTextFaceW(nint dc, int count, char* name);
+    [DllImport("gdi32", CharSet = CharSet.Unicode)] private static extern uint GetGlyphIndicesW(nint dc, string text, int length, ushort* indices, uint flags);
+    [DllImport("gdi32")] private static extern uint GetFontData(nint dc, uint tag, uint offset, byte* data, uint size);
+    [DllImport("gdi32")] private static extern uint GetGlyphOutlineW(nint dc, uint character, uint format, out GlyphMetrics metrics, uint size, nint buffer, ref Mat2 matrix);
     [DllImport("gdi32", CharSet = CharSet.Unicode)] private static extern int AddFontResourceExW(string file, uint flags, nint reserved);
     [DllImport("gdi32", CharSet = CharSet.Unicode)] private static extern bool RemoveFontResourceExW(string file, uint flags, nint reserved);
     [DllImport("gdi32", CharSet = CharSet.Unicode)] private static extern bool GetTextExtentPoint32W(nint dc, string text, int length, out Point size);

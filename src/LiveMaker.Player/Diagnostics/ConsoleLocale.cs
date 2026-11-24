@@ -88,7 +88,7 @@ internal sealed class ConsoleLocale(bool chinese)
         [UiText.FontSymbol] = ("Symbol font", "符号字体"), [UiText.FontUnavailable] = ("Preview unavailable", "无法预览"),
         [UiText.FontEmpty] = ("No matching fonts found", "没有找到匹配的字体"), [UiText.FontPreview] = ("Preview", "预览"),
         [UiText.FontLive] = ("&Live preview in the game window", "在游戏画面中实时预览(&L)"),
-        [UiText.FontRestore] = ("Restore &default", "恢复默认(&D)"), [UiText.FontOk] = ("O&K", "确定(&K)"), [UiText.FontCancel] = ("&Cancel", "取消(&C)"),
+        [UiText.FontRestore] = ("Restore &default", "恢复默认(&D)"), [UiText.FontOk] = ("OK", "确定"), [UiText.FontCancel] = ("Cancel", "取消"),
         [UiText.FontBanner] = ("Choosing a font… (Esc to cancel)", "正在选择字体…（Esc 取消）"),
         [UiText.FontSampleJa] = ("いろはにほへと　カタカナ　漢字\nABCabc 0123", "いろはにほへと　カタカナ　漢字\nABCabc 0123"),
         [UiText.FontSampleHans] = ("天地玄黄，宇宙洪荒。日月盈昃，辰宿列张。\nABCabc 0123", "天地玄黄，宇宙洪荒。日月盈昃，辰宿列张。\nABCabc 0123"),

@@ -29,7 +29,10 @@ internal sealed record FontDialogModel(int Session, bool Chinese, UiText FilterL
     // Some Windows icon faces expose Unicode PUA code points rather than a Windows symbol cmap.
     private static readonly HashSet<string> IconFamilies = new(StringComparer.OrdinalIgnoreCase)
         { "Wingdings", "Wingdings 2", "Wingdings 3", "Webdings", "Marlett", "Symbol", "Segoe MDL2 Assets", "Segoe Fluent Icons" };
-    private sealed record Family(string English, SystemFontFace Regular, string[] Aliases);
+    private sealed record Family(string English, SystemFontFace Regular, string[] Aliases)
+    {
+        public bool Symbol => Regular.Face.Symbol || IconFamilies.Contains(English);
+    }
 
     internal static FontDialogModel Build(int session, bool chinese, string? language, IEnumerable<SystemFontFace> faces,
         IReadOnlyList<string> package, string? current, string? visiblePage, string? scriptFamily = null)
@@ -51,7 +54,7 @@ internal sealed record FontDialogModel(int Session, bool Chinese, UiText FilterL
         AddHeader(UiText.PickerDefault);
         var defaultName = defaultFont is null ? ui[UiText.FontDefaultScript] : ui.Format(UiText.FontDefaultPackage, defaultFont);
         var defaultFace = DrawingFace(packageFamily) ?? (defaultFont is null ? null : new DialogFace(defaultFont, "", []));
-        rows.Add(new(UiText.PickerDefault, null, defaultName, "", defaultFace, [SearchKey(defaultName)]));
+        rows.Add(new(UiText.PickerDefault, null, defaultName, "", defaultFace, [SearchKey(defaultName)], Symbol: packageFamily?.Symbol == true));
         AddGroup(UiText.FontGroupPackage, package.Select(Find).OfType<Family>());
         AddGroup(UiText.FontGroupCommon, Common.Select(Find).OfType<Family>());
         AddGroup(UiText.FontGroupAll, families);
@@ -80,7 +83,7 @@ internal sealed record FontDialogModel(int Session, bool Chinese, UiText FilterL
                     .FirstOrDefault(n => !n.Equals(f.English, StringComparison.OrdinalIgnoreCase)) ?? "";
                 if (secondary.Equals(primary, StringComparison.OrdinalIgnoreCase)) secondary = "";
                 rows.Add(new(group, f.English, primary, secondary, DrawingFace(f), f.Aliases.Select(SearchKey).ToArray(),
-                    (face.Coverage & required) != required, face.Symbol || IconFamilies.Contains(f.English)));
+                    (face.Coverage & required) != required, f.Symbol));
             }
         }
     }

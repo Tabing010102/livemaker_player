@@ -17,8 +17,12 @@ public sealed class FontMetadataTests
         Assert.Contains(new FontFamilyName(0x804, 1, "合成"), face.FamilyNames);
         Assert.Contains(new FontFamilyName(0x409, 16, "Synthetic extended"), face.FamilyNames);
         Assert.Contains("SyntheticPS", face.Names); Assert.DoesNotContain(face.FamilyNames, n => n.NameId == 6);
-        var symbol = Assert.Single(TtcSplitter.Faces(Sfnt(700, symbol: true)));
+        var symbol = Assert.Single(TtcSplitter.Faces(Sfnt(700, true, out var symbolCmap)));
         Assert.True(symbol.Symbol); Assert.Equal(FontCoverage.None, symbol.Coverage);
+        Assert.Equal(new[] { 'A', 'あ' }, TtcSplitter.SymbolCharacters(symbolCmap)); // Ignore .notdef holes within the second segment.
+        _ = Sfnt(400, false, out var regularCmap); Assert.Empty(TtcSplitter.SymbolCharacters(regularCmap));
+        BinaryPrimitives.WriteUInt16BigEndian(regularCmap.AsSpan(14), 0); // Point the symbol record at the format 12 subtable.
+        Assert.Equal(new[] { '가' }, TtcSplitter.SymbolCharacters(regularCmap));
     }
 
     [Fact]
@@ -43,7 +47,8 @@ public sealed class FontMetadataTests
         Assert.True(face.Coverage.HasFlag(FontCoverage.SimplifiedHan | FontCoverage.Zi)); Assert.False(face.Symbol);
     }
 
-    private static byte[] Sfnt(int weight, bool symbol = false)
+    private static byte[] Sfnt(int weight) => Sfnt(weight, false, out _);
+    private static byte[] Sfnt(int weight, bool symbol, out byte[] cmap)
     {
         (int Lang, int Id, string Name)[] names = [(0x409, 1, "Synthetic"), (0x804, 1, "合成"), (0x409, 16, "Synthetic extended"), (0x409, 6, "SyntheticPS")];
         int start = 6 + names.Length * 12, offset = 0; var nameTable = new byte[start + names.Sum(n => n.Name.Length * 2)];
@@ -64,7 +69,7 @@ public sealed class FontMetadataTests
         D(ucs, 16, 0x5b57); D(ucs, 20, 0x5b57); D(ucs, 24, 0); // explicitly .notdef
         D(ucs, 28, 0xac00); D(ucs, 32, 0xac00); D(ucs, 36, 13);
         int tables = symbol ? 1 : 2, h = 4 + tables * 8;
-        var cmap = new byte[h + bmp.Length + ucs.Length]; W(cmap, 2, tables); W(cmap, 4, 3); W(cmap, 6, symbol ? 0 : 1); D(cmap, 8, h);
+        cmap = new byte[h + bmp.Length + ucs.Length]; W(cmap, 2, tables); W(cmap, 4, 3); W(cmap, 6, symbol ? 0 : 1); D(cmap, 8, h);
         if (!symbol) { W(cmap, 12, 3); W(cmap, 14, 10); D(cmap, 16, h + bmp.Length); }
         bmp.CopyTo(cmap, h); ucs.CopyTo(cmap, h + bmp.Length);
         (string Tag, byte[] Data)[] sections = [("OS/2", os), ("cmap", cmap), ("name", nameTable)];

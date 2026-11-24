@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Text.Json;
 using LiveMaker.Core.Archive;
 using LiveMaker.Core.Localization;
@@ -7,6 +9,7 @@ using LiveMaker.Media;
 using LiveMaker.Media.Text;
 using LiveMaker.Player.Diagnostics;
 using LiveMaker.Player.Overlay;
+using LiveMaker.Player.Shell;
 using Raylib_cs;
 
 namespace LiveMaker.Player.Tests;
@@ -59,6 +62,29 @@ public sealed class FontDialogTests
         var visible = m.Filter("", true, out _).Select(i => m.Rows[i]).ToArray();
         Assert.Equal(shown, visible.Any(r => r.Value == "Test")); Assert.Contains(visible, r => r.Value == "Package");
     }
+
+    [Theory, SupportedOSPlatform("windows")]
+    [InlineData("arial.ttf", "Arial", "黑　\u200d 体", false)] // spaces/ZWJ do not make a name legible
+    [InlineData("arial.ttf", "Arial", "黑 A 体", true)]
+    [InlineData("simsunb.ttf", "SimSun-ExtB", "\U00020000", true)] // GDI reports both surrogate halves as missing
+    [InlineData("simsunb.ttf", "SimSun-ExtB", "\U0010ffff", false)]
+    public void AVerifiedFaceNeedsAtLeastOneVisibleGlyphInTheActualName(string file, string family, string name, bool expected)
+    {
+        if (!OperatingSystem.IsWindows() || !File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), file)))
+            Assert.Skip("Requires Windows GDI and " + family + ".");
+        nint dc = CreateCompatibleDC(0), font = CreateFontW(-20, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, family);
+        try
+        {
+            Assert.NotEqual(0, dc); Assert.NotEqual(0, font);
+            Assert.Equal(expected, Win32FontDialog.HasNameGlyph(dc, font, name));
+        }
+        finally { DeleteObject(font); DeleteDC(dc); }
+    }
+    [DllImport("gdi32")] private static extern nint CreateCompatibleDC(nint dc);
+    [DllImport("gdi32")] private static extern bool DeleteDC(nint dc);
+    [DllImport("gdi32")] private static extern bool DeleteObject(nint obj);
+    [DllImport("gdi32", CharSet = CharSet.Unicode)] private static extern nint CreateFontW(int height, int width, int esc, int orient, int weight,
+        uint italic, uint underline, uint strike, uint charset, uint output, uint clip, uint quality, uint pitch, string name);
 
     [Fact]
     public void PreviewIsFrameQueuedCancelRestoresAndLateEventsCannotCrossALanguageChange()

@@ -110,6 +110,47 @@ public static class TtcSplitter
         return (found, symbol && !unicode);
     }
 
+    private static IEnumerable<(int Start, int Length, int Format)> LabelSubtables(byte[] cmap, bool symbol)
+    {
+        for (int i = 0, count = U16(cmap, 2); i < count; i++)
+        {
+            int record = 4 + 8 * i, platform = U16(cmap, record), encoding = U16(cmap, record + 2);
+            bool use = symbol ? platform == 3 && encoding == 0 : platform == 0 || platform == 3 && encoding is 1 or 10;
+            if (!use) continue;
+            int start = checked((int)U32(cmap, record + 4));
+            int format = U16(cmap, start);
+            if (format is not (4 or 12)) continue;
+            int length = format == 4 ? U16(cmap, start + 2) : checked((int)U32(cmap, start + 4));
+            Check(length >= 16 && start <= cmap.Length - length, "Invalid cmap length.");
+            yield return (start, length, format);
+        }
+    }
+
+    /// <summary>Look up the Unicode scalar, including supplementary characters, in a raw format 4/12 cmap.</summary>
+    public static bool HasUnicodeGlyph(byte[] cmap, Rune character) => LabelSubtables(cmap, symbol: false)
+        .Any(s => HasGlyph(cmap.AsSpan(s.Start, s.Length), s.Format, character.Value));
+
+    /// <summary>Mapped BMP code points from a Windows symbol cmap, in order (not GDI's synthesized ANSI aliases).</summary>
+    public static IEnumerable<char> SymbolCharacters(byte[] cmap)
+    {
+        foreach (var (start, length, format) in LabelSubtables(cmap, symbol: true))
+        {
+            int n = format == 4 ? U16(cmap, start + 6) / 2 : checked((int)U32(cmap, start + 12));
+            Check(n <= (length - 16) / (format == 4 ? 8 : 12), "Truncated symbol cmap ranges.");
+            uint previous = 0;
+            for (int j = 0; j < n; j++)
+            {
+                uint first = format == 4 ? U16(cmap, start + 16 + n * 2 + j * 2) : U32(cmap, start + 16 + j * 12);
+                uint last = format == 4 ? U16(cmap, start + 14 + j * 2) : U32(cmap, start + 20 + j * 12);
+                Check(first <= last && (j == 0 || first > previous), "Overlapping or unsorted symbol cmap ranges.");
+                previous = last;
+                for (uint cp = first; cp <= last && cp < 0xffff; cp++)
+                    if (HasGlyph(cmap.AsSpan(start, length), format, (int)cp)) yield return (char)cp;
+            }
+            yield break;
+        }
+    }
+
     private static bool HasGlyph(ReadOnlySpan<byte> sub, int format, int cp)
     {
         if (format == 12)
