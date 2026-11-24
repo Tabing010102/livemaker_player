@@ -10,11 +10,13 @@ namespace LiveMaker.Tests.Localization;
 public sealed class RuntimeNameTableTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void RuntimePackageInjectsNamesBeforeDbLoadAndRespectsExplicitFileOverride(bool explicitFile)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void RuntimePackageInjectsNamesBeforeDbLoadAndRespectsExplicitFileOverride(bool explicitFile, bool external)
     {
-        var game = SaveIntegrationTests.Scratch(); var language = Path.Combine(game, "translations", "zh-Hans");
+        var game = SaveIntegrationTests.Scratch(); var language = Path.Combine(external ? SaveIntegrationTests.Scratch() : Path.Combine(game, "translations"), "zh-Hans");
         var original = LocalizationFixtures.Script().Write(); File.WriteAllBytes(Path.Combine(game, "script.lsb"), original);
         var namePath = GamePath.GetContainedPath(game, NameTable.DefaultPath); Directory.CreateDirectory(Path.GetDirectoryName(namePath)!);
         var names = LocalizationFixtures.Encoding.GetBytes(LocalizationFixtures.Names().Translate(new Dictionary<string, string>()));
@@ -29,10 +31,10 @@ public sealed class RuntimeNameTableTests
             Directory.CreateDirectory(Path.GetDirectoryName(overlay)!);
             File.WriteAllText(overlay, "画像\t文字列\r\ndir\\hero.gal\t手工\\n", new System.Text.UTF8Encoding(true));
         }
-        using var files = GameFileSystem.Open(game, language: "zh-Hans"); var encoding = new LmEncoding();
+        using var files = GameFileSystem.Open(game); var encoding = new LmEncoding();
         var scripts = new VfsScriptSource(files, encoding);
-        var report = RuntimeTranslation.Install(TranslationPackage.Load(language), files, scripts, encoding);
-        Assert.Equal(0, report.Rejected);
+        var session = new TranslationSession(files, scripts, encoding); session.Discover();
+        session.Select(external ? session.Sources.Add(language)!.First.Language : "zh-Hans"); Assert.Equal(0, session.Report.Rejected);
         var vm = new LmVm(scripts) { Files = files };
         vm.Expressions.Database.Create("names", false);
         Assert.True(vm.Expressions.Evaluator.Evaluate("DBLoadTsvFile(\"グラフィック\\名前\\名前.txt\")").AsBool());

@@ -15,14 +15,19 @@ public sealed class TranslationPackage
     public LocalizationReport LoadReport { get; } = new();
     public IReadOnlyDictionary<string, TranslationCatalog> Catalogs => catalogs;
 
-    public static TranslationPackage Load(string languageDirectory)
+    internal static TranslationManifest ReadManifest(string languageDirectory)
     {
         var manifest = LocalizationJson.Read(GamePath.GetContainedPath(languageDirectory, "manifest.json"), LocalizationJson.Context.TranslationManifest);
         if (manifest.FormatVersion != 1 || string.IsNullOrWhiteSpace(manifest.Language) || string.IsNullOrWhiteSpace(manifest.DisplayName)
             || manifest.Fonts is null || manifest.Fonts.Any(string.IsNullOrWhiteSpace) || string.IsNullOrWhiteSpace(manifest.NameTablePath))
             throw new InvalidDataException("Unsupported or incomplete translation manifest.");
         _ = GamePath.Normalize(manifest.NameTablePath);
-        var package = new TranslationPackage(manifest);
+        return manifest;
+    }
+
+    public static TranslationPackage Load(string languageDirectory)
+    {
+        var package = new TranslationPackage(ReadManifest(languageDirectory));
         var scripts = GamePath.GetContainedPath(languageDirectory, "scripts");
         if (!Directory.Exists(scripts)) return package;
         var duplicates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
