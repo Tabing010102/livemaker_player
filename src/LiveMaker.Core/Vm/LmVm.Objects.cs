@@ -224,7 +224,7 @@ public sealed partial class LmVm
         {
             if (bytes.AsSpan().StartsWith("Gale"u8))
             {
-                var gal = GalDecoder.Decode(bytes, Expressions.Encoding.GameEncoding); size = (gal.Width, gal.Height, gal.Frames.Count);
+                var gal = GalDecoder.ReadMetadata(bytes, Expressions.Encoding.GameEncoding); size = (gal.Width, gal.Height, gal.Frames.Count);
             }
             else if (item.Kind is SceneObjectKind.Image or SceneObjectKind.Tile or SceneObjectKind.Button or SceneObjectKind.Box or SceneObjectKind.CgCaption or SceneObjectKind.Particle or SceneObjectKind.MapImage)
             {

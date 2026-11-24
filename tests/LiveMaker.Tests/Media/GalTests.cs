@@ -18,6 +18,7 @@ public sealed class GalTests(ITestOutputHelper output)
     {
         byte[] bytes = File.ReadAllBytes(TestResources.FixturePath(name));
         var gal = GalDecoder.Decode(bytes);
+        AssertMetadata(bytes, gal);
         Assert.Equal(width, gal.Width); Assert.Equal(height, gal.Height); Assert.Equal(frames, gal.Frames.Count);
         if (frames > 1) Assert.Equal(new[] { 67, 233, 67 }, gal.Frames.Select(f => f.DelayMilliseconds));
     }
@@ -63,8 +64,10 @@ public sealed class GalTests(ITestOutputHelper output)
                 if (extension.Equals(".gal", StringComparison.OrdinalIgnoreCase))
                 {
                     long start = Stopwatch.GetTimestamp();
-                    var gal = GalDecoder.Decode(File.ReadAllBytes(path));
+                    var bytes = File.ReadAllBytes(path);
+                    var gal = GalDecoder.Decode(bytes);
                     galTicks += Stopwatch.GetTimestamp() - start;
+                    AssertMetadata(bytes, gal);
                     Assert.NotEmpty(gal.Frames);
                     count++;
                 }
@@ -79,5 +82,12 @@ public sealed class GalTests(ITestOutputHelper output)
         output.WriteLine($"GAL-only read + full decode + composition: {(double)galTicks / Stopwatch.Frequency:F3}s");
         Assert.True(failures.Count == 0, string.Join('\n', failures.Take(30)) + $"\nTotal failures: {failures.Count}");
         Assert.Equal(expectedGal, count); Assert.Equal(expectedJpeg, jpeg);
+    }
+
+    internal static void AssertMetadata(byte[] bytes, GalDocument full)
+    {
+        var metadata = GalDecoder.ReadMetadata(bytes);
+        Assert.Equal((full.Width, full.Height, full.BitsPerPixel), (metadata.Width, metadata.Height, metadata.BitsPerPixel));
+        Assert.Equal(full.Frames.Select(f => new GalFrameMetadata(f.Width, f.Height, f.BitsPerPixel, f.DelayMilliseconds)), metadata.Frames);
     }
 }
