@@ -25,7 +25,12 @@ internal enum UiText
     COverlay, CLanguage, COriginal, CNextLanguage, CFont, CNextFont, CDefaultFont, CReload, CLayout, CDisplayLevel, CSource, CAll,
     CFileLevel, CRayLevel, CTrace, CFind, CFindNext, CFindPrevious, CCopy, CCopyAll, CSelectAll, CFindSelection, CClear, CScroll, CWrap,
     CInspector, CCommands, CUiLanguage, CLevelLabel, CSourceLabel, CFindCue, CNoMatch, CClearButton, CWrapButton, CRunButton,
-    CHintEmpty, CHintMatches, CHintUnknown, CHintCompletion, CReady, CRunning, CWaiting, CWaitingInput, CCompleted, CFault, CTerminated, CLines, CChinese, CEnglish
+    CHintEmpty, CHintMatches, CHintUnknown, CHintCompletion, CReady, CRunning, CWaiting, CWaitingInput, CCompleted, CFault, CTerminated, CLines, CChinese, CEnglish,
+    // Native font dialog
+    FontOpened, FontSearch, FontCount, FontFilterJa, FontFilterHans, FontFilterHant, FontFilterKo, FontFilterOther,
+    FontGroupPackage, FontGroupCommon, FontGroupAll, FontDefaultPackage, FontDefaultScript, FontCurrent, FontRecommended,
+    FontMissingGlyphs, FontSymbol, FontUnavailable, FontEmpty, FontPreview, FontLive, FontRestore, FontOk, FontCancel, FontBanner,
+    FontSampleJa, FontSampleHans, FontSampleHant, FontSampleOther
 }
 
 /// <summary>One game/UI-thread language choice; no CultureInfo construction or satellite resources in invariant/AOT builds.</summary>
@@ -141,6 +146,28 @@ internal sealed class ConsoleLocale(bool chinese)
         [UiText.CHintCompletion] = ("Completion {0}: ", "补全 {0}："), [UiText.CReady] = ("Ready", "就绪"), [UiText.CRunning] = ("Running", "运行中"),
         [UiText.CWaiting] = ("Waiting", "等待中"), [UiText.CWaitingInput] = ("Waiting for input", "等待输入"), [UiText.CCompleted] = ("Completed", "已完成"),
         [UiText.CFault] = ("Error", "出错"), [UiText.CTerminated] = ("Terminated", "已终止"), [UiText.CLines] = ("Showing {0:N0} lines", "显示 {0:N0} 行"),
-        [UiText.CChinese] = ("中文", "中文"), [UiText.CEnglish] = ("English", "English")
+        [UiText.CChinese] = ("中文", "中文"), [UiText.CEnglish] = ("English", "English"),
+        // Native font dialog
+        [UiText.FontOpened] = ("Opened the font dialog.", "已打开字体选择窗口。"),
+        [UiText.FontSearch] = ("Search fonts (Chinese, Japanese or English name)", "搜索字体（中文、日文或英文名）"),
+        [UiText.FontCount] = ("Showing {0} / {1}", "显示 {0} / 共 {1}"),
+        [UiText.FontFilterJa] = ("&Only show fonts that display Japanese", "只显示能显示日文的字体(&O)"),
+        [UiText.FontFilterHans] = ("&Only show fonts that display Simplified Chinese", "只显示能显示简体中文的字体(&O)"),
+        [UiText.FontFilterHant] = ("&Only show fonts that display Traditional Chinese", "只显示能显示繁体中文的字体(&O)"),
+        [UiText.FontFilterKo] = ("&Only show fonts that display Korean", "只显示能显示韩文的字体(&O)"),
+        [UiText.FontFilterOther] = ("&Only show regular text fonts", "只显示常规文字字体(&O)"),
+        [UiText.FontGroupPackage] = ("Package recommendations", "译包推荐"), [UiText.FontGroupCommon] = ("Common fonts", "常用"),
+        [UiText.FontGroupAll] = ("All fonts", "全部字体"), [UiText.FontDefaultPackage] = ("Default (package font: {0})", "默认（译包字体：{0}）"),
+        [UiText.FontDefaultScript] = ("Default (script font)", "默认（脚本字体）"), [UiText.FontCurrent] = ("✓ Current", "✓ 当前"),
+        [UiText.FontRecommended] = ("Recommended", "推荐"), [UiText.FontMissingGlyphs] = ("Missing glyphs", "缺少字形"),
+        [UiText.FontSymbol] = ("Symbol font", "符号字体"), [UiText.FontUnavailable] = ("Preview unavailable", "无法预览"),
+        [UiText.FontEmpty] = ("No matching fonts found", "没有找到匹配的字体"), [UiText.FontPreview] = ("Preview", "预览"),
+        [UiText.FontLive] = ("&Live preview in the game window", "在游戏画面中实时预览(&L)"),
+        [UiText.FontRestore] = ("Restore &default", "恢复默认(&D)"), [UiText.FontOk] = ("OK", "确定"), [UiText.FontCancel] = ("Cancel", "取消"),
+        [UiText.FontBanner] = ("Choosing a font… (Esc to cancel)", "正在选择字体…（Esc 取消）"),
+        [UiText.FontSampleJa] = ("いろはにほへと　カタカナ　漢字\nABCabc 0123", "いろはにほへと　カタカナ　漢字\nABCabc 0123"),
+        [UiText.FontSampleHans] = ("天地玄黄，宇宙洪荒。日月盈昃，辰宿列张。\nABCabc 0123", "天地玄黄，宇宙洪荒。日月盈昃，辰宿列张。\nABCabc 0123"),
+        [UiText.FontSampleHant] = ("天地玄黃，宇宙洪荒。日月盈昃，辰宿列張。\nABCabc 0123", "天地玄黃，宇宙洪荒。日月盈昃，辰宿列張。\nABCabc 0123"),
+        [UiText.FontSampleOther] = ("The quick brown fox jumps over the lazy dog.\n0123456789", "The quick brown fox jumps over the lazy dog.\n0123456789")
     };
 }

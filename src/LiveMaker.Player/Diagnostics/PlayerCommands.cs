@@ -40,7 +40,7 @@ internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title
             case "font":
                 switch (option)
                 {
-                    case "pick": overlay.OpenFontPicker(); return ui[UiText.FontPicker];
+                    case "pick": return ui[overlay.OpenFontPicker() ? UiText.FontOpened : UiText.FontPicker];
                     case "cancel": overlay.CloseFontPicker(); return ui[UiText.FontClosed];
                     case "list": return string.Join('\n', overlay.FontChoices().Select(f => f ?? "default"));
                     case "next": case "prev": overlay.ApplyAction("font", overlay.NextFont(option == "next" ? 1 : -1)); break;

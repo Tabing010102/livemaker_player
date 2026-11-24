@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Numerics;
 using System.Text.Json;
 using LiveMaker.Core.Archive;
@@ -15,7 +16,7 @@ namespace LiveMaker.Player.Overlay;
 public sealed record LocalizationAction(long TimeMs, string Action, string? Value = null);
 
 /// <summary>Independent player UI; consumes its own keys before SceneInput sees them.</summary>
-public sealed class LocalizationOverlay
+public sealed partial class LocalizationOverlay : IDisposable
 {
     private readonly TranslationSession session;
     private readonly GameFileSystem files;
@@ -25,6 +26,7 @@ public sealed class LocalizationOverlay
     private readonly SystemFontCatalog catalog;
     private readonly string[] fontNames;
     private readonly Dictionary<string, string?> selectedFonts = new(StringComparer.OrdinalIgnoreCase);
+    private string? launchFont;
     private readonly Queue<LocalizationAction> actions;
     private readonly Action<string> diagnostic;
     private IReadOnlyList<AvailableLanguage> languages;
@@ -38,7 +40,8 @@ public sealed class LocalizationOverlay
     private FontPicker? picker;
     private ConsoleLocale? pickerLocale;
     internal ConsoleLocale PickerLocale { get => pickerLocale ??= ConsoleLocale.Create(); init => pickerLocale = value; }
-    public bool BlocksGameInput => Visible || picker is not null || blockedFrame;
+    private bool ChoosingFont => picker is not null || dialogModel is not null;
+    public bool BlocksGameInput => Visible || ChoosingFont || blockedFrame;
     public bool DebugLayout { get; private set; }
     public static PlayerInput EmptyInput { get; } = new(Vector2.Zero, false, false, false, false, 0, [], [], [], "", "", 0);
     public List<string> Changes { get; } = [];
@@ -46,24 +49,46 @@ public sealed class LocalizationOverlay
 
     public LocalizationOverlay(TranslationSession session, GameFileSystem files, LmVm vm, FontProvider fonts, VmTextMeasurer text,
         SystemFontCatalog catalog, string? initialFont = null, IEnumerable<LocalizationAction>? actions = null, Action<string>? diagnostic = null)
+        : this(session, files, vm, fonts, text, catalog, initialFont, actions, diagnostic, null, null) { }
+
+    internal LocalizationOverlay(TranslationSession session, GameFileSystem files, LmVm vm, FontProvider fonts, VmTextMeasurer text,
+        SystemFontCatalog catalog, string? initialFont, IEnumerable<LocalizationAction>? actions, Action<string>? diagnostic,
+        PlayerFontSettings? settings, Func<ConcurrentQueue<FontDialogEvent>, IFontDialog>? dialogFactory)
     {
         this.session = session; this.files = files; this.vm = vm; this.fonts = fonts; this.text = text;
-        this.catalog = catalog;
+        this.catalog = catalog; this.settings = settings; this.dialogFactory = dialogFactory;
         this.diagnostic = diagnostic ?? Console.Error.WriteLine;
         languages = session.Discover();
         fontNames = new[] { "Microsoft YaHei", "SimHei", "SimSun", "MS Gothic", "Noto Sans CJK SC" }
             .Concat(catalog.Faces.Select(f => f.Face.Names.First())).Where(n => catalog.Find(n) is not null).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         this.actions = new((actions ?? []).OrderBy(a => a.TimeMs));
-        selectedFonts[session.Language ?? ""] = initialFont;
+        if (settings is null) selectedFonts[session.Language ?? ""] = initialFont;
+        else launchFont = initialFont;
         ApplyFont(); signature = Signature(); CollectWarnings();
     }
 
     public PlayerInput Update(PlayerInput input, long now)
     {
-        bool wasVisible = Visible || picker is not null;
+        bool wasVisible = Visible || ChoosingFont, wasNative = dialogModel is not null;
         while (actions.TryPeek(out var action) && now >= action.TimeMs) { actions.Dequeue(); Perform(action.Action, action.Value); }
+        DrainDialogEvents();
         var dialog = picker;
-        if (dialog is not null) dialog.Input(input, choice => Perform("font", choice), CloseFontPicker);
+        if (wasNative || dialogModel is not null)
+        {
+            if (dialogModel is not null)
+            {
+                if (input.PressedKeys.Contains((int)KeyboardKey.Escape)) CloseFontPicker();
+                else if (input.PressedKeys.Contains((int)KeyboardKey.F7)) Perform("language", NextLanguage(1));
+                else if (input.PressedKeys.Contains((int)KeyboardKey.F9)) Perform("reload");
+                else if (input.PressedKeys.Contains((int)KeyboardKey.F8) || input.LeftPressed || input.RightPressed) nativeDialog!.Raise();
+            }
+        }
+        else if (dialog is not null)
+        {
+            if (input.PressedKeys.Contains((int)KeyboardKey.F7)) Perform("language", NextLanguage(1));
+            else if (input.PressedKeys.Contains((int)KeyboardKey.F9)) Perform("reload");
+            else dialog.Input(input, choice => Perform("font", choice), CloseFontPicker);
+        }
         else foreach (var key in input.PressedKeys)
         {
             switch ((KeyboardKey)key)
@@ -82,7 +107,7 @@ public sealed class LocalizationOverlay
                 case KeyboardKey.Right or KeyboardKey.Enter when Visible: ActivateRow(1); break;
             }
         }
-        if (Visible && dialog is null && picker is null && input.MouseInside && input.LeftPressed && input.Mouse.X is >= 16 and <= 640 && input.Mouse.Y is >= 65 and < 225)
+        if (Visible && !wasNative && dialog is null && !ChoosingFont && input.MouseInside && input.LeftPressed && input.Mouse.X is >= 16 and <= 640 && input.Mouse.Y is >= 65 and < 225)
         { row = Math.Clamp((int)((input.Mouse.Y - 65) / 40), 0, 3); if (row == 1) OpenFontPicker(); else ActivateRow(1); }
         if (now >= nextPoll)
         {
@@ -90,7 +115,7 @@ public sealed class LocalizationOverlay
             try { var current = Signature(); if (current != signature) Perform("reload"); }
             catch (IOException ex) { status = ex.Message; }
         }
-        bool blocked = blockedFrame = Visible || wasVisible || picker is not null;
+        bool blocked = blockedFrame = Visible || wasVisible || ChoosingFont;
         var previouslySwallowed = swallowedKeys.ToHashSet();
         swallowedKeys.RemoveWhere(k => !input.DownKeys.Contains(k) && !input.PressedKeys.Contains(k));
         if (blocked) swallowedKeys.UnionWith(input.DownKeys.Concat(input.PressedKeys));
@@ -126,11 +151,16 @@ public sealed class LocalizationOverlay
     {
         switch (action)
         {
-            case "language": session.Select(string.IsNullOrEmpty(value) || value == "original" ? null : value, vm); CloseFontPicker(); ApplyFont(); break;
-            case "reload": session.Reload(vm); languages = session.Discover(); CloseFontPicker(); ApplyFont(); break;
+            case "language":
+                CloseFontPicker(); var previousLanguage = session.Language;
+                session.Select(string.IsNullOrEmpty(value) || value == "original" ? null : value, vm);
+                if (!string.Equals(previousLanguage, session.Language, StringComparison.OrdinalIgnoreCase)) launchFont = null;
+                ApplyFont(); break;
+            case "reload": CloseFontPicker(); session.Reload(vm); languages = session.Discover(); ApplyFont(); break;
             case "font":
                 if (value is not null && !HasFont(value)) throw new ArgumentException("Font was not found: " + value);
-                selectedFonts[session.Language ?? ""] = value; CloseFontPicker(); ApplyFont(); break;
+                DismissFontPicker(); SetDisplayFont(value);
+                launchFont = null; selectedFonts[session.Language ?? ""] = value; settings?.Set(session.Language ?? "", value); break;
             case "layout": DebugLayout = value is null ? !DebugLayout : value == "on"; break;
             case "menu": Visible = value is null ? !Visible : value == "on"; break;
             default: throw new ArgumentException("Unknown localization action: " + action);
@@ -143,8 +173,14 @@ public sealed class LocalizationOverlay
     {
         fonts.SetFallbacks(session.Package?.Manifest.Fonts ?? []);
         fonts.LoadPixelFonts(files, vm.Expressions.Encoding.GameEncoding, Warn);
-        text.FontOverride = selectedFonts.GetValueOrDefault(session.Language ?? "") ?? session.Package?.Manifest.Fonts.FirstOrDefault();
+        text.FontOverride = SelectedFont ?? session.Package?.Manifest.Fonts.FirstOrDefault();
         vm.ReflowLocalizedText();
+    }
+    private void SetDisplayFont(string? choice)
+    {
+        var family = choice ?? session.Package?.Manifest.Fonts.FirstOrDefault();
+        if (string.Equals(text.FontOverride, family, StringComparison.OrdinalIgnoreCase)) return;
+        text.FontOverride = family; vm.ReflowLocalizedText();
     }
     private void CollectWarnings()
     {
@@ -161,7 +197,8 @@ public sealed class LocalizationOverlay
         int current = Array.IndexOf(choices, session.Language);
         return choices[(Math.Max(0, current) + direction + choices.Length) % choices.Length];
     }
-    private string? SelectedFont => selectedFonts.GetValueOrDefault(session.Language ?? "");
+    private string? SelectedFont => launchFont ?? (selectedFonts.TryGetValue(session.Language ?? "", out var font) ? font :
+        selectedFonts[session.Language ?? ""] = settings?.Get(session.Language ?? "", HasFont));
     internal string?[] FontChoices() => new string?[] { null }.Concat((session.Package?.Manifest.Fonts ?? []).Where(HasFont))
         .Concat(fontNames).Concat(SelectedFont is { } current && HasFont(current) ? [current] : []).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     internal string? NextFont(int direction)
@@ -170,8 +207,6 @@ public sealed class LocalizationOverlay
         int current = Array.FindIndex(choices, f => string.Equals(f, SelectedFont, StringComparison.OrdinalIgnoreCase));
         return choices[(Math.Max(0, current) + direction + choices.Length) % choices.Length];
     }
-    internal void OpenFontPicker() => picker = new(FontChoices(), SelectedFont, session.Package?.Manifest.Fonts.FirstOrDefault(), vm.Width, vm.Height);
-    internal void CloseFontPicker() => picker = null;
     private void ActivateRow(int direction)
     {
         switch (row) { case 0: Perform("language", NextLanguage(direction)); break; case 1: Perform("font", NextFont(direction)); break; case 2: Perform("reload"); break; case 3: Perform("layout"); break; }
@@ -188,7 +223,7 @@ public sealed class LocalizationOverlay
 
     public PresentationList Compose(PresentationList scene, ScenePresenter presenter)
     {
-        if (!Visible && !DebugLayout && picker is null) return scene;
+        if (!Visible && !DebugLayout && !ChoosingFont) return scene;
         var items = scene.Items.ToList();
         if (DebugLayout)
         {
@@ -204,7 +239,7 @@ public sealed class LocalizationOverlay
                 Outline(bounds, color); Label(obj.Name + (overflow ? " [overflow]" : ""), new(bounds.X + 2, Math.Max(0, bounds.Y - 15)), 12, color);
             }
         }
-        if (Visible && picker is null)
+        if (Visible && !ChoosingFont)
         {
             bool zh = session.Language?.StartsWith("zh", StringComparison.OrdinalIgnoreCase) == true;
             float panelWidth = Math.Min(vm.Width - 32, 640);
@@ -224,6 +259,7 @@ public sealed class LocalizationOverlay
             Label(zh ? $"↑↓ 选择，←→ 切换；诊断 {Warnings.Count} 条" : $"Up/Down select, Left/Right change; {Warnings.Count} diagnostics", new(30, 274), 14, TextColor.White);
         }
         if (picker is not null) items.AddRange(picker.Items(fonts, text.OutputScale, PickerLocale));
+        if (dialogModel is not null) items.AddRange(DialogBanner());
         return scene with { Items = items };
 
         void Label(string value, Vector2 position, int size, TextColor color)

@@ -33,7 +33,7 @@ public sealed class SystemFontCatalog
         if (cachePath is not null && File.Exists(cachePath))
             try { previous = JsonSerializer.Deserialize(File.ReadAllText(cachePath), FontIndexJsonContext.Default.FontIndex); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { catalog.Diagnostics.Add($"Font index: {e.Message}"); }
-        var old = previous is { Version: 1, Files: not null } ? previous.Files : new Dictionary<string, FontIndexEntry>();
+        var old = previous is { Version: 2, Files: not null } ? previous.Files : new Dictionary<string, FontIndexEntry>();
         var updated = new Dictionary<string, FontIndexEntry>(StringComparer.Ordinal);
         foreach (string directory in directories.Where(Directory.Exists))
             foreach (string path in Directory.EnumerateFiles(directory, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }).Order(StringComparer.Ordinal))
@@ -58,7 +58,7 @@ public sealed class SystemFontCatalog
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(cachePath))!);
-                File.WriteAllText(temporary, JsonSerializer.Serialize(new FontIndex(1, updated), FontIndexJsonContext.Default.FontIndex));
+                File.WriteAllText(temporary, JsonSerializer.Serialize(new FontIndex(2, updated), FontIndexJsonContext.Default.FontIndex));
                 File.Move(temporary, cachePath, overwrite: true);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { catalog.Diagnostics.Add($"Font index: {e.Message}"); }
@@ -90,7 +90,8 @@ public sealed class SystemFontCatalog
     }
 
     public SystemFontFace? Find(string name, bool bold = false, bool italic = false) => names.TryGetValue(Normalize(name), out var list)
-        ? list.OrderBy(f => (f.Face.Bold == bold ? 0 : 2) + (f.Face.Italic == italic ? 0 : 1)).First() : null;
+        ? list.OrderBy(f => (f.Face.Bold == bold ? 0 : 2) + (f.Face.Italic == italic ? 0 : 1))
+            .ThenBy(f => !f.Face.Bold && !f.Face.Italic ? Math.Abs(f.Face.Weight - 400) : 0).First() : null;
 
     private static string Normalize(string value) => value.Normalize(NormalizationForm.FormKC).Replace(" ", "", StringComparison.Ordinal).TrimStart('@');
 }

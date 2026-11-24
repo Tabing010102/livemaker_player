@@ -14,6 +14,7 @@ using LiveMaker.Player.Automation;
 using LiveMaker.Player.Input;
 using LiveMaker.Player.Presentation;
 using LiveMaker.Player.Overlay;
+using LiveMaker.Player.Shell;
 using LiveMaker.Player.Diagnostics;
 using LiveMaker.Media.Diagnostics;
 using Raylib_cs;
@@ -108,7 +109,7 @@ public static class GameApplication
         window.SetFullscreen(options.Fullscreen);
         bool pauseInactive = FocusPolicy.PauseOnInactive(options, files, encoding);
         Startup("window");
-        var fontCatalog = SystemFontCatalog.ScanSystem(Path.Combine(options.FontCacheDirectory ?? Path.Combine(saveDirectory, "cache"), "fonts-v1.json"));
+        var fontCatalog = SystemFontCatalog.ScanSystem(Path.Combine(options.FontCacheDirectory ?? Path.Combine(saveDirectory, "cache"), "fonts-v2.json"));
         foreach (var message in fontCatalog.Diagnostics) log.Write(LogLevel.Debug, LogSource.Resource, message);
         Startup("font-catalog");
         using var fonts = new FontProvider(fontCatalog, translations.Package?.Manifest.Fonts);
@@ -143,8 +144,11 @@ public static class GameApplication
         var presenter = new ScenePresenter(vm, media, text, fonts); capture.Presenter = presenter;
         var input = new SceneInput(vm, presenter) { ReadClipboard = Raylib.GetClipboardText_, WriteClipboard = Raylib.SetClipboardText };
         var consoleLocale = ConsoleLocale.Create(options.ConsoleLanguage);
-        var localization = new LocalizationOverlay(translations, files, vm, fonts, text, fontCatalog, options.Font, options.LocalizationActions,
-            warning => log.Write(LogLevel.Warn, LogSource.Resource, warning)) { PickerLocale = consoleLocale };
+        void FontWarning(string message) => log.Write(LogLevel.Warn, LogSource.Resource, message);
+        var fontSettings = PlayerFontSettings.ForGame(options, saveDirectory, FontWarning, message => log.Write(LogLevel.Info, LogSource.Resource, message));
+        using var localization = new LocalizationOverlay(translations, files, vm, fonts, text, fontCatalog, options.Font, options.LocalizationActions,
+            FontWarning, fontSettings, OperatingSystem.IsWindows() && options.AllowsDeveloperWindows ? Win32FontDialog.ForWindow(window.Handle) : null)
+            { PickerLocale = consoleLocale };
         media.Diagnostic = vm.ReportMissingResource;
         var pages = new Queue<(VmTraceEntry Entry, PresentationList Scene, IReadOnlyList<ScenarioControl> Controls)>();
         int visiblePages = 0;
