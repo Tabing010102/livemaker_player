@@ -1,0 +1,215 @@
+using System.Text;
+using LiveMaker.Core.Formats.Lsb;
+using LiveMaker.Core.Formats.Lsb.Survey;
+
+namespace LiveMaker.Core.Localization;
+
+/// <summary>Names relative to the VFS mount, including extensionless references. Never infer a path from a slash alone.</summary>
+public sealed class LiteralResources
+{
+    private readonly HashSet<string> paths = new(StringComparer.OrdinalIgnoreCase), scriptStems = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> extensions = new(StringComparer.OrdinalIgnoreCase);
+    public LiteralResources(IEnumerable<string> resourcePaths)
+    {
+        foreach (var resource in resourcePaths)
+        {
+            var path = resource.Replace('\\', '/');
+            if (path.StartsWith("translations/", StringComparison.OrdinalIgnoreCase)) continue;
+            paths.Add(path);
+            var extension = Path.GetExtension(path);
+            if (extension.Length == 0) continue;
+            extensions.Add(extension);
+            (extension.Equals(".lsb", StringComparison.OrdinalIgnoreCase) && !path.Contains('/', StringComparison.Ordinal) ? scriptStems : paths).Add(path[..^extension.Length]);
+        }
+    }
+
+    internal bool IsScriptStem(string text) => scriptStems.Contains(text);
+
+    internal LiteralRole Classify(string text, LiteralRole role)
+    {
+        if (!role.Allowed()) return role;
+        if (!text.EnumerateRunes().Any(Rune.IsLetter)) return LiteralRole.NonText;
+        var path = text.Replace('\\', '/');
+        if (paths.Contains(path) || extensions.Contains(Path.GetExtension(path)) || scriptStems.Contains(path) && role is not (LiteralRole.Menu or LiteralRole.Compare)
+            || path.StartsWith("mem:", StringComparison.OrdinalIgnoreCase) || path.StartsWith("save:", StringComparison.OrdinalIgnoreCase)
+            || path.Contains(".lsb:", StringComparison.OrdinalIgnoreCase) || path.Contains(".lsc:", StringComparison.OrdinalIgnoreCase)
+            || path.Contains('/', StringComparison.Ordinal) && Path.HasExtension(path) || path.StartsWith('/') || path.EndsWith('/') || path.StartsWith('.') && Path.GetExtension(path) == path)
+            return LiteralRole.Resource;
+        if (text.Contains('\x01', StringComparison.Ordinal)) return LiteralRole.ObjectName; // packed list of object names
+        if (Enum.TryParse<PropertyType>(text, out var id) && text == id.ToString()) return LiteralRole.PropertyName;
+        if (role is LiteralRole.Param or LiteralRole.Assign && text.Contains(',', StringComparison.Ordinal))
+        {
+            // Template dialog calls pack expression/variable references, numbers and empty fields in one argument.
+            // These are not a single translatable message. Preserve prose containing an ordinary comma.
+            var fields = text.Split(',');
+            if (fields.Any(f => f.Length == 0 || f.StartsWith("__", StringComparison.Ordinal) || f.Contains('[', StringComparison.Ordinal) || f.All(char.IsAsciiDigit))
+                || fields.All(f => f.Length > 0 && f.All(c => char.IsAsciiLetterUpper(c) || c == '_'))
+                || fields.Length > 2 && fields.All(f => f.All(c => char.IsLetterOrDigit(c) || c == '_'))) return LiteralRole.Code;
+        }
+        return role;
+    }
+}
+
+internal sealed record LiteralSite(LiteralPosition Position, LsbString Value, LiteralRole Role);
+
+internal static class LiteralScanner
+{
+    // Include literal names routed through a user variable or a script-call parameter. A variable-name lookup
+    // does NOT declare a global exclusion: e.g. the same word may legitimately name an inventory item.
+    internal static IEnumerable<string> ObjectNames(LsbScript script)
+    {
+        foreach (var c in script.Commands)
+            foreach (var (_, e, role) in Expressions(c))
+            {
+                if (role is LiteralRole.ObjectName or LiteralRole.EventName && LiteralAssignments.Result(e) is Operand.String s)
+                    yield return s.Value.Text;
+                if (!e.Operations.Any(o => o.Function.HasValue)) continue;
+                var tracker = new LiteralAssignments();
+                foreach (var op in e.Operations)
+                {
+                    if (op.Function is { } f)
+                        for (int k = 0; k < op.Operands.Count; k++)
+                            if (LiteralRoles.Parameter(f, k, LiteralRole.Other, null) == LiteralRole.ObjectName && tracker.Resolve(op.Operands[k]) is Operand.String obj)
+                                yield return obj.Value.Text;
+                    tracker.Observe(op);
+                }
+            }
+    }
+
+    internal static IEnumerable<string> EventSymbols(LsbScript script)
+    {
+        foreach (var c in script.Commands)
+        {
+            if (c.Text is { } text)
+                foreach (var ev in text.Glyphs.OfType<EventGlyph>()) if (ev.Name.Length > 0) yield return ev.Name;
+            foreach (var (_, e, _) in Expressions(c))
+            {
+                // The official template passes opcode/mode tokens via @ParamStr and dispatches user events
+                // through __ユーザーイベント. These comparisons may implement verbs not emitted in this game.
+                bool parameter = e.Operations.Any(o => o.Operator == OperatorType.ArrayAccess && o.Operands.FirstOrDefault() is Operand.Variable { Name.Text: "@ParamStr" });
+                bool channel = e.Operations.Any(o => o.Result.Text == "__ユーザーイベント" || o.Operands.Any(a => a is Operand.Variable { Name.Text: "__ユーザーイベント" }));
+                if (!parameter && !channel) continue;
+                var tracker = new LiteralAssignments();
+                foreach (var op in e.Operations)
+                {
+                    if (op.Operator is OperatorType.Equal or OperatorType.NotEqual || op.Result.Text == "__ユーザーイベント")
+                        foreach (var arg in op.Operands)
+                            if (tracker.Resolve(arg) is Operand.String s && (channel || s.Value.Text.Length > 0 &&
+                                s.Value.Text.All(c => char.IsAsciiLetterUpper(c) || c == '_' || char.IsAsciiDigit(c)))) yield return s.Value.Text;
+                    tracker.Observe(op);
+                }
+            }
+        }
+    }
+
+    internal static IEnumerable<LiteralSite> Scan(LsbScript script, string path, LiteralResources resources)
+    {
+        for (int i = 0; i < script.Commands.Count; i++)
+        {
+            var c = script.Commands[i];
+            foreach (var (slot, parser, role) in Expressions(c))
+                foreach (var (op, arg, text, use) in Operands(parser, role))
+                {
+                    var actual = resources.Classify(text.Text, use);
+                    yield return new(new(path, i, c.LineNumber, slot, op, arg, actual.ToString().ToLowerInvariant()), text, actual);
+                }
+        }
+    }
+
+    private static IEnumerable<(string, LiveParser, LiteralRole)> Expressions(LsbCommand c)
+    {
+        foreach (var p in c.Components)
+            yield return (p.Property.ToString(), p.Expression,
+                p.Property == PropertyType.PR_TEXT && LiteralAssignments.Result(p.Expression) is Operand.String ? LiteralRole.StaticText : LiteralRoles.Property(p.Property));
+        foreach (var (slot, value) in c.Arguments)
+        {
+            if (value is LiveParser parser)
+            {
+                var role = slot switch
+                {
+                    "ObjName" or "Target" or "Name" or "FormatName" => LiteralRole.ObjectName,
+                    "ObjProp" => LiteralRole.PropertyName,
+                    "Source" => LiteralRole.Resource,
+                    "Value" when c.Type == CommandType.SetProp => SetPropertyRole(c.Get<LiveParser>("ObjProp"), parser),
+                    "InitVal" => LiteralRole.Assign, "Caption" => LiteralRole.Property,
+                    _ => LiteralRole.Other
+                };
+                yield return (slot, parser, role);
+            }
+            else if (value is List<LiveParser> list)
+                for (int n = 0; n < list.Count; n++) yield return ($"{slot}[{n}]", list[n], slot switch
+                {
+                    "Params" => LiteralRole.Param, "Targets" => LiteralRole.ObjectName, _ => LiteralRole.NonText
+                });
+            else if (value is TpWord word)
+                for (int n = 0; n < word.Glyphs.Count; n++)
+                    if (word.Glyphs[n] is VariableGlyph { CompiledExpression: { } compiled }) yield return ($"{slot}[{n}]", compiled, LiteralRole.Other);
+        }
+    }
+
+    private static LiteralRole SetPropertyRole(LiveParser property, LiveParser value)
+    {
+        var p = LiteralAssignments.Result(property, keepPropertySymbols: true);
+        // Mirror the existing per-script extractor's anchor exactly; native numeric IDs are zero based.
+        if (CatalogText(p) && LiteralAssignments.Result(value) is Operand.String) return LiteralRole.StaticText;
+        return LiteralRoles.Property(LiteralRoles.RuntimeProperty(p));
+    }
+
+    private static bool CatalogText(Operand? id) => id is Operand.Integer { Value: (int)PropertyType.PR_TEXT } or Operand.Variable { Name.Text: "PR_TEXT" };
+
+    // Trace three-address operands backwards through assignments/concatenation. A definition kills the
+    // preceding definition of the same temporary. Two different strings in one expression can have opposite roles.
+    private static IEnumerable<(int, int, LsbString, LiteralRole)> Operands(LiveParser e, LiteralRole output)
+    {
+        if (!e.Operations.Any(op => op.Operands.Any(a => a is Operand.String))) yield break;
+        var properties = new Dictionary<int, (Operand? Id, bool Covered)>();
+        var tracker = new LiteralAssignments(keepPropertySymbols: true);
+        for (int i = 0; i < e.Operations.Count; i++)
+        {
+            var op = e.Operations[i];
+            if (op.Function is CalcFunction.SetProp or CalcFunction.SetCinemaProp)
+            {
+                int n = op.Function == CalcFunction.SetProp ? 1 : 2;
+                if (op.Operands.Count > n)
+                {
+                    var raw = op.Operands[n]; var resolved = tracker.Resolve(raw);
+                    properties[i] = (raw is Operand.Variable v && !v.Name.Text.StartsWith("____", StringComparison.Ordinal) ? raw : resolved,
+                        op.Function == CalcFunction.SetProp && CatalogText(resolved)
+                        && op.Operands.Count == 3 && tracker.Resolve(op.Operands[2]) is Operand.String);
+                }
+            }
+            tracker.Observe(op);
+        }
+        var uses = new Dictionary<string, LiteralRole>(StringComparer.OrdinalIgnoreCase);
+        var found = new List<(int, int, LsbString, LiteralRole)>();
+        for (int i = e.Operations.Count - 1; i >= 0; i--)
+        {
+            var op = e.Operations[i];
+            uses.Remove(op.Result.Text, out var role);
+            if (i == e.Operations.Count - 1) role = role.Merge(output);
+            if ((op.Operator == OperatorType.Assign && !op.Result.Text.StartsWith("____", StringComparison.Ordinal))
+                || op.Result.Text.StartsWith("____d_", StringComparison.Ordinal)) role = role.Merge(LiteralRole.Assign);
+            var prop = properties.GetValueOrDefault(i);
+            for (int k = op.Operands.Count - 1; k >= 0; k--)
+            {
+                var use = op.Operator switch
+                {
+                    OperatorType.Function when k == 2 && prop.Covered => LiteralRole.StaticText,
+                    OperatorType.Function when op.Function is CalcFunction.AddArray or CalcFunction.InsertArray && k == op.Operands.Count - 1
+                        && op.Operands[0] is not Operand.Variable { Name.Text: "_tmp" } => LiteralRole.Assign,
+                    OperatorType.Function => LiteralRoles.Parameter(op.Function, k, role, prop.Id),
+                    OperatorType.Equal or OperatorType.NotEqual or OperatorType.Greater or OperatorType.GreaterOrEqual or OperatorType.Less or OperatorType.LessOrEqual =>
+                        op.Operands.Any(a => a is Operand.Variable { Name.Text: "@Sender" }) ? LiteralRole.ObjectName : LiteralRole.Compare,
+                    OperatorType.Assign or OperatorType.None or OperatorType.Concat or OperatorType.Plus => role,
+                    _ => LiteralRole.NonText
+                };
+                switch (op.Operands[k])
+                {
+                    case Operand.String s: found.Add((i, k, s.Value, use)); break;
+                    case Operand.Variable v: uses[v.Name.Text] = uses.GetValueOrDefault(v.Name.Text).Merge(use); break;
+                }
+            }
+        }
+        for (int n = found.Count - 1; n >= 0; n--) yield return found[n];
+    }
+}

@@ -14,6 +14,7 @@ internal sealed class LocalizationCommandOptions
     public required TranslationManifest Manifest { get; init; }
     public bool Overwrite { get; init; }
     public bool Json { get; init; }
+    public bool IncludeLiterals { get; init; }
 
     public static LocalizationCommandOptions Parse(string[] arguments, bool import)
     {
@@ -24,6 +25,7 @@ internal sealed class LocalizationCommandOptions
         var nameTable = NameTable.DefaultPath;
         var overwrite = false;
         var json = false;
+        var literals = true;
         for (var i = 0; i < arguments.Length; i++)
         {
             string Value() => ++i < arguments.Length ? arguments[i] : throw new ArgumentException("Missing option value.");
@@ -35,6 +37,7 @@ internal sealed class LocalizationCommandOptions
                 case "--font" when !import: fonts.Add(Value()); break;
                 case "--name-table" when !import: nameTable = Value(); break;
                 case "--output" when import: output = Value(); break;
+                case "--no-literals" when !import: literals = false; break;
                 case "--overwrite": overwrite = true; break;
                 case "--json": json = true; break;
                 default:
@@ -50,7 +53,7 @@ internal sealed class LocalizationCommandOptions
         {
             Source = paths[0], LanguageDirectory = paths[1], OutputDirectory = output, Encoding = new LmEncoding(encoding).GameEncoding,
             Manifest = new() { Language = language, DisplayName = displayName ?? language, Fonts = fonts, NameTablePath = nameTable },
-            Overwrite = overwrite, Json = json
+            Overwrite = overwrite, Json = json, IncludeLiterals = literals
         };
     }
 
@@ -83,6 +86,8 @@ internal sealed class LocalizationCommandOptions
             }
             foreach (var group in report.Diagnostics.GroupBy(d => d.Code).OrderBy(g => g.Key, StringComparer.Ordinal))
                 context.Output.WriteLine($"Report {group.Key}: {group.Count()}");
+            if (report.LiteralRoles.Count > 0) context.Output.WriteLine($"Literal occurrences: {report.LiteralRoles.Values.Sum()}");
+            if (report.LiteralHits.Count > 0) context.Output.WriteLine($"Literals: {report.LiteralHits.Count}; hits: {report.LiteralHits.Values.Sum()}; protected: {report.LiteralRejections.Count}");
         }
     }
 

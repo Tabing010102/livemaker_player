@@ -67,6 +67,11 @@ public sealed class LocalizationReport
     public Dictionary<string, int> PropertyKinds { get; } = new(StringComparer.Ordinal);
     public List<TextResource> Resources { get; } = [];
     public List<LocalizationDiagnostic> Diagnostics { get; } = [];
+    public Dictionary<string, int> LiteralRoles { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, int> LiteralHits { get; } = new(StringComparer.Ordinal);
+    public List<LiteralRejection> LiteralRejections { get; } = [];
+    internal HashSet<string> AuditedLiteralScripts { get; } = new(StringComparer.OrdinalIgnoreCase);
+    internal HashSet<string> ComparedLiterals { get; } = new(StringComparer.Ordinal);
 
     internal void Warn(string code, string script, int? entry, string message) => Diagnostics.Add(new(code, script, entry, message));
     internal static void Count(Dictionary<string, int> counts, string key) => counts[key] = counts.GetValueOrDefault(key) + 1;
@@ -96,6 +101,7 @@ public static class LocalizationJson
 
 [JsonSerializable(typeof(List<VnttEntry>))]
 [JsonSerializable(typeof(TranslationMetadata))]
+[JsonSerializable(typeof(LiteralMetadata))]
 [JsonSerializable(typeof(TranslationManifest))]
 [JsonSerializable(typeof(LocalizationReport))]
 public partial class LocalizationJsonContext : JsonSerializerContext;

@@ -37,6 +37,7 @@ public sealed class GameSurveyFileSource : ISurveyFileSource, IDisposable
 
     public IReadOnlyList<SurveyFile> Files { get; }
     public SurveyArchiveInfo? ArchiveInfo { get; }
+    internal IEnumerable<string> ResourcePaths() => fileSystem.EnumerateResourcePaths();
 
     /// <summary>Accepts EXE/DAT/EXT, a game directory, or a directory containing extracted resources.</summary>
     public static GameSurveyFileSource Open(string path, Encoding encoding)

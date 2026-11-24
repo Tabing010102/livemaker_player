@@ -11,9 +11,11 @@ public static class RuntimeTranslation
     public static LocalizationReport Install(TranslationPackage package, GameFileSystem files, VfsScriptSource scripts, LmEncoding encoding)
     {
         var report = new LocalizationReport();
+        var resources = package.Literals is null ? null : new LiteralResources(files.EnumerateResourcePaths());
+        package.Literals?.InitializeReport(report);
         scripts.Transform = (path, script) =>
         {
-            if (files.Resolve(path)?.Layer != GameFileLayer.Translation) package.Apply(script, path, report: report);
+            if (files.Resolve(path)?.Layer != GameFileLayer.Translation) package.Apply(script, path, report: report, resources: resources);
             return script;
         };
         if (files.Resolve(package.Manifest.NameTablePath)?.Layer != GameFileLayer.Translation)

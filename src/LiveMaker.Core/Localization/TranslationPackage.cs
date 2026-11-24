@@ -14,6 +14,7 @@ public sealed class TranslationPackage
     public TranslationManifest Manifest { get; }
     public LocalizationReport LoadReport { get; } = new();
     public IReadOnlyDictionary<string, TranslationCatalog> Catalogs => catalogs;
+    public LiteralCatalog? Literals { get; private set; }
 
     public static TranslationPackage Load(string languageDirectory)
     {
@@ -23,6 +24,9 @@ public sealed class TranslationPackage
             throw new InvalidDataException("Unsupported or incomplete translation manifest.");
         _ = GamePath.Normalize(manifest.NameTablePath);
         var package = new TranslationPackage(manifest);
+        try { package.Literals = LiteralCatalog.Load(languageDirectory); }
+        catch (Exception ex) when (ex is IOException or JsonException or ArgumentException or InvalidDataException)
+        { package.LoadReport.Warn("catalog-load", LiteralCatalog.DataFile, null, ex.Message); }
         var scripts = GamePath.GetContainedPath(languageDirectory, "scripts");
         if (!Directory.Exists(scripts)) return package;
         var duplicates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -55,11 +59,20 @@ public sealed class TranslationPackage
         return package;
     }
 
-    public LocalizationReport Apply(LsbScript script, string path, NameTranslationMap? names = null, LocalizationReport? report = null)
+    public LocalizationReport Apply(LsbScript script, string path, NameTranslationMap? names = null, LocalizationReport? report = null, LiteralResources? resources = null)
     {
-        var reference = GamePath.ParseReference(path).Path;
-        return catalogs.TryGetValue(ScriptLocalization.NormalizePath(reference), out var catalog)
-            ? ScriptLocalization.Apply(script, reference, catalog, names, report) : report ?? new();
+        var reference = ScriptLocalization.NormalizePath(GamePath.ParseReference(path).Path);
+        report ??= new();
+        var changes = resources is null ? null : Literals?.Prepare(script, reference, resources, report);
+        if (resources is null && Literals is { Entries.Count: > 0 })
+            report.Warn("literal-resources", reference, null, "Supply the current VFS resource names to apply the literal catalog.");
+        if (catalogs.TryGetValue(reference, out var catalog)) ScriptLocalization.Apply(script, reference, catalog, names, report);
+        if (changes is { Count: > 0 })
+        {
+            foreach (var (value, message) in changes) value.Text = message;
+            script.Format = LsbFileFormat.Utf8;
+        }
+        return report;
     }
 
     public LocalizationReport Apply(CinemaDocument cinema, string path, LocalizationReport? report = null) =>

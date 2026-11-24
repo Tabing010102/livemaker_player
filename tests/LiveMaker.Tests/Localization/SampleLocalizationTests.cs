@@ -75,6 +75,7 @@ public sealed class SampleLocalizationTests
         Assert.Equal(273, package.Catalogs.Count);
         Assert.Empty(package.LoadReport.Diagnostics);
         var report = new LocalizationReport();
+        var resources = new LiteralResources(source.Files.Select(f => f.Name));
         foreach (var file in source.Files.Where(f => f.Name.EndsWith(".lsb", StringComparison.OrdinalIgnoreCase)))
         {
             using var input = source.OpenRead(file.Name);
@@ -82,7 +83,7 @@ public sealed class SampleLocalizationTests
             input.CopyTo(buffer);
             var original = buffer.ToArray();
             var script = LsbScript.Read(original, LocalizationFixtures.Encoding);
-            package.Apply(script, file.Name, report: report);
+            package.Apply(script, file.Name, report: report, resources: resources);
             Assert.Equal(original, script.Write());
         }
         Assert.Equal((9301, 0, 0), (report.Accepted, report.Changed, report.Rejected));
