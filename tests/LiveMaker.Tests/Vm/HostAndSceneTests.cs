@@ -9,6 +9,29 @@ namespace LiveMaker.Tests.Vm;
 public sealed class HostAndSceneTests
 {
     [Fact]
+    public void PropertyDefaultsPreserveTypedFallbacksAndSpecialGetters()
+    {
+        foreach (var property in Enum.GetValues<PropertyType>().Concat([(PropertyType)(-1), (PropertyType)int.MaxValue]))
+        {
+            string name = property.ToString();
+            bool text = name.StartsWith("PR_ON", StringComparison.Ordinal) || name.Contains("SOURCE", StringComparison.Ordinal)
+                || name is "PR_NAME" or "PR_PARENT" or "PR_TEXT" or "PR_FONTNAME" or "PR_TAG" or "PR_CURSOR" or "PR_MAPTEXT";
+            Assert.Equal(text ? LmValue.Empty : LmValue.Zero, PropertyDefaults.Value(property));
+        }
+        var scene = new SceneGraph();
+        foreach (var kind in new[] { SceneObjectKind.Edit, SceneObjectKind.Memo, SceneObjectKind.Button })
+        {
+            var obj = scene.Create(kind.ToString(), kind, SceneGraph.BackSurface);
+            obj.Set(PropertyType.PR_NAME, "stored"); obj.Set(PropertyType.PR_PARENT, "stored"); obj.Set(PropertyType.PR_HANDLEKEY, false);
+            Assert.Equal(kind.ToString(), obj.Get(PropertyType.PR_NAME).AsString());
+            Assert.Equal(SceneGraph.BackSurface, obj.Get(PropertyType.PR_PARENT).AsString());
+            Assert.Equal(kind != SceneObjectKind.Button, obj.Get(PropertyType.PR_HANDLEKEY).AsBool());
+            Assert.Equal(LmValue.Zero, obj.Get((PropertyType)(-1)));
+            obj.Set((PropertyType)(-1), "extension"); Assert.Equal("extension", obj.Get((PropertyType)(-1)).AsString());
+        }
+    }
+
+    [Fact]
     public void MidiTempoMapRepeatPointAndPausedClockAreDeterministic()
     {
         byte[] track = [0, 0xff, 0x51, 3, 7, 0xa1, 0x20, 0x81, 0x70, 0xb0, 111, 0,
