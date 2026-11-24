@@ -1,4 +1,10 @@
+using LiveMaker.Core.Archive;
+using LiveMaker.Core.Formats.Gal;
+using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Imaging;
+using LiveMaker.Core.Text;
+using LiveMaker.Core.Vm;
+using LiveMaker.Media;
 using LiveMaker.Media.Text;
 using LiveMaker.Player.Diagnostics;
 using LiveMaker.Player.Presentation;
@@ -7,6 +13,30 @@ namespace LiveMaker.Player.Tests;
 
 public sealed class PerformanceTests
 {
+    [Fact]
+    public void ZeroBudgetRechecksOnGrowthAndBoundsTheDelayAfterPinsDisappear()
+    {
+        if (Environment.GetEnvironmentVariable("LM_GPU_TESTS") != "1") Assert.Skip("Set LM_GPU_TESTS=1 for real window/GPU tests.");
+        using var window = new PlayerWindow(8, 8, 32, 32, hidden: true);
+        using var fonts = new FontProvider(SystemFontCatalog.ScanSystem());
+        using var renderer = new PresentationRenderer(8, 8, 32, 32, fonts) { TextureBudgetBytes = 0 };
+        using var files = GameFileSystem.Open(TestArtifacts.DirectoryFor("pinned-tiling"));
+        var media = new GameMediaCache(files, LmEncoding.Cp932, 0) { ImageInvalidated = renderer.Invalidate };
+        var graph = new SceneGraph(); var hidden = graph.Create("hidden", SceneObjectKind.Image, SceneGraph.BackSurface);
+        byte[] payload = GalEncoder.Encode(new RgbaImage(1, 1, [1, 2, 3, 255]));
+        files.WriteAllBytes("mem:hidden.gal", payload); files.WriteAllBytes("mem:shown.gal", payload);
+        hidden.Set(PropertyType.PR_SOURCE, "mem:hidden.gal"); _ = media.Image("mem:hidden.gal");
+        var shown = media.Image("mem:shown.gal")!;
+        renderer.SetScene(new([new TileRunItem(shown, new(0, 0, 1, 1), new(1, 1), new(8, 8))])); renderer.Render(TimeSpan.Zero, false);
+        bool Trim(int frame) => SceneResources.TrimIfNeeded(frame, graph, media, renderer);
+        Assert.True(Trim(0)); Assert.Equal(8, media.Statistics.PinnedBytes); Assert.Equal(4, renderer.TextureStatistics.PinnedBytes);
+        Assert.False(Trim(1)); Assert.Same(shown, media.Image("mem:shown.gal")); Assert.False(Trim(2));
+        files.WriteAllBytes("mem:orphan.gal", payload); _ = media.Image("mem:orphan.gal");
+        Assert.True(Trim(3)); Assert.Equal(8, media.Statistics.Bytes); Assert.False(Trim(4));
+        graph.Delete("hidden"); renderer.SetScene(new([])); // Both kinds of pins disappear, with no new cache entry.
+        Assert.True(Trim(SceneResources.PinnedRecheckFrames)); Assert.Equal(0, media.Statistics.Bytes); Assert.Equal(0, renderer.TextureStatistics.Bytes);
+    }
+
     [Fact]
     public void FrameStatisticsUseNearestRankAndTrackLongFrames()
     {

@@ -7,13 +7,25 @@ public sealed class BudgetCache<TKey, TValue> where TKey : notnull
     private readonly Dictionary<TKey, LinkedListNode<Entry>> entries;
     private readonly LinkedList<Entry> lru = new();
     private long bytes, hits, misses, evictions, pinnedBytes;
-    public long BudgetBytes { get; set; }
+    private bool trimPending;
+    public long BudgetBytes
+    {
+        get;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            if (value < field) trimPending = true;
+            field = value;
+        }
+    }
+    /// <summary>Growth or a lower budget warrants an immediate pass. Otherwise the previous overage
+    /// was all pinned: the caller can recheck when references change or on a bounded interval.</summary>
+    public bool NeedsTrim(bool recheckPins) => bytes > BudgetBytes && (trimPending || recheckPins);
     public Action<TKey, TValue>? Removed { get; set; }
     public IEnumerable<KeyValuePair<TKey, TValue>> Entries => entries.Select(p => new KeyValuePair<TKey, TValue>(p.Key, p.Value.Value.Value));
     public CacheStatistics Statistics => new(entries.Count, bytes, hits, misses, evictions, BudgetBytes, pinnedBytes);
     public BudgetCache(long budgetBytes, IEqualityComparer<TKey>? comparer = null)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(budgetBytes);
         BudgetBytes = budgetBytes; entries = new(comparer);
     }
     public bool TryGet(TKey key, out TValue value)
@@ -29,6 +41,7 @@ public sealed class BudgetCache<TKey, TValue> where TKey : notnull
         ArgumentOutOfRangeException.ThrowIfNegative(size);
         Remove(key);
         entries.Add(key, lru.AddLast(new Entry(key, value, size))); bytes = checked(bytes + size);
+        trimPending = true; // Including replacement by another entry of the same size.
     }
     public bool Remove(TKey key)
     {
@@ -38,11 +51,13 @@ public sealed class BudgetCache<TKey, TValue> where TKey : notnull
     public void UpdateSize(TKey key, long size)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(size);
-        if (!entries.TryGetValue(key, out var node)) return;
+        if (!entries.TryGetValue(key, out var node) || size == node.Value.Bytes) return;
+        if (size > node.Value.Bytes) trimPending = true;
         bytes = checked(bytes - node.Value.Bytes + size); node.Value = node.Value with { Bytes = size };
     }
     public void Trim(Func<TKey, TValue, bool>? pinned = null)
     {
+        trimPending = false;
         pinnedBytes = 0;
         for (var node = lru.First; node is not null;)
         {

@@ -44,6 +44,7 @@ public sealed partial class PresentationRenderer : IDisposable
         }
     }
     public long TextureBudgetBytes { get => textures.BudgetBytes; set => textures.BudgetBytes = value; }
+    internal bool TexturesNeedTrim(bool recheckPins) => textures.NeedsTrim(recheckPins);
     public void TrimTextures(HashSet<RgbaImage> retained)
     {
         SceneResources.Images(scene, retained);

@@ -3,6 +3,7 @@ using LiveMaker.Core.Formats.Lcm;
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Imaging;
 using LiveMaker.Core.Vm;
+using LiveMaker.Media;
 using LiveMaker.Media.Text;
 
 namespace LiveMaker.Player.Presentation;
@@ -10,6 +11,20 @@ namespace LiveMaker.Player.Presentation;
 /// <summary>Pins resources without loading them or querying evaluated VM properties.</summary>
 public static class SceneResources
 {
+    // The VM and nested presentation/layout snapshots can release pins without any cache mutation.
+    // Recheck those within eight frames under pressure; keep the normal 60-frame pin census for stats.
+    internal const int PinnedRecheckFrames = 8;
+    internal static bool TrimIfNeeded(int frame, SceneGraph graph, GameMediaCache media, PresentationRenderer renderer)
+    {
+        bool recheckPins = frame % PinnedRecheckFrames == 0;
+        if (frame % 60 != 0 && !media.NeedsTrim(recheckPins) && !renderer.TexturesNeedTrim(recheckPins)) return false;
+        var sources = Sources(graph);
+        var retained = new HashSet<RgbaImage>(media.ReferencedImages(sources), ReferenceEqualityComparer.Instance);
+        renderer.TrimTextures(retained); // Adds retained layout, surface, and transition dependencies for both caches.
+        media.Trim(sources, retained);
+        return true;
+    }
+
     private static readonly HashSet<PropertyType> SourceProperties = Enum.GetValues<PropertyType>()
         .Where(p => p.ToString().Contains("SOURCE", StringComparison.Ordinal)).ToHashSet();
     public static HashSet<string> Sources(SceneGraph graph)

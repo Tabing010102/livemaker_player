@@ -13,6 +13,20 @@ namespace LiveMaker.Tests.Media;
 public sealed class BudgetCacheTests
 {
     [Fact]
+    public void SameSizeReplacementAndDerivedGrowthRearmPressureChecksButHitsDoNot()
+    {
+        var cache = new BudgetCache<string, string>(0);
+        cache.Set("a", "held", 10); cache.Trim((_, _) => true);
+        Assert.True(cache.TryGet("a", out _)); Assert.False(cache.NeedsTrim(false));
+        cache.UpdateSize("a", 10); Assert.False(cache.NeedsTrim(false));
+        cache.UpdateSize("a", 14); Assert.True(cache.NeedsTrim(false)); cache.Trim((_, _) => true);
+        cache.Set("a", "unreferenced", 14); Assert.True(cache.NeedsTrim(false)); cache.Trim();
+        Assert.Equal(0, cache.Statistics.Bytes);
+        cache.BudgetBytes = 16; cache.Set("b", "warm", 8); cache.Trim(); Assert.False(cache.NeedsTrim(true));
+        cache.BudgetBytes = 4; Assert.True(cache.NeedsTrim(false));
+    }
+
+    [Fact]
     public void LruProtectsReferencedEntriesAndReclaimsOversizeEntryAfterRelease()
     {
         var removed = new List<string>();

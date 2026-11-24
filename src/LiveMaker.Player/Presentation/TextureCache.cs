@@ -16,6 +16,7 @@ public sealed class TextureCache : IDisposable
         textures = new(budgetBytes, ReferenceEqualityComparer.Instance) { Removed = (image, texture) => { revisions.Remove(image); Raylib.UnloadTexture(texture); } };
     }
     public CacheStatistics Statistics => textures.Statistics;
+    internal bool NeedsTrim(bool recheckPins) => textures.NeedsTrim(recheckPins);
     public Action<MediaOperation>? Operation { get; set; }
     public long BudgetBytes { get => textures.BudgetBytes; set => textures.BudgetBytes = value; }
     public Texture2D Get(RgbaImage image)

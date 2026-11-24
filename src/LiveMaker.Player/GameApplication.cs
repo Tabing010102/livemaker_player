@@ -323,14 +323,7 @@ public static class GameApplication
             { Save("time", $"time-{when}.png", ""); timedTaken = true; if (options.ExitAfterPages == 0) break; }
             if (scripted.CaptureName is { } captureName) Save("script", Path.GetFileName(captureName) + ".png", "");
             Stage("captures");
-            if (frame % 60 == 0 || media.Statistics.Bytes > options.ImageBudgetBytes || renderer.TextureStatistics.Bytes > options.TextureBudgetBytes)
-            {
-                var sources = SceneResources.Sources(vm.Scene);
-                var retained = new HashSet<LiveMaker.Core.Imaging.RgbaImage>(ReferenceEqualityComparer.Instance);
-                retained.UnionWith(media.ReferencedImages(sources));
-                renderer.TrimTextures(retained);
-                media.Trim(sources, retained);
-            }
+            SceneResources.TrimIfNeeded(frame, vm.Scene, media, renderer);
             Stage("cache-maintenance");
             renderer.EndFrame();
             perf?.Frame(Stopwatch.GetElapsedTime(frameStart).TotalMilliseconds, now, stages!);
