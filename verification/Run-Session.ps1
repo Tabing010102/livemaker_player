@@ -48,7 +48,7 @@ try {
         $start.Environment['TEMP']="$Kit/work"; $start.Environment['TMP']="$Kit/work"
         $start.Environment['DOTNET_BUNDLE_EXTRACT_BASE_DIR']="$Kit/work/bundle"
         $start.Environment.Remove('LM_SOUNDFONT') | Out-Null
-        if (Test-Path "$Kit/media/ffmpeg.exe") { $start.Environment['LM_FFMPEG']="$Kit/media/ffmpeg.exe"; $start.Environment['LM_FFPROBE']="$Kit/media/ffprobe.exe" }
+        $start.Environment['LM_FFMPEG_DIR']=[IO.Path]::GetFullPath("$Kit/media")
         $arguments = @((Join-Path $Game $settings.gameSource), '--save-dir', "$Output/saves", '--timeout-ms', ($Seconds*1000).ToString(), '--wall-timeout-ms', ($wallSeconds*1000).ToString(),
             '--inactive', $Inactive, '--captures', "$Output/gpu", '--capture-at-ms', '250,500,1000,3000,5000,10000,20000,30000',
             '--report', "$Output/player-report.json", '--log', "$Output/player.log", '--perf-log', "$Output/perf.jsonl", '--coverage')

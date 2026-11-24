@@ -10,12 +10,13 @@ $credits = foreach ($line in [IO.File]::ReadAllLines("$PSScriptRoot/notice-range
 $preface = [IO.File]::ReadAllText("$PSScriptRoot/upstream-notices.txt").Replace("`r`n", "`n").TrimEnd()
 [IO.File]::WriteAllText("$Destination/embedded-NOTICES.txt", "$preface`n$($credits -join "`n")`n")
 
-$evidence = foreach ($tool in 'ffmpeg','ffprobe') {
-    foreach ($option in '-version','-buildconf','-L') {
-        $lines = & "$Bin/$tool.exe" -hide_banner $option 2>$null
-        if ($LASTEXITCODE -ne 0) { throw "$tool $option failed ($LASTEXITCODE)." }
-        "`n$tool $option"
-        $lines
-    }
-}
+$probe = "$Source/library-info.exe"
+& gcc "-I$Source/installed/include" "$PSScriptRoot/library-info.c" "-L$Source/installed/lib" -lavformat -lavcodec -lswscale -lswresample -lavutil -o $probe
+if ($LASTEXITCODE) { throw 'Could not compile FFmpeg library info probe.' }
+$savedPath = $env:PATH
+try {
+    $env:PATH = "$Bin;$savedPath"
+    $evidence = & $probe
+    if ($LASTEXITCODE) { throw 'Could not read FFmpeg library info.' }
+} finally { $env:PATH = $savedPath }
 [IO.File]::WriteAllText("$Destination/build.txt", "$($evidence -join "`n")`n")

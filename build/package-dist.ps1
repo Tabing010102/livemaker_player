@@ -36,7 +36,7 @@ function Write-FfmpegSource([string] $Path, [string] $Cache, $Lock, [string] $Co
         foreach ($file in $Lock.Sources) {
             [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, "$Cache/$file", "$prefix$file", [IO.Compression.CompressionLevel]::NoCompression)
         }
-        foreach ($file in 'README.txt','lock.psd1','configure-win64.sh','build-media.ps1','write-notices.ps1','notice-ranges.txt','upstream-notices.txt') {
+        foreach ($file in 'README.txt','lock.psd1','configure-win64.sh','build-media.ps1','write-notices.ps1','library-info.c','notice-ranges.txt','upstream-notices.txt') {
             [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, "$PSScriptRoot/dist/ffmpeg/$file", "$prefix$file")
         }
         $writer = [IO.StreamWriter]::new($zip.CreateEntry("${prefix}BUILD-COMMIT.txt").Open())

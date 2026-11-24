@@ -1,5 +1,5 @@
 #requires -Version 7.3
-# Build and verify the separate LGPL executables. Also usable from the FFmpeg source ZIP.
+# Build and verify the replaceable LGPL libraries. Also usable from the FFmpeg source ZIP.
 param([Parameter(Mandatory)][string] $CacheDirectory, [Parameter(Mandatory)][string] $WorkDirectory)
 $ErrorActionPreference = 'Stop'
 $lock = Import-PowerShellDataFile "$PSScriptRoot/lock.psd1"

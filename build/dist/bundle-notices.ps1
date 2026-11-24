@@ -68,11 +68,11 @@ function Write-BundleNotices([string] $Audit, [string] $Release, $Ffmpeg, [strin
     }
     $lines = @('LiveMaker 3 Player - third-party software in the Windows x64 distribution',
         'Managed bundle inventory: build-info.json. Upstream source and license references follow.', '',
-        "FFmpeg $($Ffmpeg.Version) (ffmpeg, ffprobe, libavcodec, libavformat, libavfilter, libavutil, libswscale, libswresample)",
+        "FFmpeg $($Ffmpeg.Version) (libavcodec, libavformat, libavutil, libswscale, libswresample)",
         '  Copyright (c) the FFmpeg developers; LGPL-2.1-or-later, without warranty. See licenses/ffmpeg/COPYING.LGPLv2.1.',
         "  Source: https://ffmpeg.org/releases/ffmpeg-$($Ffmpeg.Version).tar.xz ($($Ffmpeg.Tag), $($Ffmpeg.Commit))",
         "  Corresponding source, toolchain runtime sources, patches and build scripts: $FfmpegSource at the same download location.",
-        '  Independent, replaceable CLI processes in media/. Shared DLLs; no external codec libraries; GPL, nonfree and version3 disabled.',
+        '  Replaceable shared libraries loaded in-process from media/. No external codec libraries; GPL, nonfree and version3 disabled.',
         '  Exact library versions and configure switches: licenses/ffmpeg/build.txt. Upstream licensing summary: licenses/ffmpeg/LICENSE.md.',
         '  This software is based in part on the work of the Independent JPEG Group. No local modifications to FFmpeg or its IJG sources.',
         '  In-tree third-party code, authors and terms (including IJG, BSD, MIT, ISC, Zlib and Boost): licenses/ffmpeg/embedded-NOTICES.txt.',

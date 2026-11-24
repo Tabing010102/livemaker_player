@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory)][string]$Runtime,
     [Parameter(Mandatory)][string]$ModernRuntime,
     [Parameter(Mandatory)][string]$Ffmpeg,
+    [string]$FfmpegCacheDirectory,
     [string]$SampleGame=$env:LM_SAMPLE_GAME,
     [string]$OfficialDirectory=$env:LM_OFFICIAL_DIR,
     [string]$PublishDirectory,
@@ -35,12 +36,11 @@ if($launcher.ToCharArray()|Where-Object {[int]$_ -gt 127}){throw 'User launcher 
 foreach($name in '开始验证.cmd','Start-Verification.cmd'){[IO.File]::WriteAllText("$Output/$name",$launcher,[Text.Encoding]::ASCII)}
 Copy-Item "$PSScriptRoot/先读我.txt" $Output
 Copy-Item "$repo/docs/verification/results-template.json" "$Output/scripts/results-template.json"
-$backend=Split-Path $Ffmpeg
-Copy-Item "$backend/ffmpeg.exe","$backend/ffprobe.exe","$backend/*.dll" "$Output/media"
-$license=Join-Path (Split-Path $backend) 'LICENSE.txt'
-if(!(Test-Path $license)){ $license=Join-Path (Split-Path $backend) 'LICENSE' }
-if(Test-Path $license){Copy-Item $license "$Output/media/LICENSE.txt"}
-Copy-Item "$media/generator-version.txt" "$Output/media/generator-version.txt"
+if(!$FfmpegCacheDirectory){$FfmpegCacheDirectory="$workspace/tmp/ffmpeg-cache"}
+$backend=& "$repo/build/dist/ffmpeg/build-media.ps1" -CacheDirectory $FfmpegCacheDirectory -WorkDirectory "$scratch/ffmpeg-build-$([guid]::NewGuid().ToString('N'))"
+Copy-Item "$backend/media/*.dll" "$Output/media"
+Copy-Item -Recurse -LiteralPath "$backend/licenses" -Destination $Output
+Copy-Item "$media/generator-version.txt" "$Output/generator-version.txt"
 Set-Content "$Output/测试文件/中文路径/测试.txt" '中文路径读取测试：仅此测试文本。' -Encoding utf8BOM
 & "$PSScriptRoot/Prepare-SampleContext.ps1" -Output "$Output/sample-context" -SampleGame $SampleGame
 Copy-Item $logger "$Output/sample-context/native/LiveLog.dll"
@@ -57,6 +57,7 @@ if($ExtraSteps){$extra+=@(Get-Content $ExtraSteps -Raw | ConvertFrom-Json -AsHas
 $extra | ConvertTo-Json -Depth 30 | Set-Content "$Output/guide-extra.json" -Encoding utf8
 $sha=(& git -C $repo rev-parse HEAD).Trim()
 @{schema=2;commit=$sha;dirty=[bool](& git -C $repo status --porcelain);createdUtc=[DateTime]::UtcNow.ToString('O');
-  modernRuntimeSha256=(Get-FileHash $ModernRuntime).Hash;ffmpegSha256=(Get-FileHash $Ffmpeg).Hash;
+  modernRuntimeSha256=(Get-FileHash $ModernRuntime).Hash;mediaGeneratorSha256=(Get-FileHash $Ffmpeg).Hash;
+  ffmpeg=(Import-PowerShellDataFile "$repo/build/dist/ffmpeg/lock.psd1").Version;
   localOnly=$true;note='本机生成，含许可语料副本和LGPL媒体后端；反馈zip不包含这些资源。'} | ConvertTo-Json -Depth 8 | Set-Content "$Output/build-info.json" -Encoding utf8
 Write-Output "Prepared user kit: $Output"

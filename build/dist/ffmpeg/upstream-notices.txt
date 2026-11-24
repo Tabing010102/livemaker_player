@@ -32,7 +32,7 @@ LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
 NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-dsd2pcm (libswresample/dsd2pcm.c and .h)
+dsd2pcm (libavcodec/dsd.c and .h)
 https://github.com/clivem/dsd2pcm/blob/6cfb3bad54c103a74f15f0399fa8f435ecc3592a/LICENSE.txt
 Copyright 2009, 2011 Sebastian Gesemann. All rights reserved.
 
