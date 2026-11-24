@@ -3,16 +3,20 @@ using System.Globalization;
 namespace LiveMaker.Player;
 
 /// <summary>The game title remains authoritative; a diagnostic suffix is only for the native window.</summary>
-internal sealed class WindowCaption(string? gameTitle, Action<string> publish)
+internal sealed class WindowCaption(string? gameTitle, Action<string> publish, Func<string?>? translatedTitle = null)
 {
-    public string GameTitle { get; private set; } = Normalize(gameTitle);
+    public string GameTitle { get; private set; } = Effective(gameTitle, translatedTitle);
     public string? Summary { get; private set; }
     private float scale = 1;
     private double speed = 1;
+    private string? sourceTitle = gameTitle;
+
+    public void Refresh() => Set(sourceTitle, Summary, scale, speed);
 
     public void Set(string? gameTitle, string? summary, float viewportScale, double playbackSpeed)
     {
-        string title = Normalize(gameTitle);
+        sourceTitle = gameTitle;
+        string title = Effective(gameTitle, translatedTitle);
         if (title == GameTitle && summary == Summary && scale == viewportScale && speed == playbackSpeed) return;
         GameTitle = title; Summary = summary; scale = viewportScale; speed = playbackSpeed;
         if (scale != 1) title += " | " + ScaleLabel(scale);
@@ -27,5 +31,6 @@ internal sealed class WindowCaption(string? gameTitle, Action<string> publish)
         return percent.ToString("0.#", CultureInfo.InvariantCulture) + "%";
     }
 
-    private static string Normalize(string? title) => string.IsNullOrWhiteSpace(title) ? "LiveMaker Player" : title;
+    private static string Effective(string? source, Func<string?>? translation) => translation?.Invoke() is { } title && !string.IsNullOrWhiteSpace(title)
+        ? title : string.IsNullOrWhiteSpace(source) ? "LiveMaker Player" : source;
 }

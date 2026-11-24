@@ -1,6 +1,8 @@
 using System.Text;
 using LiveMaker.Core.Archive;
 using LiveMaker.Core.Formats.Lcm;
+using LiveMaker.Core.Formats.Lpb;
+using LiveMaker.Core.Formats.Lpr;
 using LiveMaker.Core.Formats.Lpm;
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Formats.Lsb.Survey;
@@ -18,6 +20,13 @@ public static class LocalizationWorkspace
             throw new IOException("Export directory is not empty; use --overwrite to replace catalogs.");
         var report = new LocalizationReport();
         var names = NameTable.Load(source, encoding, manifest.NameTablePath);
+        if (manifest.WindowTitle is null)
+        {
+            if (source.Files.Any(f => f.Name.Equals("live.lpb", StringComparison.OrdinalIgnoreCase)))
+                manifest.WindowTitle = LpbProject.Read(ReadResource(source, "live.lpb"), encoding).ProjectName.Text;
+            else if (source.Files.Any(f => f.Name.Equals("live.lpr", StringComparison.OrdinalIgnoreCase)))
+                manifest.WindowTitle = LprProject.Read(ReadResource(source, "live.lpr"), new(encoding)).ToProject().ProjectName.Text;
+        }
         var literals = includeLiterals ? new LiteralCatalog.Builder(new(ResourcePaths(source))) : null;
         foreach (var file in source.Files.OrderBy(f => f.Name, StringComparer.Ordinal))
         {

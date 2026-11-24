@@ -42,6 +42,7 @@ public sealed class TranslationManifest
     public required string DisplayName { get; init; }
     public List<string> Fonts { get; init; } = [];
     public string NameTablePath { get; init; } = NameTable.DefaultPath;
+    public string? WindowTitle { get; set; }
 }
 
 public sealed record LocalizationDiagnostic(string Code, string Script, int? Entry, string Message);

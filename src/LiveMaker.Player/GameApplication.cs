@@ -104,7 +104,7 @@ public static class GameApplication
         var initialSize = WindowSizing.Size(width, height, options.Scale);
         var consoleShortcut = Win32ConsoleShortcut.ForGame(options);
         using var window = new PlayerWindow(width, height, options.Width > 0 ? options.Width : initialSize.Width, options.Height > 0 ? options.Height : initialSize.Height,
-            options.Hidden, project?.ProjectName.Text, consoleShortcut);
+            options.Hidden, project?.ProjectName.Text, consoleShortcut, () => translations.Package?.Manifest.WindowTitle);
         if (options.Width == 0 && options.Height == 0) window.SetScale(options.Scale);
         window.SetFullscreen(options.Fullscreen);
         bool pauseInactive = FocusPolicy.PauseOnInactive(options, files, encoding);
@@ -253,7 +253,7 @@ public static class GameApplication
                 captureTimes.TryPeek(out var due) && now >= due || options.ScreenshotMs is { } shot && now >= shot)
             {
                 renderer.Render(TimeSpan.FromMilliseconds(now));
-                perfTitle?.Presented(vm.Project?.ProjectName.Text, renderer.Viewport.Scale);
+                if (perfTitle is null) window.Caption.Refresh(); else perfTitle.Presented(vm.Project?.ProjectName.Text, renderer.Viewport.Scale);
             }
             Stage("render-and-present");
             if (scenario is null && !titleTaken && presenter.ConfirmTarget() is { MenuIndex: >= 0 } && (vm.Flip?.Progress(now) ?? 1) >= 1)

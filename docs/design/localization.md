@@ -174,12 +174,14 @@ name/names 互斥及按上述源码规则得到的完整字符串序列。全量
   "language": "zh-Hans",
   "displayName": "简体中文",
   "fonts": ["Microsoft YaHei", "Noto Sans CJK SC"],
-  "nameTablePath": "グラフィック/名前/名前.TXT"
+  "nameTablePath": "グラフィック/名前/名前.TXT",
+  "windowTitle": "本地化工程名"
 }
 ```
 
 language 为语言代码，displayName 为界面显示名，fonts 为按优先级排列的字体名称/宿主支持的字体引用；字体解析由 Media/Player 接入。
 nameTablePath 可省略并使用默认值。未知格式版本拒绝加载。脚本引用路径按序数忽略大小写，`.lsc:标签` 经 GamePath 映射后查找目录。
+可选 `windowTitle` 替换当前语言的窗口基础标题（也用于隐藏运行报告的 `title`）。导出时从 `live.lpb`、或无 LPB 时从 `live.lpr` 预填原工程名。切换回原文或未设置标题的语言自动恢复工程名；缩放、速度、F4 性能信息仍为独立后缀。
 
 ```csharp
 var package = TranslationPackage.Load(languageDirectory);
