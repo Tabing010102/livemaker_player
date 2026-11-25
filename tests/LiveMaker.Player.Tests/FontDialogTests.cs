@@ -102,24 +102,27 @@ public sealed class FontDialogTests
         var settings = PlayerFontSettings.ForGame(new(dir), saves, Assert.Fail, Assert.Fail)!;
         var dialog = new DetachedDialog();
         using var overlay = new LocalizationOverlay(session, files, vm, fonts, text, catalog, "SimSun", null, Assert.Fail, settings,
-            queue => { dialog.Events = queue; return dialog; }) { PickerLocale = new(true) };
+            queue => { dialog.Events = queue; return dialog; }, initialScale: 115) { PickerLocale = new(true) };
         var none = LocalizationOverlay.EmptyInput;
         Assert.True(overlay.OpenFontPicker()); int first = dialog.Model!.Session; Assert.True(overlay.BlocksGameInput);
-        dialog.Events.Enqueue(new(first, FontDialogAction.Preview, "SimHei")); Assert.Equal("SimSun", text.FontOverride);
-        overlay.Update(none, 0); Assert.Equal("SimHei", text.FontOverride); Assert.False(File.Exists(path));
+        Assert.Equal(115, dialog.Model.Scale); dialog.Events.Enqueue(new(first, FontDialogAction.Preview, "SimHei", 130)); Assert.Equal("SimSun", text.FontOverride);
+        overlay.Update(none, 0); Assert.Equal(("SimHei", 130), (text.FontOverride, text.FontScale)); Assert.False(File.Exists(path));
         overlay.PickerLocale.Chinese = false; overlay.Update(none, 1); Assert.False(dialog.Model.Chinese);
-        overlay.Update(none with { PressedKeys = [(int)KeyboardKey.Escape] }, 2); Assert.Equal("SimSun", text.FontOverride); Assert.False(File.Exists(path));
+        overlay.Update(none with { PressedKeys = [(int)KeyboardKey.Escape] }, 2); Assert.Equal(("SimSun", 115), (text.FontOverride, text.FontScale)); Assert.False(File.Exists(path));
         overlay.OpenFontPicker(); int second = dialog.Model.Session;
-        dialog.Events.Enqueue(new(first, FontDialogAction.Commit, "SimSun")); dialog.Events.Enqueue(new(second, FontDialogAction.Commit, "SimHei"));
+        dialog.Events.Enqueue(new(first, FontDialogAction.Commit, "SimSun", 180)); dialog.Events.Enqueue(new(second, FontDialogAction.Commit, "SimHei", 125));
         overlay.Update(none, 3); Assert.Equal("SimHei", text.FontOverride);
         using var json = JsonDocument.Parse(File.ReadAllBytes(path)); Assert.Equal("SimHei", json.RootElement.GetProperty("fonts").GetProperty("").GetString());
+        Assert.Equal(125, json.RootElement.GetProperty("fontScales").GetProperty("").GetInt32());
         overlay.OpenFontPicker(); int third = dialog.Model.Session;
         dialog.Events.Enqueue(new(third, FontDialogAction.Preview, "SimSun")); overlay.Update(none, 4);
         overlay.Update(none with { PressedKeys = [(int)KeyboardKey.F7] }, 5); Assert.Null(dialog.Model); Assert.Equal("zh", overlay.Language);
         var saved = File.ReadAllBytes(path); // F7 persists a language choice; a late font commit must not change it.
         dialog.Events.Enqueue(new(third, FontDialogAction.Commit, "SimSun")); overlay.Update(none, 6);
         Assert.Null(text.FontOverride); Assert.Equal(saved, File.ReadAllBytes(path));
+        Assert.Equal(115, overlay.FontScale);
         overlay.ApplyAction("font", "SimSun"); overlay.ApplyAction("language", "original"); Assert.Equal("SimHei", text.FontOverride);
+        Assert.Equal(125, overlay.FontScale);
         overlay.ApplyAction("font"); var restored = PlayerFontSettings.ForGame(new(dir), saves, Assert.Fail, Assert.Fail)!;
         Assert.Null(restored.Get("", _ => true)); Assert.Equal("SimSun", restored.Get("zh", _ => true));
         session.Select("zh");
@@ -130,6 +133,34 @@ public sealed class FontDialogTests
         Assert.Equal("SimHei", text.FontOverride); Assert.False(cliOverride.OpenFontPicker()); Assert.True(cliOverride.BlocksGameInput);
         Assert.Contains("Window creation failed", Assert.Single(cliOverride.Warnings), StringComparison.Ordinal);
         cliOverride.ApplyAction("language", "original"); cliOverride.ApplyAction("language", "zh"); Assert.Equal("SimSun", text.FontOverride);
+    }
+
+    [Fact]
+    public void ScalePreferencesIgnoreBadEntriesAndCommandsValidateBeforeWriting()
+    {
+        string dir = TestArtifacts.DirectoryFor("font-scale/" + Guid.NewGuid().ToString("N")), path = Path.Combine(dir, "player-settings.json");
+        File.WriteAllText(path, """{"version":1,"fonts":{},"fontScales":{"":110,"zh":200,"b":2,"c":"90","d":1.5}}""");
+        var original = File.ReadAllBytes(path); List<string> notices = [];
+        var cli = PlayerCommandLine.Parse([dir, "--font-scale", "150"]);
+        foreach (string bad in new[] { "49", "201", "1.5", "+2", "oops" }) Assert.Throws<ArgumentException>(() => PlayerCommandLine.Parse([dir, "--font-scale", bad]));
+        var settings = PlayerFontSettings.ForGame(cli, dir, Assert.Fail, notices.Add)!;
+        Assert.Equal(3, notices.Count); Assert.Equal(110, settings.GetScale("")); Assert.Equal(100, settings.GetScale("d"));
+        using var files = GameFileSystem.Open(dir); var source = new VfsScriptSource(files, new());
+        var session = new TranslationSession(files, source, new()); using var vm = new LmVm(source); using var fonts = new FontProvider(new());
+        var text = new VmTextMeasurer(fonts, new GameMediaCache(files, vm.Expressions.Encoding.GameEncoding));
+        using var overlay = new LocalizationOverlay(session, files, vm, fonts, text, new(), null, null, Assert.Fail, settings, null, cli.FontScale);
+        string Cmd(string? arg) => overlay.FontScaleCommand(ConsoleHelp.Find("fontscale")!, arg, new(false));
+        Assert.Equal("Text size: 150% (original)", Cmd(null)); Assert.Equal(original, File.ReadAllBytes(path));
+        overlay.ApplyAction("font"); Assert.Equal(110, settings.GetScale("")); // selecting a font did not save the CLI override
+        var saved = File.ReadAllBytes(path);
+        foreach (var input in new[] { "49", "201", "1.75", "-", "+foo" }) Assert.Contains("fontscale", Assert.Throws<FormatException>(() => Cmd(input)).Message, StringComparison.Ordinal);
+        Assert.Equal(saved, File.ReadAllBytes(path));
+        Assert.Equal("Text size: 119% (original)", Cmd("119")); Assert.Equal("Text size: 124% (original)", Cmd("+5"));
+        Assert.Equal("Text size: 50% (original)", Cmd("-500")); Assert.Equal("Text size: 200% (original)", Cmd("+2147483647"));
+        Assert.Equal("Text size: 100% (original)", Cmd("reset")); using var reset = JsonDocument.Parse(File.ReadAllBytes(path));
+        Assert.False(reset.RootElement.GetProperty("fontScales").TryGetProperty("", out _)); Assert.Equal(200, settings.GetScale("zh"));
+        settings.SetScale("zh", 100); using var empty = JsonDocument.Parse(File.ReadAllBytes(path)); Assert.False(empty.RootElement.TryGetProperty("fontScales", out _));
+        Assert.Equal(["reset", "+5", "-5"], CompletionWord.At("fontscale ", 10).Candidates());
     }
 
     [Fact]

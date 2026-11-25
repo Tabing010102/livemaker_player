@@ -12,7 +12,10 @@ internal sealed unsafe partial class Win32FontDialog
         LbItemRect = 0x198, LbFromPoint = 0x1a9, BmGetCheck = 0xf0, BmSetCheck = 0xf1, EmCue = 0x1501;
     internal const int SearchId = 101, FilterId = 102, ListId = 103, LiveId = 104, RestoreId = 105, OkId = 1, CancelId = 2;
     private const int CountId = 106, PreviewLabelId = 107, PreviewId = 108;
-    private const nuint SearchTimer = 1, PreviewTimer = 2;
+    internal const int ScaleId = 110;
+    private const int ScaleLabelId = 109, SpinId = 111, PercentId = 112;
+    private const uint SetBuddy = 0x469, SetAccel = 0x46b, SetRange32 = 0x46f, SetPos32 = 0x471;
+    private const nuint SearchTimer = 1, PreviewTimer = 2, ScaleTimer = 3;
 
     [StructLayout(LayoutKind.Sequential)] private struct WindowClass
     {
@@ -34,6 +37,10 @@ internal sealed unsafe partial class Win32FontDialog
     { public uint Type, Id, Index, Width, Height; public nuint Data; }
     [StructLayout(LayoutKind.Sequential)] private struct GlyphMetrics { public uint Width, Height; public Point Origin; public short CellX, CellY; }
     [StructLayout(LayoutKind.Sequential)] private struct Mat2 { public int M11, M12, M21, M22; } // Win32 FIXED (16.16)
+    [StructLayout(LayoutKind.Sequential)] private struct UpDownAccel { public uint Seconds, Increment; }
+    [StructLayout(LayoutKind.Sequential)] private struct NotifyHeader { public nint Control; public nuint Id; public int Code; }
+    [StructLayout(LayoutKind.Sequential)] private struct UpDownNotification { public NotifyHeader Header; public int Position, Delta; }
+    [StructLayout(LayoutKind.Sequential)] private struct CommonControls { public int Size, Classes; }
 
     [DllImport("kernel32", CharSet = CharSet.Unicode)] private static extern nint GetModuleHandleW(string? name);
     [DllImport("user32", SetLastError = true)] private static extern ushort RegisterClassW(ref WindowClass cls);
@@ -60,6 +67,7 @@ internal sealed unsafe partial class Win32FontDialog
     [DllImport("user32")] private static extern bool GetClientRect(nint hwnd, out Rect rect);
     [DllImport("user32")] private static extern nint SetThreadDpiAwarenessContext(nint context);
     [DllImport("user32")] private static extern uint GetDpiForWindow(nint hwnd);
+    [DllImport("user32")] private static extern int GetSystemMetricsForDpi(int index, uint dpi);
     [DllImport("user32")] private static extern bool AdjustWindowRectExForDpi(ref Rect rect, uint style, bool menu, uint ex, uint dpi);
     [DllImport("user32")] private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int w, int h, uint flags);
     [DllImport("user32")] private static extern bool MoveWindow(nint hwnd, int x, int y, int w, int h, bool repaint);
@@ -74,6 +82,7 @@ internal sealed unsafe partial class Win32FontDialog
     [DllImport("imm32")] private static extern bool ImmReleaseContext(nint window, nint context);
     [DllImport("comctl32")] private static extern bool SetWindowSubclass(nint hwnd, delegate* unmanaged[Stdcall]<nint, uint, nuint, nint, nuint, nuint, nint> proc, nuint id, nuint data);
     [DllImport("comctl32")] private static extern nint DefSubclassProc(nint hwnd, uint msg, nuint w, nint l);
+    [DllImport("comctl32")] private static extern bool InitCommonControlsEx(ref CommonControls controls);
 
     [DllImport("user32")] private static extern nint GetDC(nint window);
     [DllImport("user32")] private static extern int ReleaseDC(nint window, nint dc);

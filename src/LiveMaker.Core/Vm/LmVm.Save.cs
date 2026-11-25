@@ -12,6 +12,13 @@ public sealed record VmHistoryEntry(string Group, string Text, string Script, in
 {
     public byte[]? RichText { get; init; }
     public int Height { get; init; }
+    // Zero is the original 100% layout, including legacy Player supplements and native saves.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int MeasuredScale { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? MeasuredFont { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Proportional { get; init; }
     public int LayoutPages { get; init; } = 1;
     public int SourceStart { get; init; }
     public int SourceEnd { get; init; }

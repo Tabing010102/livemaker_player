@@ -40,6 +40,7 @@ internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title
                 }
                 return $"{ui[UiText.Font]}: {overlay.FontOverride ?? ui[UiText.DefaultFont]}";
             case "reload": overlay.ApplyAction("reload"); return ui[UiText.Reloaded];
+            case "fontscale": return overlay.FontScaleCommand(cmd, arg, ui);
             case "full":
                 window.SetFullscreen(option switch { null => !window.Fullscreen, "on" => true, "off" => false, _ => throw cmd.Invalid(ui) });
                 SyncFullscreen(); return $"{ui[UiText.Fullscreen]}: {ui.State(window.Fullscreen)}";
@@ -74,7 +75,7 @@ internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title
     public DebugPlayerStatus Status() => new(window.Fullscreen, window.Viewport.Scale, tuning.Speed, tuning.FrameCap, tuning.Vsync,
         title.Page, overlay.Visible, overlay.DebugLayout, overlay.Language,
         overlay.Languages.FirstOrDefault(l => l.Language.Equals(overlay.Language, StringComparison.OrdinalIgnoreCase))?.DisplayName,
-        [.. overlay.Languages], overlay.FontOverride, actualFps, saveDirectory) { GameDirectory = overlay.GameDirectory, Recent = [.. recent] };
+        [.. overlay.Languages], overlay.FontOverride, actualFps, saveDirectory) { FontScale = overlay.FontScale, GameDirectory = overlay.GameDirectory, Recent = [.. recent] };
 
     public IEnumerable<string> Candidates(string command) => command switch
     {

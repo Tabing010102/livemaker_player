@@ -51,6 +51,19 @@ public sealed class UiSnapshotFontDialogTests
         var en = Model(3, false, null, [], current); Show(en); Capture(hwnd, dir, "font-en");
         Assert.NotEqual(hwnd, GetForegroundWindow()); Assert.DoesNotContain(events, e => e.Action == FontDialogAction.Failed);
 
+        var sizeEdit = GetDlgItem(hwnd, Win32FontDialog.ScaleId);
+        SetWindowTextW(sizeEdit, "110"); Until(() => events.Any(e => e is { Session: 3, Action: FontDialogAction.Preview, Scale: 110 }));
+        Capture(hwnd, dir, "font-scale-en"); dialog.Relabel(Model(3, true, null, [], current));
+        Until(() => WindowText(hwnd) == new ConsoleLocale(true)[UiText.ChooseFont]); Capture(hwnd, dir, "font-scale-zh");
+        PostMessageW(sizeEdit, 0x20a, 120 << 16, 0); Until(() => WindowText(sizeEdit) == "115");
+        // Directed buddy messages exercise the actual comctl32 NMUPDOWN, including x64 NMHDR padding.
+        SendMessageW(sizeEdit, 0x100, 0x26, 1); SendMessageW(sizeEdit, 0x101, 0x26, 1); Assert.Equal("120", WindowText(sizeEdit));
+        SendMessageW(sizeEdit, 0x100, 0x28, 1); SendMessageW(sizeEdit, 0x101, 0x28, 1); Assert.Equal("115", WindowText(sizeEdit));
+        SetWindowTextW(sizeEdit, "9999"); Until(() => WindowText(sizeEdit) == "200");
+        SetWindowTextW(sizeEdit, ""); Until(() => WindowText(sizeEdit) == "200");
+        SetWindowTextW(sizeEdit, "42"); PostMessageW(sizeEdit, 0x100, 13, 0);
+        Until(() => events.Any(e => e is { Session: 3, Action: FontDialogAction.Commit, Scale: 50 }) && !IsWindowVisible(hwnd));
+
         FontDialogModel Model(int n, bool chinese, string? lang, string[] recommended, string? chosen) =>
             FontDialogModel.Build(n, chinese, lang, catalog.Faces, recommended, chosen, null);
         void Show(FontDialogModel m)
@@ -64,6 +77,26 @@ public sealed class UiSnapshotFontDialogTests
         }
         void Until(Func<bool> predicate) => Assert.True(SpinWait.SpinUntil(predicate, TimeSpan.FromSeconds(5)),
             "Offscreen font dialog did not reach the requested state: " + string.Join(", ", events));
+    }
+
+    [Fact]
+    public void CaptureSameSampleDialogueAtTwoLogicalTextSizes()
+    {
+        var dir = SnapshotDirectory(); var game = Environment.GetEnvironmentVariable("LM_SAMPLE_GAME");
+        if (string.IsNullOrWhiteSpace(game)) Assert.Skip("Requires LM_SAMPLE_GAME for the standard message box.");
+        var work = TestArtifacts.DirectoryFor("font-scale-game");
+        foreach (int n in new[] { 100, 125 })
+        {
+            var scenario = Path.Combine(work, $"scale-{n}.json");
+            File.WriteAllText(scenario, $$"""
+                {"name":"font-scale","steps":[{"action":"wait","target":"スタート"},{"action":"click","target":"スタート"},
+                {"action":"advance","text":"用意はよろしいですか","timeoutMs":60000},{"action":"wait","ms":1500},
+                {"action":"capture","name":"game-scale-{{n}}"}]}
+                """);
+            var options = PlayerCommandLine.Parse([game, "--font", "SimHei", "--font-scale", n.ToString(System.Globalization.CultureInfo.InvariantCulture), "--scenario", scenario,
+                "--save-dir", Path.Combine(work, $"saves-{n}"), "--captures", dir, "--report", Path.Combine(work, $"result-{n}.json")]);
+            var result = GameApplication.Execute(options); Assert.Empty(result.Errors); Assert.Equal("passed", result.Scenario?.Status);
+        }
     }
 
     [Fact]
@@ -155,6 +188,8 @@ public sealed class UiSnapshotFontDialogTests
     [DllImport("user32")] private static extern uint GetDpiForWindow(nint hwnd);
     [DllImport("user32")] private static extern nint GetForegroundWindow();
     [DllImport("user32", CharSet = CharSet.Unicode)] private static extern bool SetWindowTextW(nint hwnd, string value);
+    [DllImport("user32", CharSet = CharSet.Unicode)] private static extern int GetWindowTextW(nint hwnd, System.Text.StringBuilder value, int length);
+    private static string WindowText(nint h) { var s = new System.Text.StringBuilder(128); GetWindowTextW(h, s, s.Capacity); return s.ToString(); }
     [DllImport("user32")] private static extern nint SendMessageW(nint hwnd, uint msg, nint w, nint l);
     [DllImport("user32")] private static extern bool PostMessageW(nint hwnd, uint msg, nint w, nint l);
     [DllImport("user32")] private static extern bool PrintWindow(nint hwnd, nint dc, uint flags);

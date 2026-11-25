@@ -48,6 +48,7 @@ public sealed partial class LmVm
 
     public void ReflowLocalizedText()
     {
+        viewHeights.Clear();
         foreach (var owner in Scene.Objects)
             if (owner.TextPlayback is { Finished: false, DisplayOnly: false } playback) playback.Relocalize(this, owner, playback.Text);
     }

@@ -14,7 +14,7 @@ public sealed class ConsoleInteractionTests
     [Fact]
     public void CompletionUsesTheWordAtTheCaretAndCyclesQuotedArgumentsInBothDirections()
     {
-        Assert.Equal(["font"], End("FoN").Candidates()); Assert.Equal(["speed"], End("help spe").Candidates());
+        Assert.Equal(["font", "fontscale"], End("FoN").Candidates()); Assert.Equal(["speed"], End("help spe").Candidates());
         Assert.Equal(["Media"], End("filter m").Candidates()); Assert.Equal(["next", "off", "1", "2", "3"], End("perf ").Candidates());
         Assert.Equal(["0.25", "0.5", "1", "2", "4"], End("speed ").Candidates()); Assert.Equal(["unlimited"], End("fps ").Candidates());
         Assert.Empty(End("shot ").Candidates()); Assert.Empty(End("get global:hp ").Candidates());
@@ -106,10 +106,17 @@ public sealed class ConsoleInteractionTests
             Assert.Contains(offlineMenu, i => i.Command == "language remove" && i.Enabled);
             Assert.Contains(all, i => i.Command == "language zh-Hans" && i.Checked && i.Radio);
             Assert.Contains(all, i => i.Command == "vsync off" && i.Checked); Assert.Contains(all, i => i.Command == "trace off" && i.Checked);
+            foreach (int n in new[] { 50, 100, 110, 200 })
+            {
+                var sizes = Walk(ConsoleMenu.Build(ui, s with { Player = s.Player! with { FontScale = n } }, true, false)).Single(i => i.Id == nameof(UiText.SizeMenu));
+                Assert.Equal(ui.Format(UiText.SizeMenu, n), sizes.Text);
+                Assert.Equal([n < 200, n > 50, n != 100], sizes.Items!.Select(i => i.Enabled));
+            }
         }
         var absent = Walk(ConsoleMenu.Build(new(false), s with { Player = null, RayLevel = null, CanInspect = false }, true, false)).ToArray();
         Assert.All(absent.Where(i => i.Command is "full" or "vars" or "raylevel trace" or "font pick"), i => Assert.False(i.Enabled));
         Assert.Contains(absent, i => i.Command == "level error" && i.Enabled);
+        Assert.False(absent.Single(i => i.Id == nameof(UiText.SizeMenu)).Enabled);
     }
 
     [Fact]

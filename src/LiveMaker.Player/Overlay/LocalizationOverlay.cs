@@ -27,6 +27,10 @@ public sealed partial class LocalizationOverlay : IDisposable
     private readonly string[] fontNames;
     private readonly Dictionary<string, string?> selectedFonts = new(StringComparer.OrdinalIgnoreCase);
     private string? launchFont;
+    private readonly int? launchScale;
+    private readonly Dictionary<string, int> selectedScales = new(StringComparer.OrdinalIgnoreCase);
+    internal int FontScale => text.FontScale;
+    private int SelectedScale => selectedScales.TryGetValue(Language ?? "", out int value) ? value : launchScale ?? settings?.GetScale(Language ?? "") ?? 100;
     private readonly Queue<LocalizationAction> actions;
     private readonly Action<string> diagnostic;
     private IReadOnlyList<AvailableLanguage> languages;
@@ -54,10 +58,10 @@ public sealed partial class LocalizationOverlay : IDisposable
 
     internal LocalizationOverlay(TranslationSession session, GameFileSystem files, LmVm vm, FontProvider fonts, VmTextMeasurer text,
         SystemFontCatalog catalog, string? initialFont, IEnumerable<LocalizationAction>? actions, Action<string>? diagnostic,
-        PlayerFontSettings? settings, Func<ConcurrentQueue<FontDialogEvent>, IFontDialog>? dialogFactory)
+        PlayerFontSettings? settings, Func<ConcurrentQueue<FontDialogEvent>, IFontDialog>? dialogFactory, int? initialScale = null)
     {
         this.session = session; this.files = files; this.vm = vm; this.fonts = fonts; this.text = text;
-        this.catalog = catalog; this.settings = settings; this.dialogFactory = dialogFactory;
+        this.catalog = catalog; this.settings = settings; this.dialogFactory = dialogFactory; launchScale = initialScale;
         this.diagnostic = diagnostic ?? Console.Error.WriteLine;
         languages = session.Discover();
         fontNames = new[] { "Microsoft YaHei", "SimHei", "SimSun", "MS Gothic", "Noto Sans CJK SC" }
@@ -172,8 +176,7 @@ public sealed partial class LocalizationOverlay : IDisposable
             case "reload": CloseFontPicker(); session.Reload(vm); languages = session.Discover(); ApplyFont(); break;
             case "font":
                 if (value is not null && !HasFont(value)) throw new ArgumentException("Font was not found: " + value);
-                DismissFontPicker(); SetDisplayFont(value);
-                launchFont = null; selectedFonts[session.Language ?? ""] = value; settings?.Set(session.Language ?? "", value); break;
+                CommitFont(value, null); break;
             case "layout": DebugLayout = value is null ? !DebugLayout : value == "on"; break;
             case "menu": Visible = value is null ? !Visible : value == "on"; break;
             default: throw new ArgumentException("Unknown localization action: " + action);
@@ -187,13 +190,29 @@ public sealed partial class LocalizationOverlay : IDisposable
         fonts.SetFallbacks(session.Package?.Manifest.Fonts ?? []);
         fonts.LoadPixelFonts(files, vm.Expressions.Encoding.GameEncoding, Warn);
         text.FontOverride = SelectedFont ?? session.Package?.Manifest.Fonts.FirstOrDefault();
+        text.SetFontScale(SelectedScale);
         vm.ReflowLocalizedText();
     }
-    private void SetDisplayFont(string? choice)
+    private void CommitFont(string? choice, int? scale)
+    {
+        DismissFontPicker(); SetDisplayFont(choice, scale ?? SelectedScale);
+        string key = Language ?? "";
+        launchFont = null; selectedFonts[key] = choice;
+        // Confirming a different font must not accidentally persist an unchanged CLI size override.
+        if (scale == launchScale && !selectedScales.ContainsKey(key)) scale = null;
+        if (scale is int n) selectedScales[key] = n;
+        settings?.Set(key, choice, scale);
+    }
+    internal void CommitScale(int scale)
+    {
+        DismissFontPicker(); SetDisplayFont(SelectedFont, scale);
+        selectedScales[Language ?? ""] = scale; settings?.SetScale(Language ?? "", scale);
+    }
+    private void SetDisplayFont(string? choice, int scale)
     {
         var family = choice ?? session.Package?.Manifest.Fonts.FirstOrDefault();
-        if (string.Equals(text.FontOverride, family, StringComparison.OrdinalIgnoreCase)) return;
-        text.FontOverride = family; vm.ReflowLocalizedText();
+        if (text.FontScale == scale && string.Equals(text.FontOverride, family, StringComparison.OrdinalIgnoreCase)) return;
+        text.FontOverride = family; text.SetFontScale(scale); vm.ReflowLocalizedText();
     }
     private void CollectWarnings()
     {

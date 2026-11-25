@@ -111,13 +111,14 @@ public sealed partial class ScenePresenter
         int index = Array.FindIndex(boundaries, b => b == state.Caret);
         Vector2 caret = committed.Carets[Math.Clamp(index, 0, committed.Carets.Count - 1)];
         float pageHeight = Math.Max(1, bounds.Height - 4);
-        float extent = Math.Max(layout.Size.Y, layout.Carets[^1].Y + style.Size);
+        float lineHeight = fonts.EmptyRowHeight(style);
+        float extent = Math.Max(layout.Size.Y, layout.Carets[^1].Y + lineHeight);
         float maxScroll = Math.Max(0, extent - pageHeight);
         bool seen = memoViews.TryGetValue(obj, out var view);
         view ??= memoViews.GetOrCreateValue(obj);
         // On first layout, even a restored zero offset is a viewport chosen independently of the caret.
         if (focused && (seen || !state.HasVerticalViewport) && (view.Caret != state.Caret || view.Text != value))
-            state.ScrollY = Math.Clamp(state.ScrollY, caret.Y + style.Size - Math.Max(style.Size, pageHeight), caret.Y);
+            state.ScrollY = Math.Clamp(state.ScrollY, caret.Y + lineHeight - Math.Max(lineHeight, pageHeight), caret.Y);
         view.Caret = focused ? state.Caret : -1; view.Text = value;
         state.ScrollY = Math.Clamp(state.ScrollY, 0, maxScroll);
         Vector2 origin = new(bounds.X + 2, bounds.Y + 2 - state.ScrollY);
@@ -127,15 +128,15 @@ public sealed partial class ScenePresenter
                 if (boundaries[i] >= state.SelectionStart && boundaries[i] < state.SelectionStart + state.SelectionLength)
                 {
                     var a = committed.Carets[i]; var b = committed.Carets[i + 1];
-                    add(new SolidItem(new(origin.X + a.X, origin.Y + a.Y, b.Y == a.Y ? Math.Max(1, b.X - a.X) : 3, style.Size), new(65, 100, 155)) { Clip = content });
+                    add(new SolidItem(new(origin.X + a.X, origin.Y + a.Y, b.Y == a.Y ? Math.Max(1, b.X - a.X) : 3, lineHeight), new(65, 100, 155)) { Clip = content });
                 }
         add(new TextItem(layout, origin) { Clip = content });
         if (focused)
         {
             var point = origin + caret;
-            if (vm.Now % 1000 < 500) add(new SolidItem(new(point.X, point.Y, 1, style.Size), style.Color) { Clip = content });
-            if (state.Composition.Length > 0) add(new SolidItem(new(point.X, point.Y + style.Size, SingleLine(state.Composition, style).Size.X, 1), style.Color) { Clip = content });
-            if (updateHits) EditCaret = (point, style.Size);
+            if (vm.Now % 1000 < 500) add(new SolidItem(new(point.X, point.Y, 1, lineHeight), style.Color) { Clip = content });
+            if (state.Composition.Length > 0) add(new SolidItem(new(point.X, point.Y + lineHeight, SingleLine(state.Composition, style).Size.X, 1), style.Color) { Clip = content });
+            if (updateHits) EditCaret = (point, lineHeight);
         }
         if (updateHits && vm.IsInputAvailable(obj)) hits.Add(new(obj, viewport, content, Text: committed, TextOrigin: origin) { MaxScroll = maxScroll });
         // TMemo uses ssVertical, including a disabled gutter when all lines fit.
@@ -167,7 +168,7 @@ public sealed partial class ScenePresenter
     {
         var layout = new TextLayout(fonts).Layout([new ControlFragment(TextControl.Paragraph) { Alignment = (TextAlignment)Math.Clamp(alignment, 0, 2) },
             new TextRun(value, style) { SourceIndices = Enumerable.Range(0, value.Length).ToArray() }],
-            new(width, OutputScale: text.OutputScale) { EmptyLineHeight = fonts.Measure(" ", style, text.OutputScale).Height });
+            new(width, OutputScale: text.OutputScale) { EmptyLineHeight = fonts.EmptyRowHeight(style) });
         var carets = new List<Vector2>(); int element = 0, line = 0;
         Vector2 point = Vector2.Zero;
         foreach (int offset in StringInfo.ParseCombiningCharacters(value).Append(value.Length))

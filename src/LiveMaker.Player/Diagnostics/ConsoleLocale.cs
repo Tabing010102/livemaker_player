@@ -37,7 +37,9 @@ internal enum UiText
     PathLanguage, PathFont, PathReload, PathLayout, PathHint, PathOriginal, PathBuiltInDir, PathSource, PathMissing,
     PathNoPackages, PathBadPackage, PathSwitched, PathLoaded, PathLoadedMany, PathRemoved, PathFixed, PathBuiltIn, PathPackageCount,
     PathGame, PathTranslation, PathLastPlayed, PathToday, PathYesterday, PathRemoveRecent, PathPlay, PathMissingGame, PathEmptyRecent,
-    PathEmptyHelp, PathNotGame, PathConfirmOpen, PathOpening, PathFaultTitle, PathFault, PathOneDrop, PathBadDrop
+    PathEmptyHelp, PathNotGame, PathConfirmOpen, PathOpening, PathFaultTitle, PathFault, PathOneDrop, PathBadDrop,
+    // Game text size (F8 and localization menu).
+    SizeLabel, SizeMenu, SizeUp, SizeDown, SizeReset, SizeStatus, SizeOriginal, SizeHans, SizeHant
 }
 
 /// <summary>One game/UI-thread language choice; no CultureInfo construction or satellite resources in invariant/AOT builds.</summary>
@@ -198,6 +200,11 @@ internal sealed class ConsoleLocale(bool chinese)
         [UiText.PathMissingGame] = ("Game file not found: {0}", "找不到游戏文件：{0}"), [UiText.PathEmptyRecent] = ("No games yet.", "还没有游玩记录。"), [UiText.PathEmptyHelp] = ("Click \"Open game…\", or drop a game EXE or folder here.", "点击“打开游戏…”，或把游戏 EXE、游戏文件夹拖到这里。"),
         [UiText.PathNotGame] = ("This is not a LiveMaker 3 game: {0}", "这不是 LiveMaker 3 游戏：{0}"), [UiText.PathConfirmOpen] = ("Close the current game and open “{0}”? Unsaved progress will be lost.", "要关闭当前游戏并打开“{0}”吗？未保存的进度会丢失。"), [UiText.PathOpening] = ("Opening game: {0}", "正在打开游戏：{0}"),
         [UiText.PathFaultTitle] = ("LiveMaker Player — Cannot open the game", "LiveMaker Player — 无法打开游戏"), [UiText.PathFault] = ("Cannot open this game:\n{0}\n\nReason: {1}\n\nLog: {2}", "无法打开这个游戏：\n{0}\n\n原因：{1}\n\n详细日志：{2}"),
-        [UiText.PathOneDrop] = ("Drop only one file or folder at a time.", "一次只能拖入一个文件或文件夹。"), [UiText.PathBadDrop] = ("Unrecognized item: {0}. Drop a translation folder, game EXE or game folder.", "不能识别拖入的内容：{0}。可以拖入译文文件夹、游戏 EXE 或游戏文件夹。")
+        [UiText.PathOneDrop] = ("Drop only one file or folder at a time.", "一次只能拖入一个文件或文件夹。"), [UiText.PathBadDrop] = ("Unrecognized item: {0}. Drop a translation folder, game EXE or game folder.", "不能识别拖入的内容：{0}。可以拖入译文文件夹、游戏 EXE 或游戏文件夹。"),
+
+        [UiText.SizeLabel] = ("Text size(&Z)", "字号(&Z)"), [UiText.SizeMenu] = ("Text size ({0}%)", "字号（{0}%）"),
+        [UiText.SizeUp] = ("Larger (+5%)", "放大 5%"), [UiText.SizeDown] = ("Smaller (−5%)", "缩小 5%"), [UiText.SizeReset] = ("Reset to 100%", "恢复 100%"),
+        [UiText.SizeStatus] = ("Text size: {0}% ({1})", "字号缩放：{0}%（{1}）"), [UiText.SizeOriginal] = ("original", "原文"),
+        [UiText.SizeHans] = ("Simplified Chinese", "简体中文"), [UiText.SizeHant] = ("Traditional Chinese", "繁体中文")
     };
 }

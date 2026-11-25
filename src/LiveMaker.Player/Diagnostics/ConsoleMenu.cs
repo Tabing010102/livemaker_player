@@ -57,7 +57,10 @@ internal static class ConsoleMenu
                     Radio("VM", "perf 2", p?.Perf == PerformancePage.Vm, p is not null), Radio(ui[UiText.CRuntime], "perf 3", p?.Perf == PerformancePage.Runtime, p is not null), sep, Cmd(UiText.CNextPage, "perf next"))),
             Menu(UiText.CLocalization, Cmd(UiText.COverlay, "overlay", p?.Overlay == true), Menu(UiText.CLanguage, [.. languages, sep, Cmd(UiText.CNextLanguage, "language next")]),
                 Local(UiText.PathAddMenu, p is not null), Cmd(UiText.PathRemoveMenu, "language remove", enabled: external), sep,
-                Cmd(UiText.CFont, "font pick"), Cmd(UiText.CNextFont, "font next"), Cmd(UiText.CDefaultFont, "font default"), Cmd(UiText.CReload, "reload"), Cmd(UiText.CLayout, "layout", p?.Layout == true)),
+                Cmd(UiText.CFont, "font pick"), Cmd(UiText.CNextFont, "font next"), Cmd(UiText.CDefaultFont, "font default"),
+                Menu(UiText.SizeMenu, Cmd(UiText.SizeUp, "fontscale +5", enabled: p is { FontScale: < 200 }), Cmd(UiText.SizeDown, "fontscale -5", enabled: p is { FontScale: > 50 }),
+                    Cmd(UiText.SizeReset, "fontscale reset", enabled: p is { FontScale: not 100 })) with { Text = ui.Format(UiText.SizeMenu, p?.FontScale ?? 100) },
+                Cmd(UiText.CReload, "reload"), Cmd(UiText.CLayout, "layout", p?.Layout == true)),
             Menu(UiText.CLog, Levels(UiText.CDisplayLevel, "level", snapshot?.View.Minimum),
                 Menu(UiText.CSource, [Radio(ui[UiText.CAll], "filter all", snapshot is { View.Source: null }, snapshot is not null), .. Enum.GetValues<LogSource>().Select(s =>
                     Radio(s.ToString(), "filter " + s, snapshot?.View.Source == s, snapshot is not null))]), Levels(UiText.CFileLevel, "filelevel", snapshot?.FileLevel), Levels(UiText.CRayLevel, "raylevel", snapshot?.RayLevel),

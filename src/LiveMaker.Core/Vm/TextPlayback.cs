@@ -99,7 +99,7 @@ public sealed partial class TextPlayback
     public double NextGlyphAt { get; private set; }
     public float Opacity(int token, long now, int delay) => token >= GlyphIndex ? 0 :
         DisplayOnly || delay <= 0 || !revealedAt.TryGetValue(token, out var time) ? 1 : (float)Math.Clamp((now - time) / delay, 0, 1);
-    internal void Prepare(LmVm vm, SceneObject owner, string? nativeExpansion = null)
+    internal void Prepare(LmVm vm, SceneObject owner, string? nativeExpansion = null, bool frozenOnly = false)
     {
         if (pages.Count > 0) return;
         var included = Text.Conditions.Select(condition => condition.Matches(owner.Name)).ToArray();
@@ -117,6 +117,7 @@ public sealed partial class TextPlayback
                     var cached = EventGlyph.SplitParameters(nativeExpansion).FirstOrDefault(s => s.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
                     if (cached is not null) value = cached[prefix.Length..].Replace('\x01', '\r');
                 }
+                if (frozenOnly && value is null) continue; // Measuring a native history range must never execute a game expression.
                 try { value ??= variable.CompiledExpression is { } compiled ? vm.Expressions.Evaluator.Evaluate(compiled).AsString()
                         : vm.Expressions.Evaluator.Evaluate(expression).AsString(); }
                 catch (ExpressionEvaluationException) when (nativeExpansion is not null && variable.Expression is not null)
@@ -147,10 +148,10 @@ public sealed partial class TextPlayback
         }
         LayoutRevision++;
     }
-    internal static TextPlayback Display(LmVm vm, SceneObject owner, TpWord text, int scrollY = 0, int viewHeight = 0, string? nativeExpansion = null)
+    internal static TextPlayback Display(LmVm vm, SceneObject owner, TpWord text, int scrollY = 0, int viewHeight = 0, string? nativeExpansion = null, bool frozenOnly = false)
     {
         var result = new TextPlayback(text, new("", 0, 0), false, vm.Now);
-        result.Prepare(vm, owner, nativeExpansion); result.pages.Clear(); result.pages.Add(new(0, result.prepared.Count));
+        result.Prepare(vm, owner, nativeExpansion, frozenOnly); result.pages.Clear(); result.pages.Add(new(0, result.prepared.Count));
         result.DisplayOnly = true; result.Playing = false; result.ScrollY = scrollY; result.ViewHeight = viewHeight;
         result.GlyphIndex = result.prepared.Count;
         foreach (var token in result.prepared)

@@ -15,6 +15,7 @@ public sealed record GameOptions(string Game)
     public string? SoundFont { get; init; } = Environment.GetEnvironmentVariable("LM_SOUNDFONT");
     public string MidiBank { get; init; } = "auto";
     public string? Font { get; init; }
+    public int? FontScale { get; init; }
     public bool Hidden { get; init; }
     internal bool ForceToasts { get; init; } // offscreen UI acceptance only
     internal TimeProvider FeedbackTime { get; init; } = TimeProvider.System;
@@ -149,6 +150,7 @@ public static class PlayerCommandLine
             o.AutoClickAfterMs < 0 || o.Width < 0 || o.Height < 0 || o.ScreenshotMs < 0 || o.LoadSlot < 0 || o.CaptureTimesMs.Any(t => t < 0))
             throw new ArgumentOutOfRangeException(nameof(o), "Times, counts and sizes must be nonnegative; frame/click intervals and frame count must be positive.");
         if (!WindowSizing.Scales.Contains(o.Scale)) throw new ArgumentException("Unsupported --scale.");
+        if (o.FontScale is < 50 or > 200) throw new ArgumentException("--font-scale requires an integer from 50 to 200.");
         if (!Enum.IsDefined(o.PerfTitle)) throw new ArgumentException("Unsupported performance title page.");
         if (o.ConsoleLanguage is not (null or "zh" or "en")) throw new ArgumentException("--console-lang expects zh or en.");
         if (o.Inactive is not ("project" or "pause" or "continue")) throw new ArgumentException("Invalid --inactive policy.");

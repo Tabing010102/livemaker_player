@@ -309,6 +309,7 @@
 ### COMP-INT-02：Decorator 字段与继承值
 
 - **确认**（`1529C0` 读表、`1579CC` FONT 与 TWdChar VMT `151288`）：Unknown2/3/4/5/6/7/8/10/11 的实例偏移（十进制）为 8/12/20/24/32/40/28/44/16，对应字色/边色/字号/样式/AA/描边宽/字体/影位移/影色；Ruby 在 36。样式位 1/2/4/8 粗/斜/下划/删除。字号0、字体空、颜色/宽/阴影 FFFFFFFF 继承组件（如负描边 `15498C`）。格式名与字节保留；Player 现代 AA、影正 X/Y 等距，Ruby 像素未全验。
+- **高可信：TpWord 文字度量**（手册 `interface.html`、[IDA](research/ida/text.md#字格与-gdi样例-exep6-text-metrics)、[三组原版图](research/p6-text-metrics.md)）。正 FONTHEIGHT/SIZE 是 GDI **字元格高**，不等于 em。`PR_FONTCHANGEABLED=TRUE` 时每个字用固定字格 H（包括 ASCII、全角空格）；FALSE 用 `A+B+max(C,0)`。字格宽高都加 `2×描边+阴影位移`；斜体另加宽 `H div 5`，有 Ruby 另加高 `max(1,H div 2)`。空 Return 行取消息框的默认字格高，和其它行一样再加行距，包括页首。原生日文位图 hinting、ABC 与现代矢量轮廓的像素差异须与这些布局语义区分。
 
 <a id="comp-text-01"></a>
 ### COMP-TEXT-01：稳定页、等待清空及已读提交

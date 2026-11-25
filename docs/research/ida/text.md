@@ -76,6 +76,19 @@
 | EXE | `1547D4/154824/1548CC/154910/154950/1549A4/1549F8` | 字体、字号、字/边/影色、描边与阴影 setter |
 | EXE | `15498C` | 负描边宽度继承 TTpWord 默认值 |
 
+### 字格与 GDI（样例 EXE，P6-TEXT-METRICS）
+
+| VA | 汇编证据 |
+|---|---|
+| `154AF4→152F20` | `154B2F..154B44` 把 CP932 字和 Decorator 交给度量器，宽高分别写回 TWdChar `+10h/+14h`。`152F47..152F67` 高取 Decorator `+14h`，0 继承 Word `+4`。 |
+| `12F920`, `152FF5..153035` | PR_FONTCHANGEABLED 写 Word `+9Ch`；非零时字宽直接取高度（含半角字）；零时 `GetCharABCWidthsA` 取 `A+B+max(C,0)`。`153035..15304A` 斜体另加 `height div 5`。官方 `interface.html`「フォント変更可」也明确规定固定/固有字宽。 |
+| `15304C..1530D1` | Ruby 非空加 `max(1,H div 2)` 到高度。字宽和高度都加 `2×border+shadow`；负边/影各自继承 Word `+90h/+94h`。`154E2C..154F24` 将 Ruby 均布在基字组上，另取小字号栅格化；Ruby 的边/影分别以 1 为上限 (`154F3D..154F62`)。 |
+| `156EB3..156F06` | Return 结束当前行：有高度时加行高；否则以空 Decorator、码 `20h` 再调同一 `152F20`，取返回的**高度**；两条路径均再加 Word `+28h` 行距。此处不是取后备字体的行高。 |
+| `152D1C`, `153131..15313D`, `1531DE→15322C` | 写 LOGFONTA 首字段时直接取 Decorator 或 Word 的高度，随后 `153236 CreateFontIndirectA`；正高度不取负、无点数/DPI 换算。 |
+| `154FE1..154FF4→FD298`, `FCF7E..FCFCF`, `FCFFC/FD077` | 真正取字模的路径也直接把高度写到 `lfHeight`，正值创建 HFONT，取 `GetOutlineTextMetricsA` 和 `GetGlyphOutlineA`；不能用不相关的 VCL `CreateFontA(-11)` 证明 TpWord 要求负高度。`FCD98..FCDBE` 由 glyph origin 和基线算 ink 偏移，下限为 0。 |
+
+独立 native 图、Win32 正/负字高实测、替换策略和复核步骤见 [P6 字体度量](../p6-text-metrics.md)。
+
 ## 命名历史与已读
 
 | VA | 待复核/命名的用途 | 证据或范围 |

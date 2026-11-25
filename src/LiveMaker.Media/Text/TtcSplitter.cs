@@ -236,6 +236,17 @@ public static class TtcSplitter
         }
     }
 
+    internal static ScriptFontCell DesignCell(byte[] font, int height)
+    {
+        var tables = Tables(font, 0).ToDictionary(t => t.Tag);
+        int em = U16(font, tables[Head].Offset + 18);
+        int asc = em, desc = 0;
+        if (tables.TryGetValue(0x4f532f32, out var os2) && os2.Length >= 78)
+        { asc = U16(font, os2.Offset + 74); desc = U16(font, os2.Offset + 76); }
+        if (asc + desc == 0) return new(height, height);
+        return new(Math.Max(1, MathF.Round(height * (float)em / (asc + desc))), MathF.Round(height * (float)asc / (asc + desc)));
+    }
+
     private static IEnumerable<Table> Tables(byte[] bytes, int offset)
     {
         int count = U16(bytes, offset + 4);

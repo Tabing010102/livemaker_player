@@ -59,7 +59,7 @@ public sealed partial class ScenePresenter
         float checkWidth = check?.Width ?? 0, scrollWidth = scrolling ? scroll?.Width ?? 12 : 0;
         var layouts = obj.MenuItems.Select(m => new TextLayout(fonts).Layout([new TextRun(m.Name, style)],
             new(initial.Width > 0 ? Math.Max(1, initial.Width - 2 * mx - checkWidth - scrollWidth) : vm.Width, OutputScale: text.OutputScale) { Wrap = initial.Width > 0 })).ToArray();
-        float rowHeight = layouts.Select(l => l.Size.Y).DefaultIfEmpty(style.Size).Max() + Math.Max(0, N(PropertyType.PR_LINESPACE));
+        float rowHeight = layouts.Select(l => l.Size.Y).DefaultIfEmpty(fonts.EmptyRowHeight(style)).Max() + Math.Max(0, text.LineSpace(obj));
         var size = vm.GetControlSize(obj);
         var bounds = initial with { Width = size.Width, Height = size.Height };
         DrawBox(obj, bounds, add); DrawMenuFrame(obj, bounds, add);
@@ -80,8 +80,8 @@ public sealed partial class ScenePresenter
             {
                 int flags = N(PropertyType.PR_FONTHOVERSTYLE);
                 var hoverStyle = style with { Color = VmTextMeasurer.Color(N(PropertyType.PR_FONTHOVERCOLOR)), Bold = (flags & 1) != 0, Italic = (flags & 2) != 0,
-                    Underline = (flags & 4) != 0, Strikeout = (flags & 8) != 0, OutlineWidth = Math.Max(0, N(PropertyType.PR_FONTHOVERBORDER)),
-                    OutlineColor = VmTextMeasurer.Color(N(PropertyType.PR_FONTHOVERBORDERCOLOR)), ShadowOffset = new(Math.Max(0, N(PropertyType.PR_FONTHOVERSHADOW))),
+                    Underline = (flags & 4) != 0, Strikeout = (flags & 8) != 0, OutlineWidth = style.UserScale * Math.Max(0, N(PropertyType.PR_FONTHOVERBORDER)),
+                    OutlineColor = VmTextMeasurer.Color(N(PropertyType.PR_FONTHOVERBORDERCOLOR)), ShadowOffset = new(style.UserScale * Math.Max(0, N(PropertyType.PR_FONTHOVERSHADOW))),
                     ShadowColor = VmTextMeasurer.Color(N(PropertyType.PR_FONTHOVERSHADOWCOLOR)) };
                 line = new TextLayout(fonts).Layout([new TextRun(state.Name, hoverStyle)], new(Math.Max(1, rect.Width - mx * 2 - checkWidth), OutputScale: text.OutputScale));
             }
@@ -197,12 +197,13 @@ public sealed partial class ScenePresenter
             if (caret - state.ScrollX > bounds.Width - 4) state.ScrollX = Math.Max(0, caret - bounds.Width + 4);
             if (caret < state.ScrollX) state.ScrollX = caret;
         }
-        Vector2 origin = new(bounds.X + 2 - state.ScrollX, bounds.Y + Math.Max(0, (bounds.Height - style.Size) / 2));
+        float lineHeight = fonts.EmptyRowHeight(style);
+        Vector2 origin = new(bounds.X + 2 - state.ScrollX, bounds.Y + Math.Max(0, (bounds.Height - lineHeight) / 2));
         var content = Intersect(clip, bounds);
         if (focused && state.SelectionLength > 0)
         {
             float start = Width(value[..state.SelectionStart]), finish = Width(value[..(state.SelectionStart + state.SelectionLength)]);
-            add(new SolidItem(new(origin.X + start, origin.Y, finish - start, style.Size), new(65, 100, 155)) { Clip = content });
+            add(new SolidItem(new(origin.X + start, origin.Y, finish - start, lineHeight), new(65, 100, 155)) { Clip = content });
         }
         string display = value.Insert(state.Caret, focused ? state.Composition : "");
         var layout = SingleLine(display, style);
@@ -211,10 +212,10 @@ public sealed partial class ScenePresenter
         {
             float composing = Width(state.Composition[..Math.Clamp(state.CompositionCursor, 0, state.Composition.Length)]);
             if (state.Composition.Length > 0)
-                add(new SolidItem(new(origin.X + caret, origin.Y + style.Size, Width(state.Composition), 1), style.Color) { Clip = content });
+                add(new SolidItem(new(origin.X + caret, origin.Y + lineHeight, Width(state.Composition), 1), style.Color) { Clip = content });
             var position = new Vector2(origin.X + caret + composing, origin.Y);
-            if (vm.Now % 1000 < 500) add(new SolidItem(new(position.X, position.Y, 1, style.Size), style.Color) { Clip = content });
-            if (updateHits) EditCaret = (position, style.Size);
+            if (vm.Now % 1000 < 500) add(new SolidItem(new(position.X, position.Y, 1, lineHeight), style.Color) { Clip = content });
+            if (updateHits) EditCaret = (position, lineHeight);
         }
         if (updateHits && vm.IsInputAvailable(obj)) hits.Add(new(obj, bounds, clip, Text: SingleLine(value, style), TextOrigin: origin));
     }

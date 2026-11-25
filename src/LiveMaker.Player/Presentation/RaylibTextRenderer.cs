@@ -92,6 +92,8 @@ internal sealed class RaylibTextRenderer(FontProvider fonts, TextureCache images
             }
             if (fonts.TryPixelGlyphs(e.Text, style, out var pixel, out var glyphs))
             {
+                if (style.UserScale != 1) style = style with { OutlineWidth = style.OutlineWidth / style.UserScale, ShadowOffset = style.ShadowOffset / style.UserScale };
+                if (style.FixedPitch.HasValue) position += new Vector2(style.OutlineWidth * viewport.Scale);
                 foreach (var glyph in glyphs)
                 {
                     if (glyph.Image is { } image)
@@ -114,12 +116,13 @@ internal sealed class RaylibTextRenderer(FontProvider fonts, TextureCache images
             }
             else
             {
-                var font = fonts.GetFont(style, viewport.Scale);
+                var font = fonts.DrawingFont(e.Text, style, viewport.Scale, out var offset);
+                var origin = position + offset;
                 if (style.ShadowOffset != Vector2.Zero)
-                    font.DrawText(this, e.Text, position + style.ShadowOffset * viewport.Scale, Tint(style.ShadowColor, opacity));
+                    font.DrawText(this, e.Text, origin + style.ShadowOffset * viewport.Scale, Tint(style.ShadowColor, opacity));
                 if (style.OutlineWidth > 0)
-                    font.DrawText(this, e.Text, position, Tint(style.OutlineColor, opacity), effect: FontSystemEffect.Stroked, effectAmount: Math.Max(1, (int)MathF.Round(style.OutlineWidth * viewport.Scale)));
-                font.DrawText(this, e.Text, position, Tint(style.Color, opacity));
+                    font.DrawText(this, e.Text, origin, Tint(style.OutlineColor, opacity), effect: FontSystemEffect.Stroked, effectAmount: Math.Max(1, (int)MathF.Round(style.OutlineWidth * viewport.Scale)));
+                font.DrawText(this, e.Text, origin, Tint(style.Color, opacity));
             }
             var color = new Color(style.Color.R, style.Color.G, style.Color.B, (byte)(style.Color.A * opacity));
             if (style.Underline) Raylib.DrawRectangleRec(new(position.X, position.Y + e.Size.Y * viewport.Scale * .9f, e.Size.X * viewport.Scale, Math.Max(1, viewport.Scale)), color);

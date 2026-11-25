@@ -7,7 +7,7 @@ using LiveMaker.Player.Diagnostics;
 namespace LiveMaker.Player.Overlay;
 
 internal enum FontDialogAction { Preview, RevertPreview, Commit, Cancel, NextLanguage, Reload, Failed }
-internal sealed record FontDialogEvent(int Session, FontDialogAction Action, string? Value = null);
+internal sealed record FontDialogEvent(int Session, FontDialogAction Action, string? Value = null, int Scale = 100);
 internal interface IFontDialog : IDisposable
 {
     void Show(FontDialogModel model);
@@ -24,6 +24,7 @@ internal sealed record FontDialogRow(UiText Group, string? Value, string Primary
 internal sealed record FontDialogModel(int Session, bool Chinese, UiText FilterLabel, FontDialogRow[] Rows, int Current,
     string PreviewText, DialogFace? DefaultPreview)
 {
+    internal int Scale { get; init; } = 100;
     private static readonly string[] Common = ["Microsoft YaHei", "SimHei", "SimSun", "KaiTi", "FangSong", "Microsoft JhengHei",
         "MS Gothic", "MS Mincho", "Yu Gothic", "Meiryo", "Noto Sans CJK SC", "Noto Sans CJK JP", "Source Han Sans SC", "Source Han Serif SC"];
     // Some Windows icon faces expose Unicode PUA code points rather than a Windows symbol cmap.
