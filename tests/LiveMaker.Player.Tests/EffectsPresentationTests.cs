@@ -27,6 +27,48 @@ public sealed class EffectsPresentationTests
     }
 
     [Fact]
+    public void SameFlipUsesTheDisplayedFrameInPlayAndThePreparedFrontInALoadCallback()
+    {
+        RequireGpu();
+        var root = TestArtifacts.DirectoryFor("flip-source");
+        var game = Directory.CreateDirectory(Path.Combine(root, "game")).FullName;
+        File.WriteAllText(Path.Combine(game, "live.lpr"), "[Setting]\nScrSizeX=64\nScrSizeY=64\nStartPage=main.lsc\n");
+        void Page(string name, string commands) => File.WriteAllText(Path.Combine(game, name + ".lsc"),
+            "<Page><Version>200</Version><Command>" + commands + "</Command></Page>");
+        const string callFade = """<Item Command="Call"><Page>fade.lsc</Page><Calc>TRUE</Calc></Item>""";
+        Page("main", """
+            <Item Command="BoxNew" NotUpdate="1"><Name>"panel"</Name><PR_WIDTH>64</PR_WIDTH><PR_HEIGHT>64</PR_HEIGHT><PR_COLOR>$00FF00</PR_COLOR></Item>
+            <Item Command="Wait"><Calc>TRUE</Calc><Time>64</Time></Item>
+            """ + callFade + """<Item Command="Wait"><Calc>TRUE</Calc><Time>1000</Time></Item>""");
+        Page("after", callFade); // The command runs in a callee, not in the marked AfterLoad frame itself.
+        Page("fade", """
+            <Item Command="Calc" NotUpdate="1"><Calc>SetProp("panel",PR_COLOR,$FF0000)</Calc></Item>
+            <Item Command="Flip"><Wipe>1</Wipe><Time>64</Time><Act>1</Act><Delete>TRUE</Delete></Item>
+            """);
+        var firstFrames = new List<byte[]>(); bool saved = false, loaded = false;
+        var result = GameApplication.Execute(new(game)
+        {
+            Hidden = true, VirtualTime = true, NoAudio = true, Frames = 60, SaveDirectory = Path.Combine(root, "saves-" + Guid.NewGuid().ToString("N")),
+            FrameDriver = f =>
+            {
+                var vm = f.Vm;
+                if (!saved && vm.Scene.Find("panel") is not null) saved = vm.SaveGame(0, "green", "after.lsb");
+                if (vm.Flip is not { } flip) return;
+                if (vm.Now == flip.StartMs)
+                {
+                    var image = ((RendererScreenCapture)vm.ScreenCapture).Renderer!.Capture();
+                    firstFrames.Add(Pixel(image, image.Width / 2, image.Height / 2));
+                    if (loaded) f.Stop = true;
+                }
+                if (!loaded && vm.Now >= flip.StartMs + flip.DurationMs) loaded = vm.LoadGame(0);
+            }
+        });
+        Assert.Empty(result.Errors);
+        Assert.Collection(firstFrames, ordinary => Assert.Equal(new byte[] { 0, 255, 0, 255 }, ordinary),
+            afterLoad => Assert.Equal(new byte[] { 0, 0, 255, 255 }, afterLoad));
+    }
+
+    [Fact]
     public void StableTextRevealAndGlyphOpacityParticipateInBrightnessAndTransitions()
     {
         RequireGpu(); using var window = new PlayerWindow(320, 180, 320, 180, true);

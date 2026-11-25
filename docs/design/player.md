@@ -13,7 +13,7 @@
 
 `ScenePresenter.Build` 对当前表/裏按优先级、同父 CP932 名称序递归，叠父原点/位置/缩放/offset。整数 zoom=256、浮点1，POSZOOMED 决定是否缩放位置。普通祖先几何限绘制与命中、显式正尺寸 clip 只再限绘制，父 alpha/亮度不乘子。嵌套 zoom/旋转的全部 getter 未逐项验证。GAL 取选定帧的 Composite，通用 JPEG/PNG/BMP 用同 RGBA；缓存按[来源、批次与修订](../formats/archive.md#gamefilesystem)失效。Menu 九宫格、LPM 状态图见[控件](controls.md#prevmenu-images)；BGFile 已读，原生消费者未证。
 
-新的 Flip 在其指令处冻结旧面，过渡到每帧刷新的目标；0–38 号 Flip/Cinema 共用光栅、FADE 位移/Reverse/Source/DifferenceOnly，未知号诊断。`BRIGHTNESS/255` 只乘 RGB，含文字/行内图/Cinema/控件状态；Motion 已拥有亮度时不再乘宿主。[呈现接口与混合](presentation.md)、[效果与近似](effects.md)。
+普通 Flip 冻结已显示的合成帧；读档回调在交换对象前可取刚准备的旧面。两者都过渡到每帧刷新的目标；0–38 号 Flip/Cinema 共用光栅、FADE 位移/Reverse/Source/DifferenceOnly，未知号诊断。`BRIGHTNESS/255` 只乘 RGB，含文字/行内图/Cinema/控件状态；Motion 已拥有亮度时不再乘宿主。[呈现接口与混合](presentation.md)、[效果与近似](effects.md)。
 
 ## 文字、输入、音频与截图
 

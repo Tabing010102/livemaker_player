@@ -174,7 +174,9 @@ public static class GameApplication
         });
         var presenter = new ScenePresenter(vm, media, text, fonts); capture.Presenter = presenter;
         PresentationList? beforeFlip = null, beforeLoad = null;
-        vm.BeforeAnimatedFlip += () => beforeFlip = presenter.Build(updateHits: false, retainMovieFrames: true);
+        // A load callback can create and discard its own screenshot within one VM update.
+        // Ordinary flips start with what the player actually saw, including the last menu animation frame.
+        vm.BeforeAnimatedFlip += () => beforeFlip = vm.InAfterLoadCallback ? presenter.Build(updateHits: false, retainMovieFrames: true) : null;
         vm.BeforeDeferredLoad += () => beforeLoad = presenter.Build(updateHits: false, retainMovieFrames: true);
         var input = new SceneInput(vm, presenter) { ReadClipboard = Raylib.GetClipboardText_, WriteClipboard = Raylib.SetClipboardText };
         var dialogs = new DialogSlot();
