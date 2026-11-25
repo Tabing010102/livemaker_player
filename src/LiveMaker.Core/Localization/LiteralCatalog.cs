@@ -127,18 +127,21 @@ public sealed class LiteralCatalog
         bool audit = report?.AuditedLiteralScripts.Add(path) == true;
         var localNames = LiteralScanner.ObjectNames(script).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var localEvents = LiteralScanner.EventSymbols(script).ToHashSet(StringComparer.Ordinal);
-        var externalSelectors = LiteralScanner.ParameterComparisons(script).Where(s => localComparisons.TryGetValue(s, out var owner) && ScriptLocalization.SamePath(owner, path)).ToHashSet(StringComparer.Ordinal);
+        var (externalSelectors, tagComparisons) = LiteralScanner.ExternalComparisons(script);
+        externalSelectors.RemoveWhere(s => !localComparisons.TryGetValue(s, out var owner) || !ScriptLocalization.SamePath(owner, path));
         var previewKeys = resources.PreviewSelectionKeys(script);
+        var filenamePrefixes = LiteralScanner.FilenamePrefixes(script, resources).ToHashSet();
         foreach (var site in LiteralScanner.Scan(script, path, resources))
         {
             string original = site.Value.Text;
             if (!messages.TryGetValue(original, out var message)) continue;
             var role = site.Role;
-            if (role == LiteralRole.Compare && resources.IsScriptStem(original) && !menuValues.Contains(original)) role = LiteralRole.Resource;
+            if (filenamePrefixes.Contains(site.Value) || role == LiteralRole.Compare && resources.IsScriptStem(original) && !menuValues.Contains(original)) role = LiteralRole.Resource;
             if (role.Allowed() && !ExplicitText(site.Position.Role))
             {
                 if (objectNames.Contains(original) || localNames.Contains(original)) role = LiteralRole.ObjectName;
                 else if (eventSymbols.Contains(original) || localEvents.Contains(original)) role = LiteralRole.EventName;
+                else if (tagComparisons.Contains(site.Value)) role = LiteralRole.PropertyTag;
                 else if (externalSelectors.Contains(original)) role = LiteralRole.ParameterSelector;
                 else if (previewKeys.GetValueOrDefault(site.Position.CommandIndex)?.Contains(original) == true) role = LiteralRole.PreviewName;
                 else if (original.Contains("\r\n", StringComparison.Ordinal) && original.Split("\r\n", StringSplitOptions.RemoveEmptyEntries) is { Length: > 0 } names

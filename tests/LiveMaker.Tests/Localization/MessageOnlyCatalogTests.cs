@@ -65,6 +65,48 @@ public sealed class MessageOnlyCatalogTests
     }
 
     [Fact]
+    public void ComparingAnUntranslatedComponentTagKeepsItsKeyWithoutDisablingTheTextChoice()
+    {
+        using var dir = new LocalizationTemporaryDirectory();
+        var game = Path.Combine(dir.Path, "game"); var lang = Path.Combine(dir.Path, "zh"); Directory.CreateDirectory(game);
+        var s = VariableNameCatalogTests.Script(); VariableNameCatalogTests.Declare(s, "state", 2);
+        s.Commands[0].Arguments["Type"] = (byte)OperandType.String;
+        s.Commands.Add(new() { Type = CommandType.GetProp, Arguments = { ["ObjName"] = ExpressionParser.Parse("\"widget\""),
+            ["ObjProp"] = ExpressionParser.Parse("151"), ["VarName"] = LocalizationFixtures.S("state") } });
+        foreach (string expr in new[] { "state == \"Pause\"", "GetProp(\"widget\",PR_TAG) == \"Pause\"", "AddArray(_tmp,\"Pause\")", "state = selected", "state == \"Pause\"" })
+            s.Commands.Add(new() { Type = CommandType.Calc, Arguments = { ["Calc"] = ExpressionParser.Parse(expr) } });
+        File.WriteAllBytes(Path.Combine(game, "page.lsb"), s.Write(LsbFileFormat.Utf8));
+        var source = new DirectorySurveyFileSource(game);
+        LocalizationWorkspace.Export(source, LocalizationFixtures.Encoding, lang, new() { Language = "zh", DisplayName = "zh" });
+        LocalizationJson.Write(Path.Combine(lang, "literals.json"), [new() { Message = "暂停" }], LocalizationJson.Context.ListVnttEntry);
+        var report = TranslationPackage.Load(lang).Apply(s, "page.lsb", resources: new([]));
+        Assert.Equal(new[] { 2, 3 }, report.LiteralRejections.Where(r => r.Reason == "PropertyTag").Select(r => r.Position.CommandIndex));
+        Assert.Equal(new[] { "Pause", "Pause", "暂停", "暂停" }, s.Commands.Where(c => c.Type == CommandType.Calc).SelectMany(c => c.Expressions())
+            .SelectMany(e => e.Operations).SelectMany(o => o.Operands).OfType<Operand.String>().Select(arg => arg.Value.Text).Where(v => v != "widget"));
+    }
+
+    [Fact]
+    public void PreservesOnlyTheResourceProducingOccurrenceOfAnExtensionlessFilenamePrefix()
+    {
+        using var dir = new LocalizationTemporaryDirectory();
+        var game = Path.Combine(dir.Path, "game"); var lang = Path.Combine(dir.Path, "zh");
+        Directory.CreateDirectory(Path.Combine(game, "audio")); File.WriteAllBytes(Path.Combine(game, "audio", "clip2.ogg"), []);
+        var s = VariableNameCatalogTests.Script();
+        foreach (var expr in new[] { "file = \"audio/clip\" ++ index ++ \".ogg\"", "caption = \"audio/clip\"" })
+            s.Commands.Add(new() { Type = CommandType.Calc, Arguments = { ["Calc"] = ExpressionParser.Parse(expr) } });
+        File.WriteAllBytes(Path.Combine(game, "page.lsb"), s.Write(LsbFileFormat.Utf8));
+        var source = new DirectorySurveyFileSource(game);
+        LocalizationWorkspace.Export(source, LocalizationFixtures.Encoding, lang, new() { Language = "zh", DisplayName = "zh" });
+        File.Delete(Path.Combine(lang, "literals.vntt.meta.json"));
+        LocalizationJson.Write(Path.Combine(lang, "literals.json"), [new() { Message = "声音" }], LocalizationJson.Context.ListVnttEntry);
+        var package = TranslationPackage.Load(lang, source, LocalizationFixtures.Encoding);
+        var report = package.Apply(s, "page.lsb", resources: new(source.Files.Select(f => f.Name)));
+        Assert.Equal("Resource", Assert.Single(report.LiteralRejections).Reason);
+        Assert.Equal(new[] { "audio/clip", ".ogg", "声音" }, s.Commands.SelectMany(c => c.Expressions()).SelectMany(e => e.Operations)
+            .SelectMany(o => o.Operands).OfType<Operand.String>().Select(arg => arg.Value.Text));
+    }
+
+    [Fact]
     public void KeepsPreviewIdentifiersAndUnboundParameterSelectorsButTranslatesTextChoiceAndItsComparison()
     {
         using var dir = new LocalizationTemporaryDirectory();
