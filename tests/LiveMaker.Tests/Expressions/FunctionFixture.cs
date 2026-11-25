@@ -28,8 +28,9 @@ internal sealed class FunctionFixture : IDisposable
         Vm.Expressions.Variables.Declare("a", OperandType.String, VariableScope.Global, () => "").Replace(new[] { "b", "", "a", "b" }.Select(LmValue.From));
         Vm.Expressions.Variables.Declare("b", OperandType.String, VariableScope.Global, () => "").Replace(new[] { "X", "Y", "Z", "W" }.Select(LmValue.From));
         const string table = "name char 12\tHP int\trate float\tmale bool\r\nTaro\t100\t1.25\tTRUE\r\nHanako\t80\t0.5\tFALSE\r\n";
-        Vm.Expressions.Database.Create("db", false); Vm.Expressions.Database.Active!.LoadTsv(table, Vm.Expressions.Bytes);
-        Vm.Expressions.Database.Create("other", false); Vm.Expressions.Database.Active!.LoadTsv(table, Vm.Expressions.Bytes); Vm.Expressions.Database.Activate("db");
+        // Loading selects the last row; these cases start from the first row.
+        Vm.Expressions.Database.Create("db", false); Vm.Expressions.Database.Active!.LoadTsv(table, Vm.Expressions.Bytes); Vm.Expressions.Database.Active.Select(0);
+        Vm.Expressions.Database.Create("other", false); Vm.Expressions.Database.Active!.LoadTsv(table, Vm.Expressions.Bytes); Vm.Expressions.Database.Active.Select(0); Vm.Expressions.Database.Activate("db");
         Vm.Scene.Create("message", SceneObjectKind.Message); Vm.SetProperty("message", PropertyType.PR_LEFT, 10); Vm.SetProperty("message", PropertyType.PR_TOP, 20);
         Vm.Scene.Create("menu", SceneObjectKind.Menu); Vm.SetProperty("menu", PropertyType.PR_TEXT, "first\r\nsecond");
         Vm.Scene.Create("edit", SceneObjectKind.Edit); Vm.Scene.Create("cabinet", SceneObjectKind.Cabinet, "\x03"); Vm.Scene.Create("stored", SceneObjectKind.Box, "cabinet");

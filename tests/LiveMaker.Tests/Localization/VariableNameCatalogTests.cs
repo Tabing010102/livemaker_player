@@ -23,7 +23,7 @@ public sealed class VariableNameCatalogTests
             ProjectName = empty, InitialScript = LocalizationFixtures.S("a.lsb"), ProjectDirectory = empty, InsertDiskPrompt = empty, ExitPrompt = empty };
         project.SystemSettings.Add(new(LocalizationFixtures.S("Score"), new Operand.Integer(5)));
         File.WriteAllBytes(Path.Combine(game, "live.lpb"), project.Write());
-        File.WriteAllText(Path.Combine(game, "items.tsv"), "Name char 10\t個数 int\r\nApple\t2\r\n", new UTF8Encoding(true));
+        File.WriteAllText(Path.Combine(game, "items.tsv"), "Name char 10\t個数 int\t\r\nApple\t2\t\r\n", new UTF8Encoding(true));
         var a = Script(); Declare(a, "score", 0); Declare(a, "_tmp", 2); Declare(a, "@Title", 0); Declare(a, "____0", 2);
         Declare(a, "__author", 1); Declare(a, "状態", 3);
         void Calc(string text) => a.Commands.Add(new() { Type = CommandType.Calc, LineNumber = (uint)(a.Commands.Count + 100), Arguments = { ["Calc"] = ExpressionParser.Parse(text) } });

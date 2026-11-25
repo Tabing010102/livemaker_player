@@ -7,7 +7,7 @@
 | 目标 | ImageBase / SHA-256 | 适用范围 |
 |---|---|---|
 | 样例 `Game_runtime.exe` | `0x10000` / `6adbac5809bf3decb748de13f6b2f55764ca7641c42cbb735eeb2cfc1598ef79` | 默认地址空间。32 位 Delphi，样例 Game.exe 的 VF 前缀 1,977,856 字节。主库 `tmp/Game_runtime.exe.i64`。 |
-| 官方新版 `LivePlayer.exe` | `0x10000` / `7df9585a4ce06e5e311354fea20b8aec54bdba3a8654b5906e69c459691a183f` | 下表标 modern 的 TpWord、v113 命名轨、v202 存档。 |
+| 官方新版 `LivePlayer.exe` | `0x10000` / `7df9585a4ce06e5e311354fea20b8aec54bdba3a8654b5906e69c459691a183f` | 下表标 modern 的 TpWord、v113 命名轨、v202 存档。RJ01017228 的 `4H29.exe` 是同一二进制。 |
 | RJ035854 `nainatu.exe` | `0x10000` / `a166b2c2044b0f7973744733791de981129d54161dde5e0ea20a4f1eb8011423` | 2007 版，前缀 1,876,480 字节；ListCompo 与局部表达式异常。 |
 | 样例 `live.dll` | `0x10000000` / `19167dc6cef4f5175eea41bf28bcd7b9d91541dcba3eb4032dd82234baf443d8` | I386；OGG/WMP 与自定义 DirectShow 渲染器，不能套入上述 EXE。 |
 

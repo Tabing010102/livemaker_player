@@ -131,6 +131,12 @@
 
 - **确认**（`sequence.html`，`18F0FC/18A958/195024/18BF8C/194AA4`）：编译后的 Comment/IFDEF/IFNDEF/ENDIF 只增 PC，条件编译在 LSC 阶段。Reset 清场景/普通变量与 DB/历史/返回栈；AllClear 不参与该分支，已读、Status、PushVar 缓冲保留。ClrRead 清已读，不是 ClrHist。
 
+<a id="comp-func-07"></a>
+### COMP-FUNC-07：DBLoadTsvFile 的表头、空字段名和载入后游标
+
+- **确认**（样例 `1848BE/10B360/78FF4/6ED68/10B628/10A714/10A52C/109E54`；RJ01017228 的 `4H29.exe` 与 modern `LivePlayer.exe` SHA-256 相同，其 `10FE48/7B028` 同逻辑）：空文件返回 FALSE 且不动活动表；否则先清字段、行和游标，返回值即载入结果。按 TAB 分列时每个 TAB 前都成一项（含空项），末尾余段非空才成项，所以行尾单个 TAB 不多出一列。表头每项在第一个空格处切出名称，再切出类型，剩余部分 `StrToIntDef(…, 80)` 为长度，各段按 Delphi Trim（≤U+0020）；类型区分大小写，`int/float/bool` 以外都是 char。名称为空（相邻 TAB、前导空格）时清空字段并返回 FALSE；同名字段不再加入，但数据仍按位置依次填入。数据行跳过空行，多余的格忽略，缺少的格取类型缺省值；每追加一行即选中它，载入后游标在末行。
+- **触发样本**：RJ01017228 的技能表表头以单个 TAB 结尾（旧实现报 “TSV field name is empty.”）；`mahou2.tsv` 表头末尾三个 TAB，按上述逻辑原版也载入失败。
+
 <a id="comp-func-06"></a>
 ### COMP-FUNC-06：外部交互边界和 LPB 离焦接线
 

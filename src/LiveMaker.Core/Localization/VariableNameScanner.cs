@@ -113,7 +113,9 @@ internal sealed class VariableNameScanner(ISurveyFileSource source, Encoding enc
                 if (input is null) return;
                 using var reader = new StreamReader(input, encoding, detectEncodingFromByteOrderMarks: true);
                 var schema = new MemoryTable(table, false);
-                schema.LoadTsv(reader.ReadLine() ?? "", new(encoding));
+                var header = reader.ReadLine();
+                if (!string.IsNullOrEmpty(header) && !schema.LoadTsv(header, new(encoding)))
+                    report.Warn("variable-tsv-header", path, null, "The TSV header has an empty field name.");
                 fields.AddRange(schema.Fields);
             }
             foreach (var f in fields)

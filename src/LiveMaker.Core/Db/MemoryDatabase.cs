@@ -19,34 +19,64 @@ public sealed partial class MemoryTable(string name, bool status)
         var row = Find(keys, values, ignoreCase, partial);
         return column >= 0 && row >= 0 ? Records[row][column] : (LmValue?)null;
     }
-    public void LoadTsv(string text, LegacyByteView bytes)
+    // Native TDBTable_LoadTsvLines (sample 10B360, modern 10FE48): clear the table, add the header
+    // fields, then append and select each non-empty data row. An empty field name clears the
+    // fields and fails the load; any type other than int/float/bool is char.
+    public bool LoadTsv(string text, LegacyByteView bytes)
     {
+        Fields.Clear(); ClearRecords();
         var lines = EventGlyph.SplitParameters(text);
-        var fields = new List<DatabaseField>();
-        var rows = new List<LmValue[]>();
-        if (lines.Count > 0)
+        if (lines.Count == 0) return false;
+        foreach (var header in SplitTabs(lines[0]))
         {
-            foreach (var header in lines[0].Split('\t'))
+            var rest = header;
+            var name = NextWord(ref rest);
+            if (name.Length == 0) { Fields.Clear(); return false; }
+            var type = NextWord(ref rest) switch
             {
-                var parts = header.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                if (parts.Length == 0) throw new InvalidDataException("TSV field name is empty.");
-                var type = parts.Length > 1 ? parts[1].ToLowerInvariant() switch
-                {
-                    "int" => OperandType.Integer, "float" => OperandType.Float, "bool" => OperandType.Boolean,
-                    "char" => OperandType.String, _ => throw new InvalidDataException("Unknown TSV field type.")
-                } : OperandType.String;
-                fields.Add(new(parts[0], type, parts.Length > 2 ? Math.Max(0, LmValue.ParseInt(parts[2], 80)) : 80));
-            }
-            foreach (var line in lines.Skip(1))
-            {
-                var cells = UnescapeDataLine(line).Split('\t');
-                rows.Add(fields.Select((field, i) => field.Type == OperandType.String
-                    ? LmValue.From(LegacyByteView.FixStr(bytes.Copy(i < cells.Length ? cells[i] : "", 1, field.ByteLength)))
-                    : LmValue.From(i < cells.Length ? cells[i] : "").ConvertTo(field.Type)).ToArray());
-            }
+                "int" => OperandType.Integer, "float" => OperandType.Float, "bool" => OperandType.Boolean, _ => OperandType.String
+            };
+            // Native AddField ignores a repeated name; data cells still fill the fields in order, so later columns shift.
+            if (FieldIndex(name) < 0) Fields.Add(new(name, type, Math.Max(0, LmValue.ParseInt(rest, 80))));
         }
-        Fields.Clear(); Fields.AddRange(fields); Records.Clear(); Records.AddRange(rows);
-        RecordNumber = rows.Count > 0 ? 0 : -1;
+        foreach (var line in lines.Skip(1))
+        {
+            if (line.Length == 0) continue;
+            var cells = SplitTabs(UnescapeDataLine(line));
+            Records.Add(Fields.Select((field, i) => i >= cells.Count ? LmValue.Default(field.Type)
+                : field.Type == OperandType.String ? LmValue.From(LegacyByteView.FixStr(bytes.Copy(cells[i], 1, field.ByteLength)))
+                : LmValue.From(cells[i]).ConvertTo(field.Type)).ToArray());
+        }
+        RecordNumber = Records.Count - 1;
+        return true;
+    }
+
+    // TDelimiterList_Split: every TAB ends an item, even an empty one; the tail is added only when non-empty.
+    private static List<string> SplitTabs(string line)
+    {
+        var items = new List<string>();
+        var start = 0;
+        for (var i = 0; i < line.Length; i++)
+            if (line[i] == '\t') { items.Add(line[start..i]); start = i + 1; }
+        if (start < line.Length) items.Add(line[start..]);
+        return items;
+    }
+
+    // Header words: cut at the first space, then Delphi Trim (characters up to U+0020) both parts.
+    private static string NextWord(ref string rest)
+    {
+        var space = rest.IndexOf(' ', StringComparison.Ordinal);
+        var word = space < 0 ? rest : rest[..space];
+        rest = space < 0 ? "" : DelphiTrim(rest[(space + 1)..]);
+        return DelphiTrim(word);
+    }
+
+    private static string DelphiTrim(string value)
+    {
+        int start = 0, end = value.Length;
+        while (start < end && value[start] <= ' ') start++;
+        while (end > start && value[end - 1] <= ' ') end--;
+        return value[start..end];
     }
 
     // Native DB import unescapes data rows before splitting columns; headers are literal.

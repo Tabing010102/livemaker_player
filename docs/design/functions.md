@@ -18,7 +18,7 @@ PushVar 将实参转**变量名**，查当前可见项，深拷贝名、类型�
 | 插入、删除 | Insert 先追加并选中；缺值用类型默认，多余实参忽略。Delete 后选下一行、删末则选新末、空表 -1。样例 `10A76C` 真删后仍返回零，与手册成功 TRUE 冲突；Player 取手册。 |
 | 游标与查询 | RecNo 零基，负数取消，越上界不移。FindFirst/Last/Next/Prior 是移动，到边失败不移；Locate 按条件找，支持多字段/忽略大小写/部分匹配，按查询值类型比较。Direct 取首行、不动活动表/游标，Get 失败给指定默认。 |
 | 拷贝、排序 | CopyTable 覆盖已存在且不同目标的结构与选中行；InsertTable/Copy 追加需字段名/类型/容量相同。多字段和各自反向，序数比串、数值比数；游标保**序号**。等键稳定是 Player 策略。 |
-| 清理、持久 | ClearRecord 只清行；ClearTable 清全部表。Reset 清普通表和当前选择；普通表进 slot，status 表进 Status。TSV 首行字段，默认 char 80；仅数据行按 Q6 反转义再按 TAB 分列，走 VFS 的 BOM/游戏编码。 |
+| 清理、持久 | ClearRecord 只清行；ClearTable 清全部表。Reset 清普通表和当前选择；普通表进 slot，status 表进 Status。TSV 首行字段，默认 char 80；仅数据行按 Q6 反转义再按 TAB 分列，走 VFS 的 BOM/游戏编码。表头、空字段名、空文件与载入后的游标见 [COMP-FUNC-07](../compatibility.md#comp-func-07)。 |
 
 ## 日期、字符串与文件
 
