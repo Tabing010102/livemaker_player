@@ -75,6 +75,8 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
     {
         var items = new List<PresentationItem>();
         var overlays = new List<PresentationItem>();
+        LmVm.ControlMeasurePass? measurements = null;
+        LmVm.ControlMeasurePass Controls() => measurements ??= new(vm.Files?.BeginReadBatch());
         if (updateHits) { hits.Clear(); inputOrigins.Clear(); }
         if (updateHits) EditCaret = null;
         Visit(backSurface ? SceneGraph.BackSurface : "", Vector2.Zero, null, null);
@@ -201,8 +203,8 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                         DrawEdit(obj, bounds, hitClip, Add, updateHits);
                         break;
                     case SceneObjectKind.Slider: case SceneObjectKind.Scrollbar: case SceneObjectKind.Gauge:
-                        DrawNumeric(obj, position, hitClip, Add, updateHits);
-                        var numericSize = vm.GetControlSize(obj);
+                        var numericSize = vm.GetControlSize(obj, Controls());
+                        DrawNumeric(obj, position, hitClip, Add, updateHits, numericSize);
                         bounds = bounds with { Width = numericSize.Width, Height = numericSize.Height };
                         break;
                     case SceneObjectKind.CgCaption:
@@ -249,7 +251,7 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                             hits[^1] = hits[^1] with { LinkOnly = true };
                         break;
                     case SceneObjectKind.Menu:
-                        bounds = DrawMenu(obj, bounds, hitClip, Add, updateHits);
+                        bounds = DrawMenu(obj, bounds, hitClip, Add, updateHits, Controls());
                         break;
                     case SceneObjectKind.PreviewMenu:
                         clip = Intersect(clip, bounds); // LPM items are native children of the menu.

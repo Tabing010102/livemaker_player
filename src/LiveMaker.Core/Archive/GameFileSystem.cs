@@ -17,7 +17,7 @@ public sealed record ResolvedGameFile(string Path, string? Label, GameFileLayer 
     string? PhysicalPath = null, VfEntry? ArchiveEntry = null);
 
 /// <summary>Translation files, loose files and VF data, plus isolated mem: and save: mounts.</summary>
-public sealed class GameFileSystem : IDisposable
+public sealed partial class GameFileSystem : IDisposable
 {
     private readonly ConcurrentDictionary<string, byte[]> memory = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, byte[]> translations = new(StringComparer.OrdinalIgnoreCase);
@@ -103,7 +103,7 @@ public sealed class GameFileSystem : IDisposable
     {
         var directory = language is null ? null : GamePath.GetContainedPath(LanguageDirectory(language), "files");
         Language = language; TranslationFilesDirectory = directory;
-        translations.Clear(); TranslationRevision++;
+        translations.Clear(); archiveHints.Clear(); TranslationRevision++;
     }
 
     public void MountSaveResources(Func<string, byte[]?> read, Action<string, byte[]> write) { readSave = read; writeSave = write; }
@@ -113,9 +113,13 @@ public sealed class GameFileSystem : IDisposable
         memory.Clear();
         foreach (var (name, bytes) in snapshot) memory[name] = bytes.ToArray();
     }
-    public void SetTranslationOverride(string reference, byte[] data) => translations[GamePath.Normalize(reference)] = data.ToArray();
+    public void SetTranslationOverride(string reference, byte[] data)
+    {
+        translations[GamePath.Normalize(reference)] = data.ToArray(); archiveHints.Clear(); TranslationRevision++;
+    }
 
-    public ResolvedGameFile? Resolve(string reference)
+    public ResolvedGameFile? Resolve(string reference) => Resolve(reference, null);
+    private ResolvedGameFile? Resolve(string reference, ReadBatch? batch)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (selectedFiles.TryGetValue(reference, out var selected))
@@ -132,12 +136,12 @@ public sealed class GameFileSystem : IDisposable
         {
             var saved = candidates.FirstOrDefault(p => readSave?.Invoke(prefix + p) is not null);
             if (saved is not null) return new(prefix + saved, parsed.Label, GameFileLayer.Save);
-            return FindPhysical(SaveDirectory, candidates, parsed.Label, GameFileLayer.Save, prefix);
+            return FindPhysical(SaveDirectory, candidates, parsed.Label, GameFileLayer.Save, prefix, batch);
         }
         var translated = candidates.FirstOrDefault(translations.ContainsKey);
         if (translated is not null) return new(translated, parsed.Label, GameFileLayer.Translation);
-        var physical = FindPhysical(TranslationFilesDirectory, candidates, parsed.Label, GameFileLayer.Translation) ??
-            FindPhysical(GameDirectory, candidates, parsed.Label, GameFileLayer.Loose);
+        var physical = FindPhysical(TranslationFilesDirectory, candidates, parsed.Label, GameFileLayer.Translation, batch: batch) ??
+            FindPhysical(GameDirectory, candidates, parsed.Label, GameFileLayer.Loose, batch: batch);
         if (physical != null)
         {
             return physical;
@@ -241,7 +245,7 @@ public sealed class GameFileSystem : IDisposable
     }
 
     private static ResolvedGameFile? FindPhysical(string? root, IEnumerable<string> candidates,
-        string? label, GameFileLayer layer, string prefix = "")
+        string? label, GameFileLayer layer, string prefix = "", ReadBatch? batch = null)
     {
         if (root == null)
         {
@@ -249,7 +253,7 @@ public sealed class GameFileSystem : IDisposable
         }
         foreach (var candidate in candidates)
         {
-            var path = ResolvePhysicalPath(root, candidate);
+            var path = ResolvePhysicalPath(root, candidate, batch: batch);
             if (path != null)
             {
                 var relative = System.IO.Path.GetRelativePath(root, path).Replace('/', '\\');
@@ -259,7 +263,7 @@ public sealed class GameFileSystem : IDisposable
         return null;
     }
 
-    private static string? ResolvePhysicalPath(string root, string relative, bool allowMissing = false)
+    private static string? ResolvePhysicalPath(string root, string relative, bool allowMissing = false, ReadBatch? batch = null)
     {
         var normalized = GamePath.Normalize(relative);
         if (normalized.Length == 0)
@@ -270,25 +274,31 @@ public sealed class GameFileSystem : IDisposable
         var current = root;
         foreach (var segment in normalized.Split('\\'))
         {
-            var matches = Directory.Exists(current)
-                ? Directory.EnumerateFileSystemEntries(current, segment, new EnumerationOptions
-                    { MatchType = MatchType.Simple, MatchCasing = MatchCasing.CaseInsensitive, AttributesToSkip = 0, IgnoreInaccessible = false })
-                    .Where(path => string.Equals(System.IO.Path.GetFileName(path), segment, StringComparison.OrdinalIgnoreCase))
-                    .Take(2).ToArray()
-                : [];
-            if (matches.Length > 1)
-            {
-                throw new IOException($"Ambiguous case-insensitive game path: {relative}");
-            }
-            if (matches.Length == 0 && !allowMissing)
+            var match = batch is null ? MatchSegment(current, segment, relative) : batch.Match(current, segment, relative);
+            if (match is null && !allowMissing)
             {
                 return null;
             }
-            current = matches.Length == 0 ? System.IO.Path.Combine(current, segment) : matches[0];
+            current = match ?? System.IO.Path.Combine(current, segment);
             GamePath.GetContainedPath(root, System.IO.Path.GetRelativePath(root, current));
         }
         return allowMissing || File.Exists(current) ? current : null;
     }
+
+    private static string? MatchSegment(string directory, string segment, string relative)
+    {
+        if (!Directory.Exists(directory)) return null;
+        string? match = null;
+        foreach (var path in Directory.EnumerateFileSystemEntries(directory, segment, MatchOptions))
+        {
+            if (!string.Equals(System.IO.Path.GetFileName(path), segment, StringComparison.OrdinalIgnoreCase)) continue;
+            if (match is not null) throw new IOException($"Ambiguous case-insensitive game path: {relative}");
+            match = path;
+        }
+        return match;
+    }
+    private static readonly EnumerationOptions MatchOptions = new()
+        { MatchType = MatchType.Simple, MatchCasing = MatchCasing.CaseInsensitive, AttributesToSkip = 0, IgnoreInaccessible = false };
 
     private static IEnumerable<string> Candidates(string path)
     {

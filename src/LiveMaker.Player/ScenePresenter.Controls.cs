@@ -41,7 +41,7 @@ public sealed partial class ScenePresenter
         if (x0 < end.X && y0 < end.Y)
             add(new TileRunItem(image, new(x0, y0, image.Width, image.Height), new(image.Width, image.Height), end) { Clip = bounds });
     }
-    private RectF DrawMenu(SceneObject obj, RectF initial, RectF? clip, Action<PresentationItem> add, bool updateHits)
+    private RectF DrawMenu(SceneObject obj, RectF initial, RectF? clip, Action<PresentationItem> add, bool updateHits, LmVm.ControlMeasurePass measurements)
     {
         int N(PropertyType p) => obj.Get(p).AsInt();
         var style = text.Style(obj);
@@ -57,10 +57,9 @@ public sealed partial class ScenePresenter
             OutputScale: text.OutputScale) { Wrap = initial.Width > 0 };
         var layouts = obj.MenuItems.Select(m => text.ControlLayout(m.Name, style, options)).ToArray();
         float rowHeight = layouts.Select(l => l.Size.Y).DefaultIfEmpty(fonts.EmptyRowHeight(style)).Max() + Math.Max(0, text.LineSpace(obj));
-        var size = vm.GetControlSize(obj);
+        var size = vm.GetControlSize(obj, measurements, out var border);
         var bounds = initial with { Width = size.Width, Height = size.Height };
         DrawBox(obj, bounds, add); DrawMenuFrame(obj, bounds, add);
-        var border = vm.GetMenuInsets(obj);
         var inner = new RectF(bounds.X + border.Left, bounds.Y + border.Top, Math.Max(0, bounds.Width - border.Left - border.Right), Math.Max(0, bounds.Height - border.Top - border.Bottom));
         var content = Intersect(clip, inner);
         int top = Array.FindIndex(visible, i => i >= N(PropertyType.PR_TOPINDEX));
@@ -120,14 +119,13 @@ public sealed partial class ScenePresenter
             if (updateHits && vm.IsInputAvailable(obj)) hits.Add(new(obj, rect, clip) { Part = part, Track = track, ThumbLength = size });
         }
     }
-    private void DrawNumeric(SceneObject obj, Vector2 position, RectF? clip, Action<PresentationItem> add, bool updateHits)
+    private void DrawNumeric(SceneObject obj, Vector2 position, RectF? clip, Action<PresentationItem> add, bool updateHits, (int Width, int Height) controlSize)
     {
         int N(PropertyType p) => obj.Get(p).AsInt();
         string source = obj.Get(PropertyType.PR_SOURCE).AsString();
         bool vertical = N(PropertyType.PR_ORIENTATION) == 1, gauge = obj.Kind == SceneObjectKind.Gauge;
         var bar = media.StripImage(source, 2, 0); var thumb = media.StripImage(obj.Get(PropertyType.PR_THUMBSOURCE).AsString(), 3, 0);
         var button = media.StripImage(obj.Get(PropertyType.PR_BUTTONSOURCE).AsString(), 6, 0);
-        var controlSize = vm.GetControlSize(obj);
         float length = vertical ? controlSize.Height : controlSize.Width;
         float cross = vertical ? controlSize.Width : controlSize.Height;
         float end = gauge ? 0 : Math.Min(length / 2, vertical ? button?.Height ?? 0 : button?.Width ?? 0);

@@ -10,7 +10,7 @@ namespace LiveMaker.Core.Vm;
 
 public sealed partial class LmVm
 {
-    private readonly Dictionary<string, (int Width, int Height, int Count)> imageSizes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (GameFileVersion Version, (int Width, int Height, int Count) Size)> imageSizes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, long> mediaStops = new(StringComparer.OrdinalIgnoreCase);
     private SceneObject? autoSelectedMenu;
     private string autoSelectedText = "";
@@ -189,9 +189,9 @@ public sealed partial class LmVm
             else if (item.Kind != SceneObjectKind.PreviewMenu) ResetMissingImage(item);
             ReportMissingResource(source); return;
         }
-        bool mutable = source.StartsWith("mem:", StringComparison.OrdinalIgnoreCase) || source.StartsWith("save:", StringComparison.OrdinalIgnoreCase);
-        if (resolved.Layer == GameFileLayer.Archive && imageSizes.TryGetValue(source, out var cachedSize) && item.Kind is not (SceneObjectKind.Sound or SceneObjectKind.Movie or SceneObjectKind.PreviewMenu))
-        { SetImageSize(item, cachedSize); return; }
+        var version = Files!.VersionOf(resolved);
+        if (version.HasValue && imageSizes.TryGetValue(source, out var cached) && cached.Version == version && item.Kind is not (SceneObjectKind.Sound or SceneObjectKind.Movie or SceneObjectKind.PreviewMenu))
+        { SetImageSize(item, cached.Size); return; }
         var bytes = Files!.ReadAllBytes(resolved);
         if (item.Kind == SceneObjectKind.Movie) { LoadMovie(item, source, bytes); return; }
         if (item.Kind == SceneObjectKind.Sound)
@@ -219,20 +219,17 @@ public sealed partial class LmVm
         {
             LoadCinema(item, source, bytes); return;
         }
-        if (mutable) imageSizes.Remove(source);
-        if (!imageSizes.TryGetValue(source, out var size))
+        (int Width, int Height, int Count) size;
+        if (bytes.AsSpan().StartsWith("Gale"u8))
         {
-            if (bytes.AsSpan().StartsWith("Gale"u8))
-            {
-                var gal = GalDecoder.ReadMetadata(bytes, Expressions.Encoding.GameEncoding); size = (gal.Width, gal.Height, gal.Frames.Count);
-            }
-            else if (item.Kind is SceneObjectKind.Image or SceneObjectKind.Tile or SceneObjectKind.Button or SceneObjectKind.Box or SceneObjectKind.CgCaption or SceneObjectKind.Particle or SceneObjectKind.MapImage)
-            {
-                var image = StandardImageCodec.Decode(bytes); size = (image.Width, image.Height, 1);
-            }
-            else { ReportUnimplemented("media", source); return; }
-            imageSizes[source] = size;
+            var gal = GalDecoder.ReadMetadata(bytes, Expressions.Encoding.GameEncoding); size = (gal.Width, gal.Height, gal.Frames.Count);
         }
+        else if (item.Kind is SceneObjectKind.Image or SceneObjectKind.Tile or SceneObjectKind.Button or SceneObjectKind.Box or SceneObjectKind.CgCaption or SceneObjectKind.Particle or SceneObjectKind.MapImage)
+        {
+            var image = StandardImageCodec.Decode(bytes); size = (image.Width, image.Height, 1);
+        }
+        else { ReportUnimplemented("media", source); return; }
+        if (version.HasValue) imageSizes[source] = (version.Value, size);
         SetImageSize(item, size);
     }
     private static void SetImageSize(SceneObject item, (int Width, int Height, int Count) size)

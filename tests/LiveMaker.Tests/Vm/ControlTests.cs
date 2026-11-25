@@ -2,6 +2,7 @@ using LiveMaker.Core.Expressions;
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Vm;
 using LiveMaker.Core.Archive;
+using LiveMaker.Tests.Archive;
 using LiveMaker.Tests.Cinema;
 using LiveMaker.Tests.TestSupport;
 
@@ -9,6 +10,33 @@ namespace LiveMaker.Tests.Vm;
 
 public sealed class ControlTests
 {
+    [Fact]
+    public void ControlMeasurementsResolveOncePerBuildAndNoticeNewHigherMounts()
+    {
+        using var temp = new ArchiveTemporaryDirectory(); string game = temp.File("game"); Directory.CreateDirectory(game);
+        static byte[] Gal(int width) => Core.Formats.Gal.GalEncoder.Encode(new(width, 1, new byte[width * 4]));
+        using (var writer = new VfWriter(Path.Combine(game, "game.dat"))) { writer.Add("ui\\frame.gal", Gal(3)); writer.Write(); }
+        using var files = GameFileSystem.Open(game, language: "en"); using var vm = Idle(); vm.Files = files;
+        var menu = vm.Scene.Create("list", SceneObjectKind.Menu);
+        const string source = "ui/frame.gal"; menu.Set(PropertyType.PR_BORDERSOURCETL, source); menu.Set(PropertyType.PR_BORDERSOURCEBR, source);
+        LmVm.ControlMeasurePass Pass() => new(files.BeginReadBatch());
+        int Width(LmVm.ControlMeasurePass? pass = null) => vm.GetControlSize(menu, pass ?? Pass()).Width;
+        var first = Pass(); Assert.Equal(6, Width(first)); Assert.Single(first.Sizes);
+        Directory.CreateDirectory(Path.Combine(game, "UI")); var loose = Path.Combine(game, "UI", "FRAME.PNG"); File.WriteAllBytes(loose, Gal(5));
+        Assert.Equal(6, Width(first)); Assert.Equal(10, Width());
+        File.WriteAllBytes(loose, Gal(6)); File.SetLastWriteTimeUtc(loose, DateTime.UtcNow.AddSeconds(2)); Assert.Equal(12, Width());
+        var tr = Path.Combine(files.TranslationFilesDirectory!, "ui"); Directory.CreateDirectory(tr); File.WriteAllBytes(Path.Combine(tr, "frame.bmp"), Gal(7));
+        Assert.Equal(14, Width()); files.SetTranslationOverride("ui/frame.jpg", Gal(9)); Assert.Equal(18, Width());
+        files.SetLanguage(null); Assert.Equal(12, Width()); File.Delete(loose); Assert.Equal(6, Width());
+        menu.Set(PropertyType.PR_BORDERSOURCETL, "missing.gal"); Assert.Equal(3, Width());
+        File.WriteAllBytes(Path.Combine(game, "missing.jpg"), Gal(4)); Assert.Equal(7, Width());
+        int reads = 0; var payload = Gal(2);
+        files.MountSaveResources(key => { reads++; return key == "save:x.gal" ? payload : null; }, (_, _) => { });
+        menu.Set(PropertyType.PR_BORDERSOURCETL, "save:x.gal"); menu.Set(PropertyType.PR_BORDERSOURCEBR, "save:x.gal");
+        var build = Pass(); Assert.Equal(4, Width(build)); var firstReads = reads; payload = Gal(8);
+        Assert.Equal(4, Width(build)); Assert.Equal(firstReads, reads); Assert.Equal(16, Width());
+    }
+
     [Fact]
     public void MenuNavigationKeepsOriginalIndicesAndIndependentChecks()
     {
