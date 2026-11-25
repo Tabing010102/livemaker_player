@@ -15,7 +15,7 @@ public sealed partial class LmVm
         var path = GamePath.ParseReference(source).Path;
         // Load callbacks also recreate transient images which were not themselves in the slot.
         // mem: files survive an in-process load but are deliberately absent after a restart.
-        if (path.StartsWith("mem:", StringComparison.OrdinalIgnoreCase) && frames.Any(f => f.IsAfterLoad)) restoredMemorySources.Add(path);
+        if (path.StartsWith("mem:", StringComparison.OrdinalIgnoreCase) && InAfterLoadCallback) restoredMemorySources.Add(path);
         else restoredMemorySources.Remove(path);
     }
 

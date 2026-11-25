@@ -42,6 +42,8 @@ public sealed partial class LmVm
     public IReadOnlyList<VmHistoryEntry> History => historyEntries;
     public IReadOnlySet<VmReadMark> ReadMarks => readMarks;
     public VmSaveStore? Saves { get; private set; }
+    /// <summary>True while the restored slot's AfterLoadScript is on the stack, including calls it makes.</summary>
+    public bool InAfterLoadCallback => frames.Any(f => f.IsAfterLoad);
     /// <summary>The native frame is drawn before the deferred GameLoad replaces the scene.</summary>
     public event Action? BeforeDeferredLoad;
     private NativeSaveMapper Mapper => new(Expressions.Encoding.GameEncoding);
