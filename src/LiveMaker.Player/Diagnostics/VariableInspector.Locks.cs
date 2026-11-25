@@ -117,6 +117,6 @@ internal sealed partial class VariableInspector
     internal void Close()
     {
         foreach (var entry in held.Values) entry.Detach();
-        held.Clear(); translationJob?.Cancel();
+        held.Clear(); captured.Clear(); snapshot = null; plan = null; translationJob?.Cancel();
     }
 }

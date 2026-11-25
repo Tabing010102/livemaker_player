@@ -57,6 +57,9 @@ internal enum UiText
     BatchMore, BatchReadOnly, BatchWrongType, BatchInvalid, BatchOverflow, BatchLength, BatchContainer, BatchMissing, BatchUnchanged, BatchPreview,
     BatchLimit, BatchDone, BatchLockMenu, BatchUnlockMenu, BatchLocked, BatchUnlocked, BatchSkipped, VarUndo, VarRedo, UndoDone, RedoDone,
     UndoSkipped, RedoSkipped, UndoSingle, RedoSingle, NoUndo, NoRedo, BatchCopyAddress,
+    // P6-VARS3: header sorting and snapshot comparisons.
+    VarSortBy, VarAscending, VarDescending, VarDefaultOrder, VarSnapshot, VarSnapshotState, VarNoSnapshot, VarRecordSnapshot,
+    VarWithinResults, VarCompare, VarChanged, VarUnchanged, VarIncreased, VarDecreased, VarSnapshotValue, VarSnapshotLimit,
 }
 
 /// <summary>One game/UI-thread language choice; no CultureInfo construction or satellite resources in invariant/AOT builds.</summary>
@@ -116,7 +119,7 @@ internal sealed class ConsoleLocale(bool chinese)
         [UiText.InvalidValue] = ("Invalid value for {0}", "无效的类型或值：{0}"), [UiText.QueueFull] = ("Debug command queue is full.", "调试命令队列已满。"),
 
         // P6-VARS
-        [UiText.VarFind] = ("&Find", "查找(&F)"), [UiText.VarCue] = ("Name or value (Ctrl+F)", "名称或值（Ctrl+F）"),
+        [UiText.VarFind] = ("&Find", "查找(&F)"), [UiText.VarCue] = ("Name or value, e.g. >100, 10..20 (Ctrl+F)", "名称或值，如 >100、10..20（Ctrl+F）"),
         [UiText.VarMatch] = ("&Match", "匹配(&M)"), [UiText.VarText] = ("Te&xt", "文本(&X)"), [UiText.VarType] = ("Type", "类型"), [UiText.VarRefresh] = ("&Refresh", "刷新(&R)"),
         [UiText.VarBoth] = ("Name and value", "名称和值"), [UiText.VarNameOnly] = ("Name only", "仅名称"), [UiText.VarValueOnly] = ("Value only", "仅值"),
         [UiText.VarCurrent] = ("Current value", "当前值"), [UiText.VarOriginal] = ("Original", "原文"), [UiText.VarTranslation] = ("Translation", "译文"),
@@ -283,5 +286,13 @@ internal sealed class ConsoleLocale(bool chinese)
         [UiText.UndoSingle] = ("Undo: {0}: {1} → {2}", "撤销：{0}：{1} → {2}"), [UiText.RedoSingle] = ("Redo: {0}: {1} → {2}", "重做：{0}：{1} → {2}"),
         [UiText.NoUndo] = ("Nothing to undo", "没有可撤销的修改"), [UiText.NoRedo] = ("Nothing to redo", "没有可重做的修改"),
         [UiText.BatchCopyAddress] = ("Copy a&ddress", "复制完整地址"),
+
+        // P6-VARS3
+        [UiText.VarSortBy] = ("Sort by {0}", "按“{0}”排序"), [UiText.VarAscending] = ("Ascending", "升序"),
+        [UiText.VarDescending] = ("Descending", "降序"), [UiText.VarDefaultOrder] = ("Default order", "默认排序"),
+        [UiText.VarSnapshot] = ("Snapshot", "快照"), [UiText.VarSnapshotState] = ("{0:HH:mm:ss} · {1:N0} values", "{0:HH:mm:ss} · {1:N0} 项"), [UiText.VarNoSnapshot] = ("None", "未记录"),
+        [UiText.VarRecordSnapshot] = ("Sna&pshot", "记录快照(&P)"), [UiText.VarWithinResults] = ("&Within results", "仅当前结果(&W)"), [UiText.VarCompare] = ("&Compare", "对比(&C)"),
+        [UiText.VarChanged] = ("Changed", "已变化"), [UiText.VarUnchanged] = ("Unchanged", "未变化"), [UiText.VarIncreased] = ("Increased", "增加"), [UiText.VarDecreased] = ("Decreased", "减少"),
+        [UiText.VarSnapshotValue] = ("Snapshot", "快照值"), [UiText.VarSnapshotLimit] = ("The snapshot holds the first 200,000 values", "快照只记录了前 200,000 个值"),
     };
 }

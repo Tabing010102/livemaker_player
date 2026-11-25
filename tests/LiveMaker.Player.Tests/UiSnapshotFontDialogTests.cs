@@ -57,8 +57,8 @@ public sealed class UiSnapshotFontDialogTests
         Until(() => WindowText(hwnd) == new ConsoleLocale(true)[UiText.ChooseFont]); Capture(hwnd, dir, "font-scale-zh");
         PostMessageW(sizeEdit, 0x20a, 120 << 16, 0); Until(() => WindowText(sizeEdit) == "115");
         // Directed buddy messages exercise the actual comctl32 NMUPDOWN, including x64 NMHDR padding.
-        SendMessageW(sizeEdit, 0x100, 0x26, 1); SendMessageW(sizeEdit, 0x101, 0x26, 1); Assert.Equal("120", WindowText(sizeEdit));
-        SendMessageW(sizeEdit, 0x100, 0x28, 1); SendMessageW(sizeEdit, 0x101, 0x28, 1); Assert.Equal("115", WindowText(sizeEdit));
+        PostMessageW(sizeEdit, 0x100, 0x26, 1); PostMessageW(sizeEdit, 0x101, 0x26, 1); Until(() => WindowText(sizeEdit) == "120");
+        PostMessageW(sizeEdit, 0x100, 0x28, 1); PostMessageW(sizeEdit, 0x101, 0x28, 1); Until(() => WindowText(sizeEdit) == "115");
         SetWindowTextW(sizeEdit, "9999"); Until(() => WindowText(sizeEdit) == "200");
         SetWindowTextW(sizeEdit, ""); Until(() => WindowText(sizeEdit) == "200");
         SetWindowTextW(sizeEdit, "42"); PostMessageW(sizeEdit, 0x100, 13, 0);

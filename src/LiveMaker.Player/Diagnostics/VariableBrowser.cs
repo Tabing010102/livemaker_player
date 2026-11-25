@@ -9,10 +9,15 @@ internal enum VarCategory { All, Global, Status, Local, Auto, System, Frame, Tab
 internal enum VarMatch { Both, Name, Value }
 internal enum VarText { Current, Original, Translation, Both }
 internal enum VarType { All, Integer, Float, Boolean, String, Array, Table }
-internal enum VarColumn { Default, Name, Category, Type, Value, Parallel, Locked, Location, Index, Field, Grid, TranslatedName }
+internal enum VarColumn { Default, Name, Category, Type, Value, Parallel, Locked, Location, Index, Field, Grid, TranslatedName, Snapshot }
+internal enum VarCompare { All, Changed, Unchanged, Increased, Decreased }
 internal sealed record BrowserQuery(VarCategory Category = VarCategory.All, string Search = "", VarMatch Match = VarMatch.Both,
     VarText Text = VarText.Both, VarType Type = VarType.All, string? Parent = null, bool? Grid = null,
-    VarColumn Sort = VarColumn.Default, bool Descending = false, int SortCell = 0);
+    VarColumn Sort = VarColumn.Default, bool Descending = false, int SortCell = 0, VarCompare Compare = VarCompare.All)
+{
+    internal bool Filtered => Search.Length != 0 || Type != VarType.All || Compare != VarCompare.All;
+    internal BrowserQuery DefaultOrder() => this with { Sort = VarColumn.Default, Descending = false, SortCell = 0 };
+}
 internal sealed record BrowserPosition(BrowserQuery Query, int Top = 0, string? Address = null, int Column = 0,
     BrowserSelection? Selection = null, int Horizontal = 0);
 internal sealed class VariableNavigation
@@ -33,13 +38,15 @@ internal sealed class VariableNavigation
 internal sealed record BrowserRequest(BrowserQuery Query, int Offset, int Count, bool Rebuild = false, string? Locate = null,
     BrowserSelection? Selection = null);
 internal sealed record BrowserItem(VariableRow Row, string Name, VarCategory Category, string Type, string Display, string Position,
-    string? Original, string? Translation, int Locks, long Changed, string Field, string Index, bool Missing, bool FrameRestore, string TranslatedName = "");
+    string? Original, string? Translation, int Locks, long Changed, string Field, string Index, bool Missing, bool FrameRestore, string TranslatedName = "",
+    int ElementCount = 0, LmValue? Snapshot = null);
 internal sealed record BrowserLine(string Index, BrowserItem?[] Cells);
 internal sealed record CategoryCount(int Matches, int Total);
 internal sealed record BrowserSlice(int Offset, int Total, BrowserLine[] Lines, CategoryCount[] Counts, int Located, BrowserItem? Selection,
     string[] Options, BrowserItem? Parent, string[] GridHeaders, bool CanGrid, bool Grid, bool Table, bool Matrix,
     bool Limited, bool RecentLimited, bool HasTranslations, int IndexProgress, string? IndexError, long Version,
-    BrowserRows Rows, BrowserSelection? Mapped, SelectionSummary? Summary, bool MissingParent, bool CanUndo, bool CanRedo, bool HasTranslatedNames = false);
+    BrowserRows Rows, BrowserSelection? Mapped, SelectionSummary? Summary, bool MissingParent, bool CanUndo, bool CanRedo, bool HasTranslatedNames = false,
+    SnapshotInfo? Snapshot = null);
 
 internal static class VariableLabels
 {
@@ -81,7 +88,7 @@ internal sealed partial class VariableInspector
     }
     private static LmValue ReadValue(Root root, int flat) => root.Table is { } t ? t.Records[flat / t.Fields.Count][flat % t.Fields.Count] :
         flat < 0 ? root.Ref!.Value : root.KeyArray ? root.Ref!.Element([flat]).Value : root.Ref!.Variable!.Get(flat);
-    private static string Raw(LmValue value) => value.Type == OperandType.Float ? value.AsFloat().ToString("R", CultureInfo.InvariantCulture) : value.AsString();
+    internal static string Raw(LmValue value) => value.Type == OperandType.Float ? value.AsFloat().ToString("R", CultureInfo.InvariantCulture) : value.AsString();
     private static string Subscript(Root root, int flat) => "[" + string.Join(',', Coordinates(root, flat)) + "]";
 
     private string NameAlias(VarCategory category, string name, string? field = null) => (category switch
@@ -116,7 +123,8 @@ internal sealed partial class VariableInspector
         string position = view == VarCategory.Locked && entry is not null ? LockStatus(entry) : view == VarCategory.Recent && time >= 0 ? ui.Format(UiText.VarAge, Math.Max(0, now - time) / 1000) :
             category is VarCategory.Frame or VarCategory.Local or VarCategory.Auto ? row.Context : "";
         return new(row, name, category, type, display, position, original, translation, locks, time,
-            field ?? "", index, entry?.Missing == true, entry is { Missing: false, Owner: null }, alias);
+            field ?? "", index, entry?.Missing == true, entry is { Missing: false, Owner: null }, alias,
+            row.Expandable && root is not null ? Elements(root) : 0, row.Expandable ? null : SnapshotValue(row.Address, index));
     }
 
     private static string Preview(Root root)

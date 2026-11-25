@@ -19,10 +19,10 @@ public sealed partial class UiSnapshotVarsTests
         internal readonly LmVm Vm;
         internal readonly DebugSession Session;
         internal readonly Win32DebugWindows Windows;
-        internal InspectorFixture()
+        internal InspectorFixture(Func<nint, int>? pickSort = null)
         {
             Vm = new(Scripts); var port = new DebugCommandQueue { Locale = new(true) }; var log = new PlayerLog(TextWriter.Null);
-            Session = new(Vm, port, log); Windows = new(port, log);
+            Session = new(Vm, port, log); Windows = new(port, log) { PickOffscreenSort = pickSort };
         }
         internal nint Window => Windows.InspectorHandle;
         internal nint H(int id) => GetDlgItem(Window, id);
