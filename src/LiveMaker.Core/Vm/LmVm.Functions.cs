@@ -6,6 +6,8 @@ namespace LiveMaker.Core.Vm;
 
 public sealed partial class LmVm
 {
+    private DateTime CalendarNow => Options.CalendarClock?.GetLocalNow().DateTime ?? Options.CalendarEpoch.AddMilliseconds(Now);
+
     private ValueReference? ResolveSystem(string name)
     {
         var normalized = name.ToUpperInvariant();
@@ -25,10 +27,9 @@ public sealed partial class LmVm
             "@LCLICK" => Input.LeftClick, "@RCLICK" => Input.RightClick, "@LPUSH" => Input.LeftDown, "@RPUSH" => Input.RightDown,
             "@WHEELDOWN" => Input.KeysRepeated.Contains(256), "@WHEELUP" => Input.KeysRepeated.Contains(257),
             "@PI" => Math.PI, "@1HOUR" => 1.0 / 24, "@1MIN" => 1.0 / 1440, "@1SEC" => 1.0 / 86400,
-            "@YEAR" => Options.CalendarEpoch.AddMilliseconds(Now).Year, "@MONTH" => Options.CalendarEpoch.AddMilliseconds(Now).Month,
-            "@DAY" => Options.CalendarEpoch.AddMilliseconds(Now).Day, "@HOUR" => Options.CalendarEpoch.AddMilliseconds(Now).Hour,
-            "@MIN" => Options.CalendarEpoch.AddMilliseconds(Now).Minute, "@SEC" => Options.CalendarEpoch.AddMilliseconds(Now).Second,
-            "@WEEK" => (int)Options.CalendarEpoch.AddMilliseconds(Now).DayOfWeek + 1,
+            "@YEAR" => CalendarNow.Year, "@MONTH" => CalendarNow.Month, "@DAY" => CalendarNow.Day,
+            "@HOUR" => CalendarNow.Hour, "@MIN" => CalendarNow.Minute, "@SEC" => CalendarNow.Second,
+            "@WEEK" => (int)CalendarNow.DayOfWeek + 1,
             "@DISPLAYMODECOUNT" => SystemHost.DisplayModes.Count, "@ISDEBUG" => false,
             "@FONTS" or "@FIXEDFONTS" => "sans-serif", "@MIDIPORTS" => "silent", _ => null
         };

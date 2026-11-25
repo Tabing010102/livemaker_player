@@ -156,7 +156,8 @@ public static class GameApplication
         var capture = new RendererScreenCapture { Renderer = renderer };
         var system = new PlayerSystemHost(files, saveDirectory, encoding, window, capture,
             interactive: !options.Hidden && !options.VirtualTime && options.Scenario is null);
-        using var vm = new LmVm(scripts, new() { CollectCoverage = options.CollectCoverage }, encoding: encoding, textMeasurer: text, audio: audio, screenCapture: capture, system: system, video: video) { Files = files };
+        var vmOptions = new VmOptions { CollectCoverage = options.CollectCoverage, CalendarClock = options.IsInteractive ? TimeProvider.System : null };
+        using var vm = new LmVm(scripts, vmOptions, encoding: encoding, textMeasurer: text, audio: audio, screenCapture: capture, system: system, video: video) { Files = files };
         // Subscribe before AttachSaves/LoadGame: an invalid STATUS or slot supplement reports here.
         vm.Diagnostics.Trace += entry =>
         {

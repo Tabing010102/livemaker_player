@@ -22,7 +22,7 @@ PushVar 将实参转**变量名**，查当前可见项，深拷贝名、类型�
 
 ## 日期、字符串与文件
 
-- Delphi/OLE 以 1899-12-30 为零、一天为1，EncodeTime 取天的小数，Decode 写回3个 lvalue；周日=1，英文全名、日文单字。CalendarEpoch 与虚拟时钟可注入，解析/排序不用宿主区域设置。
+- Delphi/OLE 以 1899-12-30 为零、一天为1，EncodeTime 取天的小数，Decode 写回3个 lvalue；周日=1，英文全名、日文单字。手册 `calc.html` 把 `@Year..@Sec` 定义为当前本地日期/时间；交互 Player 与新历史时间戳共用本地墙钟，暂停/倍速不影响它。trace、场景等自动化默认用 `CalendarEpoch + VM 毫秒`。`GetYear` 等只拆解给定的日期值。
 - `HanToZen/ZenToHan` 用 CP932 表（`6F028/6F9E0..6FC08`），不是 NFKC。引号/反斜线/反引号对应 `” ’ ￥ ‘`；カ/サ/タ/ハ行吸收浊/半浊，`ｳﾞ` 得 `ウ゛` 非 `ヴ`。HanToZen 丢 ASCII 控制符，非 CP932 Unicode 保留。字节函数与 J 系列分开，见[编码](../formats/encoding.md)。
 - 三种 Select 用 Unicode 对话框；成功写回完整路径，目录加尾 `\`，取消不改 lvalue。LoadTextFile/FileExists 经 VFS，显式选中文件只读挂载。CopyFile/ExtractFile 只写 mem:/save: 或 Player 存档根内相对/完整路径（不写 Desktop/MyDocuments）；Extract 支持数组、单目录通配、覆盖确认。Core 无头不导出，隐藏 Player 仅导出到自己的根；不能确认则拒需确认的覆盖。
 - 可见宿主支持 Alert、OpenUrl(http/https/mailto)、SetWallPaper（VFS 图或屏幕转自有目录 BMP）、Get/SetImeOpened（仅存在 Edit，活动时走 IMM，否则暂存至聚焦）。隐藏/无头不弹框、不启动外部程序，返回 FALSE。ListSaveCaption 按槽号升序列非空标题，无30槽硬限，无宿主为空。
