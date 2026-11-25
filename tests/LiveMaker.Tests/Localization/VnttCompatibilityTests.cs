@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using LiveMaker.Core.Formats.Lsb.Survey;
 using LiveMaker.Core.Localization;
 
 namespace LiveMaker.Tests.Localization;
@@ -18,6 +19,19 @@ public sealed class VnttCompatibilityTests
         Assert.Contains("\n  {\n    \"name\": \"勇者\"", text, StringComparison.Ordinal);
         Assert.Contains("中文", text, StringComparison.Ordinal);
         Assert.DoesNotContain("\\u4", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ExportedVariableNamesAreBomFreeVnttMessagesOnly()
+    {
+        using var tmp = new LocalizationTemporaryDirectory(); var game = Path.Combine(tmp.Path, "game"); Directory.CreateDirectory(game);
+        var script = VariableNameCatalogTests.Script(); VariableNameCatalogTests.Declare(script, "得点", 2);
+        File.WriteAllBytes(Path.Combine(game, "main.lsb"), script.Write()); var dir = Path.Combine(tmp.Path, "zh");
+        LocalizationWorkspace.Export(new DirectorySurveyFileSource(game), LocalizationFixtures.Encoding, dir, new() { Language = "zh", DisplayName = "中文" });
+        var bytes = File.ReadAllBytes(Path.Combine(dir, "variables.json")); Assert.Equal((byte)'[', bytes[0]);
+        using var json = JsonDocument.Parse(bytes); var entry = Assert.Single(json.RootElement.EnumerateArray());
+        var message = Assert.Single(entry.EnumerateObject()); Assert.Equal("message", message.Name); Assert.Equal("得点", message.Value.GetString());
+        AssertCompatible(TranslationPackage.Load(dir).Variables!.Entries);
     }
 
     // Independent schema and enumeration check against JsonScript.cs lines 13-37 and 83-105.

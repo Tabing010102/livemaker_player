@@ -6,6 +6,7 @@ using LiveMaker.Core.Formats.Lpr;
 using LiveMaker.Core.Formats.Lpm;
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Formats.Lsb.Survey;
+using LiveMaker.Core.Formats.Lsc;
 
 namespace LiveMaker.Core.Localization;
 
@@ -13,21 +14,31 @@ namespace LiveMaker.Core.Localization;
 public static class LocalizationWorkspace
 {
     public static LocalizationReport Export(ISurveyFileSource source, Encoding encoding, string languageDirectory,
-        TranslationManifest manifest, bool overwrite = false, bool includeLiterals = true)
+        TranslationManifest manifest, bool overwrite = false, bool includeLiterals = true, bool includeVariables = true)
     {
         if (manifest.FormatVersion != 1) throw new InvalidDataException("Unsupported manifest version.");
         if (!overwrite && Directory.Exists(languageDirectory) && Directory.EnumerateFileSystemEntries(languageDirectory).Any())
             throw new IOException("Export directory is not empty; use --overwrite to replace catalogs.");
         var report = new LocalizationReport();
         var names = NameTable.Load(source, encoding, manifest.NameTablePath);
-        if (manifest.WindowTitle is null)
+        var variables = includeVariables ? new VariableNameScanner(source, encoding, report) : null;
+        var paths = includeLiterals || includeVariables ? ResourcePaths(source).Select(ScriptLocalization.NormalizePath)
+            .Where(p => !p.StartsWith("translations/", StringComparison.OrdinalIgnoreCase)).ToHashSet(StringComparer.OrdinalIgnoreCase) : [];
+        LprProject? editor = null;
+        if (manifest.WindowTitle is null || variables is not null)
         {
-            if (source.Files.Any(f => f.Name.Equals("live.lpb", StringComparison.OrdinalIgnoreCase)))
-                manifest.WindowTitle = LpbProject.Read(ReadResource(source, "live.lpb"), encoding).ProjectName.Text;
-            else if (source.Files.Any(f => f.Name.Equals("live.lpr", StringComparison.OrdinalIgnoreCase)))
-                manifest.WindowTitle = LprProject.Read(ReadResource(source, "live.lpr"), new(encoding)).ToProject().ProjectName.Text;
+            string? projectPath = Has("live.lpb") ? "live.lpb" : Has("live.lpr") ? "live.lpr" : null;
+            if (projectPath is not null)
+            {
+                var bytes = ReadResource(source, projectPath);
+                var project = projectPath == "live.lpb" ? LpbProject.Read(bytes, encoding) : (editor = LprProject.Read(bytes, new(encoding))).ToProject();
+                manifest.WindowTitle ??= project.ProjectName.Text;
+                variables?.AddProject(project, projectPath);
+            }
         }
-        var literals = includeLiterals ? new LiteralCatalog.Builder(new(ResourcePaths(source))) : null;
+        bool Has(string path) => paths.Contains(path) || source.Files.Any(f => f.Name.Equals(path, StringComparison.OrdinalIgnoreCase));
+        var literals = includeLiterals ? new LiteralCatalog.Builder(new(paths)) : null;
+        var scanned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in source.Files.OrderBy(f => f.Name, StringComparer.Ordinal))
         {
             var path = ScriptLocalization.NormalizePath(file.Name);
@@ -39,6 +50,8 @@ public static class LocalizationWorkspace
                     var script = LsbScript.Read(ReadResource(source, file.Name), encoding);
                     TranslationPackage.WriteCatalog(languageDirectory, ScriptLocalization.Export(script, path, names, report));
                     literals?.Add(script, path);
+                    variables?.AddScript(script, path);
+                    scanned.Add(path);
                     break;
                 case ".lcm":
                     var cinema = LcmReader.Read(ReadResource(source, file.Name), encoding);
@@ -57,6 +70,22 @@ public static class LocalizationWorkspace
         else if (overwrite)
             foreach (var filename in new[] { LiteralCatalog.DataFile, LiteralCatalog.MetaFile })
                 File.Delete(GamePath.GetContainedPath(languageDirectory, filename));
+        if (variables is not null)
+        {
+            // Archive surveys list VF entries; the VM can also load loose-only pages and editor source.
+            foreach (var path in paths.Order(StringComparer.Ordinal))
+            {
+                if (path.EndsWith(".lsb", StringComparison.OrdinalIgnoreCase) && !scanned.Contains(path))
+                    variables.AddScript(LsbScript.Read(ReadResource(source, path), encoding), path);
+                if (!path.EndsWith(".lsc", StringComparison.OrdinalIgnoreCase) || paths.Contains(Path.ChangeExtension(path, ".lsb"))) continue;
+                if (editor is null && paths.Contains("live.lpr")) editor = LprProject.Read(ReadResource(source, "live.lpr"), new(encoding));
+                variables.AddScript(LscReader.Read(ReadResource(source, path), new(encoding), editor), path);
+            }
+            variables.Build().Write(languageDirectory);
+        }
+        else if (overwrite)
+            foreach (var filename in new[] { VariableNameCatalog.DataFile, VariableNameCatalog.MetaFile })
+                File.Delete(GamePath.GetContainedPath(languageDirectory, filename));
         LocalizationJson.Write(GamePath.GetContainedPath(languageDirectory, "manifest.json"), manifest, LocalizationJson.Context.TranslationManifest);
         LocalizationJson.Write(GamePath.GetContainedPath(languageDirectory, "export-report.json"), report, LocalizationJson.Context.LocalizationReport);
         return report;
@@ -70,7 +99,7 @@ public static class LocalizationWorkspace
         var separateOutput = !string.Equals(System.IO.Path.GetFullPath(languageDirectory), System.IO.Path.GetFullPath(outputDirectory), StringComparison.OrdinalIgnoreCase);
         if (separateOutput && !overwrite && Directory.Exists(outputDirectory) && Directory.EnumerateFileSystemEntries(outputDirectory).Any())
             throw new IOException("Output language directory is not empty; use --overwrite to replace it.");
-        var report = new LocalizationReport();
+        var report = new LocalizationReport { Rejected = package.LoadReport.Rejected };
         report.Diagnostics.AddRange(package.LoadReport.Diagnostics);
         var names = new NameTranslationMap();
         var table = NameTable.Load(source, encoding, package.Manifest.NameTablePath);
@@ -123,6 +152,7 @@ public static class LocalizationWorkspace
         {
             foreach (var catalog in package.Catalogs.Values) TranslationPackage.WriteCatalog(outputDirectory, catalog);
             package.Literals?.Write(outputDirectory);
+            package.Variables?.Write(outputDirectory);
             LocalizationJson.Write(GamePath.GetContainedPath(outputDirectory, "manifest.json"), package.Manifest, LocalizationJson.Context.TranslationManifest);
         }
         LocalizationJson.Write(GamePath.GetContainedPath(outputDirectory, "import-report.json"), report, LocalizationJson.Context.LocalizationReport);

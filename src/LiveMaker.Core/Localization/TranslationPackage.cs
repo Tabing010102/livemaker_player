@@ -15,6 +15,7 @@ public sealed class TranslationPackage
     public LocalizationReport LoadReport { get; } = new();
     public IReadOnlyDictionary<string, TranslationCatalog> Catalogs => catalogs;
     public LiteralCatalog? Literals { get; private set; }
+    public VariableNameCatalog? Variables { get; private set; }
 
     internal static TranslationManifest ReadManifest(string languageDirectory)
     {
@@ -35,6 +36,9 @@ public sealed class TranslationPackage
         try { package.Literals = LiteralCatalog.Load(languageDirectory); }
         catch (Exception ex) when (ex is IOException or JsonException or ArgumentException or InvalidDataException)
         { package.LoadReport.Warn("catalog-load", LiteralCatalog.DataFile, null, ex.Message); }
+        try { package.Variables = VariableNameCatalog.Load(languageDirectory, package.LoadReport); }
+        catch (Exception ex) when (ex is IOException or JsonException or ArgumentException or InvalidDataException)
+        { package.LoadReport.Warn("catalog-load", VariableNameCatalog.DataFile, null, ex.Message); }
         var scripts = GamePath.GetContainedPath(languageDirectory, "scripts");
         if (!Directory.Exists(scripts)) return package;
         var duplicates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

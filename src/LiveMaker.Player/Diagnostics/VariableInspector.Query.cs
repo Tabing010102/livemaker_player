@@ -19,7 +19,7 @@ internal sealed partial class VariableInspector
         public int Total, Columns, RecentRevision, LockRevision;
         public string[] Headers = [];
         public int[] Shape = [];
-        public bool Grid, CanGrid, Limited;
+        public bool Grid, CanGrid, Limited, HasTranslatedNames;
         public long ParentIdentity;
         public int Logical(int index) => Order?[index] ?? (Query.Descending ? Total - 1 - index : index);
     }
@@ -73,7 +73,7 @@ internal sealed partial class VariableInspector
         return new(offset, p.Total, lines, [.. p.Counts], located, selected,
             selected is not null && observed.TryGetValue(selected.Row.Address, out var options) ? [.. options] : [],
             parentRow is null ? null : Describe(parent, parentRow, "", now, q.Category), p.Headers, p.CanGrid, p.Grid, parent?.Table is not null,
-            p.Shape.Length == 2, p.Limited, recentLimited, Package is not null, translationJob is null ? 100 : Volatile.Read(ref translationJob.Progress), indexError, browserVersion);
+            p.Shape.Length == 2, p.Limited, recentLimited, Package is not null, translationJob is null ? 100 : Volatile.Read(ref translationJob.Progress), indexError, browserVersion, p.HasTranslatedNames);
 
         void UpdateCount(VarCategory cat, int total) => p.Counts[(int)cat] = new(Filtered(q) ? Math.Min(total, p.Counts[(int)cat].Matches) : total, total);
     }
@@ -130,7 +130,7 @@ internal sealed partial class VariableInspector
 
     private Plan BuildPlan(BrowserQuery q, Root? parent, long now)
     {
-        var p = new Plan(q) { LockRevision = lockRevision, RecentRevision = recentRevision };
+        var p = new Plan(q) { LockRevision = lockRevision, RecentRevision = recentRevision, HasTranslatedNames = parent is null && Package?.Variables?.HasRootTranslations == true };
         var criteria = new Criteria(q, textIndex);
         var roots = Roots().DistinctBy(r => r.Address, StringComparer.OrdinalIgnoreCase).ToArray();
         foreach (var root in roots)
@@ -143,10 +143,12 @@ internal sealed partial class VariableInspector
             p.Shape = Shape(parent); p.ParentIdentity = RootCell(parent).Row.Identity;
             p.CanGrid = parent.Table is not null || p.Shape.Length == 2 && p.Shape[1] <= 64;
             p.Grid = p.CanGrid && (q.Grid ?? true);
+            var aliases = parent.Table is { } table ? table.Fields.Select(f => NameAlias(VarCategory.Table, table.Name, f.Name)).ToArray() : [];
+            p.HasTranslatedNames = aliases.Any(a => a.Length > 0);
             if (p.CanGrid)
             {
                 p.Columns = p.Shape[1];
-                p.Headers = parent.Table is { } t ? t.Fields.Select(f => f.Name + " (" + VariableLabels.ScalarType(ui, f.Type.ToString()) + ")").ToArray() :
+                p.Headers = parent.Table is { } t ? t.Fields.Select((f, i) => f.Name + (aliases[i].Length == 0 ? "" : " · " + aliases[i]) + " (" + VariableLabels.ScalarType(ui, f.Type.ToString()) + ")").ToArray() :
                     Enumerable.Range(0, p.Columns).Select(i => i.ToString(CultureInfo.InvariantCulture)).ToArray();
             }
             int count = Elements(parent); p.Total = p.Grid ? p.Shape[0] : count;
@@ -155,7 +157,8 @@ internal sealed partial class VariableInspector
                 var hits = new List<int>(); int end = Math.Min(count, ElementBudget); p.Limited = end != count;
                 for (int flat = 0; flat < end; flat++)
                 {
-                    bool name = q.Search.Length != 0 && q.Match != VarMatch.Value && (criteria.Name(Subscript(parent, flat)) || parent.Table is { } t && criteria.Name(t.Fields[flat % p.Columns].Name));
+                    bool name = q.Search.Length != 0 && q.Match != VarMatch.Value && (criteria.Name(Subscript(parent, flat)) || parent.Table is { } t &&
+                        (criteria.Name(t.Fields[flat % p.Columns].Name) || criteria.Name(aliases[flat % p.Columns])));
                     if (criteria.Scalar(ReadValue(parent, flat), name)) hits.Add(flat);
                 }
                 if (p.Grid) { p.Mask = hits.ToHashSet(); p.Order = hits.Select(f => f / p.Columns).Distinct().ToArray(); }
@@ -168,9 +171,10 @@ internal sealed partial class VariableInspector
                 var sequence = p.Order ?? Enumerable.Range(0, p.Total).ToArray();
                 int Flat(int logical) => p.Grid ? logical * p.Columns + Math.Clamp(q.SortCell, 0, p.Columns - 1) : logical;
                 if (q.Sort is VarColumn.Value or VarColumn.Grid) p.Order = sequence.OrderBy(n => ReadValue(parent, Flat(n)), ValueComparer.Instance).ToArray();
+                else if (q.Sort == VarColumn.TranslatedName) p.Order = OrderAliases(sequence, n => aliases.Length == 0 ? "" : aliases[Flat(n) % aliases.Length], q.Descending).ToArray();
                 else p.Order = sequence.OrderBy(n => SortText(ReadElement(parent, Flat(n), q.Category, now), q.Sort), StringComparer.OrdinalIgnoreCase).ToArray();
             }
-            if (q.Descending && p.Order is not null) Array.Reverse(p.Order);
+            if (q.Descending && q.Sort != VarColumn.TranslatedName && p.Order is not null) Array.Reverse(p.Order);
             for (int i = 0; i < p.Counts.Length; i++) p.Counts[i] = p.Counts[i] with { Matches = !Filtered(q) ? p.Counts[i].Total : p.Total > 0 && (i == 0 || i == (int)SplitAddress(parent.Address).Category) ? 1 : 0 };
             return p;
         }
@@ -180,8 +184,8 @@ internal sealed partial class VariableInspector
         bool special = q.Category is VarCategory.Locked or VarCategory.Recent;
         foreach (var root in roots.OrderByDescending(r => SplitAddress(r.Address).Category == q.Category))
         {
-            var category = SplitAddress(root.Address).Category; bool include = category == q.Category || q.Category == VarCategory.All;
-            var row = RootCell(root).Row; bool name = criteria.Name(row.Address);
+            var (category, shortName, _) = SplitAddress(root.Address); bool include = category == q.Category || q.Category == VarCategory.All;
+            var row = RootCell(root).Row; bool name = criteria.Name(row.Address) || criteria.Name(NameAlias(category, shortName));
             bool matched = row.Expandable ? criteria.Type(VariableLabels.Kind(row.Type)) && (q.Search.Length == 0 || name) : criteria.Scalar(root.Ref!.Value, name);
             if (matched && include) rows.Add(Describe(root, row, "", now, q.Category));
             if (row.Expandable && q.Search.Length > 0 && q.Match != VarMatch.Name && q.Type is not (VarType.Array or VarType.Table) && !special)
@@ -206,7 +210,7 @@ internal sealed partial class VariableInspector
         {
             var item = ReadAddress(address, held.ContainsKey(address) && q.Category != VarCategory.Recent ? VarCategory.Locked : q.Category, now);
             if (item is null || item.Row.Expandable || !criteria.Type(VariableLabels.Kind(item.Row.Type)) ||
-                q.Search.Length != 0 && !criteria.Name(address) && !criteria.Value(SortValue(item))) continue;
+                q.Search.Length != 0 && !criteria.Name(address) && !criteria.Name(item.TranslatedName) && !criteria.Value(SortValue(item))) continue;
             foreach (var cat in new[] { VarCategory.Locked, VarCategory.Recent })
                 if (cat == VarCategory.Locked ? held.ContainsKey(address) : recent.ContainsKey(address)) p.Counts[(int)cat] = p.Counts[(int)cat] with { Matches = p.Counts[(int)cat].Matches + 1 };
             if (special && (q.Category == VarCategory.Locked ? held.ContainsKey(address) : recent.ContainsKey(address))) rows.Add(item);
@@ -216,11 +220,12 @@ internal sealed partial class VariableInspector
             VarColumn.Default when q.Category == VarCategory.Recent => rows.OrderByDescending(r => r.Changed),
             VarColumn.Default => rows.OrderBy(r => r.Category).ThenBy(r => r.Name, NameOrder),
             VarColumn.Name => rows.OrderBy(r => r.Name, NameOrder),
+            VarColumn.TranslatedName => OrderAliases(rows, r => r.TranslatedName, q.Descending),
             VarColumn.Value => rows.OrderBy(SortValue, ValueComparer.Instance),
             VarColumn.Locked => rows.OrderBy(r => r.Locks),
             _ => rows.OrderBy(r => SortText(r, q.Sort), StringComparer.OrdinalIgnoreCase)
         };
-        p.Addresses = (q.Descending ? sorted.Reverse() : sorted).Select(r => r.Row.Address).ToArray();
+        p.Addresses = (q.Descending && q.Sort != VarColumn.TranslatedName ? sorted.Reverse() : sorted).Select(r => r.Row.Address).ToArray();
         p.Locations = p.Addresses.Select((a, i) => (a, i)).ToDictionary(StringComparer.OrdinalIgnoreCase); p.Total = p.Addresses.Length;
         return p;
     }
@@ -231,6 +236,11 @@ internal sealed partial class VariableInspector
         VarColumn.Parallel => r.Original ?? r.Translation ?? "", VarColumn.Locked => r.Locks.ToString("D8", CultureInfo.InvariantCulture),
         VarColumn.Location => r.Position, VarColumn.Category => VariableLabels.Category(ui, r.Category), _ => r.Name };
 
+    private static IOrderedEnumerable<T> OrderAliases<T>(IEnumerable<T> values, Func<T, string> alias, bool descending)
+    {
+        var nonemptyFirst = values.OrderBy(v => alias(v).Length == 0);
+        return descending ? nonemptyFirst.ThenByDescending(alias, NameOrder) : nonemptyFirst.ThenBy(alias, NameOrder);
+    }
     private static readonly IComparer<string> NameOrder = Comparer<string>.Create(CompareNames);
     private static int CompareNames(string left, string right)
     {

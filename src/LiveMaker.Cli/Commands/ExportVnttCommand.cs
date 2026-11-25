@@ -6,8 +6,8 @@ namespace LiveMaker.Cli.Commands;
 public sealed class ExportVnttCommand : ICliCommand
 {
     public string Name => "export-vntt";
-    public string Description => "Export pages, names, properties, cinema text and shared expression literals. --no-literals omits the literal catalog. / 导出正文、人名、属性、动画文字及全游戏字面量；--no-literals 关闭字面量导出。";
-    public string Usage => "lmplayer export-vntt <game.exe|game-dir|extracted-dir> <translations/lang> [--lang code] [--display-name text] [--font name] [--name-table path] [--encoding name|codepage] [--no-literals] [--overwrite] [--json]";
+    public string Description => "Export pages, names, properties, cinema text, shared expression literals and variable names. --no-literals and --no-variables skip those catalogs. / 导出正文、人名、属性、动画文字、全游戏字面量和变量名；--no-literals、--no-variables 分别跳过字面量和变量名。";
+    public string Usage => "lmplayer export-vntt <game.exe|game-dir|extracted-dir> <translations/lang> [--lang code] [--display-name text] [--font name] [--name-table path] [--encoding name|codepage] [--no-literals] [--no-variables] [--overwrite] [--json]";
 
     public int Execute(CommandContext context, string[] arguments)
     {
@@ -15,7 +15,7 @@ public sealed class ExportVnttCommand : ICliCommand
         {
             var options = LocalizationCommandOptions.Parse(arguments, import: false);
             using var source = GameSurveyFileSource.Open(options.Source, options.Encoding);
-            var report = LocalizationWorkspace.Export(source, options.Encoding, options.LanguageDirectory, options.Manifest, options.Overwrite, options.IncludeLiterals);
+            var report = LocalizationWorkspace.Export(source, options.Encoding, options.LanguageDirectory, options.Manifest, options.Overwrite, options.IncludeLiterals, options.IncludeVariables);
             LocalizationCommandOptions.WriteReport(context, report, options.Json, import: false);
             return 0;
         }
