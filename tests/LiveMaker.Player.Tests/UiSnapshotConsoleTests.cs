@@ -149,6 +149,11 @@ public sealed class UiSnapshotConsoleTests
         return langs != 0 && (GetMenuState(langs, 1, 0x400) & 8) != 0;
     }
     internal static string Text(nint hwnd) { var s = new StringBuilder(GetWindowTextLengthW(hwnd) + 1); GetWindowTextW(hwnd, s, s.Capacity); return s.ToString(); }
+    internal static void ResizeOffscreen(nint hwnd, int width, int height)
+    {
+        int dpi = (int)GetDpiForWindow(hwnd);
+        Assert.True(SetWindowPos(hwnd, 0, -20000, 0, width * dpi / 96, height * dpi / 96, 0x14));
+    }
 
     private static int CheckRowPitch(nint output)
     {

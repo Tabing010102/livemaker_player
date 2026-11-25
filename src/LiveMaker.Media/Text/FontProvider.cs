@@ -75,27 +75,33 @@ public sealed class FontProvider(SystemFontCatalog catalog, IEnumerable<string>?
     private long generation, hits, misses, evictions;
     public CacheStatistics Statistics => new(systems.Count + pixelFonts.Count, data.Values.Sum(v => v.LongLength) + pixelFonts.Values.Sum(f => f.ResidentBytes), hits, misses, evictions);
     public IEnumerable<object> AtlasTextures => systems.Values.SelectMany(e => e.System.Atlases).Select(a => a.Texture).OfType<object>();
+    /// <summary>Changes when a font system discards atlas handles. Render adapters can skip their page census on ordinary frames.</summary>
+    public long AtlasRevision { get; private set; }
+    private bool sweepFaces;
     public Action<MediaOperation>? Operation { get; set; }
     public void BeginFrame() => generation++;
     public void TrimUnused()
     {
-        foreach (var (key, entry) in systems.OrderBy(p => p.Value.LastUse).ToArray())
-        {
-            if (systems.Count <= 16 || entry.LastUse == generation) break;
-            entry.System.Dispose(); systems.Remove(key); evictions++;
-        }
+        if (systems.Count > 16)
+            foreach (var (key, entry) in systems.OrderBy(p => p.Value.LastUse).ToArray())
+            {
+                if (systems.Count <= 16 || entry.LastUse == generation) break;
+                entry.System.Dispose(); systems.Remove(key); evictions++; AtlasRevision++; sweepFaces = true;
+            }
+        if (!sweepFaces) return; // All successfully loaded face data still belongs to a resident system.
         var used = systems.Values.SelectMany(e => e.Faces).ToHashSet();
         foreach (var face in data.Keys.Where(f => !used.Contains(f)).ToArray()) data.Remove(face);
+        sweepFaces = false;
     }
     /// <summary>Layouts store styles/metrics, never atlas handles; rebuilding glyphs preserves positions.</summary>
-    public void ResetAtlases() { foreach (var entry in systems.Values) entry.System.Reset(); }
+    public void ResetAtlases() { foreach (var entry in systems.Values) entry.System.Reset(); AtlasRevision++; }
 
     public void SetFallbacks(IEnumerable<string> names)
     {
         var next = names.Concat(Defaults).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         if (fallbacks.SequenceEqual(next, StringComparer.OrdinalIgnoreCase)) return;
         foreach (var entry in systems.Values) entry.System.Dispose();
-        systems.Clear(); data.Clear(); fallbacks = next; MetricsRevision++;
+        systems.Clear(); data.Clear(); fallbacks = next; MetricsRevision++; AtlasRevision++;
     }
 
     private SystemEntry GetSystem(TextStyle style)
@@ -120,7 +126,7 @@ public sealed class FontProvider(SystemFontCatalog catalog, IEnumerable<string>?
                 systems.Add(key, entry = new(system, faces, sources));
                 Operation?.Invoke(new("font-load", style.FontFamily, Stopwatch.GetElapsedTime(started).TotalMilliseconds));
             }
-            catch { system.Dispose(); throw; }
+            catch { system.Dispose(); sweepFaces = true; throw; }
         }
         else hits++;
         entry.LastUse = generation;
@@ -200,6 +206,6 @@ public sealed class FontProvider(SystemFontCatalog catalog, IEnumerable<string>?
     public void Dispose()
     {
         foreach (var entry in systems.Values) entry.System.Dispose();
-        systems.Clear(); data.Clear(); pixelFonts.Clear();
+        systems.Clear(); data.Clear(); pixelFonts.Clear(); AtlasRevision++;
     }
 }

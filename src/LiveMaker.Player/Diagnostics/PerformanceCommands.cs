@@ -10,6 +10,12 @@ internal sealed class PerformanceCommands(PerformanceSettings settings, Performa
 {
     private Dictionary<string, CacheStatistics>? previous;
     internal CacheBudgets Budgets => settings.Budgets;
+    internal int IdleSeconds => settings.IdleSeconds.Value;
+    internal CacheDialogSnapshot Snapshot()
+    {
+        var current = stats();
+        return new(Budgets, IdleSeconds, [current["images"], current["textures"], current["audio"], current["fontAtlases"]]);
+    }
     internal int? RecordingLeft => recording.Remaining;
     internal string Execute(CommandSpec cmd, string? option, string? operand, ConsoleLocale ui)
     {
@@ -25,12 +31,20 @@ internal sealed class PerformanceCommands(PerformanceSettings settings, Performa
             case "cache":
                 if (option is null && operand is null)
                 {
-                    var current = stats(); string table = Table(ui, Budgets, current, previous); previous = current; return table;
+                    var current = stats(); string table = Table(ui, Budgets, IdleSeconds, current, previous); previous = current; return table;
                 }
-                if (option is "standard" or "low" && operand is null)
+                if (option == "idle")
                 {
-                    var b = option == "low" ? CacheBudgets.Low : CacheBudgets.Standard;
+                    int idle = string.Equals(operand, "off", StringComparison.OrdinalIgnoreCase) ? 0 :
+                        int.TryParse(operand, NumberStyles.None, CultureInfo.InvariantCulture, out int n) && CacheLifetime.ValidIdleSeconds(n) ? n : throw cmd.Invalid(ui);
+                    settings.IdleSeconds.Set(idle);
+                }
+                else if (operand is null)
+                {
+                    var b = option == "default" ? CacheBudgets.Default : int.TryParse(option, NumberStyles.None, CultureInfo.InvariantCulture, out int tier) ? CacheBudgets.ForTier(tier) : null;
+                    if (b is null) throw cmd.Invalid(ui);
                     settings.Image.Set(b.Image); settings.Texture.Set(b.Texture); settings.Audio.Set(b.Audio); settings.Atlas.Set(b.Atlas);
+                    if (option == "default") settings.IdleSeconds.Set(CacheLifetime.DefaultIdleSeconds);
                 }
                 else
                 {
@@ -39,18 +53,20 @@ internal sealed class PerformanceCommands(PerformanceSettings settings, Performa
                     field.Set(mb * CacheBudgets.MiB);
                 }
                 var budgets = settings.Budgets; applyBudgets(budgets); settings.SaveGlobal();
-                return ui.Format(UiText.PsPreset, ui[budgets.Preset]);
+                return option == "idle" ? ui.Format(UiText.CacheIdleReply, CacheBudgets.IdleLabel(ui, IdleSeconds))
+                    : ui.Format(UiText.PsPreset, CacheBudgets.Label(ui, budgets.Tier));
             default: throw cmd.Invalid(ui);
         }
     }
 
-    internal static string Table(ConsoleLocale ui, CacheBudgets budgets, IReadOnlyDictionary<string, CacheStatistics> current, IReadOnlyDictionary<string, CacheStatistics>? previous)
+    internal static string Table(ConsoleLocale ui, CacheBudgets budgets, int idleSeconds, IReadOnlyDictionary<string, CacheStatistics> current, IReadOnlyDictionary<string, CacheStatistics>? previous)
     {
         List<string[]> rows = [[ui[UiText.PsCache], ui[UiText.PsCurrent], ui[UiText.PsPinned], ui[UiText.PsBudget], ui[UiText.PsDeltas]]];
         Add("images", UiText.PsImage); Add("textures", UiText.PsTexture); Add("audio", UiText.PsAudio); Add("fontAtlases", UiText.PsAtlas);
         int[] widths = [.. Enumerable.Range(0, 4).Select(i => rows.Max(r => Width(r[i])))];
         return string.Join('\n', rows.Select(r => string.Join("  ", r.Select(Align))))
-            + "\n" + ui.Format(UiText.PsCacheNote, ui[budgets.Preset]);
+            + "\n" + ui.Format(UiText.PsPreset, CacheBudgets.Label(ui, budgets.Tier, annotations: budgets.Tier == CacheBudgets.DefaultTier))
+            + " · " + ui.Format(UiText.CacheIdleReply, CacheBudgets.IdleLabel(ui, idleSeconds)) + "\n" + ui[UiText.PsCacheNote];
 
         string Align(string cell, int i)
         {

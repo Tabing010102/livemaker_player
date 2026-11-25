@@ -46,11 +46,13 @@ internal static class ConsoleMenu
             "language " + CompletionWord.Quote(l.Language), string.Equals(p.Language, l.Language, StringComparison.OrdinalIgnoreCase), !l.Missing)));
         var recent = p?.Recent.Take(10).Select(g => new ConsoleMenuItem("recent:" + g.Path, g.Title.Replace("&", "&&", StringComparison.Ordinal), "open " + CompletionWord.Quote(g.Path, true)) { OpenTitle = g.Title }).ToArray();
         bool external = p?.Languages.Any(l => StringComparer.OrdinalIgnoreCase.Equals(l.Language, p.Language) && l.Source != null) == true;
-        var cache = new List<ConsoleMenuItem> { Radio(ui[UiText.PsRecommended], "cache standard", p?.Budgets == CacheBudgets.Standard, p is not null),
-            Radio(ui[UiText.PsLow], "cache low", p?.Budgets == CacheBudgets.Low, p is not null) };
-        if (p?.Budgets is { Preset: UiText.PsCustom } b)
+        var cache = CacheBudgets.Tiers.Select(n => Radio(CacheBudgets.Label(ui, n, true), "cache " + N(n), p?.Budgets.Tier == n, p is not null)).ToList();
+        if (p?.Budgets is { Tier: null } b)
             cache.Add(new("custom-cache", ui.Format(UiText.PsCustomCache, N((double)b.Image / CacheBudgets.MiB), N((double)b.Texture / CacheBudgets.MiB),
                 N((double)b.Audio / CacheBudgets.MiB), N((double)b.Atlas / CacheBudgets.MiB)), Enabled: false, Checked: true, Radio: true));
+        var idle = new[] { (10, UiText.CacheTen), (30, UiText.CacheThirty), (60, UiText.CacheMinute), (300, UiText.CacheFiveMinutes), (0, UiText.CacheNever) }
+            .Select(i => Radio(ui[i.Item2], "cache idle " + (i.Item1 == 0 ? "off" : N(i.Item1)), p?.IdleSeconds == i.Item1, p is not null)).ToList();
+        if (p is not null && !idle.Any(i => i.Checked)) idle.Add(new("custom-idle", ui.Format(UiText.CCustom, CacheBudgets.IdleLabel(ui, p.IdleSeconds)), Enabled: false, Checked: true, Radio: true));
         var record = p?.RecordingLeft is int left ? new ConsoleMenuItem("record", ui.Format(UiText.PsStop, left) + "\tperf record stop", "perf record stop")
             : new ConsoleMenuItem("record", ui[UiText.PsRecord] + "\tperf record 30", "perf record 30", p is not null);
         bool standard = snapshot is { FileLevel: LogLevel.Trace, RayLevel: LogLevel.Info }, quiet = snapshot is { FileLevel: LogLevel.Warn, RayLevel: LogLevel.Warn };
@@ -67,7 +69,8 @@ internal static class ConsoleMenu
                 Menu(UiText.CSpeed, [.. new[] { .25, .5, 1, 2, 4 }.Select(s => Radio(N(s) + "×", "speed " + N(s), p?.Speed == s, p is not null))]),
                 Menu(UiText.CCap, [.. caps]), Cmd(UiText.CVsync, p?.Vsync == true ? "vsync off" : "vsync on", p?.Vsync == true) with { Id = nameof(UiText.CVsync) },
                 Cmd(UiText.PsMinimized, p?.MinimizedCap == true ? "minimized off" : "minimized on", p?.MinimizedCap == true) with { Id = nameof(UiText.PsMinimized) },
-                Menu(UiText.PsCache, [.. cache, sep, new("cache", ui[UiText.PsShowCache] + "\tcache", "cache", p is not null)]),
+                Menu(UiText.PsCache, [.. cache, sep, Menu(UiText.CacheIdle, [.. idle]), sep, new("cache edit", ui[UiText.CacheEdit] + "\tcache edit", "cache edit", p is not null),
+                    new("cache", ui[UiText.PsShowCache] + "\tcache", "cache", p is not null)]),
                 Menu(UiText.CPerf, Radio(ui[UiText.COff], "perf off", p?.Perf == PerformancePage.Off, p is not null), Radio(ui[UiText.CFrames], "perf 1", p?.Perf == PerformancePage.Frames, p is not null),
                     Radio("VM", "perf 2", p?.Perf == PerformancePage.Vm, p is not null), Radio(ui[UiText.CRuntime], "perf 3", p?.Perf == PerformancePage.Runtime, p is not null), sep, Cmd(UiText.CNextPage, "perf next"),
                     sep, record, Local(UiText.PsFolder, p is not null))),

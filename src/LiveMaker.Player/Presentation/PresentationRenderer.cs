@@ -11,7 +11,7 @@ namespace LiveMaker.Player.Presentation;
 /// <summary>Opaque scene targets at output resolution, with straight-alpha source textures.</summary>
 public sealed partial class PresentationRenderer : IDisposable
 {
-    private readonly TextureCache textures = new();
+    private readonly TextureCache textures;
     private readonly RaylibTextRenderer text;
     private readonly Shader shader;
     private readonly int brightnessLocation, opacityLocation, gainLocation, transformLocation, premultipliedLocation;
@@ -45,6 +45,7 @@ public sealed partial class PresentationRenderer : IDisposable
     }
     public long TextureBudgetBytes { get => textures.BudgetBytes; set => textures.BudgetBytes = value; }
     internal bool TexturesNeedTrim(bool recheckPins) => textures.NeedsTrim(recheckPins);
+    internal void TrimIdleAtlases() => text.TrimIdle();
     public void TrimTextures(HashSet<RgbaImage> retained)
     {
         SceneResources.Images(scene, retained);
@@ -53,10 +54,10 @@ public sealed partial class PresentationRenderer : IDisposable
         textures.Trim(retained);
     }
 
-    public PresentationRenderer(int logicalWidth, int logicalHeight, int outputWidth, int outputHeight, FontProvider fonts)
+    public PresentationRenderer(int logicalWidth, int logicalHeight, int outputWidth, int outputHeight, FontProvider fonts, CacheLifetime? lifetime = null)
     {
         LogicalWidth = logicalWidth; LogicalHeight = logicalHeight;
-        text = new(fonts, textures);
+        lifetime ??= new(); textures = new(lifetime: lifetime); text = new(fonts, textures, lifetime);
         shader = Raylib.LoadShaderFromMemory("""
             #version 330
             in vec3 vertexPosition;

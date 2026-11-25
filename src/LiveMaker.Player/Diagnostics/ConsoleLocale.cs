@@ -41,10 +41,14 @@ internal enum UiText
     // Game text size (F8 and localization menu).
     SizeLabel, SizeMenu, SizeUp, SizeDown, SizeReset, SizeStatus, SizeOriginal, SizeHans, SizeHant,
     // P6-PERF-SETTINGS: performance preferences, cache statistics and timed recordings.
-    PsPowerSaving, PsMinimized, PsCache, PsRecommended, PsStandard, PsLow, PsCustom, PsCustomCache, PsShowCache, PsRecord, PsStop, PsFolder,
+    PsPowerSaving, PsMinimized, PsCache, PsRecommended, PsCustom, PsCustomCache, PsShowCache, PsRecord, PsStop, PsFolder,
     PsVolume, PsQuiet, PsCustomLog, PsCurrent, PsPinned, PsBudget, PsDeltas, PsImage, PsTexture, PsAudio, PsAtlas, PsPreset, PsCacheNote,
     PsRecordingStarted, PsAlreadyRecording, PsNotRecording, PsSummary, PsCli, PsSaved, PsDefault, PsSetting, PsGlobalPath, PsGamePath,
-    PsInvalidField, PsSettingsError, PsExpectedObject
+    PsInvalidField, PsSettingsError, PsExpectedObject,
+    // P6-CACHE-PRESETS: cache tiers, idle eviction and the modeless cache editor.
+    CacheLeast, CacheDefaultTier, CacheIdle, CacheSeconds, CacheOff, CacheIdleReply, CacheTen, CacheThirty, CacheMinute, CacheFiveMinutes, CacheNever,
+    CacheEdit, CacheTitle, CacheOpened, CachePreset, CacheBudget, CacheImage, CacheTexture, CacheAudio, CacheGlyphs, CacheEvict, CacheUnit, CacheDisable,
+    CacheExplanation, CacheRestore, CacheBudgetError, CacheIdleError
 }
 
 /// <summary>One game/UI-thread language choice; no CultureInfo construction or satellite resources in invariant/AOT builds.</summary>
@@ -214,8 +218,7 @@ internal sealed class ConsoleLocale(bool chinese)
 
         // P6-PERF-SETTINGS
         [UiText.PsPowerSaving] = ("30 (power saving)", "30（省电）"), [UiText.PsMinimized] = ("Limit to 10 FPS when minimized", "最小化时降到 10 FPS"),
-        [UiText.PsCache] = ("Cache", "缓存"), [UiText.PsRecommended] = ("Standard (recommended)", "标准（推荐）"), [UiText.PsStandard] = ("Standard", "标准"),
-        [UiText.PsLow] = ("Low memory", "低内存"), [UiText.PsCustom] = ("Custom", "自定义"),
+        [UiText.PsCache] = ("Cache", "缓存"), [UiText.PsRecommended] = ("Standard (recommended)", "标准（推荐）"), [UiText.PsCustom] = ("Custom", "自定义"),
         [UiText.PsCustomCache] = ("Custom (image {0} / texture {1} / audio {2} / atlas {3} MiB)", "自定义（图片 {0} / 纹理 {1} / 音频 {2} / 字形 {3} MiB）"),
         [UiText.PsShowCache] = ("Show cache statistics", "显示缓存统计"), [UiText.PsRecord] = ("Record performance for 30 seconds", "记录 30 秒性能数据"),
         [UiText.PsStop] = ("Stop recording ({0} s left)", "停止记录（还剩 {0} 秒）"), [UiText.PsFolder] = ("Open performance recordings folder", "打开性能记录文件夹"),
@@ -223,8 +226,8 @@ internal sealed class ConsoleLocale(bool chinese)
         [UiText.PsCurrent] = ("Current", "当前"), [UiText.PsPinned] = ("Pinned", "固定"), [UiText.PsBudget] = ("Budget", "上限"),
         [UiText.PsDeltas] = ("Hits / misses / evictions (since last cache)", "命中 / 未命中 / 淘汰（自上次 cache 起）"),
         [UiText.PsImage] = ("Image", "图片"), [UiText.PsTexture] = ("Texture", "纹理"), [UiText.PsAudio] = ("Audio", "音频"), [UiText.PsAtlas] = ("Glyph atlas", "字形图集"),
-        [UiText.PsPreset] = ("Preset: {0}.", "预设：{0}。"),
-        [UiText.PsCacheNote] = ("Preset: {0}. Pinned resources are in use by the current scene and cannot be evicted; budgets are not a total memory limit.", "预设：{0}。“固定”是当前画面正在使用、不能淘汰的部分；上限不是内存总上限。"),
+        [UiText.PsPreset] = ("Preset: {0}", "预设：{0}"),
+        [UiText.PsCacheNote] = ("Pinned resources are in use by the current scene and cannot be evicted; budgets are not a total memory limit.", "“固定”是当前画面正在使用、不能淘汰的部分；上限不是内存总上限。"),
         [UiText.PsRecordingStarted] = ("Recording performance: {0}", "正在记录性能数据：{0}"), [UiText.PsAlreadyRecording] = ("Already recording ({0} s left).", "正在记录（还剩 {0} 秒）。"),
         [UiText.PsNotRecording] = ("No performance recording is in progress.", "当前没有正在进行的性能记录。"),
         [UiText.PsSummary] = ("Average FPS: {0:F1} · p95 frame time: {1:F1} ms · Alloc: {2:F1} MiB/s · GC 0/1/2: {3}/{4}/{5} · Peak working set: {6:F1} MiB\n{7}",
@@ -232,6 +235,20 @@ internal sealed class ConsoleLocale(bool chinese)
         [UiText.PsCli] = ("command line", "命令行"), [UiText.PsSaved] = ("saved", "已保存"), [UiText.PsDefault] = ("default", "默认"), [UiText.PsSetting] = ("{0}: {1} ({2})", "{0}：{1}（{2}）"),
         [UiText.PsGlobalPath] = ("Global settings: {0}", "全局设置：{0}"), [UiText.PsGamePath] = ("Game settings: {0}", "游戏设置：{0}"),
         [UiText.PsInvalidField] = ("Ignoring invalid {0} in {1}.", "已忽略 {1} 中无效的 {0}。"), [UiText.PsSettingsError] = ("Player settings ({0}): {1}", "播放器设置（{0}）：{1}"),
-        [UiText.PsExpectedObject] = ("Expected a settings object.", "设置文件的根必须是对象。")
+        [UiText.PsExpectedObject] = ("Expected a settings object.", "设置文件的根必须是对象。"),
+
+        // P6-CACHE-PRESETS
+        [UiText.CacheLeast] = ("32 MiB (least memory)", "32 MiB（最省内存）"), [UiText.CacheDefaultTier] = ("128 MiB (default)", "128 MiB（默认）"),
+        [UiText.CacheIdle] = ("Evict when idle", "闲置淘汰"), [UiText.CacheSeconds] = ("{0} s", "{0} 秒"), [UiText.CacheOff] = ("off", "关闭"),
+        [UiText.CacheIdleReply] = ("Evict when idle: {0}", "闲置淘汰：{0}"), [UiText.CacheTen] = ("10 s", "10 秒"), [UiText.CacheThirty] = ("30 s (default)", "30 秒（默认）"),
+        [UiText.CacheMinute] = ("1 min", "1 分钟"), [UiText.CacheFiveMinutes] = ("5 min", "5 分钟"), [UiText.CacheNever] = ("Never", "不淘汰"),
+        [UiText.CacheEdit] = ("Cache &settings…", "缓存设置(&S)…"), [UiText.CacheTitle] = ("Cache Settings", "缓存设置"), [UiText.CacheOpened] = ("Opened Cache Settings.", "已打开缓存设置。"),
+        [UiText.CachePreset] = ("&Preset", "预设(&P)"), [UiText.CacheBudget] = ("Budget (MiB)", "上限（MiB）"), [UiText.CacheImage] = ("&Image", "图片(&I)"),
+        [UiText.CacheTexture] = ("&Texture", "纹理(&T)"), [UiText.CacheAudio] = ("&Audio", "音频(&A)"), [UiText.CacheGlyphs] = ("Font &glyphs", "字形图集(&G)"),
+        [UiText.CacheEvict] = ("&Evict when idle", "闲置淘汰(&E)"), [UiText.CacheUnit] = ("s", "秒"), [UiText.CacheDisable] = ("&Never", "不淘汰(&N)"),
+        [UiText.CacheExplanation] = ("Budgets include resources in use. These stay pinned, even over budget.\r\nIdle resources expire. The combined budgets do not cap process memory.",
+            "上限包括当前画面正在使用的部分。正在使用的不会被淘汰，可以超过上限；\r\n超过闲置时间没有用到的部分会被释放。上限之和不是进程的内存上限。"),
+        [UiText.CacheRestore] = ("Restore &defaults", "恢复默认(&D)"), [UiText.CacheBudgetError] = ("{0} budget must be between 0 and 4096 MiB.", "{0}上限须在 0–4096 MiB 之间。"),
+        [UiText.CacheIdleError] = ("Idle time must be between 5 and 3600 seconds.", "闲置时间须在 5–3600 秒之间。")
     };
 }

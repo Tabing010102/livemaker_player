@@ -128,14 +128,15 @@ The options below use milliseconds and zero-based save slots/menu indices.
 | Scenario/report | `--scenario FILE`, `--l10n-actions FILE.json`, `--report FILE`, `--coverage`, `--log FILE` |
 | Debug and logging | `--debug-console`, `--console-lang zh\|en` (default: system UI), `--log-level` (default info), `--file-log-level` (default trace; `LM_FILE_LOG_LEVEL`), `--raylib-log-level` (default info; `LM_RAYLIB_LOG_LEVEL`). All three accept `trace/debug/info/warn/error`. |
 | Performance | `--perf-title off\|1\|2\|3` (interactive only), `--perf-log FILE.jsonl`, `--perf-interval-ms N` (default 5000), `--font-cache DIR` |
-| Cache budgets (MiB) | `--image-cache-mb 256`, `--texture-cache-mb 256`, `--audio-cache-mb 128`, `--font-atlas-mb 32` |
+| Cache tier and idle time | `--cache-preset 32\|64\|128\|256\|512` (default 128); `--cache-idle-seconds N` (default 30; 0 disables, otherwise 5–3600) |
+| Individual budgets (MiB; override the tier) | `--image-cache-mb 128`, `--texture-cache-mb 128`, `--audio-cache-mb 64`, `--font-atlas-mb 16` |
 
 Legacy spellings remain supported: `--exit-ms`, `--frames`, `--click-ms`,
 `--capture-dir`, `--capture-times`, `--exit-after-pages`. `--screenshot-ms`
 captures once then exits unless a page limit was also requested. Normal automated
 captures include `title.png` and `page-NNN.png`; scenarios capture explicit steps.
 Without `--captures` or a page limit, ordinary play skips automatic page GPU readbacks.
-For cache budgets, the JSONL measurement contract and bounded soak runs see the [performance reference](docs/design/performance.md).
+Open **F3 → Game → Cache → Cache settings…** (`cache edit`) to compare budgets with current and pinned use. Live resources remain pinned even above budget. For eviction, the JSONL measurement contract and bounded soak runs see the [performance reference](docs/design/performance.md).
 
 ### Scripted acceptance
 

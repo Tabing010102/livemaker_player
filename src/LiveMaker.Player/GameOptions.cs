@@ -1,4 +1,5 @@
 using System.Globalization;
+using LiveMaker.Media.Diagnostics;
 using LiveMaker.Player.Diagnostics;
 using LiveMaker.Player.Overlay;
 
@@ -66,10 +67,13 @@ public sealed record GameOptions(string Game)
     internal long? TextureOverride { get; private init; }
     internal long? AudioOverride { get; private init; }
     internal long? AtlasOverride { get; private init; }
-    public long ImageBudgetBytes { get => ImageOverride ?? CacheBudgets.Standard.Image; init => ImageOverride = value; }
-    public long TextureBudgetBytes { get => TextureOverride ?? CacheBudgets.Standard.Texture; init => TextureOverride = value; }
-    public long AudioBudgetBytes { get => AudioOverride ?? CacheBudgets.Standard.Audio; init => AudioOverride = value; }
-    public long FontAtlasBudgetBytes { get => AtlasOverride ?? CacheBudgets.Standard.Atlas; init => AtlasOverride = value; }
+    internal CacheBudgets? PresetOverride { get; init; }
+    internal int? IdleOverride { get; private init; }
+    public int CacheIdleSeconds { get => IdleOverride ?? CacheLifetime.DefaultIdleSeconds; init => IdleOverride = value; }
+    public long ImageBudgetBytes { get => ImageOverride ?? (PresetOverride ?? CacheBudgets.Default).Image; init => ImageOverride = value; }
+    public long TextureBudgetBytes { get => TextureOverride ?? (PresetOverride ?? CacheBudgets.Default).Texture; init => TextureOverride = value; }
+    public long AudioBudgetBytes { get => AudioOverride ?? (PresetOverride ?? CacheBudgets.Default).Audio; init => AudioOverride = value; }
+    public long FontAtlasBudgetBytes { get => AtlasOverride ?? (PresetOverride ?? CacheBudgets.Default).Atlas; init => AtlasOverride = value; }
     public string? FontCacheDirectory { get; init; }
     public Action<GameFrame>? FrameDriver { get; init; }
     /// <summary>Optional diagnostic observer, called on the presented scene before the next update/input.</summary>
@@ -118,10 +122,12 @@ public static class PlayerCommandLine
             (o,v) => o with { PerfTitle = v switch { "off" or "0" => PerformancePage.Off, "1" => PerformancePage.Frames, "2" => PerformancePage.Vm,
                 "3" => PerformancePage.Runtime, _ => throw new ArgumentException("--perf-title expects off, 1, 2 or 3.") } }),
         new("--perf-interval-ms", "N", "Performance sampling interval (default 5000).", (o,v) => o with { PerfIntervalMs = Int(v) }),
-        new("--image-cache-mb", "N", "Decoded image budget in MiB (default 256). Live scene references are pinned.", (o,v) => o with { ImageBudgetBytes = checked(Long(v) * 1024 * 1024) }),
-        new("--texture-cache-mb", "N", "GPU texture budget in MiB (default 256).", (o,v) => o with { TextureBudgetBytes = checked(Long(v) * 1024 * 1024) }),
-        new("--audio-cache-mb", "N", "PCM cache budget in MiB (default 128). Loaded voices are pinned.", (o,v) => o with { AudioBudgetBytes = checked(Long(v) * 1024 * 1024) }),
-        new("--font-atlas-mb", "N", "Font atlas budget in MiB (default 32). Recycled between frames.", (o,v) => o with { FontAtlasBudgetBytes = checked(Long(v) * 1024 * 1024) }),
+        new("--cache-preset", "32|64|128|256|512", "Cache tier in MiB (default 128); individual budget options take precedence.", (o,v) => o with { PresetOverride = CacheBudgets.ForTier(Int(v)) ?? throw new ArgumentException("--cache-preset expects 32, 64, 128, 256 or 512.") }),
+        new("--cache-idle-seconds", "N", "Evict unpinned entries idle for 5–3600 seconds (default 30; 0 disables).", (o,v) => o with { CacheIdleSeconds = Int(v) }),
+        new("--image-cache-mb", "N", "Decoded image budget in MiB (default 128). Live scene references are pinned.", (o,v) => o with { ImageBudgetBytes = checked(Long(v) * 1024 * 1024) }),
+        new("--texture-cache-mb", "N", "GPU texture budget in MiB (default 128).", (o,v) => o with { TextureBudgetBytes = checked(Long(v) * 1024 * 1024) }),
+        new("--audio-cache-mb", "N", "PCM cache budget in MiB (default 64). Loaded voices are pinned.", (o,v) => o with { AudioBudgetBytes = checked(Long(v) * 1024 * 1024) }),
+        new("--font-atlas-mb", "N", "Font atlas budget in MiB (default 16). Recycled between frames.", (o,v) => o with { FontAtlasBudgetBytes = checked(Long(v) * 1024 * 1024) }),
         new("--font-cache", "DIR", "Persistent font index directory (default save-dir/cache).", (o,v) => o with { FontCacheDirectory = v }),
         new("--coverage", null, "Include execution coverage with full corpus denominators in the JSON result.", (o,_) => o with { CollectCoverage = true }),
         new("--debug-console", null, "Open the developer console (Windows, interactive only; F3, or LM_DEBUG_CONSOLE=1).", (o,_) => o with { DebugConsole = true }),
@@ -156,6 +162,7 @@ public static class PlayerCommandLine
             o.AutoClickAfterMs < 0 || o.Width < 0 || o.Height < 0 || o.ScreenshotMs < 0 || o.LoadSlot < 0 || o.CaptureTimesMs.Any(t => t < 0))
             throw new ArgumentOutOfRangeException(nameof(o), "Times, counts and sizes must be nonnegative; frame/click intervals and frame count must be positive.");
         if (!WindowSizing.Scales.Contains(o.Scale)) throw new ArgumentException("Unsupported --scale.");
+        if (!CacheLifetime.ValidIdleSeconds(o.CacheIdleSeconds)) throw new ArgumentException("--cache-idle-seconds expects 0 (off) or 5–3600.");
         if (o.FontScale is < 50 or > 200) throw new ArgumentException("--font-scale requires an integer from 50 to 200.");
         if (!Enum.IsDefined(o.PerfTitle)) throw new ArgumentException("Unsupported performance title page.");
         if (o.ConsoleLanguage is not (null or "zh" or "en")) throw new ArgumentException("--console-lang expects zh or en.");

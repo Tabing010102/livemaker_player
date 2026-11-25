@@ -78,7 +78,9 @@ internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title
         title.Page, overlay.Visible, overlay.DebugLayout, overlay.Language,
         overlay.Languages.FirstOrDefault(l => l.Language.Equals(overlay.Language, StringComparison.OrdinalIgnoreCase))?.DisplayName,
         [.. overlay.Languages], overlay.FontOverride, actualFps, saveDirectory) { FontScale = overlay.FontScale, GameDirectory = overlay.GameDirectory, Recent = [.. recent],
-            MinimizedCap = tuning.MinimizedCap, Budgets = performance.Budgets, RecordingLeft = performance.RecordingLeft };
+            MinimizedCap = tuning.MinimizedCap, Budgets = performance.Budgets, IdleSeconds = performance.IdleSeconds, RecordingLeft = performance.RecordingLeft };
+
+    public CacheDialogSnapshot CacheSnapshot() => performance.Snapshot();
 
     public IEnumerable<string> Candidates(string command) => command switch
     {

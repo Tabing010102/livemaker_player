@@ -80,7 +80,8 @@ internal sealed record CompletionWord(string Text, string Command, int Index, in
             1 when Command == "fontscale" => ["reset", "+5", "-5"],
             1 when Command == "perf" => ["next", "off", "1", "2", "3", "record"],
             2 when Command == "perf" && Text[..Start].TrimEnd().EndsWith(" record", StringComparison.OrdinalIgnoreCase) => ["stop"],
-            1 when Command == "cache" => ["standard", "low", "image", "texture", "audio", "atlas"],
+            1 when Command == "cache" => ["32", "64", "128", "256", "512", "default", "image", "texture", "audio", "atlas", "idle", "edit"],
+            2 when Command == "cache" && Text[..Start].TrimEnd().EndsWith(" idle", StringComparison.OrdinalIgnoreCase) => ["10", "30", "60", "300", "off", "0"],
             1 when Command == "minimized" => ["on", "off"],
             1 when ConsoleHelp.Find(Command) is { Args: var args } && args.StartsWith('[') => args.Trim('[', ']').Split('|')
                 .Where(s => s.Length > 0 && (s.All(char.IsAsciiLetterLower) || decimal.TryParse(s, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out _))),
