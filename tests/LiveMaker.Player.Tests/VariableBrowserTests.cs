@@ -105,8 +105,8 @@ public sealed class VariableBrowserTests
     [Fact]
     public void NavigationRestoresEveryFieldAcrossMultipleLevels()
     {
-        var s = new VariableNavigation(); var first = new BrowserPosition(new(VarCategory.Status, "90", VarMatch.Value, VarText.Translation, VarType.Float, Sort: VarColumn.Value, Descending: true), 222, "status:a", 7, 3);
-        var second = new BrowserPosition(new(VarCategory.Status, Parent: "status:a", Grid: true, Sort: VarColumn.Grid, SortCell: 5), 43, "status:a[43,5]", 7, 5);
+        var s = new VariableNavigation(); var first = new BrowserPosition(new(VarCategory.Status, "90", VarMatch.Value, VarText.Translation, VarType.Float, Sort: VarColumn.Value, Descending: true), 222, "status:a", 3, Horizontal: 14);
+        var second = new BrowserPosition(new(VarCategory.Status, Parent: "status:a", Grid: true, Sort: VarColumn.Grid, SortCell: 5), 43, "status:a[43,5]", 5, Horizontal: 270);
         s.Enter(first); s.Enter(second); Assert.Equal(second, s.Back()); Assert.Equal(first, s.Back()); Assert.Null(s.Back());
         s.Enter(first); s.Enter(second); Assert.Equal(first, s.BackTo(0)); Assert.Null(s.Back());
     }

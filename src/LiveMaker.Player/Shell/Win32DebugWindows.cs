@@ -116,6 +116,7 @@ internal sealed unsafe partial class Win32DebugWindows : IDebugWindows
     {
         try
         {
+            if (current is { } inspector && hwnd == inspector.batchWindow && inspector.BatchMessage(msg, w, l) is { } batchResult) return batchResult;
             if (current is { } ui && (hwnd == ui.console || hwnd == ui.editor))
             {
                 switch (msg)

@@ -67,11 +67,12 @@ public sealed class LmVariable(OperandType type)
         internal ElementLock(int[]? indices, LmValue value) { Indices = indices; Value = value; }
         internal int[]? Indices { get; }
         internal LmValue Value { get; }
+        internal int Offset { get; set; } = -1;
         public long BlockedWrites { get; internal set; }
     }
     private sealed class ElementLocks
     {
-        public readonly List<ElementLock> All = [];
+        public readonly HashSet<ElementLock> All = [];
         public readonly Dictionary<int, ElementLock> ByOffset = [];
     }
 
@@ -83,19 +84,21 @@ public sealed class LmVariable(OperandType type)
         var held = new ElementLock(indices?.ToArray(), value.ConvertTo(Type));
         locks ??= new();
         if (!locks.ByOffset.TryAdd(offset, held)) throw new InvalidOperationException("Element is already locked.");
-        locks.All.Add(held); values[offset] = held.Value;
+        locks.All.Add(held); held.Offset = offset; values[offset] = held.Value;
         return held;
     }
     public void Release(ElementLock held)
     {
         if (locks is null || !locks.All.Remove(held)) return;
-        if (locks.All.Count == 0) locks = null; else RebindLocks();
+        if (held.Offset >= 0) locks.ByOffset.Remove(held.Offset);
+        if (locks.All.Count == 0) locks = null;
     }
     private void RebindLocks()
     {
         locks!.ByOffset.Clear();
         foreach (var held in locks.All)
         {
+            held.Offset = -1;
             var indices = held.Indices;
             if (IsArray != (indices is not null) || indices is not null && indices.Length != dimensions.Length) continue;
             int offset = 0;
@@ -105,7 +108,7 @@ public sealed class LmVariable(OperandType type)
                 offset = offset * dimensions[i] + indices[i];
             }
             if ((uint)offset >= values.Length) continue;
-            locks.ByOffset.Add(offset, held);
+            locks.ByOffset.Add(offset, held); held.Offset = offset;
             if (values[offset] != held.Value) { values[offset] = held.Value; held.BlockedWrites++; }
         }
     }

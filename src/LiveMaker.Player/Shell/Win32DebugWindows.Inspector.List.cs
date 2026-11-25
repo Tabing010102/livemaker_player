@@ -8,6 +8,7 @@ internal sealed unsafe partial class Win32DebugWindows
     private sealed record InspectorColumn(VarColumn Key, string Caption, int Width);
     private InspectorColumn[] columns = [];
     private string? columnKey;
+    private string? columnParent;
 
     private void EnsureColumns(BrowserSlice s)
     {
@@ -41,15 +42,32 @@ internal sealed unsafe partial class Win32DebugWindows
         // Sorting alone does not reset a user's resized or dragged columns.
         if (!columns.SequenceEqual(cols) || columnDpi != editorDpi)
         {
+            // Optional parallel-text columns can arrive or go away during a refresh. Retain the
+            // logical widths and ordering of the columns common to both schemas.
+            var saved = new Dictionary<(VarColumn, int), (int Width, int Order)>();
+            var order = new int[columns.Length];
+            static (VarColumn, int) Id(InspectorColumn c, int i) => (c.Key, c.Key == VarColumn.Grid ? i : 0);
+            if (columnParent == browser.Parent && columns.Length > 0)
+            {
+                fixed (int* p = order) SendMessageW(list, Lv + 59, order.Length, (nint)p);
+                for (int i = 0; i < order.Length; i++) saved[Id(columns[order[i]], order[i])] = ((int)SendMessageW(list, Lv + 29, order[i], 0), i);
+            }
             for (int i = columns.Length - 1; i >= 0; i--) SendMessageW(list, Lv + 28, i, 0);
-            columns = [.. cols]; columnDpi = editorDpi;
+            columns = [.. cols]; int previousDpi = columnDpi; columnDpi = editorDpi; columnParent = browser.Parent;
             for (int i = 0; i < columns.Length; i++)
             {
                 var col = columns[i]; fixed (char* text = col.Caption)
                 {
                     var info = new ColumnInfo { Mask = 0xf, Format = col.Key == VarColumn.Locked ? 2 : 0, Text = text, Sub = i, Width = E(col.Width) };
+                    if (saved.TryGetValue(Id(col, i), out var keep)) info.Width = (int)Math.Round(keep.Width * (double)editorDpi / previousDpi);
                     SendMessageW(list, Lv + 97, i, (nint)(&info));
                 }
+            }
+            if (saved.Count > 0)
+            {
+                var retained = Enumerable.Range(0, columns.Length).Where(i => saved.ContainsKey(Id(columns[i], i))).OrderBy(i => saved[Id(columns[i], i)].Order).ToList();
+                for (int i = 0; i < columns.Length; i++) if (!saved.ContainsKey(Id(columns[i], i))) retained.Insert(Math.Min(i, retained.Count), i);
+                var updated = retained.ToArray(); fixed (int* p = updated) SendMessageW(list, Lv + 58, updated.Length, (nint)p);
             }
         }
         var headerWindow = SendMessageW(list, LvHeader, 0, 0);
@@ -62,11 +80,59 @@ internal sealed unsafe partial class Win32DebugWindows
         SendMessageW(list, SetRedraw, 1, 0);
     }
     private int columnDpi;
-    private int SelectedIndex() => (int)SendMessageW(list, LvNext, -1, 2);
+    private void RedrawChanges(int index, BrowserLine before, BrowserLine after, BrowserSlice old, BrowserSlice current, long now)
+    {
+        var row = new Rect(); nint header = SendMessageW(list, LvHeader, 0, 0);
+        for (int col = 0; col < columns.Length; col++)
+        {
+            var key = columns[col].Key; int cell = current.Grid ? col - 1 : 0;
+            var a = before.Cells.ElementAtOrDefault(cell); var b = after.Cells.ElementAtOrDefault(cell);
+            bool color = key is VarColumn.Value or VarColumn.Grid or VarColumn.Locked && (a?.Locks > 0) != (b?.Locks > 0) ||
+                key is VarColumn.Value or VarColumn.Grid && Hot(a, paintedAt) != Hot(b, now);
+            bool indexReady = key == VarColumn.Parallel && (old.IndexProgress < 100) != (current.IndexProgress < 100);
+            if (!color && !indexReady && (a == b && before.Index == after.Index || CellText(before, col) == CellText(after, col))) continue;
+            if (row.Bottom == 0 && SendMessageW(list, Lv + 14, index, (nint)(&row)) == 0) return;
+            Rect rect = default; SendMessageW(header, 0x1207, col, (nint)(&rect)); MapWindowPoints(header, list, ref rect, 2);
+            rect.Top = row.Top; rect.Bottom = row.Bottom; InvalidateRect(list, (nint)(&rect), false);
+        }
+        static bool Hot(BrowserItem? item, long t) => item is { Changed: >= 0 } && t - item.Changed < 3000;
+    }
+    private int SelectedIndex()
+    {
+        int focus = (int)SendMessageW(list, LvNext, -1, 1);
+        return chosen.Has(focus) ? focus : (int)SendMessageW(list, LvNext, -1, 2);
+    }
+    private void SetState(int row, uint mask, uint bits)
+    { var state = new LvItem { StateMask = mask, State = bits }; SendMessageW(list, LvSetState, row, (nint)(&state)); }
     private void SelectIndex(int index)
     {
-        var state = new LvItem { StateMask = 3 }; SendMessageW(list, LvSetState, -1, (nint)(&state));
-        if (index >= 0) { state.State = 3; SendMessageW(list, LvSetState, index, (nint)(&state)); }
+        SetState(-1, 3, 0); if (index >= 0) SetState(index, 3, 3); chosen = RowSet.One(index);
+    }
+    private void RestoreSelection(BrowserSelection s, bool resized)
+    {
+        if (!chosen.Same(s.Chosen) || resized && (s.Chosen.IsAll || (int)SendMessageW(list, Lv + 50, 0, 0) != s.Count))
+        {
+            bool dense = s.Count > s.Rows.Total / 2;
+            SetState(-1, 2, dense ? 2u : 0);
+            if (!s.Chosen.IsAll)
+            {
+                int end = 0;
+                foreach (var r in s.Chosen.Intervals(s.Rows.Total))
+                {
+                    if (dense) { for (int i = end; i < r.First; i++) SetState(i, 2, 0); }
+                    else for (int i = r.First; i <= r.Last; i++) SetState(i, 2, 2);
+                    end = r.Last + 1;
+                }
+                if (dense) for (int i = end; i < s.Rows.Total; i++) SetState(i, 2, 0);
+            }
+            chosen = s.Chosen;
+        }
+        if ((int)SendMessageW(list, LvNext, -1, 1) != s.Focus) SetState(s.Focus, 1, s.Focus < 0 ? 0u : 1u);
+    }
+    private void SelectAllRows()
+    {
+        if (slice is not { Total: > 0 } s) return;
+        filling = true; RestoreSelection(new(s.Rows, RowSet.All, Math.Max(0, SelectedIndex()), gridColumn), false); filling = false; ChooseSelection();
     }
     private void SetTop(int top)
     {
@@ -81,14 +147,15 @@ internal sealed unsafe partial class Win32DebugWindows
     {
         if (slice is null || row < 0) return;
         gridColumn = Math.Clamp(col, 0, Math.Max(0, slice.GridHeaders.Length - 1));
-        if (SelectedIndex() != row) { filling = true; SelectIndex(row); filling = false; }
+        if (SelectedIndex() != row) { filling = true; if (chosen.Has(row)) SetState(row, 1, 1); else SelectIndex(row); filling = false; }
         ChooseSelection(); InvalidateRect(list, 0, false);
     }
     private void ChooseSelection()
     {
-        var selected = ItemAt(SelectedIndex()); bool same = SameTarget(bound, selected);
-        if (!same) editorOptions = selected is null ? [] : [selected.Row.Value];
-        BindEditor(selected, same); LayoutEditor(); refreshAfter = 0; PostMessageW(editor, BrowserUpdate, 0, 0);
+        if (slice?.MissingParent == true) return;
+        generation++; dirty = false; draftTarget = null; multi = null;
+        var selected = ItemAt(SelectedIndex()); editorOptions = selected is null ? [] : [selected.Row.Value];
+        BindEditor(selected, false); LayoutEditor(); refreshAfter = 0; PostMessageW(editor, BrowserUpdate, 0, 0);
     }
     private string CellText(BrowserLine line, int sub)
     {
@@ -122,10 +189,22 @@ internal sealed unsafe partial class Win32DebugWindows
                 return 0;
             case CacheHint:
                 // Hints can span millions of rows (End/scroll thumb). Always fetch the actual viewport.
-                if (!filling && !cache.ContainsKey((int)SendMessageW(list, LvTop, 0, 0))) { refreshAfter = 0; PostMessageW(editor, BrowserUpdate, 0, 0); } return 0;
+                var hint = (CacheNotification*)l;
+                if (!filling && slice is { Total: > 0 } && (!cache.ContainsKey(hint->First) || !cache.ContainsKey(hint->Last))) { refreshAfter = 0; PostMessageW(editor, BrowserUpdate, 0, 0); } return 0;
             case ItemChanged:
                 var change = (ListNotification*)l;
-                if (!filling && ((change->NewState ^ change->OldState) & 2) != 0) ChooseSelection(); return 0;
+                if (!filling && slice is { } data && ((change->NewState ^ change->OldState) & 3) != 0)
+                {
+                    if (((change->NewState ^ change->OldState) & 2) != 0) chosen = change->Item == -1 ? (change->NewState & 2) != 0 ? RowSet.All : RowSet.Empty :
+                        chosen.With(change->Item, change->Item, (change->NewState & 2) != 0, data.Total);
+                    ChooseSelection();
+                }
+                return 0;
+            case -115: // LVN_ODSTATECHANGED: shift+click/arrow and native all-items changes
+                var od = (CacheNotification*)l;
+                if (!filling && slice is { } view && ((od->NewState ^ od->OldState) & 2) != 0)
+                { chosen = chosen.With(od->First, od->Last, (od->NewState & 2) != 0, view.Total); ChooseSelection(); }
+                return 0;
             case ColumnClicked:
                 int col = ((ListNotification*)l)->Sub;
                 if ((uint)col < columns.Length)
@@ -139,7 +218,7 @@ internal sealed unsafe partial class Win32DebugWindows
                 if (slice?.Grid == true)
                 {
                     var action = (ListNotification*)l; var hit = new HitInfo { Point = action->Point };
-                    if ((int)SendMessageW(list, LvHit, 0, (nint)(&hit)) >= 0) SelectCell(hit.Item, hit.Sub - 1);
+                    if ((int)SendMessageW(list, LvHit, 0, (nint)(&hit)) >= 0 && chosen.Has(hit.Item)) SelectCell(hit.Item, hit.Sub - 1);
                 }
                 return 0;
             case -3: EnterRow(); return 0;
@@ -154,7 +233,7 @@ internal sealed unsafe partial class Win32DebugWindows
         int i = (int)cd->Draw.Item, sub = cd->Sub; var key = columns[sub].Key;
         var row = ItemAt(i, Math.Max(0, sub - 1)); var dc = cd->Draw.Dc;
         bool grid = slice?.Grid == true;
-        bool selected = i == SelectedIndex();
+        bool selected = chosen.Has(i);
         uint ink = GetSysColor(8);
         if (row is not null && (key is VarColumn.Value or VarColumn.Locked or VarColumn.Grid))
         {

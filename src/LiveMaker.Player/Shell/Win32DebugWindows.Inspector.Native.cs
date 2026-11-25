@@ -16,6 +16,7 @@ internal sealed unsafe partial class Win32DebugWindows
         public nint Param; public int Indent, Group; public uint ColumnCount; public nint Columns, Formats; public int GroupIndex;
     }
     [StructLayout(LayoutKind.Sequential)] private struct DisplayInfo { public NotifyHeader Header; public LvItem Item; }
+    [StructLayout(LayoutKind.Sequential)] private struct CacheNotification { public NotifyHeader Header; public int First, Last; public uint NewState, OldState; }
     [StructLayout(LayoutKind.Sequential)] private struct ListNotification { public NotifyHeader Header; public int Item, Sub; public uint NewState, OldState, Changed; public Pair Point; public nint Param; }
     [StructLayout(LayoutKind.Sequential)] private struct ColumnInfo { public uint Mask; public int Format, Width; public char* Text; public int Cap, Sub, Image, Order, MinWidth, DefaultWidth, IdealWidth; }
     [StructLayout(LayoutKind.Sequential)] private struct HeaderItem { public uint Mask; public int Width; public nint Text, Bitmap; public int Cap, Format; public nint Param; public int Image, Order; public uint Type; public nint Filter; public uint State; }
@@ -27,6 +28,8 @@ internal sealed unsafe partial class Win32DebugWindows
     [StructLayout(LayoutKind.Sequential)] private struct MinMax { public Pair Reserved, MaxSize, MaxPosition, MinTrack, MaxTrack; }
 
     [DllImport("comctl32")] private static extern bool InitCommonControlsEx(ref Pair init);
+    [DllImport("user32")] private static extern nint GetDlgItem(nint parent, int id);
+    [DllImport("user32")] private static extern int MapWindowPoints(nint from, nint to, ref Rect rect, uint points);
     [DllImport("uxtheme", CharSet = CharSet.Unicode)] private static extern int SetWindowTheme(nint window, string? app, string? id);
     [DllImport("user32")] private static extern int FillRect(nint dc, ref Rect rect, nint brush);
     [DllImport("user32", CharSet = CharSet.Unicode)] private static extern int DrawTextW(nint dc, string text, int length, ref Rect rect, uint flags);

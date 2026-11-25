@@ -16,28 +16,34 @@ internal sealed partial class VariableInspector
         public Dictionary<string, int> Locations = new(StringComparer.OrdinalIgnoreCase);
         public int[]? Order;
         public HashSet<int>? Mask;
-        public int Total, Columns, RecentRevision, LockRevision;
+        public int Total, Columns, RecentRevision, LockRevision, StructureRevision;
         public string[] Headers = [];
         public int[] Shape = [];
         public bool Grid, CanGrid, Limited, HasTranslatedNames;
         public long ParentIdentity;
         public int Logical(int index) => Order?[index] ?? (Query.Descending ? Total - 1 - index : index);
+        public BrowserRows Map() => new(Query, Total, Grid, Columns, Shape, Order, Addresses, Locations);
     }
     private Plan? plan;
+    private BrowserRows? browserRows;
     private long browserVersion;
+    internal long BrowseCalls { get; private set; }
 
     internal BrowserSlice Browse(BrowserRequest request, long? clock = null)
     {
+        BrowseCalls++;
         var q = request.Query; long now = clock ?? Environment.TickCount64;
         bool indexChanged = UpdateIndex(); SampleChanges(now);
-        var parent = q.Parent is null ? null : FindRoot(q.Parent) ?? throw new FormatException(ui.Format(UiText.Gone, q.Parent));
+        var parent = q.Parent is null ? null : FindRoot(q.Parent);
         var parentRow = parent is null ? null : RootCell(parent).Row;
-        if (parentRow is { Expandable: false }) throw new FormatException(ui[UiText.SelectArray]);
-        if (request.Rebuild || plan?.Query != q || indexChanged || parentRow is not null &&
+        bool missing = q.Parent is not null && parentRow?.Expandable != true;
+        if (request.Rebuild || plan?.Query != q || indexChanged || plan.StructureRevision != structureRevision || parentRow is not null && !missing &&
             (plan.ParentIdentity != parentRow.Identity || !Shape(parent!).AsSpan().SequenceEqual(plan.Shape)) ||
-            q.Category == VarCategory.Locked && plan.LockRevision != lockRevision || q.Category == VarCategory.Recent && plan.RecentRevision != recentRevision)
+            missing && plan.ParentIdentity != 0 || q.Category == VarCategory.Locked && plan.LockRevision != lockRevision || q.Category == VarCategory.Recent && plan.RecentRevision != recentRevision)
         {
-            plan = BuildPlan(q, parent, now); browserVersion++;
+            plan = BuildPlan(q, missing ? null : parent, now);
+            var rows = plan.Map();
+            if (browserRows?.Query != q || !browserRows.SameOrder(rows)) { browserRows = rows; browserVersion++; }
         }
         var p = plan!;
         int offset = Math.Clamp(request.Offset, 0, Math.Max(0, p.Total - 1)), count = Math.Clamp(request.Count, 0, Math.Min(256, p.Total - offset));
@@ -58,14 +64,19 @@ internal sealed partial class VariableInspector
                 lines[i] = new(p.Grid ? logical.ToString(CultureInfo.InvariantCulture) : cells[0]!.Index, cells);
             }
         }
+        var mapped = missing ? null : request.Selection?.Remap(browserRows!);
         int located = -1; BrowserItem? selected = null;
-        if (request.Locate is { } address)
+        if (mapped is not null && (located = mapped.Primary) >= 0)
+        {
+            selected = parent is null ? ReadAddress(p.Addresses[located], q.Category, now) : ReadElement(parent, browserRows!.Flat(located, mapped.Column), q.Category, now);
+        }
+        else if (!missing && request.Locate is { } address && mapped is null)
         {
             located = parent is null ? p.Locations.GetValueOrDefault(address, -1) : LocateElement(p, parent, address);
             if (located >= 0)
             {
                 selected = ReadAddress(address, q.Category, now);
-                if (selected is null || request.Identity != 0 && selected.Row.Identity != request.Identity) { located = -1; selected = null; }
+                if (selected is null) located = -1;
             }
         }
         if (selected is { Row.Expandable: false, Missing: false }) Observe(selected.Row.Address, selected.Row.Value);
@@ -73,7 +84,8 @@ internal sealed partial class VariableInspector
         return new(offset, p.Total, lines, [.. p.Counts], located, selected,
             selected is not null && observed.TryGetValue(selected.Row.Address, out var options) ? [.. options] : [],
             parentRow is null ? null : Describe(parent, parentRow, "", now, q.Category), p.Headers, p.CanGrid, p.Grid, parent?.Table is not null,
-            p.Shape.Length == 2, p.Limited, recentLimited, Package is not null, translationJob is null ? 100 : Volatile.Read(ref translationJob.Progress), indexError, browserVersion, p.HasTranslatedNames);
+            p.Shape.Length == 2, p.Limited, recentLimited, Package is not null, translationJob is null ? 100 : Volatile.Read(ref translationJob.Progress), indexError, browserVersion,
+            browserRows!, mapped, mapped is { Count: > 1 } ? Summarize(mapped, parent, false) : null, missing, undo.Count != 0, redo.Count != 0, p.HasTranslatedNames);
 
         void UpdateCount(VarCategory cat, int total) => p.Counts[(int)cat] = new(Filtered(q) ? Math.Min(total, p.Counts[(int)cat].Matches) : total, total);
     }
@@ -130,7 +142,8 @@ internal sealed partial class VariableInspector
 
     private Plan BuildPlan(BrowserQuery q, Root? parent, long now)
     {
-        var p = new Plan(q) { LockRevision = lockRevision, RecentRevision = recentRevision, HasTranslatedNames = parent is null && Package?.Variables?.HasRootTranslations == true };
+        var p = new Plan(q) { LockRevision = lockRevision, RecentRevision = recentRevision, StructureRevision = structureRevision,
+            HasTranslatedNames = parent is null && Package?.Variables?.HasRootTranslations == true };
         var criteria = new Criteria(q, textIndex);
         var roots = Roots().DistinctBy(r => r.Address, StringComparer.OrdinalIgnoreCase).ToArray();
         foreach (var root in roots)
@@ -138,6 +151,11 @@ internal sealed partial class VariableInspector
             int cat = (int)SplitAddress(root.Address).Category; p.Counts[cat] = p.Counts[cat] with { Total = p.Counts[cat].Total + 1 };
         }
         p.Counts[0] = new(0, roots.Length);
+        if (q.Parent is not null && parent is null)
+        {
+            if (!Filtered(q)) for (int i = 0; i < p.Counts.Length; i++) p.Counts[i] = p.Counts[i] with { Matches = p.Counts[i].Total };
+            return p;
+        }
         if (parent is not null)
         {
             p.Shape = Shape(parent); p.ParentIdentity = RootCell(parent).Row.Identity;

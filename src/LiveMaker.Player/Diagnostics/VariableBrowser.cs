@@ -13,7 +13,8 @@ internal enum VarColumn { Default, Name, Category, Type, Value, Parallel, Locked
 internal sealed record BrowserQuery(VarCategory Category = VarCategory.All, string Search = "", VarMatch Match = VarMatch.Both,
     VarText Text = VarText.Both, VarType Type = VarType.All, string? Parent = null, bool? Grid = null,
     VarColumn Sort = VarColumn.Default, bool Descending = false, int SortCell = 0);
-internal sealed record BrowserPosition(BrowserQuery Query, int Top = 0, string? Address = null, long Identity = 0, int Column = 0);
+internal sealed record BrowserPosition(BrowserQuery Query, int Top = 0, string? Address = null, int Column = 0,
+    BrowserSelection? Selection = null, int Horizontal = 0);
 internal sealed class VariableNavigation
 {
     private readonly Stack<BrowserPosition> parents = new();
@@ -29,14 +30,16 @@ internal sealed class VariableNavigation
     }
     public void Clear() => parents.Clear();
 }
-internal sealed record BrowserRequest(BrowserQuery Query, int Offset, int Count, bool Rebuild = false, string? Locate = null, long Identity = 0);
+internal sealed record BrowserRequest(BrowserQuery Query, int Offset, int Count, bool Rebuild = false, string? Locate = null,
+    BrowserSelection? Selection = null);
 internal sealed record BrowserItem(VariableRow Row, string Name, VarCategory Category, string Type, string Display, string Position,
     string? Original, string? Translation, int Locks, long Changed, string Field, string Index, bool Missing, bool FrameRestore, string TranslatedName = "");
 internal sealed record BrowserLine(string Index, BrowserItem?[] Cells);
 internal sealed record CategoryCount(int Matches, int Total);
 internal sealed record BrowserSlice(int Offset, int Total, BrowserLine[] Lines, CategoryCount[] Counts, int Located, BrowserItem? Selection,
     string[] Options, BrowserItem? Parent, string[] GridHeaders, bool CanGrid, bool Grid, bool Table, bool Matrix,
-    bool Limited, bool RecentLimited, bool HasTranslations, int IndexProgress, string? IndexError, long Version, bool HasTranslatedNames = false);
+    bool Limited, bool RecentLimited, bool HasTranslations, int IndexProgress, string? IndexError, long Version,
+    BrowserRows Rows, BrowserSelection? Mapped, SelectionSummary? Summary, bool MissingParent, bool CanUndo, bool CanRedo, bool HasTranslatedNames = false);
 
 internal static class VariableLabels
 {

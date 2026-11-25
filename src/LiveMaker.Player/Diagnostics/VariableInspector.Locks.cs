@@ -25,32 +25,54 @@ internal sealed partial class VariableInspector
     internal string Lock(string address, string? text = null, VariableRow? expected = null)
     {
         var cell = Resolve(address);
-        CheckIdentity(cell.Row, expected);
+        CheckDraft(cell.Row, expected);
         if (!cell.Row.Writable) throw new FormatException(ui[cell.Row.Expandable ? UiText.SelectElement : UiText.ReadOnly]);
-        string? edit = text is not null && text != cell.Row.Value ? Set(address, text, expected) : null;
-        var target = cell.Row.Address; var value = cell.Reference!.Value;
+        var before = State(cell); string? edit = null;
+        if (text is not null && text != cell.Row.Value)
+        {
+            var value = Parse(before.Value.Type, text);
+            if (TooLong(cell, value)) throw new FormatException(ui.Format(UiText.FieldLimit, cell.Field!.ByteLength));
+            WriteCell(cell, value); string after = Raw(cell.Reference!.Value);
+            edit = $"{cell.Row.Address}: {Audit(cell.Row)} → {Audit(cell.Row with { Value = after })}";
+            if (tracking) { Observe(cell.Row.Address, cell.Row.Value); Observe(cell.Row.Address, after); }
+        }
+        var entry = HoldCell(cell, cell.Reference!.Value); Remember([new(cell.Row.Address, before, State(cell))]);
+        return (edit is null ? "" : edit + "\n") + ui.Format(UiText.VarHeld, cell.Row.Address) + " · " + LockStatus(entry);
+    }
+    private Held HoldCell(Cell cell, LmValue value)
+    {
+        var target = cell.Row.Address;
         if (!held.TryGetValue(target, out var entry)) held.Add(target, entry = new(cell.Row, value));
         else if (entry.Missing || entry.Value != value) { entry.Detach(); entry.Value = value; }
         Bind(entry, cell);
         lockRevision++;
-        return (edit is null ? "" : edit + "\n") + ui.Format(UiText.VarHeld, target) + " · " + LockStatus(entry);
+        return entry;
     }
 
-    internal string Unlock(string address, VariableRow? expected = null)
+    internal string Unlock(string address)
     {
         if (address.Equals("all", StringComparison.OrdinalIgnoreCase))
         {
             int count = held.Count;
-            foreach (var item in held.Values) item.Detach();
-            held.Clear(); lockRevision++;
+            List<Change> changes = new(count);
+            foreach (var item in held.Values) { changes.Add(ReleaseChange(item)); item.Detach(); }
+            held.Clear(); lockRevision++; Remember(changes);
             return ui.Format(UiText.VarReleased, count);
         }
         var target = held.ContainsKey(address) ? address : Resolve(address).Row.Address;
         if (!held.TryGetValue(target, out var entry)) throw new FormatException(ui.Format(UiText.VarNotLocked, target));
-        if (expected is not null) CheckIdentity(entry.Missing ? entry.Row : Resolve(target).Row, expected);
-        entry.Detach(); held.Remove(target); lockRevision++;
+        var change = ReleaseChange(entry); ReleaseCell(target); Remember([change]);
         return ui.Format(UiText.VarReleased, target);
     }
+
+    private Change ReleaseChange(Held entry)
+    {
+        var cell = TryCell(entry.Row.Address);
+        var value = cell?.Reference?.Value ?? entry.Value;
+        return new(entry.Row.Address, new(value, entry.Value), new(value, null));
+    }
+    private void ReleaseCell(string address)
+    { if (held.Remove(address, out var entry)) { entry.Detach(); lockRevision++; } }
 
     internal string Locks() => held.Count == 0 ? ui[UiText.VarNoLocks] : string.Join('\n', held.Values.OrderBy(h => h.Row.Address, StringComparer.OrdinalIgnoreCase)
         .Select(h => $"{h.Row.Address} = {Audit(h.Row with { Value = Raw(h.Value) })} · {LockStatus(h)}" +

@@ -10,6 +10,8 @@ internal sealed partial class VariableInspector
     private readonly Dictionary<string, List<string>> observed = new(StringComparer.OrdinalIgnoreCase);
     private bool recentLimited;
     private int recentRevision;
+    private int structureRevision;
+    private Dictionary<string, (string Type, int[] Shape)> rootSchema = new(StringComparer.OrdinalIgnoreCase);
     private long nextSample;
     private bool tracking;
 
@@ -31,14 +33,17 @@ internal sealed partial class VariableInspector
         foreach (string expired in recent.Where(p => now - p.Value >= 30_000).Select(p => p.Key).ToArray()) { recent.Remove(expired); recentRevision++; }
         int remaining = ElementBudget;
         var next = new Dictionary<string, Sample>(StringComparer.OrdinalIgnoreCase);
+        var schema = new Dictionary<string, (string Type, int[] Shape)>(StringComparer.OrdinalIgnoreCase); bool structuralChange = false;
         foreach (var root in Roots())
         {
+            var shape = Shape(root); string type = root.Table is not null ? "Table" : root.Ref!.Value.Type.ToString();
+            schema[root.Address] = (type, shape);
+            structuralChange |= !rootSchema.TryGetValue(root.Address, out var old) || old.Type != type || !old.Shape.AsSpan().SequenceEqual(shape);
             bool container = root.IsArray || root.Table is not null;
             int count = container ? Elements(root) : 1;
             if (container && count > remaining) { recentLimited = true; continue; }
             if (container) remaining -= count;
             long identity = Id((object?)root.Table ?? root.Ref?.Variable ?? (object)vm);
-            var shape = Shape(root);
             bool baseline = !samples.TryGetValue(root.Address, out var sample) || sample.Identity != identity || !shape.AsSpan().SequenceEqual(sample.Shape);
             if (baseline) sample = new(identity, shape, new LmValue[count]);
             for (int i = 0; i < count; i++)
@@ -55,5 +60,7 @@ internal sealed partial class VariableInspector
             next[root.Address] = sample!;
         }
         samples = next;
+        if (structuralChange || schema.Count != rootSchema.Count) structureRevision++;
+        rootSchema = schema;
     }
 }

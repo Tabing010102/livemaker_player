@@ -151,13 +151,22 @@ internal sealed partial class VariableInspector(LmVm vm, ConsoleLocale ui)
     public string Set(string address, string text, VariableRow? expected = null)
     {
         var cell = Resolve(address); var row = cell.Row;
-        CheckIdentity(row, expected);
+        CheckDraft(row, expected);
         if (!row.Writable) throw new FormatException(ui[row.Expandable ? UiText.SelectElement : UiText.ReadOnly]);
-        var reference = cell.Reference!;
-        var value = Parse(reference.Value.Type, text);
-        if (cell.Field is { Type: OperandType.String } field && vm.Expressions.Bytes.Length(text) > field.ByteLength)
+        var before = State(cell); var value = Parse(before.Value.Type, text);
+        if (TooLong(cell, value) && cell.Field is { } field)
             throw new FormatException(ui.Format(UiText.FieldLimit, field.ByteLength));
-        if (held.TryGetValue(row.Address, out var existing))
+        WriteCell(cell, value); var after = row with { Value = Raw(cell.Reference!.Value) };
+        Remember([new(row.Address, before, State(cell))]);
+        if (tracking) { Observe(row.Address, row.Value); Observe(row.Address, text); Observe(row.Address, after.Value); }
+        return $"{row.Address}: {Audit(row)} → {Audit(after)}";
+    }
+
+    private bool TooLong(Cell cell, LmValue value) => cell.Field is { Type: OperandType.String } f && vm.Expressions.Bytes.Length(value.AsString()) > f.ByteLength;
+    private void WriteCell(Cell cell, LmValue value)
+    {
+        var reference = cell.Reference!;
+        if (held.TryGetValue(cell.Row.Address, out var existing))
         {
             existing.Detach();
             reference.Set(value);
@@ -165,14 +174,13 @@ internal sealed partial class VariableInspector(LmVm vm, ConsoleLocale ui)
             Bind(existing, cell);
         }
         else reference.Set(value);
-        var after = Get(row.Address);
-        if (tracking) { Observe(row.Address, row.Value); Observe(row.Address, text); Observe(row.Address, after.Value); }
-        return $"{row.Address}: {Audit(row)} → {Audit(after)}";
     }
 
-    private void CheckIdentity(VariableRow row, VariableRow? expected)
+    private void CheckDraft(VariableRow row, VariableRow? expected)
     {
-        if (expected is not null && (!row.Address.Equals(expected.Address, StringComparison.OrdinalIgnoreCase) || expected.Identity != row.Identity || expected.Type != row.Type || expected.Context != row.Context))
+        // A re-declaration at the same address can accept the draft when it still means the same
+        // thing. Keep the check on the game thread: another frame may elapse after the UI submits.
+        if (expected is not null && (!row.Address.Equals(expected.Address, StringComparison.OrdinalIgnoreCase) || expected.Type != row.Type || expected.Context != row.Context))
             throw new FormatException(ui[UiText.Changed]);
     }
 
@@ -182,13 +190,14 @@ internal sealed partial class VariableInspector(LmVm vm, ConsoleLocale ui)
         .Replace("\r", "\\r", StringComparison.Ordinal).Replace("\n", "\\n", StringComparison.Ordinal).ReplaceLineEndings("\\n")
         .Replace("\0", "\\0", StringComparison.Ordinal).Replace("\t", "\\t", StringComparison.Ordinal) + "\"";
 
-    private LmValue Parse(OperandType type, string text) => type switch
+    private LmValue Parse(OperandType type, string text) => TryValue(type, text) ?? throw new FormatException(ui.Format(UiText.InvalidValue, $"{type}: {text}"));
+    private static LmValue? TryValue(OperandType type, string text) => type switch
     {
         OperandType.String => LmValue.From(text),
         OperandType.Integer when int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) => LmValue.From(n),
         OperandType.Float when double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double n) && double.IsFinite(n) => LmValue.From(n),
         OperandType.Boolean when bool.TryParse(text, out bool b) => LmValue.From(b),
         OperandType.Boolean when text is "1" or "0" => LmValue.From(text == "1"),
-        _ => throw new FormatException(ui.Format(UiText.InvalidValue, $"{type}: {text}"))
+        _ => (LmValue?)null
     };
 }

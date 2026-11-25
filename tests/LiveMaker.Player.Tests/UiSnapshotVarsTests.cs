@@ -13,7 +13,7 @@ using LiveMaker.Player.Shell;
 
 namespace LiveMaker.Player.Tests;
 
-public sealed class UiSnapshotVarsTests
+public sealed partial class UiSnapshotVarsTests
 {
     [Fact]
     public void OffscreenInspectorSearchesEditsNavigatesAndShowsAllLockStates()
@@ -66,7 +66,7 @@ public sealed class UiSnapshotVarsTests
         void Select(int row, string address)
         {
             SendMessageW(list, 0x1013, row, 0); // LVM_ENSUREVISIBLE, then select the real owner-data item
-            var state = new ItemState { State = 3, StateMask = 3 }; SendState(list, 0x102b, row, ref state);
+            var state = new ItemState { StateMask = 3 }; SendState(list, 0x102b, -1, ref state); state.State = 3; SendState(list, 0x102b, row, ref state);
             Wait(() => Read(H(218)).StartsWith(address + " ·", StringComparison.Ordinal), "select " + address);
         }
         void RootRow(string address)

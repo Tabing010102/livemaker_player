@@ -16,6 +16,9 @@ public sealed class DebugCommandQueue
     private readonly Lock gate = new();
     private bool closed;
     internal ConsoleLocale Locale { get; set; } = ConsoleLocale.Create();
+    private long variableRevision;
+    internal long VariableRevision => Volatile.Read(ref variableRevision);
+    internal void VariablesChanged() => Interlocked.Increment(ref variableRevision);
 
     public Task<DebugReply> Submit(string command) => Post(s => s.Command(command));
     public Task<VariablePage> Inspect(VariableQuery query) => Post(s => s.Variables.Inspect(query));
@@ -51,9 +54,12 @@ public sealed class DebugCommandQueue
         lock (gate) { closed = true; while (pending.TryDequeue(out var request)) request.Cancel(); }
     }
     internal Task<BrowserSlice> Browse(BrowserRequest request) => Post(s => s.Variables.Browse(request));
+    internal Task<BatchResult> Preview(BrowserSelection selection, BatchInput input) => Post(s => s.Variables.Batch(selection, input));
+    internal Task<DebugReply> Batch(BrowserSelection selection, BatchInput input) => Post(s => s.ApplyBatch(selection, input));
+    internal Task<string> CopyVariables(BrowserSelection selection, int format) => Post(s => s.Variables.CopySelection(selection, format));
     internal Task<bool> HideBrowser() => Post(s => { s.Variables.HideBrowser(); return true; });
-    internal Task<DebugReply> Hold(VariableRow row, string? value) => Post(s => s.Reply(() => s.Variables.Lock(row.Address, value, row)));
-    internal Task<DebugReply> Release(VariableRow row) => Post(s => s.Reply(() => s.Variables.Unlock(row.Address, row)));
+    internal Task<DebugReply> Hold(VariableRow row, string? value) => Post(s => s.Reply(() => s.Variables.Lock(row.Address, value, value is null ? null : row)));
+    internal Task<DebugReply> Release(VariableRow row) => Post(s => s.Reply(() => s.Variables.Unlock(row.Address)));
 
     public Task<DebugStatus> Status() => Post(s => s.Status());
     internal Task<CacheDialogSnapshot> CacheSnapshot() => Post(s => s.CacheSnapshot());
@@ -87,7 +93,7 @@ public sealed class DebugSession : IDisposable
     public DebugSession(LmVm vm, DebugCommandQueue queue, PlayerLog log, Action? openInspector = null)
     {
         this.vm = vm; this.queue = queue; this.log = log; this.openInspector = openInspector;
-        Variables = new(vm, queue.Locale);
+        Variables = new(vm, queue.Locale) { HistoryChanged = queue.VariablesChanged };
     }
 
     public void RunPending()
@@ -96,6 +102,12 @@ public sealed class DebugSession : IDisposable
         queue.Drain(this);
     }
     public void Dispose() { Variables.Close(); queue.Close(); }
+
+    internal DebugReply ApplyBatch(BrowserSelection selection, BatchInput input)
+    {
+        var result = Variables.Batch(selection, input, true, text => log.Write(LogLevel.Info, LogSource.Console, text));
+        return new(!result.Limited, result.Summary);
+    }
 
     internal DebugReply Reply(Func<string> run)
     {
@@ -149,10 +161,16 @@ public sealed class DebugSession : IDisposable
             case "get":
                 var row = Variables.Get(parts[1]);
                 return row.Expandable ? row + "\n" + Rows(Variables.Inspect(new(Parent: row.Address, Offset: Offset()))) : row.ToString();
-            case "set": return Variables.Set(parts[1], parts[2]);
+            case "set":
+                if (parts.Length == 3) return Variables.Set(parts[1], parts[2]);
+                if (parts[3] != "--escaped") throw cmd.Invalid(Ui);
+                using (var literal = System.Text.Json.JsonDocument.Parse("\"" + parts[2] + "\""))
+                    return Variables.Set(parts[1], literal.RootElement.GetString()!);
             case "lock": return Variables.Lock(parts[1], parts.ElementAtOrDefault(2));
             case "unlock": return Variables.Unlock(parts[1]);
             case "locks": return Variables.Locks();
+            case "undo": return Variables.Replay(false);
+            case "redo": return Variables.Replay(true);
             default:
                 var operand = parts.ElementAtOrDefault(2);
                 if (Paths is not null && PlayerPathCommands.Handles(cmd.Name)) return Paths.Execute(cmd, arg, Ui, operand);
