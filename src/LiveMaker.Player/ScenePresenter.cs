@@ -88,7 +88,7 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
         {
             foreach (var obj in vm.Scene.Children(parent))
             {
-                if (!obj.Get(PropertyType.PR_VISIBLE).AsBool() || obj.Kind == SceneObjectKind.Cabinet) continue;
+                if (!obj.Get(PropertyType.PR_VISIBLE).AsBool() || obj.Kind == SceneObjectKind.Cabinet || vm.IsMenuAwaitingOpening(obj)) continue;
                 int N(PropertyType p) => obj.Get(p).AsInt();
                 var zoom = new Vector2((float)obj.Get(PropertyType.PR_FLOATZOOMX).AsFloat(), (float)obj.Get(PropertyType.PR_FLOATZOOMY).AsFloat());
                 var local = new Vector2(N(PropertyType.PR_LEFT), N(PropertyType.PR_TOP));

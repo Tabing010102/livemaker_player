@@ -15,7 +15,7 @@ public sealed partial class LmVm
     {
         if (Scene.Find(item.Name) != item || !Scene.InPrimary(item)) return false;
         for (SceneObject? current = item; current is not null; current = Scene.Find(current.Parent))
-            if (!current.Get(PropertyType.PR_VISIBLE).AsBool() || current.Get(PropertyType.PR_PAUSED).AsBool() || current.Kind == SceneObjectKind.Cabinet) return false;
+            if (!current.Get(PropertyType.PR_VISIBLE).AsBool() || current.Get(PropertyType.PR_PAUSED).AsBool() || current.Kind == SceneObjectKind.Cabinet || IsMenuAwaitingOpening(current)) return false;
         return item.Control.Phase is not (MenuPhase.Closing or MenuPhase.Closed);
     }
     public bool FocusControl(string name)
@@ -150,6 +150,37 @@ public sealed partial class LmVm
         systemValues["@SelIndex"] = -1; systemValues["@SelStr"] = "";
         if (menu.Kind == SceneObjectKind.MapImage) Scene.Delete(menu.Name); else CloseMenu(menu.Name);
     }
+    /// <summary>The native surface tries registered menus newest first, before pointer hit testing.</summary>
+    public bool CancelMenuOnRightPress()
+    {
+        var menu = Scene.Objects.Where(o => o.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu or SceneObjectKind.MapImage
+            && o.Get(PropertyType.PR_RCLICKSCRAP).AsBool() && o.Get(PropertyType.PR_IGNOREMOUSE).AsInt() is 0 or 3
+            && o.Get(PropertyType.PR_VISIBLE).AsBool() && !o.Get(PropertyType.PR_PAUSED).AsBool() && Scene.InPrimary(o) && !Scene.InCabinet(o)
+            && o.Control.Phase is not (MenuPhase.Closing or MenuPhase.Closed) && !IsMenuAwaitingOpening(o)).MaxBy(o => o.Order);
+        if (menu is null) return false;
+        CancelMenu(menu); return true;
+    }
+
+    /// <summary>Opening scripts can query the real dimensions while the control is still off screen.</summary>
+    public bool IsMenuAwaitingOpening(SceneObject item)
+    {
+        if (item.Control.Phase == MenuPhase.Opening)
+        {
+            foreach (var evt in events)
+                if (evt.Kind == PropertyType.PR_ONOPENING && evt.Sender == item.Name) return true;
+            foreach (var frame in frames)
+                if (frame.PreparingMenu == item) return true;
+        }
+        return false;
+    }
+    private void FinishMenuPreparation(Frame frame)
+    {
+        if (frame.PreparingMenu is not { } menu) return;
+        frame.PreparingMenu = null;
+        if (Scene.Find(menu.Name) != menu || menu.Control.Phase != MenuPhase.Opening) return;
+        menu.Control.PhaseUntil = Now + Math.Max(0, menu.Get(PropertyType.PR_DELAY).AsInt());
+        if (menu.Control.PhaseUntil == Now) { menu.Control.Phase = MenuPhase.Open; QueueObjectEvent(menu, PropertyType.PR_ONOPENED); }
+    }
     private void UpdateControlInput()
     {
         Input.UpdateRepeat(Now);
@@ -254,7 +285,7 @@ public sealed partial class LmVm
         for (var ancestor = Scene.Find(item.Parent); ancestor is not null; ancestor = Scene.Find(ancestor.Parent)) paused |= ancestor.Get(PropertyType.PR_PAUSED).AsBool();
         if (paused) control.PhaseUntil += Math.Max(0, Now - control.LastUpdate);
         control.LastUpdate = Now;
-        if (control.Phase is MenuPhase.Opening or MenuPhase.Closing && Now >= control.PhaseUntil)
+        if (control.Phase is MenuPhase.Opening or MenuPhase.Closing && Now >= control.PhaseUntil && !IsMenuAwaitingOpening(item))
         {
             if (control.Phase == MenuPhase.Closing)
             { control.Phase = MenuPhase.Closed; QueueObjectEvent(item, PropertyType.PR_ONCLOSED); Scene.Delete(item.Name); return; }

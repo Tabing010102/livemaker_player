@@ -70,6 +70,19 @@ public sealed class HostAndSceneTests
         scene.Delete("renamed"); Assert.Empty(scene.Objects);
     }
     [Fact]
+    public void SettingAMissingParentKeepsTheCurrentSurfaceOrContainer()
+    {
+        using var vm = new LmVm(new MemoryScriptSource());
+        var box = vm.Scene.Create("box", SceneObjectKind.Box); var child = vm.Scene.Create("label", SceneObjectKind.Caption, box.Name);
+        vm.SetProperty(child.Name, PropertyType.PR_PARENT, false);
+        Assert.Equal(box.Name, child.Parent); Assert.True(vm.Scene.InPrimary(child));
+        vm.SetProperty(child.Name, PropertyType.PR_PARENT, "BACKSURFACE");
+        vm.SetProperty(child.Name, PropertyType.PR_PARENT, "unknown");
+        Assert.Equal(SceneGraph.BackSurface, child.Parent);
+        vm.SetProperty(child.Name, PropertyType.PR_PARENT, ""); Assert.True(vm.Scene.InPrimary(child));
+    }
+
+    [Fact]
     public void PropertyAndComponentConstantsUseNativeNumericIdsAndMenuParametersUseNameFirst()
     {
         var source = new MemoryScriptSource(); source.Add("main.lsb", ExecutionTests.Script(ExecutionTests.Wait("TRUE", 100)));

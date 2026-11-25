@@ -11,6 +11,44 @@ namespace LiveMaker.Tests.Vm;
 public sealed class ControlTests
 {
     [Fact]
+    public void OpeningMeasuresBeforePresentationAndAWaitInTheHandlerStartsTheDelay()
+    {
+        var scripts = new MemoryScriptSource();
+        var create = ExecutionTests.Command(CommandType.Menu); create.NotUpdate = 0;
+        foreach (var (property, value) in new[] { (PropertyType.PR_NAME, "\"m\""), (PropertyType.PR_TEXT, "\"row\""),
+            (PropertyType.PR_ONOPENING, "\"before.lsb\""), (PropertyType.PR_ONOPENED, "\"after.lsb\""), (PropertyType.PR_DELAY, "20") })
+            create.Components.Add(new(property, ExpressionParser.Parse(value)));
+        scripts.Add("main.lsb", ExecutionTests.Script(create, ExecutionTests.Wait("TRUE", 1000)));
+        scripts.Add("before.lsb", ExecutionTests.Script(ExecutionTests.Calc("SetProp(@Sender, PR_LEFT, GetProp(@Sender, PR_WIDTH))"),
+            ExecutionTests.Call("place.lsb", "")));
+        scripts.Add("place.lsb", ExecutionTests.Script(ExecutionTests.Calc("SetProp(@Sender, PR_TOP, 40)"), ExecutionTests.Wait("TRUE", 100)));
+        scripts.Add("after.lsb", ExecutionTests.Script());
+        using var vm = new LmVm(scripts); var events = new List<VmTraceEntry>(); vm.Diagnostics.Trace += events.Add;
+        vm.Start("main.lsb"); vm.Update(0);
+        var menu = vm.Scene.Find("m")!; Assert.True(vm.IsMenuAwaitingOpening(menu)); Assert.False(vm.IsInputAvailable(menu));
+        vm.Update(10, 1); Assert.True(vm.IsMenuAwaitingOpening(menu)); // split after just the X setter
+        vm.Update(50); Assert.False(vm.IsMenuAwaitingOpening(menu)); Assert.True(vm.IsInputAvailable(menu));
+        Assert.True(menu.Get(PropertyType.PR_LEFT).AsInt() > 0); Assert.Equal(40, menu.Get(PropertyType.PR_TOP).AsInt());
+        vm.Update(69); Assert.Equal(MenuPhase.Opening, menu.Control.Phase);
+        vm.Update(70); Assert.Equal(MenuPhase.Open, menu.Control.Phase);
+        Assert.Equal(new[] { "PR_ONOPENING", "PR_ONOPENED" }, events.Where(e => e.Kind == "dispatch").Select(e => e.Detail));
+    }
+
+    [Fact]
+    public void EachPreviewSelectionKeepsItsCompletionWhileAnEarlierHandlerWaits()
+    {
+        var scripts = new MemoryScriptSource(); scripts.Add("main.lsb", ExecutionTests.Script(ExecutionTests.Wait("TRUE", 1000)));
+        scripts.Add("completion.lsb", ExecutionTests.Script(ExecutionTests.Calc("log = log ++ @ParamStr[0]"), ExecutionTests.Wait("TRUE", 100, stop: true)));
+        using var vm = new LmVm(scripts); vm.Start("main.lsb"); vm.Update(0);
+        vm.Expressions.Variables.Declare("log", OperandType.String, VariableScope.Global, () => "");
+        var bar = vm.Scene.Create("bar", SceneObjectKind.PreviewMenu); bar.MenuItems.AddRange([new("A"), new("B")]);
+        bar.Set(PropertyType.PR_ONPLAYEND, "completion.lsb");
+        Assert.True(vm.ActivateMenuItem("bar", 0)); vm.Update(1);
+        Assert.True(vm.ActivateMenuItem("bar", 1)); vm.Update(2); Assert.Equal("A", vm.Expressions.Evaluator.Evaluate("log").AsString());
+        vm.Update(101); vm.Update(102); Assert.Equal("AB", vm.Expressions.Evaluator.Evaluate("log").AsString());
+    }
+
+    [Fact]
     public void ControlMeasurementsResolveOncePerBuildAndNoticeNewHigherMounts()
     {
         using var temp = new ArchiveTemporaryDirectory(); string game = temp.File("game"); Directory.CreateDirectory(game);

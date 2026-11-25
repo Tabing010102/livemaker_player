@@ -30,6 +30,7 @@ public sealed partial class LmVm : IDisposable
         }
         public string? EventKey { get; } = eventKey;
         public bool IsEvent { get; } = isEvent;
+        public SceneObject? PreparingMenu { get; set; }
         public bool IsAfterLoad { get; set; }
         public Dictionary<uint, bool> Branches { get; } = [];
         public WaitState? Wait { get; set; }
@@ -155,7 +156,14 @@ public sealed partial class LmVm : IDisposable
                 // Exit can pop an event before its end-of-script path. Drain the remaining
                 // events against this input snapshot before resuming the root wait.
                 if (!frames.Contains(frame)) permitDispatch = Current?.Wait is not null || !frames.Any(f => f.IsEvent);
-                if (frame.Wait is not null || !ContinuesWithoutUpdate(command) && !frame.IsEvent && !frames.Any(f => f.IsEvent)) { if (frame.Wait is not null) State = VmState.Waiting; break; }
+                if (frame.Wait is not null)
+                {
+                    // A deliberate wait (also in a callee) presents work done by the opening script.
+                    // An instruction-budget split before that point must not present a half-positioned menu.
+                    foreach (var pending in frames) FinishMenuPreparation(pending);
+                    State = VmState.Waiting; break;
+                }
+                if (!ContinuesWithoutUpdate(command) && !frame.IsEvent && !frames.Any(f => f.IsEvent)) break;
             }
             if (remaining == 0)
             {
@@ -203,6 +211,7 @@ public sealed partial class LmVm : IDisposable
         if (depth > 0) Expressions.Variables.ReturnFrom(depth);
         frames.RemoveAt(frames.Count - 1); Expressions.Variables.Depth = StackDepth;
         if (frame.EventKey is not null) activeEvents.Remove(frame.EventKey);
+        FinishMenuPreparation(frame);
         if (frame.ResultVariable.Length != 0 && Current is not null)
         {
             if (frame.ResultValues.IsArray && !frame.ResultVariable.Contains('[', StringComparison.Ordinal) && Expressions.Resolve(frame.ResultVariable)?.Variable is { } target)
@@ -234,7 +243,10 @@ public sealed partial class LmVm : IDisposable
                     (Input.MouseY - y).ToString(System.Globalization.CultureInfo.InvariantCulture)];
             }
         }
-        var key = kind == PropertyType.PR_ONNOTIFY && sender.Kind == SceneObjectKind.Message ? null : sender.Name + ":" + kind;
+        // Preview selection guards ONSELECT, but queues an ONPLAYEND for each completed choice,
+        // even if a previous completion handler is still waiting (139B78 vs 139D3D).
+        var key = (sender.Kind, kind) is (SceneObjectKind.Message, PropertyType.PR_ONNOTIFY)
+            or (SceneObjectKind.PreviewMenu, PropertyType.PR_ONPLAYEND) ? null : sender.Name + ":" + kind;
         if (key is not null && !activeEvents.Add(key)) return;
         events.Enqueue(new(script, sender.Name, kind, parameters ?? [], key, sender.TextPlayback?.Origin ?? sender.Origin ?? Location));
     }
@@ -246,6 +258,7 @@ public sealed partial class LmVm : IDisposable
         Diagnostics.Emit(new(Now, "dispatch", evt.Kind + (evt.Parameters.Count > 0 ? ":" + evt.Parameters[0] : ""), evt.Origin, evt.Sender));
         Coverage?.Dispatch(evt.Kind, evt.Parameters);
         Push(evt.Script, 0, evt.Parameters, evt.Sender, "", evt.Key, true);
+        if (evt.Kind == PropertyType.PR_ONOPENING) Current!.PreparingMenu = Scene.Find(evt.Sender);
     }
     internal void DispatchTextBatch(SceneObject owner, IReadOnlyList<EventGlyph> batch, ScriptLocation origin)
     {

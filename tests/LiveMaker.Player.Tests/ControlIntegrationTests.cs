@@ -85,6 +85,35 @@ public sealed class ControlIntegrationTests
         Assert.Equal(new RectF(205, 100, 95, 60), presenter.Build().Items.OfType<SolidItem>().Last().Clip);
     }
     [Fact]
+    public void RightPressCancelsOnlyTheNewestEligibleMenuBeforeHitTestingAndConsumesTheEdge()
+    {
+        using var files = GameFileSystem.Open(TestArtifacts.DirectoryFor("menu-cancel"));
+        using var fonts = new FontProvider(new()); var media = new GameMediaCache(files, LmEncoding.Cp932);
+        using var vm = new LmVm(new MemoryScriptSource()); var presenter = new ScenePresenter(vm, media, new(fonts, media), fonts);
+        var input = new SceneInput(vm, presenter); var background = vm.Scene.Create("bg", SceneObjectKind.Box);
+        background.Set(PropertyType.PR_WIDTH, 200); background.Set(PropertyType.PR_HEIGHT, 200);
+        background.Set(PropertyType.PR_ONRBTNDOWN, "down.lsb"); background.Set(PropertyType.PR_ONRBTNUP, "up.lsb");
+        var first = Menu("first"); first.Set(PropertyType.PR_PRIORITY, 500); var second = Menu("second"); second.Set(PropertyType.PR_IGNOREMOUSE, 3);
+        var ignored = Menu("ignore right"); ignored.Set(PropertyType.PR_IGNOREMOUSE, 4);
+        var rear = Menu("back"); vm.Scene.Reparent(rear, SceneGraph.BackSurface);
+        presenter.Build(); var pointer = Mouse(new(20, 20)); Assert.Same(background, presenter.HitTest(pointer.Mouse, 2)?.Owner);
+        input.Apply(pointer with { RightPressed = true, RightDown = true });
+        Assert.Null(vm.Scene.Find(second.Name)); Assert.Same(first, vm.Scene.Find(first.Name));
+        Assert.False(vm.Input.RightClick); Assert.True(vm.Input.RightDown); Assert.Equal(-1, vm.Expressions.Evaluator.Evaluate("@SelIndex").AsInt());
+        input.Apply(pointer with { RightReleased = true }); Assert.False(vm.Input.RightDown); Assert.Equal(0, vm.PendingEventCount);
+        first.Set(PropertyType.PR_PAUSED, true); input.Apply(pointer with { RightPressed = true, RightDown = true });
+        Assert.False(vm.Input.RightClick); Assert.Equal(1, vm.PendingEventCount);
+        input.Apply(pointer with { RightReleased = true }); Assert.Equal(2, vm.PendingEventCount);
+
+        SceneObject Menu(string name)
+        {
+            var m = vm.Scene.Create(name, SceneObjectKind.Menu); m.Set(PropertyType.PR_RCLICKSCRAP, true);
+            m.Set(PropertyType.PR_LEFT, 100); m.Set(PropertyType.PR_WIDTH, 10); m.Set(PropertyType.PR_HEIGHT, 10);
+            return m;
+        }
+    }
+
+    [Fact]
     public void MenuRowsUseStableHitIndicesAndNineSliceRepeatsPixels()
     {
         Directory.CreateDirectory(Evidence);

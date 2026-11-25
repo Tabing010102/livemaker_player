@@ -76,7 +76,8 @@ public sealed class LftFont
                 {
                     int p = (y * record.Width + x) * 4;
                     rgba[p] = rgba[p + 1] = rgba[p + 2] = 255;
-                    rgba[p + 3] = bitmaps[record.Offset + y * stride + x];
+                    // LivePixelFont stores the padded scanlines of an 8-bit bottom-up DIB.
+                    rgba[p + 3] = bitmaps[record.Offset + (record.Height - 1 - y) * stride + x];
                 }
             image = new(record.Width, record.Height, rgba);
         }

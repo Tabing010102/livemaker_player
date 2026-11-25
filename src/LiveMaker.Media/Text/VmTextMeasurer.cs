@@ -55,8 +55,10 @@ public sealed partial class VmTextMeasurer(FontProvider fonts, GameMediaCache me
     private TextMetrics MeasureRun(TextMeasureRequest request)
     {
         var style = request.StyleOwner is { } owner ? Style(owner) : Resolve(new() { FontFamily = string.IsNullOrEmpty(request.FontName) ? "MS Gothic" : request.FontName, Size = Math.Max(1, Math.Abs(request.FontHeight)) });
-        var run = GetRun(new(request.Text, style, new(Math.Max(1, request.Width), LineSpacing: request.LineSpace * LineScale(style), OutputScale: OutputScale)
-            { EmptyLineHeight = fonts.EmptyRowHeight(style) }));
+        var options = request.StyleOwner?.Kind == SceneObjectKind.Menu && request.Width == int.MaxValue && request.LineSpace == 0
+            ? NaturalMenuOptions(style) : new(Math.Max(1, request.Width), LineSpacing: request.LineSpace * LineScale(style), OutputScale: OutputScale)
+                { EmptyLineHeight = fonts.EmptyRowHeight(style) };
+        var run = GetRun(new(request.Text, style, options));
         return run.Layout.Lines.Count == 0 ? run.Metrics with { LineHeight = Math.Max(1, Math.Abs(request.FontHeight)) } : run.Metrics;
     }
     public TextLayoutResult Layout(SceneObject owner)

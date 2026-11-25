@@ -43,6 +43,10 @@ CPU/GPU/PCM 为 LRU，在完整帧提交后回收；原生 GPU 创建/销毁始�
 
 ## 2. JSONL 与复现工具
 
+**RJ01017228 的 99 槽菜单。** 同一 Debug Player、1280×720、虚拟时间 16ms、同一用户存档副本，从标题点 LOAD；进程新启，`FrameObserver` 用 `GC.GetAllocatedBytesForCurrentThread()` 测相邻帧，本步不拍图。创建并首次排版的那一帧从 58,459,888 降为 31,413,952 字节（55.8→30.0 MiB）。独立调用 99 次 `GetSaveCaption`（7 个非空）从 22,393,336 降为 22,296 字节。前者还包括脚本显式 `SaveScreen`：独立测一次逻辑屏幕回读约 7.0 MiB、GAL 编码约 13.6 MiB。这里是单帧分配，不是稳态堆或每秒分配率。
+
+标题查询遍历 UTF-8 JSON，跳过不需要的树，只提取 version、native hash 与 `Strings[0]`；校验仍绑定原生 entry 的 SHA-256。自然宽度菜单让 VM 的尺寸查询与 Player 绘制命中相同布局缓存键；固定宽度仍独立按行折行，以最长的离屏行也能决定高度。首次上传图片和缺字回退的字形图集仍按需执行。
+
 `--perf-log FILE` 可选，默认不记录；`--perf-interval-ms` 默认 5000，最小 100。
 每条为源生成 JSON，`kind` 为 `startup`、`sample`、`stall` 或 `final`。
 

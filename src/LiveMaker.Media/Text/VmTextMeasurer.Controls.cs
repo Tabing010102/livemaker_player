@@ -24,6 +24,10 @@ public sealed partial class VmTextMeasurer
     public TextLayoutResult ControlLayout(string value, TextStyle style, TextLayoutOptions options, bool intrinsicWidth = false)
         => GetRun(new(value, style, options, intrinsicWidth)).Layout;
 
+    // A naturally sized menu measures and paints the very same unwrapped rows.
+    public TextLayoutOptions NaturalMenuOptions(TextStyle style) => new(int.MaxValue, OutputScale: OutputScale)
+        { Wrap = false, EmptyLineHeight = fonts.EmptyRowHeight(style) };
+
     public TextLayoutResult MemoLayout(string value, TextStyle style, float width, int alignment)
         => GetRun(new(value, style, new(width, OutputScale: OutputScale) { EmptyLineHeight = fonts.EmptyRowHeight(style) },
             MemoAlignment: (TextAlignment)Math.Clamp(alignment, 0, 2))).Layout;

@@ -226,6 +226,11 @@
 
 ## 呈现、设备与宿主
 
+### D-RJ-MENU-01：菜单先执行开前脚本，取消先于命中
+
+- 保留 VM 原有事件队列与 StopEvent，不在渲染器里解释脚本，也不临时改写 VISIBLE。准备中的菜单可由脚本测量，首次提交与输入使用同一门槛；开前脚本主动 Wait 时允许从已经设置的位置呈现，指令预算耗尽则不是呈现边界。
+- 右取消按注册先后和当前表分配，由控件消耗按下边沿；与按像素选择行、按住/抬起及后台消息 idle 分开。每个 PrevMenu 确认完成保留自己的 `ONPLAYEND` 即可解除工具栏，不引入读档专用输入冷却或修改游戏脚本。见 [COMP-MENU-OPENING-INPUT](compatibility.md#comp-menu-opening-input)。
+
 <a id="d-p6-prev"></a>
 ### D-P6-PREV：复用菜单项投影其内部图像名
 
