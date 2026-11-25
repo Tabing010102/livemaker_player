@@ -29,6 +29,7 @@ public sealed class LiteralCatalog
     private readonly HashSet<(string Original, LiteralPosition Position)> keepOriginal = [];
     public LiteralMetadata Metadata { get; }
     public List<VnttEntry> Entries { get; }
+    public bool HasChanges { get; }
     private LiteralCatalog(LiteralMetadata metadata, List<VnttEntry> entries)
     {
         if (metadata.FormatVersion != 1 || metadata.Entries is null || metadata.Entries.Count != entries.Count || metadata.ObjectNames is null || metadata.EventSymbols is null)
@@ -42,6 +43,7 @@ public sealed class LiteralCatalog
                 throw new InvalidDataException($"Invalid or duplicate literal at entry {i}.");
             foreach (var p in anchor.Occurrences.Where(p => p.KeepOriginal == true))
                 keepOriginal.Add((anchor.Original, p with { Script = ScriptLocalization.NormalizePath(p.Script).ToUpperInvariant(), KeepOriginal = null }));
+            if (entry.Message != anchor.Original) HasChanges = true;
         }
         Metadata = metadata; Entries = entries; objectNames = metadata.ObjectNames.ToHashSet(StringComparer.OrdinalIgnoreCase);
         eventSymbols = metadata.EventSymbols.ToHashSet(StringComparer.Ordinal);
@@ -98,10 +100,32 @@ public sealed class LiteralCatalog
 
     // Prepare against original operands, before the independently anchored page/property edits. Never cascade A→B→C.
     internal List<(LsbString Value, string Message)> Prepare(LsbScript script, string path, LiteralResources resources, LocalizationReport report)
+        => Replacements(script, path, resources, report).Select(r => (r.Site.Value, r.Message)).ToList();
+
+    /// <summary>Pairs accepted on the original, using the same role and exception checks as Apply. For a
+    /// physical override only report pairs whose translated operand is actually present at the approved site.</summary>
+    public IEnumerable<(string Original, string Translation)> AppliedPairs(LsbScript script, string path, LiteralResources resources, LsbScript? physicalOverride = null)
     {
-        if (report.LiteralHits.Count == 0) InitializeReport(report);
-        bool audit = report.AuditedLiteralScripts.Add(path);
-        var changes = new List<(LsbString, string)>();
+        if (!HasChanges) yield break;
+        path = ScriptLocalization.NormalizePath(GamePath.ParseReference(path).Path);
+        var changes = Replacements(script, path, resources, null);
+        if (physicalOverride is null)
+        {
+            foreach (var (site, message) in changes) yield return (site.Value.Text, message);
+            yield break;
+        }
+        // Translating the operand itself may change its classification (e.g. a filename in the target language).
+        var expected = changes.ToDictionary(r => Key(r.Site.Position), r => (Original: r.Site.Value.Text, Translation: r.Message));
+        if (expected.Count == 0) yield break;
+        foreach (var site in LiteralScanner.Scan(physicalOverride, path, resources))
+            if (expected.TryGetValue(Key(site.Position), out var pair) && site.Value.Text == pair.Translation) yield return pair;
+        static (int, uint, string, int, int) Key(LiteralPosition p) => (p.CommandIndex, p.LineNumber, p.Slot, p.OperationIndex, p.OperandIndex);
+    }
+
+    private IEnumerable<(LiteralSite Site, string Message)> Replacements(LsbScript script, string path, LiteralResources resources, LocalizationReport? report)
+    {
+        if (report?.LiteralHits.Count == 0) InitializeReport(report);
+        bool audit = report?.AuditedLiteralScripts.Add(path) == true;
         var localNames = LiteralScanner.ObjectNames(script).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var localEvents = LiteralScanner.EventSymbols(script).ToHashSet(StringComparer.Ordinal);
         foreach (var site in LiteralScanner.Scan(script, path, resources))
@@ -117,22 +141,21 @@ public sealed class LiteralCatalog
             }
             if (!role.Allowed())
             {
-                if (audit) report.LiteralRejections.Add(new(original, site.Position, role.ToString()));
+                if (audit) report!.LiteralRejections.Add(new(original, site.Position, role.ToString()));
                 continue;
             }
             if (keepOriginal.Count != 0 && keepOriginal.Contains((original, site.Position with { Script = path.ToUpperInvariant() })))
             {
-                if (audit) report.LiteralRejections.Add(new(original, site.Position, "KeepOriginal"));
+                if (audit) report!.LiteralRejections.Add(new(original, site.Position, "KeepOriginal"));
                 continue;
             }
             if (audit)
             {
-                LocalizationReport.Count(report.LiteralHits, original);
+                LocalizationReport.Count(report!.LiteralHits, original);
                 if (site.Role == LiteralRole.Compare) report.ComparedLiterals.Add(original);
             }
-            if (message != original) changes.Add((site.Value, message));
+            if (message != original) yield return (site, message);
         }
-        return changes;
     }
 
     private static bool ExplicitText(string role) => role is "menu" or "property";

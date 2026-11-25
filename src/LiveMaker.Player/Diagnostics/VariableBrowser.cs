@@ -1,5 +1,6 @@
 using LiveMaker.Core.Expressions;
 using LiveMaker.Core.Formats.Lsb;
+using LiveMaker.Core.Localization;
 using System.Globalization;
 
 namespace LiveMaker.Player.Diagnostics;
@@ -8,7 +9,7 @@ internal enum VarCategory { All, Global, Status, Local, Auto, System, Frame, Tab
 internal enum VarMatch { Both, Name, Value }
 internal enum VarText { Current, Original, Translation, Both }
 internal enum VarType { All, Integer, Float, Boolean, String, Array, Table }
-internal enum VarColumn { Default, Name, Category, Type, Value, Parallel, Locked, Location, Index, Field, Grid }
+internal enum VarColumn { Default, Name, Category, Type, Value, Parallel, Locked, Location, Index, Field, Grid, TranslatedName }
 internal sealed record BrowserQuery(VarCategory Category = VarCategory.All, string Search = "", VarMatch Match = VarMatch.Both,
     VarText Text = VarText.Both, VarType Type = VarType.All, string? Parent = null, bool? Grid = null,
     VarColumn Sort = VarColumn.Default, bool Descending = false, int SortCell = 0);
@@ -30,12 +31,12 @@ internal sealed class VariableNavigation
 }
 internal sealed record BrowserRequest(BrowserQuery Query, int Offset, int Count, bool Rebuild = false, string? Locate = null, long Identity = 0);
 internal sealed record BrowserItem(VariableRow Row, string Name, VarCategory Category, string Type, string Display, string Position,
-    string? Original, string? Translation, int Locks, long Changed, string Field, string Index, bool Missing, bool FrameRestore);
+    string? Original, string? Translation, int Locks, long Changed, string Field, string Index, bool Missing, bool FrameRestore, string TranslatedName = "");
 internal sealed record BrowserLine(string Index, BrowserItem?[] Cells);
 internal sealed record CategoryCount(int Matches, int Total);
 internal sealed record BrowserSlice(int Offset, int Total, BrowserLine[] Lines, CategoryCount[] Counts, int Located, BrowserItem? Selection,
     string[] Options, BrowserItem? Parent, string[] GridHeaders, bool CanGrid, bool Grid, bool Table, bool Matrix,
-    bool Limited, bool RecentLimited, bool HasTranslations, int IndexProgress, string? IndexError, long Version);
+    bool Limited, bool RecentLimited, bool HasTranslations, int IndexProgress, string? IndexError, long Version, bool HasTranslatedNames = false);
 
 internal static class VariableLabels
 {
@@ -80,9 +81,19 @@ internal sealed partial class VariableInspector
     private static string Raw(LmValue value) => value.Type == OperandType.Float ? value.AsFloat().ToString("R", CultureInfo.InvariantCulture) : value.AsString();
     private static string Subscript(Root root, int flat) => "[" + string.Join(',', Coordinates(root, flat)) + "]";
 
+    private string NameAlias(VarCategory category, string name, string? field = null) => (category switch
+    {
+        VarCategory.Table when field is not null => Package?.Variables?.Find(VariableNameKind.Field, name, field),
+        VarCategory.Table => Package?.Variables?.Find(VariableNameKind.Table, null, name),
+        VarCategory.Global or VarCategory.Local or VarCategory.Auto or VarCategory.Status => Package?.Variables?.Find(VariableNameKind.Variable, null, name),
+        _ => null
+    }) ?? "";
+
     private BrowserItem Describe(Root? root, VariableRow row, string index, long now, VarCategory view)
     {
         var (category, name, depth) = SplitAddress(row.Address);
+        string? field = category == VarCategory.Table && index.Length != 0 ? row.Context : null;
+        string alias = NameAlias(category, index.Length == 0 ? name : name[..^index.Length], field);
         if (depth >= 0 && category is VarCategory.Frame or VarCategory.Local) name += ui.Format(UiText.VarDepth, depth);
         string type = VariableLabels.ScalarType(ui, row.Type), display = VariableLabels.SingleLine(row.Value);
         if (row.Expandable && root is not null)
@@ -102,7 +113,7 @@ internal sealed partial class VariableInspector
         string position = view == VarCategory.Locked && entry is not null ? LockStatus(entry) : view == VarCategory.Recent && time >= 0 ? ui.Format(UiText.VarAge, Math.Max(0, now - time) / 1000) :
             category is VarCategory.Frame or VarCategory.Local or VarCategory.Auto ? row.Context : "";
         return new(row, name, category, type, display, position, original, translation, locks, time,
-            category == VarCategory.Table && index.Length != 0 ? row.Context : "", index, entry?.Missing == true, entry is { Missing: false, Owner: null });
+            field ?? "", index, entry?.Missing == true, entry is { Missing: false, Owner: null }, alias);
     }
 
     private static string Preview(Root root)

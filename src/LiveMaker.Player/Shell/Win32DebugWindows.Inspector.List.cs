@@ -11,14 +11,15 @@ internal sealed unsafe partial class Win32DebugWindows
 
     private void EnsureColumns(BrowserSlice s)
     {
-        var key = $"{Ui.Code}/{editorDpi}/{browser.Parent}/{s.Grid}/{s.Matrix}/{s.HasTranslations}/{browser.Category}/{browser.Sort}/{browser.Descending}/{browser.SortCell}/{string.Join('\0', s.GridHeaders)}";
+        var key = $"{Ui.Code}/{editorDpi}/{browser.Parent}/{s.Grid}/{s.Matrix}/{s.HasTranslations}/{s.HasTranslatedNames}/{browser.Category}/{browser.Sort}/{browser.Descending}/{browser.SortCell}/{string.Join('\0', s.GridHeaders)}";
         if (columnKey == key) return; columnKey = key;
         var cols = new List<InspectorColumn>();
         void Col(VarColumn kind, UiText title, int width) => cols.Add(new(kind, Ui[title], width));
         void Parallel() { if (s.HasTranslations) Col(VarColumn.Parallel, UiText.VarParallel, 200); }
+        void TranslatedName() { if (s.HasTranslatedNames) Col(VarColumn.TranslatedName, UiText.VarTranslatedName, 160); }
         if (s.Parent is null)
         {
-            Col(VarColumn.Name, UiText.VarName, 200); Col(VarColumn.Category, UiText.VarCategory, 76); Col(VarColumn.Type, UiText.VarType, 100);
+            Col(VarColumn.Name, UiText.VarName, 200); TranslatedName(); Col(VarColumn.Category, UiText.VarCategory, 76); Col(VarColumn.Type, UiText.VarType, 100);
             Col(VarColumn.Value, UiText.VarValue, 280); Parallel(); Col(VarColumn.Locked, UiText.VarLockColumn, 54);
             Col(VarColumn.Location, browser.Category == VarCategory.Locked ? UiText.VarStatus : UiText.VarLocation, 150);
         }
@@ -31,7 +32,7 @@ internal sealed unsafe partial class Win32DebugWindows
         {
             bool vector = s.Parent.Row.Type.EndsWith("[]", StringComparison.Ordinal) && !s.Matrix && !s.Parent.Type.Contains('×', StringComparison.Ordinal);
             Col(VarColumn.Index, vector ? UiText.VarOrdinal : UiText.VarIndex, 140);
-            if (s.Matrix) Col(VarColumn.Field, UiText.VarField, 140);
+            if (s.Matrix) { Col(VarColumn.Field, UiText.VarField, 140); TranslatedName(); }
             Col(VarColumn.Value, UiText.VarValue, 280);
             if (vector) Parallel();
             Col(VarColumn.Locked, UiText.VarLockColumn, 54);
@@ -98,6 +99,7 @@ internal sealed unsafe partial class Win32DebugWindows
         return key switch
         {
             VarColumn.Name => row.Name, VarColumn.Category => VariableLabels.Category(Ui, row.Category), VarColumn.Type => row.Type,
+            VarColumn.TranslatedName => row.TranslatedName,
             VarColumn.Value => row.Display, VarColumn.Location => row.Position, VarColumn.Index => row.Index, VarColumn.Field => row.Field,
             VarColumn.Locked => row.Locks == 0 ? "" : row.Row.Expandable ? "🔒 " + row.Locks.ToString(CultureInfo.InvariantCulture) : "🔒",
             VarColumn.Parallel => slice?.IndexProgress < 100 ? "…" : row.Original is { } orig ? Ui[UiText.VarOriginalPrefix] + VariableLabels.SingleLine(orig) :

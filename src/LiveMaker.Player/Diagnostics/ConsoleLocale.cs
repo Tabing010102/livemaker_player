@@ -48,7 +48,9 @@ internal enum UiText
     // P6-CACHE-PRESETS: cache tiers, idle eviction and the modeless cache editor.
     CacheLeast, CacheDefaultTier, CacheIdle, CacheSeconds, CacheOff, CacheIdleReply, CacheTen, CacheThirty, CacheMinute, CacheFiveMinutes, CacheNever,
     CacheEdit, CacheTitle, CacheOpened, CachePreset, CacheBudget, CacheImage, CacheTexture, CacheAudio, CacheGlyphs, CacheEvict, CacheUnit, CacheDisable,
-    CacheExplanation, CacheRestore, CacheBudgetError, CacheIdleError, PsFontStorage
+    CacheExplanation, CacheRestore, CacheBudgetError, CacheIdleError, PsFontStorage,
+    // P6-VARNAMES: inspector display aliases.
+    VarTranslatedName,
 }
 
 /// <summary>One game/UI-thread language choice; no CultureInfo construction or satellite resources in invariant/AOT builds.</summary>
@@ -250,6 +252,9 @@ internal sealed class ConsoleLocale(bool chinese)
         [UiText.CacheExplanation] = ("Budgets include resources in use. These stay pinned, even over budget.\r\nIdle resources expire. The combined budgets do not cap process memory.",
             "上限包括当前画面正在使用的部分。正在使用的不会被淘汰，可以超过上限；\r\n超过闲置时间没有用到的部分会被释放。上限之和不是进程的内存上限。"),
         [UiText.CacheRestore] = ("Restore &defaults", "恢复默认(&D)"), [UiText.CacheBudgetError] = ("{0} budget must be between 0 and 4096 MiB.", "{0}上限须在 0–4096 MiB 之间。"),
-        [UiText.CacheIdleError] = ("Idle time must be between 5 and 3600 seconds.", "闲置时间须在 5–3600 秒之间。")
+        [UiText.CacheIdleError] = ("Idle time must be between 5 and 3600 seconds.", "闲置时间须在 5–3600 秒之间。"),
+
+        // P6-VARNAMES
+        [UiText.VarTranslatedName] = ("Translated name", "译名"),
     };
 }

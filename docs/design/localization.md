@@ -13,6 +13,7 @@ dotnet run --project src/LiveMaker.Cli -- import-vntt <游戏> <译文目录/zh-
 |---|---|
 | `scripts/<相对资源全名>.json`、`.vntt.meta.json` | 保目录与原 `.lsb/.lcm` 扩展，零条目的资源也输出；译文与锚点按同一顺序。 |
 | `literals.json`、`literals.vntt.meta.json` | 全游戏共享的表达式字面量目录，独立于每脚本页段/属性。 |
+| `variables.json`、`variables.vntt.meta.json` | 修改器的变量、表和字段译名；不改变脚本标识符。 |
 | `files/<游戏内路径>` | 生成或手写的脚本、名字表、整份 LPM、图像等。原名 `.gal` 可由同层 PNG 覆盖。 |
 | `manifest.json`、`export-report.json`、`import-report.json` | 包身份/呈现、资源清单、拒绝原因与未处理项；不把元数据混入 VNTT。 |
 
@@ -40,6 +41,17 @@ dotnet run --project src/LiveMaker.Cli -- import-vntt <游戏> <译文目录/zh-
 - `menu/compare/assign/param/property/other` 是用途。沿实际消费者回追赋值、拼接和共用临时变量；某临时有受保护用途便不改。`LiteralRoles` 按函数参数区分对象、变量、DB键、文件与文字。跳过标识符、代码、路径、纯标点数字及已静态导出的 PR_TEXT。`VarExists("薬草")` 保护，菜单「薬草」可译。比 VFS 完整路径/无后缀相对路径，不把全部文件末段作为资源；与根脚本词干同名的裸显示词可译，脚本引用不改。
 - 两种 Apply 都先在原脚本收集字面量与用途，再校验逐脚本锚点，最后提交，按**原文和当前用途**匹配，允许位置移动，不把 A→B 再做 B→C。嵌入方须传 `resources: new LiteralResources(files.EnumerateResourcePaths())` 才应用；已有物理脚本覆盖优先。比较串与菜单/变量/名字表要同译，连空格也是数据。动态拼接资源名、自定义协议不一定可静态推断；用途不明保原文。
 - `literalHits` 含零命中，`literalRejections` 逐位置给原因。空译文、新增 TAB/CR/LF、比较串与名字表译名不同为警告。仅移植有意部分未译的旧补丁时，可在特定 occurrence 加 `keepOriginal:true`；原文、脚本、命令、行、slot、操作/操作数、角色**均匹配**才保该处，记 KeepOriginal。普通包只改 `literals.json`。
+- 修改器从当前原脚本按同一套 Apply 规则建立值的双向索引，包括 `VarNew` 字符串初值。过期、用途受保护或所有位置均 `keepOriginal` 的条目没有配对；有物理脚本覆盖时，只取合格位置确实含对应译文的操作数。
+- **永久变量的字符串初值不加入字面量目录。** 对 RJ124341、RJ01230478、RJ070673、RJ102113、RJ146346 的 LPB 逐项与各自可译字面量比对：每作均有 3 个字符串（2 个非空：字体与 MIDI 端口），没有交集。官方 ADV-TYPE1 的 3 个均空；mes-control 只有 LPR，其 3 个字符串有 2 个非空，与编译后的 LSC 字面量也没有交集。六种用途命中均为 0，不改工程初值或已有存档/Status。
+
+## 变量名目录
+
+`export-vntt` 默认在语言目录根部写 `variables.json`：顶层数组，每项只有 `message`，初始为原名，译者改成译名。空串或与原名相同表示不译。`--no-variables` 单独关闭，配 `--overwrite` 删除旧的这两个文件；`import-vntt --output` 携带两份目录，变量名不回填脚本。
+
+- `variables.vntt.meta.json` v1 的 `entries` 与正文同序，每条含 `kind`（`variable` / `table` / `field`）、`original`、UTF-8 原名的 `originalHash` 和 `declarations`；字段另含 `table`。每处声明有 `source,scope,type`，脚本另有零基 `commandIndex` 和原 `lineNumber`，TSV 表头记第 1 行。先按上述 kind 顺序，再按原名序数排序；同名字段按表名破平局。
+- 所有 `VarNew` 作用域（`global/auto/local/status`）及 `live.lpb` 设置参与收集；纯源工程回退到 LSC 和 `live.lpr`。如 VM 查找一样，按**序数忽略大小写**合并：变量跨脚本/作用域合并，表单独成类，字段按所属表合并。一个名字保留全部声明地点，不收 `@` 系统变量及表达式寄存器。
+- 静态 `DBCreateTable` 给出表名；在直线初始化代码中跟踪创建/成功可确定的 `DBSetActive`，从 `DBAddField` 或 `DBLoadTsvFile` 确切引用的表头取字段。沿编译临时赋值识别字面量，不跑游戏、不猜跨跳转或动态变量名/活动表，也不把没有表归属的 TXT/TSV 当作声明。已确认的选择菜单三变量展开按结构排除，不按 `_` 前缀删模板变量。[识别证据](../compatibility.md#comp-varnames)。`export-report.json` 的 `variableNameKinds` 记三类唯一条目数，`skippedTemporaryDeclarations` 记被排除的临时声明次数。
+- `TranslationPackage.Load` 缺 `variables.json` 即无译名；缺旁车、版本/条数错拒整个**变量名目录**并记警告，不影响其它目录。单条原文 hash 错、译名含 TAB/CR/LF 只拒本条。`package.Variables?.Find(kind, table, original)` 返回译名或 null，变量和表传 `table: null`。切换/重载译包后修改器即用新译名。
 
 ## 锚点与拒绝策略
 
