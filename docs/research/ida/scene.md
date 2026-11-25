@@ -78,6 +78,17 @@
 | `1C4470` / `1C4480` | Slider / Scrollbar key tables | `{39,37,38,40}` / `{39,37,40,38}` |
 | `170E94` / `170EA4` / `16E194` | GetKeyClick / GetKeyRepeat / QueueAllRepeatKeys | 非消费读取；遍历全部本次键号 |
 
+<a id="rj-menu"></a>
+RJ 菜单调查：以下 VA 经同一份 `Game_runtime.exe` 原始指令复核（样例 EXE，不是 RJ 的新版 EXE）。
+
+| VA | 核实内容 |
+|---|---|
+| `13E3B0..13E409 / 13E418..13E4C4` | 动画打开：测量后排 74；保存原高度、置高为 0，按 DELAY 推进，再恢复高度、排 75。`13E713..13E7B8` 为立即打开的 74→75。 |
+| `13DF36 / 1373ED → 171D74`、`16E9D1..16EA95` | Menu / PrevMenu 创建时追加到 `+5Ch` 注册表。表面的右键按下 `+D7h` 先从末尾查 `VMT+50h/18h/38h/3D8h/678h/58h`（RClickScrap、自身 Visible、所属表、Paused、Cabinet 祖先、IgnoreMouse=0/3）。`+650h` 返回真就清 `+D7h` 并退出扫描。没有鼠标坐标/几何/优先级检测。 |
+| `13E244 / 138050 / 128CF4`；`16EE89..16EE97` | 分别是 Menu / PrevMenu / MapImage 全表右取消；局部右 down 只在尚有 `+D7h` 时调用。普通控制 `16AE61..16AF32` 将相对 x/y 入参排 38、登记 up 捕获并清边沿。 |
+| `139B73..139C16 / 139CA5..139D3D → 17150C` | PrevMenu select (72) 查 `171620` 再排；end (43) 另行构造名字/原始索引，直接追加。`17150C..171559` 不查重。`18C381..18C398` 在取待发项前检验当前命令是否暂停派发，Flip getter `192D08`。 |
+| `1801DE..180205 → 170130` | PR_PARENT setter：父名走表面特例或查可视组件；未找到（nil）直接跳过 `VMT+24h`，旧父不变。 |
+
 样例 EXE，P6-PREVMENU（IDA 汇编交叉复核，描述性名字）：
 
 | VA | 数据/分支 |

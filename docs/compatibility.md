@@ -279,6 +279,14 @@
 
 - **手册/样例图确认**（`interface.html`、选择菜单 opening.lsb 的 WIDTH/ORIGHEIGHT）：数值控件条/滑块/按钮横切 2/3/6 格，Menu 卷轴/勾选横切 7/2 格，不是 GAL 帧。BARSIZE 为条长、另加两端按钮较可信。ROWCOUNT/TOPINDEX 改可见窗口不改原始项索引，ONOPENING 已可查尺寸；九宫格平铺边和中心。字体余白不保证像素一致。
 
+<a id="comp-menu-opening-input"></a>
+### COMP-MENU-OPENING-INPUT：首次显示、全表右键取消与确认回调
+
+- **手册与样例运行时确认**：`interface.html#menu` 把 ONOPENING/ONOPENED 分别定义为开前/开后。样例 `13E3B0..13E49F` 计算尺寸、发 74、从零高度开到原高后发 75；立即打开分支按 74→75 入队。RJ01017228 存/读和系统菜单均用 74 里的 WIDTH、ORIGHEIGHT 定位。Player 在开前脚本（含其子调用）首次自然让出或返回前不提交菜单及子树，也不把它们加入普通命中表；不改脚本可见属性。详细开合动画并未据此验证。
+- **样例汇编确认、RJ 玩家观察吻合**：右键**按下**时，在坐标命中之前逆序检查注册的 Menu / PrevMenu / MapImage；检查自身可见、非暂停、当前表、非 Cabinet、`RCLICKSCRAP`、IgnoreMouse 为 0 或 3。首个接受者消耗 `@RClick`，不产生下层 down/up。普通命名命中接收 down 时同样清边沿；未命中仍可由 idle 脚本读取。见[注册、分发和门槛](research/ida/scene.md#rj-menu)。
+- **样例汇编确认**：PrevMenu 的 `ONSELECT` 会按 sender/事件号查重，但非自动销毁的 `ONPLAYEND` 是**每次确认完成一条**，带该次的名字和索引，先前处理器挂起也不折叠。RJ 槽 20 的五个按钮在读档后 500ms Flip 内重入这个条件；不能只发 `ONSELECT`，它会让脚本关闭整条工具栏输入，须由 `ONPLAYEND` 恢复。
+- **样例汇编与两条 RJ 路径确认**：脚本写 `PR_PARENT` 时找不到指定父名，保留当前父。RJ 的系统菜单并不自动销毁：`初期化.lsb` 重用布尔局部 `mes` 后传来的父名是 `FALSE`；`右クリック時.lsb` 通过 LoadCabinet / Flip 返回。若把 `FALSE` 记为新父，正常开场、读档后的消息框都会脱离绘制树。对照步骤见[控件实验](design/controls.md#rj-menu-probe)。
+
 <a id="comp-menu-auto-01"></a><a id="comp-menu-auto-01menu自动宽度与滚动条2026-11-15原生现象确认player兼容项开放"></a>
 ### COMP-MENU-AUTO-01：Menu自动宽度与滚动条
 

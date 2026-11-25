@@ -136,7 +136,13 @@ public sealed partial class LmVm
         }
         if (property.ToString().Contains("SOURCE", StringComparison.Ordinal)) RecordResourceRequest(value.AsString(), Location ?? item.Origin);
         if (property == PropertyType.PR_NAME) { Scene.Rename(item, value.AsString()); return; }
-        if (property == PropertyType.PR_PARENT) { Scene.Reparent(item, value.AsString()); return; }
+        if (property == PropertyType.PR_PARENT)
+        {
+            // Native SetProp resolves the name first. A missing parent leaves the old tree intact.
+            var parent = SceneGraph.NormalizeRoot(value.AsString());
+            if (parent is SceneGraph.FrontSurface or SceneGraph.BackSurface || Scene.Find(parent) is not null) Scene.Reparent(item, parent);
+            return;
+        }
         item.Set(property, value);
         SetVisualProperty(item, property, value);
         SetControlProperty(item, property, value);
@@ -301,7 +307,7 @@ public sealed partial class LmVm
         }
         Input.LeftClick = true;
         var menu = Scene.Objects.Where(o => o.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu && Scene.InPrimary(o) && o.Get(PropertyType.PR_VISIBLE).AsBool()
-            && !Scene.InCabinet(o)
+            && !Scene.InCabinet(o) && !IsMenuAwaitingOpening(o)
             && (o.Kind == SceneObjectKind.Menu || o.Get(PropertyType.PR_HANDLEKEY).AsBool())
             && !o.Get(PropertyType.PR_PAUSED).AsBool() && o.MenuItems.Any(i => i.Enabled && i.ImageVisible) && o.Get(PropertyType.PR_ONSELECT).AsString().Length != 0).MaxBy(o => o.Order);
         var button = Scene.Objects.Where(o => o.Kind == SceneObjectKind.Button && IsInputAvailable(o)

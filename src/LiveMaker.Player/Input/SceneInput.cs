@@ -61,18 +61,17 @@ public sealed partial class SceneInput(LmVm vm, ScenePresenter presenter)
         if (input.LeftReleased) EndPress(input.Mouse, input.MouseInside);
         if (input.RightPressed && input.MouseInside)
         {
-            vm.Input.RightDown = true; vm.Input.RightClick = true;
-            rightCapture = presenter.HitTest(input.Mouse, 2);
+            vm.Input.RightDown = true;
+            bool cancelled = vm.CancelMenuOnRightPress();
+            rightCapture = cancelled ? null : presenter.HitTest(input.Mouse, 2);
+            vm.Input.RightClick = !cancelled && rightCapture is null;
             if (rightCapture is { } down)
-            {
-                vm.QueueObjectEvent(down.Owner, PropertyType.PR_ONRBTNDOWN);
-                if (down.Owner.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu or SceneObjectKind.MapImage) vm.CancelMenu(down.Owner);
-            }
+                PointerEvent(down.Owner, PropertyType.PR_ONRBTNDOWN, input.Mouse);
         }
         if (input.RightReleased)
         {
             vm.Input.RightDown = false;
-            if (rightCapture is { } up && vm.Scene.Find(up.Owner.Name) == up.Owner) vm.QueueObjectEvent(up.Owner, PropertyType.PR_ONRBTNUP);
+            if (rightCapture is { } up && vm.Scene.Find(up.Owner.Name) == up.Owner) PointerEvent(up.Owner, PropertyType.PR_ONRBTNUP, input.Mouse);
             rightCapture = null;
         }
         if (input.Wheel != 0 && input.MouseInside)
