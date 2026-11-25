@@ -54,6 +54,7 @@ public sealed class DebugCommandQueue
         lock (gate) { closed = true; while (pending.TryDequeue(out var request)) request.Cancel(); }
     }
     internal Task<BrowserSlice> Browse(BrowserRequest request) => Post(s => s.Variables.Browse(request));
+    internal Task<SnapshotInfo> RecordSnapshot(BrowserQuery? within) => Post(s => s.Variables.RecordSnapshot(within));
     internal Task<BatchResult> Preview(BrowserSelection selection, BatchInput input) => Post(s => s.Variables.Batch(selection, input));
     internal Task<DebugReply> Batch(BrowserSelection selection, BatchInput input) => Post(s => s.ApplyBatch(selection, input));
     internal Task<string> CopyVariables(BrowserSelection selection, int format) => Post(s => s.Variables.CopySelection(selection, format));

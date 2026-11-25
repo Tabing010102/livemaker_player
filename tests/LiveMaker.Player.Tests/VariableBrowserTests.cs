@@ -26,7 +26,8 @@ public sealed class VariableBrowserTests
         var unchanged = v.Browse(new(q, 0, 2)); Assert.Equal(4, unchanged.Total); Assert.Equal("15", unchanged.Lines[0].Cells[0]!.Display);
         var refreshed = v.Browse(new(q, 0, 10, true)); Assert.DoesNotContain("global:HP", Addresses(refreshed)); Assert.Contains("global:map[1,2]", Addresses(refreshed));
         Assert.Equal(["global:maxHP", "global:HP"], Addresses(v.Browse(new(new(VarCategory.Global, "hp", VarMatch.Name, Type: VarType.Integer, Sort: VarColumn.Value, Descending: true), 0, 4))));
-        Assert.Equal(["global:on"], Addresses(v.Browse(new(new(VarCategory.Global, "1", VarMatch.Value, Type: VarType.Boolean), 0, 4))));
+        Assert.Empty(Addresses(v.Browse(new(new(VarCategory.Global, "1", VarMatch.Value, Type: VarType.Boolean), 0, 4))));
+        Assert.Equal(["global:on"], Addresses(v.Browse(new(new(VarCategory.Global, "true", VarMatch.Value, Type: VarType.Boolean), 0, 4))));
         var table = v.Browse(new(new(Parent: "table:scores", Search: "PoIn", Match: VarMatch.Name), 0, 4)); Assert.True(table.Grid); Assert.Equal("points (Integer)", Assert.Single(table.GridHeaders));
         Assert.Equal("table:scores[0,0]", table.Lines[0].Cells[0]!.Row.Address);
         a.Resize(1_000_000); a.Set(9461, 199_999); a.Set(9461, 200_000);
@@ -64,7 +65,7 @@ public sealed class VariableBrowserTests
         Assert.Equal(changed.Reverse(), Addresses(new(VarCategory.Locked, Sort: VarColumn.Name, Descending: true)));
         Assert.Equal("global:地図10", Addresses(new(VarCategory.Recent))[0]); // newest change still wins by default
         Assert.Equal(changed, Addresses(new(VarCategory.Recent, Sort: VarColumn.Name)));
-        Assert.Equal(["global:地図10", "global:地図9"], Addresses(new(VarCategory.Global, Type: VarType.String, Sort: VarColumn.Value)));
+        Assert.Equal(["global:地図9", "global:地図10"], Addresses(new(VarCategory.Global, Type: VarType.String, Sort: VarColumn.Value)));
     }
 
     [Fact]

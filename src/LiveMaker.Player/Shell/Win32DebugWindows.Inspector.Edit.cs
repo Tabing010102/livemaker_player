@@ -106,6 +106,7 @@ internal sealed unsafe partial class Win32DebugWindows
     private void EditorCommand(nint h, int code)
     {
         if (h == search && code == 0x300) { Navigate(browser with { Search = Text(search) }, delay: 250); return; }
+        if (h == compare && code == 1 && slice?.Snapshot is not null) { Navigate(browser with { Compare = (VarCompare)SendMessageW(compare, ComboSelection, 0, 0) }); return; }
         if ((h == match || h == textMode || h == typeMode) && code == 1)
         {
             int i = (int)SendMessageW(h, ComboSelection, 0, 0);
@@ -115,20 +116,21 @@ internal sealed unsafe partial class Win32DebugWindows
         {
             int i = (int)SendMessageW(h, ListSelection, 0, 0);
             if (i is < 0 or 8) { SendMessageW(categories, ListSelect, CategoryIndex(browser.Category), 0); return; }
-            navigation.Clear(); Navigate(browser with { Category = CategoryAt(i), Parent = null, Grid = null, Sort = VarColumn.Default, Descending = false }); return;
+            navigation.Clear(); Navigate(browser with { Category = CategoryAt(i), Parent = null, Grid = null }); return;
         }
         if (h == textMode && code == 8 && pendingTextOptions is not null) { PostMessageW(editor, BrowserUpdate, 0, 0); return; }
         if (h == multiline && code == 0x300 || h == number && code is 5 or 1) { StartDraft(); return; }
         if (h == boolean && code == 1) { StartDraft(); ApplyEdit(); return; }
         if (code != 0) return;
         if (h == refresh) RefreshQuery();
+        else if (h == recordSnapshot && recording is null) recording = commands.RecordSnapshot(SendMessageW(withinResults, 0xf0, 0, 0) != 0 ? browser : null);
         else if (h == automatic) { autoRefresh = SendMessageW(automatic, 0xf0, 0, 0) != 0; if (autoRefresh) refreshAfter = 0; }
         else if (h == batchButton) OpenBatch(); else if (h == undoButton || h == redoButton) SubmitEdit(commands.Submit(h == undoButton ? "undo" : "redo"));
         else if (h == back) Back(); else if (h == breadcrumb) BackTo(0);
         else if (parentLinks.IndexOf(h) is var level && level >= 0) BackTo(level + 1);
         else if (h == gridButton || h == listButton)
         {
-            var q = browser with { Grid = h == gridButton, Sort = VarColumn.Default, Descending = false };
+            var q = browser with { Grid = h == gridButton };
             var pos = CapturePosition(); if (bound?.Index.Trim('[', ']').Split(',') is [_, var c] && int.TryParse(c, CultureInfo.InvariantCulture, out var col)) pos = pos with { Column = col };
             Navigate(q, pos with { Query = q, Top = -1 });
         }
@@ -225,7 +227,7 @@ internal sealed unsafe partial class Win32DebugWindows
         try
         {
             bool locked = item.Locks > 0 && !item.Row.Expandable;
-            foreach (var (id, label, enabled) in InspectorMenu(multi is null ? item.Row.Writable : multi.Types.Skip(1).Take(4).Sum() > 0, multi?.Locked > 0 || locked, item.Row.Expandable, browser.Category == VarCategory.Locked, Selection() is { Count: > 1 }))
+            foreach (var (id, label, enabled) in InspectorMenu(multi is null ? item.Row.Writable : multi.Types.Skip(1).Take(4).Sum() > 0, multi?.Locked > 0 || locked, item.Row.Expandable || CanEnterHit(item), browser.Category == VarCategory.Locked, Selection() is { Count: > 1 }))
                 AppendMenuW(menu, label is null ? 0x800u : enabled ? 0u : 1u, (nuint)id, label is { } key ? Ui[key] + (id == 11 ? "\tCtrl+A" : "") : null);
             switch (TrackPopupMenu(menu, 0x182, point.A, point.B, 0, editor, 0))
             {

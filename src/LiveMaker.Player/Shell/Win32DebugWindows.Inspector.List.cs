@@ -12,16 +12,17 @@ internal sealed unsafe partial class Win32DebugWindows
 
     private void EnsureColumns(BrowserSlice s)
     {
-        var key = $"{Ui.Code}/{editorDpi}/{browser.Parent}/{s.Grid}/{s.Matrix}/{s.HasTranslations}/{s.HasTranslatedNames}/{browser.Category}/{browser.Sort}/{browser.Descending}/{browser.SortCell}/{string.Join('\0', s.GridHeaders)}";
+        var key = $"{Ui.Code}/{editorDpi}/{browser.Parent}/{s.Grid}/{s.Matrix}/{s.HasTranslations}/{s.HasTranslatedNames}/{browser.Category}/{browser.Compare != VarCompare.All}/{browser.Sort}/{browser.Descending}/{browser.SortCell}/{string.Join('\0', s.GridHeaders)}";
         if (columnKey == key) return; columnKey = key;
         var cols = new List<InspectorColumn>();
         void Col(VarColumn kind, UiText title, int width) => cols.Add(new(kind, Ui[title], width));
         void Parallel() { if (s.HasTranslations) Col(VarColumn.Parallel, UiText.VarParallel, 200); }
         void TranslatedName() { if (s.HasTranslatedNames) Col(VarColumn.TranslatedName, UiText.VarTranslatedName, 160); }
+        void Values() { Col(VarColumn.Value, UiText.VarValue, 280); if (browser.Compare != VarCompare.All) Col(VarColumn.Snapshot, UiText.VarSnapshotValue, 160); }
         if (s.Parent is null)
         {
             Col(VarColumn.Name, UiText.VarName, 200); TranslatedName(); Col(VarColumn.Category, UiText.VarCategory, 76); Col(VarColumn.Type, UiText.VarType, 100);
-            Col(VarColumn.Value, UiText.VarValue, 280); Parallel(); Col(VarColumn.Locked, UiText.VarLockColumn, 54);
+            Values(); Parallel(); Col(VarColumn.Locked, UiText.VarLockColumn, 54);
             Col(VarColumn.Location, browser.Category == VarCategory.Locked ? UiText.VarStatus : UiText.VarLocation, 150);
         }
         else if (s.Grid)
@@ -34,7 +35,7 @@ internal sealed unsafe partial class Win32DebugWindows
             bool vector = s.Parent.Row.Type.EndsWith("[]", StringComparison.Ordinal) && !s.Matrix && !s.Parent.Type.Contains('×', StringComparison.Ordinal);
             Col(VarColumn.Index, vector ? UiText.VarOrdinal : UiText.VarIndex, 140);
             if (s.Matrix) { Col(VarColumn.Field, UiText.VarField, 140); TranslatedName(); }
-            Col(VarColumn.Value, UiText.VarValue, 280);
+            Values();
             if (vector) Parallel();
             Col(VarColumn.Locked, UiText.VarLockColumn, 54);
         }
@@ -66,7 +67,8 @@ internal sealed unsafe partial class Win32DebugWindows
             if (saved.Count > 0)
             {
                 var retained = Enumerable.Range(0, columns.Length).Where(i => saved.ContainsKey(Id(columns[i], i))).OrderBy(i => saved[Id(columns[i], i)].Order).ToList();
-                for (int i = 0; i < columns.Length; i++) if (!saved.ContainsKey(Id(columns[i], i))) retained.Insert(Math.Min(i, retained.Count), i);
+                for (int i = 0; i < columns.Length; i++) if (!saved.ContainsKey(Id(columns[i], i)))
+                    retained.Insert(columns[i].Key == VarColumn.Snapshot ? retained.IndexOf(i - 1) + 1 : Math.Min(i, retained.Count), i);
                 var updated = retained.ToArray(); fixed (int* p = updated) SendMessageW(list, Lv + 58, updated.Length, (nint)p);
             }
         }
@@ -74,7 +76,7 @@ internal sealed unsafe partial class Win32DebugWindows
         for (int i = 0; i < columns.Length; i++)
         {
             var hd = new HeaderItem { Mask = 4 }; SendMessageW(headerWindow, 0x120b, i, (nint)(&hd)); hd.Format &= ~0x600;
-            if (browser.Sort == columns[i].Key && (browser.Sort != VarColumn.Grid || browser.SortCell == i - 1)) hd.Format |= browser.Descending ? 0x200 : 0x400;
+            if (IsSortedColumn(i)) hd.Format |= browser.Descending ? 0x200 : 0x400;
             SendMessageW(headerWindow, 0x120c, i, (nint)(&hd));
         }
         SendMessageW(list, SetRedraw, 1, 0);
@@ -167,6 +169,7 @@ internal sealed unsafe partial class Win32DebugWindows
         {
             VarColumn.Name => row.Name, VarColumn.Category => VariableLabels.Category(Ui, row.Category), VarColumn.Type => row.Type,
             VarColumn.TranslatedName => row.TranslatedName,
+            VarColumn.Snapshot => row.Snapshot is { } before ? VariableLabels.SingleLine(VariableInspector.Raw(before)) : "",
             VarColumn.Value => row.Display, VarColumn.Location => row.Position, VarColumn.Index => row.Index, VarColumn.Field => row.Field,
             VarColumn.Locked => row.Locks == 0 ? "" : row.Row.Expandable ? "🔒 " + row.Locks.ToString(CultureInfo.InvariantCulture) : "🔒",
             VarColumn.Parallel => slice?.IndexProgress < 100 ? "…" : row.Original is { } orig ? Ui[UiText.VarOriginalPrefix] + VariableLabels.SingleLine(orig) :
@@ -209,9 +212,7 @@ internal sealed unsafe partial class Win32DebugWindows
                 int col = ((ListNotification*)l)->Sub;
                 if ((uint)col < columns.Length)
                 {
-                    var key = columns[col].Key; var pos = CapturePosition(); var q = browser with { Sort = key, SortCell = Math.Max(0, col - 1),
-                        Descending = browser.Sort == key && (key != VarColumn.Grid || browser.SortCell == col - 1) && !browser.Descending };
-                    Navigate(q, pos with { Query = q });
+                    SortColumn(col, IsSortedColumn(col) && !browser.Descending);
                 }
                 return 0;
             case -2: case -5: // NM_CLICK / NM_RCLICK
@@ -273,7 +274,7 @@ internal sealed unsafe partial class Win32DebugWindows
         SetBkMode(dc, 1); SetTextColor(dc, GetSysColor(selected ? 14 : 8)); DrawTextW(dc, label, -1, ref r, 0x824);
         if (slice?.Counts[(int)cat] is { } count)
         {
-            var text = browser.Type != VarType.All || browser.Search.Length > 0 ? $"{count.Matches}/{count.Total}" : count.Total.ToString(CultureInfo.InvariantCulture);
+            var text = browser.Filtered ? $"{count.Matches}/{count.Total}" : count.Total.ToString(CultureInfo.InvariantCulture);
             SetTextColor(dc, GetSysColor(selected ? 14 : 17)); DrawTextW(dc, text, -1, ref r, 0x826);
         }
     }
