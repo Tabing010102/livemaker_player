@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using LiveMaker.Core.Archive;
 using LiveMaker.Core.Formats.Lsb;
+using LiveMaker.Core.Formats.Lsb.Survey;
 using LiveMaker.Core.Host;
 using LiveMaker.Core.Localization;
 using LiveMaker.Core.Text;
@@ -101,8 +102,9 @@ public sealed class TraceCommand : ICliCommand
             LocalizationReport? translation = null;
             if (language is not null)
             {
-                var package = TranslationPackage.Load(files.LanguageDirectory(language));
-                translation = RuntimeTranslation.Install(package, files, scripts, encoding);
+                using var source = GameSurveyFileSource.Open(files.Archive?.Path ?? files.GameDirectory, encoding.GameEncoding);
+                var package = TranslationPackage.Load(files.LanguageDirectory(language), source, encoding.GameEncoding);
+                translation = RuntimeTranslation.Install(package, files, scripts, encoding, source);
                 foreach (var diagnostic in package.LoadReport.Diagnostics) context.Error.WriteLine(diagnostic);
             }
             var options = new VmOptions { InstantText = instant, TraceInstructions = instructions, CollectCoverage = true, RandomSeed = seed };

@@ -1,4 +1,5 @@
 using LiveMaker.Core.Archive;
+using LiveMaker.Core.Formats.Lsb.Survey;
 using LiveMaker.Core.Text;
 using LiveMaker.Core.Vm;
 
@@ -28,12 +29,13 @@ public sealed class TranslationSession(GameFileSystem files, VfsScriptSource scr
     {
         // Parse before swapping the mount so a half-written manifest leaves the active language intact.
         if (language != null && Sources.Find(language) == null) Discover();
-        var package = language is null ? null : TranslationPackage.Load(files.LanguageDirectory(language));
+        using var source = language is null ? null : GameSurveyFileSource.Open(files.Archive?.Path ?? files.GameDirectory, encoding.GameEncoding);
+        var package = language is null ? null : TranslationPackage.Load(files.LanguageDirectory(language), source, encoding.GameEncoding);
         if (package is not null) Sources.RefreshDisplayName(language!, package.Manifest.DisplayName);
         var previousNamePath = Package?.Manifest.NameTablePath ?? NameTable.DefaultPath;
         var previousScripts = scripts.CachedScripts.ToDictionary(p => p.Key, p => p.Value, StringComparer.OrdinalIgnoreCase);
         files.SetLanguage(language); Package = package; scripts.ClearCache(); scripts.Transform = null;
-        Report = package is null ? new() : RuntimeTranslation.Install(package, files, scripts, encoding);
+        Report = package is null ? new() : RuntimeTranslation.Install(package, files, scripts, encoding, source);
         if (package is not null) Report.Diagnostics.AddRange(package.LoadReport.Diagnostics);
         if (vm is null) return;
         var names = RefreshNames(vm, package?.Manifest.NameTablePath ?? previousNamePath);

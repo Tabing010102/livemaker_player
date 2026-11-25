@@ -8,7 +8,7 @@ namespace LiveMaker.Core.Localization;
 internal enum LiteralRole
 {
     Other, Assign, Param, Property, Menu, Compare,
-    NonText, ObjectName, VariableName, PropertyName, EventName, Resource, DatabaseKey, Code, StaticText
+    NonText, ObjectName, VariableName, PropertyName, EventName, Resource, DatabaseKey, Code, StaticText, PreviewName, ParameterSelector
 }
 
 internal static class LiteralRoles

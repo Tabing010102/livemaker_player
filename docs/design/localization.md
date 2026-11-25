@@ -21,7 +21,7 @@ dotnet run --project src/LiveMaker.Cli -- import-vntt <游戏> <译文目录/zh-
 
 ## 页段、控制符与样式（Q12）
 
-[页段规则](../formats/page-segments.md)：Page/Clear 分隔，正文取首末 Character/正文 Variable/Image；前后缀和分隔保原位，无 Character 的页不导出，空页号仍占位。字符直接写，行 Return 为 LF，显式 CR 拒绝；PR_TEXT/LCM 的普通字符串则保原 CRLF/LF。
+[页段规则](../formats/page-segments.md)：Page/Clear 分隔，正文取首末 Character/正文 Variable/Image；前后缀和分隔保原位，无 Character 的页不导出，空页号仍占位。字符直接写，行 Return 为 LF，显式 CR 拒绝。表达式字面量、PR_TEXT、LCM 的普通字符串若原文**全用 CRLF**、译文**只用 LF**，应用时还原 CRLF（含开头/末尾的换行）；混合换行、无换行原文不推定格式，译文文件不改。
 
 - 非字符/非行 Return 变成 `{{LV:类型:序号}}`（Event、Variable、HistChar、Image、Pause、Div 等），序号从0按本页正文计。每标记**恰一次**，可移动；回填复用原 glyph，保 END、条件、表达式及未知字段。字面反斜杠和 `{` 分别写 `\\`、`\{`，不对原事件或表达式套 Q13 转义。
 - 按字符 `(Decorator,Link/LinkName,TextSpeed,Condition)` 划相邻同元组区间，控制 glyph/换行不截断。单样式无 Ruby 不加标记；否则如 `{{LV:Style:0}}{{LV:Ruby:0}}注音{{LV:EndRuby:0}}正文{{LV:EndStyle:0}}`。区间号独立于控制序号。每标记恰一次、Style 成对不嵌套、Ruby 仅含文字且属本 Style；可移动整区间，普通字符必须在区间内，控制/换行可在外。
@@ -39,7 +39,8 @@ dotnet run --project src/LiveMaker.Cli -- import-vntt <游戏> <译文目录/zh-
 `export-vntt` 默认生成（`--no-literals` 可关）。序数精确区分大小写、空格、换行，每原文一个 `message`。旁车 v1 `entries` 依原文序数排列：每项 `original,originalHash,occurrences[]`；位置含 `script,commandIndex,lineNumber,slot,operationIndex,operandIndex,role`。hash 为 UTF-8 原文字节 SHA-256，下标零基，slot 为参数/属性/带下标参数（含旧 TpWord 编译变量）。`objectNames/eventSymbols` 记跨脚本标识符。
 
 - `menu/compare/assign/param/property/other` 是用途。沿实际消费者回追赋值、拼接和共用临时变量；某临时有受保护用途便不改。`LiteralRoles` 按函数参数区分对象、变量、DB键、文件与文字。跳过标识符、代码、路径、纯标点数字及已静态导出的 PR_TEXT。`VarExists("薬草")` 保护，菜单「薬草」可译。比 VFS 完整路径/无后缀相对路径，不把全部文件末段作为资源；与根脚本词干同名的裸显示词可译，脚本引用不改。
-- 两种 Apply 都先在原脚本收集字面量与用途，再校验逐脚本锚点，最后提交，按**原文和当前用途**匹配，允许位置移动，不把 A→B 再做 B→C。嵌入方须传 `resources: new LiteralResources(files.EnumerateResourcePaths())` 才应用；已有物理脚本覆盖优先。比较串与菜单/变量/名字表要同译，连空格也是数据。动态拼接资源名、自定义协议不一定可静态推断；用途不明保原文。
+- 两种 Apply 都先在原脚本收集字面量与用途，再校验逐脚本锚点，最后提交，按**原文和当前用途**匹配，允许位置移动，不把 A→B 再做 B→C。嵌入方传 `resources: LiteralResources.FromGame(files, encoding)`，用当前 VFS 里的实际 LPM 按钮名校验；只传路径枚举不能检查图像菜单的标识符。已有物理脚本覆盖优先。普通文字菜单的生产串（如 AddArray）和比较串须同译，连空格也是数据。
+- LPM 按钮图像不从字面量绘制，事件返回按钮 **Name**。对引用该 LPM 的标签块，其比较/隐藏列表中的相应名字保原；回调/权限块使用预览菜单专用 GetSelected/SetSelected/GetGroupIndex 时也保护现存按钮名。同名词在另一普通文字菜单及其分支仍可同译。仅在同脚本赋值/比较、又直接与 `@ParamStr` 比较且没有文字/实参生产点的选择符保原（如 RJ01017228 的 `(編集用)`）；纯对象名组成的 CRLF 协议列表也保原。记录 `PreviewName`、`ParameterSelector` 或 `ObjectName`。不对所有 compare 禁译；动态组成的外部值仍需译者核对。
 - `literalHits` 含零命中，`literalRejections` 逐位置给原因。空译文、新增 TAB/CR/LF、比较串与名字表译名不同为警告。仅移植有意部分未译的旧补丁时，可在特定 occurrence 加 `keepOriginal:true`；原文、脚本、命令、行、slot、操作/操作数、角色**均匹配**才保该处，记 KeepOriginal。普通包只改 `literals.json`。
 - 修改器从当前原脚本按同一套 Apply 规则建立值的双向索引，包括 `VarNew` 字符串初值。过期、用途受保护或所有位置均 `keepOriginal` 的条目没有配对；有物理脚本覆盖时，只取合格位置确实含对应译文的操作数。
 - **永久变量的字符串初值不加入字面量目录。** 对 RJ124341、RJ01230478、RJ070673、RJ102113、RJ146346 的 LPB 逐项与各自可译字面量比对：每作均有 3 个字符串（2 个非空：字体与 MIDI 端口），没有交集。官方 ADV-TYPE1 的 3 个均空；mes-control 只有 LPR，其 3 个字符串有 2 个非空，与编译后的 LSC 字面量也没有交集。六种用途命中均为 0，不改工程初值或已有存档/Status。
@@ -51,9 +52,11 @@ dotnet run --project src/LiveMaker.Cli -- import-vntt <游戏> <译文目录/zh-
 - `variables.vntt.meta.json` v1 的 `entries` 与正文同序，每条含 `kind`（`variable` / `table` / `field`）、`original`、UTF-8 原名的 `originalHash` 和 `declarations`；字段另含 `table`。每处声明有 `source,scope,type`，脚本另有零基 `commandIndex` 和原 `lineNumber`，TSV 表头记第 1 行。先按上述 kind 顺序，再按原名序数排序；同名字段按表名破平局。
 - 所有 `VarNew` 作用域（`global/auto/local/status`）及 `live.lpb` 设置参与收集；纯源工程回退到 LSC 和 `live.lpr`。如 VM 查找一样，按**序数忽略大小写**合并：变量跨脚本/作用域合并，表单独成类，字段按所属表合并。一个名字保留全部声明地点，不收 `@` 系统变量及表达式寄存器。
 - 静态 `DBCreateTable` 给出表名；在直线初始化代码中跟踪创建/成功可确定的 `DBSetActive`，从 `DBAddField` 或 `DBLoadTsvFile` 确切引用的表头取字段。沿编译临时赋值识别字面量，不跑游戏、不猜跨跳转或动态变量名/活动表，也不把没有表归属的 TXT/TSV 当作声明。已确认的选择菜单三变量展开按结构排除，不按 `_` 前缀删模板变量。[识别证据](../compatibility.md#comp-varnames)。`export-report.json` 的 `variableNameKinds` 记三类唯一条目数，`skippedTemporaryDeclarations` 记被排除的临时声明次数。
-- `TranslationPackage.Load` 缺 `variables.json` 即无译名；缺旁车、版本/条数错拒整个**变量名目录**并记警告，不影响其它目录。单条原文 hash 错、译名含 TAB/CR/LF 只拒本条。`package.Variables?.Find(kind, table, original)` 返回译名或 null，变量和表传 `table: null`。切换/重载译包后修改器即用新译名。
+- `TranslationPackage.Load` 缺 `variables.json` 即无译名；缺旁车见下节。旁车版本/条数错拒整个**变量名目录**，单条原文 hash 错、译名含 TAB/CR/LF 只拒本条。`package.Variables?.Find(kind, table, original)` 返回译名或 null，变量和表传 `table: null`。切换/重载译包后修改器即用新译名。
 
 ## 锚点与拒绝策略
+
+**根目录只剩 message 时**：Player、trace、import-vntt 在缺 `literals.vntt.meta.json` / `variables.vntt.meta.json` 时，复用 export-vntt 在当前原游戏上的扫描、去重和排序；两份都缺只扫描一次。不写译文目录。各目录条数一致才按序绑定，报告 `catalog-rebuilt`；不符就列原游戏导出数与译文数并跳过该目录。现存但损坏的旁车不绕过。仅传译包路径、未提供原游戏的 `TranslationPackage.Load(dir)` 无法重建；`scripts/` 下仍须有旁车。这个回退用于同一次导出且只改 message 的文件，不能识别等长重排、恢复手工 `keepOriginal` 或证明跨版本对应关系；这些情况应使用真正的原导出旁车。
 
 旁车 v1 有 `script,entries[]`，每锚点含脚本、kind、commandIndex、lineNumber（行号可重）、pageIndex、slot、`originalHash`，有名字另有 nameKeys/originalNames。页号包括未导出的空页；property 的 pageIndex=−1、slot 定具体参数/操作；cinema 的 pageIndex=轨号、commandIndex=−1、lineNumber=0、slot=`text`。
 
@@ -67,7 +70,9 @@ dotnet run --project src/LiveMaker.Cli -- import-vntt <游戏> <译文目录/zh-
  "splash":[{"image":"images/credits.gal","durationMs":8000}]}
 ```
 
-未知版本拒绝。`fonts` 依次推荐；`nameTablePath` 可省。可选 windowTitle 替换活动游戏基础标题（含隐藏报告 title），导出从 LPB、缺省 LPR 预填；原文/无覆盖时恢复，不影响 F4/缩放/速度后缀。splash 只在**启动语言**依序播放：先包 `files/` 再 VFS，GAL 首帧/PNG/JPG/BMP；黑底居中、不放大小图，过大等比缩小。停留默认3000ms，限500–30000，前后各300ms渐变。左键/Enter/Space/Esc 跳当前渐隐；`--no-splash` 跳全部。共用窗口/热键/输入/截屏/虚拟时钟，VM 和游戏时钟在结束后才启动。报告 `splash[]` 记 image、displayedMs（含渐变，截断到末帧）、skipped；语言切换不重播。
+未知版本拒绝。`fonts` 依次推荐；`nameTablePath` 可省。若显式相对路径在包 `files/` 和游戏中都找不到，报告 `name-table-path`；默认表 `グラフィック/名前/名前.TXT` 存在时使用该路径，否则不生成名字覆盖。正常的自定义路径与物理覆盖优先，不搜索同名文件。只有已校验的 `name` / `names` 才会生成对应的人名；正文里的名字仍随 message 翻译。
+
+可选 windowTitle 替换活动游戏基础标题（含隐藏报告 title），导出从 LPB、缺省 LPR 预填；原文/无覆盖时恢复，不影响 F4/缩放/速度后缀。splash 只在**启动语言**依序播放：先包 `files/` 再 VFS，GAL 首帧/PNG/JPG/BMP；黑底居中、不放大小图，过大等比缩小。停留默认3000ms，限500–30000，前后各300ms渐变。左键/Enter/Space/Esc 跳当前渐隐；`--no-splash` 跳全部。共用窗口/热键/输入/截屏/虚拟时钟，VM 和游戏时钟在结束后才启动。报告 `splash[]` 记 image、displayedMs（含渐变，截断到末帧）、skipped；语言切换不重播。
 
 - `--translations DIR` 指内含包子目录的根，默认游戏 `translations`。`--lang ID` 选包；设置根本身不选语言。游戏内添加外部来源、记忆选择与 CLI 优先级见[操作说明](../debug-console.md)。`.lsc:标签` 用 GamePath 归一后序数忽略大小写查。`TranslationPackage.Load(dir)` 的 LoadReport 记坏/缺旁车与多个目录指同一资源，逐资源隔离；Apply 原地改每次新读的脚本一次。Translation 层已有离线脚本不再套译；DB 加载前 `CreateNameTableOverride` 以原锚点生成内存 BOM 字节，物理名字表优先。
 - `TranslationSession.Select/Reload` 刷新挂载、名字表及脚本缓存；活动帧按同位置/相同命令及行号结构重绑，TextIns.Wait 保对象身份。以不变控制 glyph 及区间相对进度映射，保条件、变量结果、等待、已消费事件/跨位跳过集合（写 companion）；重排不增指令、已读、页完成或历史。后续页即用新包；自动分页变化从当前页起点继续。控制流或控制 glyph 不兼容的离线脚本需重启。

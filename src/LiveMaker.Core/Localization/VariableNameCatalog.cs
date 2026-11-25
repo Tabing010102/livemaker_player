@@ -59,13 +59,6 @@ public sealed class VariableNameCatalog
         HasRootTranslations = translations.Keys.Any(k => k.Kind != VariableNameKind.Field);
     }
 
-    internal static VariableNameCatalog? Load(string root, LocalizationReport report)
-    {
-        var data = GamePath.GetContainedPath(root, DataFile);
-        if (!File.Exists(data)) return null;
-        return new(LocalizationJson.Read(GamePath.GetContainedPath(root, MetaFile), LocalizationJson.Context.VariableNameMetadata),
-            LocalizationJson.Read(data, LocalizationJson.Context.ListVnttEntry), report);
-    }
     internal void Write(string root)
     {
         LocalizationJson.Write(GamePath.GetContainedPath(root, DataFile), Entries, LocalizationJson.Context.ListVnttEntry);

@@ -1,4 +1,6 @@
 using System.Text;
+using LiveMaker.Core.Archive;
+using LiveMaker.Core.Formats.Lpm;
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Formats.Lsb.Survey;
 
@@ -9,7 +11,12 @@ public sealed class LiteralResources
 {
     private readonly HashSet<string> paths = new(StringComparer.OrdinalIgnoreCase), scriptStems = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> extensions = new(StringComparer.OrdinalIgnoreCase);
-    public LiteralResources(IEnumerable<string> resourcePaths)
+    private readonly Dictionary<string, HashSet<string>> previewMenus = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> previewNames = new(StringComparer.Ordinal);
+    public LiteralResources(IEnumerable<string> resourcePaths) : this(resourcePaths, null, null, null) { }
+    public static LiteralResources FromGame(GameFileSystem files, Encoding encoding, LocalizationReport? report = null) =>
+        new(files.EnumerateResourcePaths(), path => files.OpenRead(path), encoding, report);
+    internal LiteralResources(IEnumerable<string> resourcePaths, Func<string, Stream?>? open, Encoding? encoding, LocalizationReport? report)
     {
         foreach (var resource in resourcePaths)
         {
@@ -20,10 +27,55 @@ public sealed class LiteralResources
             if (extension.Length == 0) continue;
             extensions.Add(extension);
             (extension.Equals(".lsb", StringComparison.OrdinalIgnoreCase) && !path.Contains('/', StringComparison.Ordinal) ? scriptStems : paths).Add(path[..^extension.Length]);
+            if (open is null || !extension.Equals(".lpm", StringComparison.OrdinalIgnoreCase) || previewMenus.ContainsKey(path)) continue;
+            try
+            {
+                using var input = open(path);
+                if (input is null) continue;
+                using var bytes = new MemoryStream(); input.CopyTo(bytes);
+                var keys = LpmReader.Read(bytes.ToArray(), encoding).Buttons.Select(b => b.Name).ToHashSet(StringComparer.Ordinal);
+                previewMenus.Add(path, keys); previewNames.UnionWith(keys);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or System.Xml.XmlException or ArgumentException)
+            { report?.Warn("literal-lpm", path, null, ex.Message); }
         }
     }
 
     internal bool IsScriptStem(string text) => scriptStems.Contains(text);
+
+    // A label-delimited preview selection can use the same word as a separate text menu. Only the
+    // LPM's actual button names are identifiers here (including its hide/disable list and result tests).
+    internal Dictionary<int, HashSet<string>> PreviewSelectionKeys(LsbScript script)
+    {
+        var result = new Dictionary<int, HashSet<string>>();
+        if (previewMenus.Count == 0) return result;
+        HashSet<string>? keys = null; int first = 0; bool previewControls = false;
+        for (int i = 0; i <= script.Commands.Count; i++)
+        {
+            if (i == script.Commands.Count || script.Commands[i].Type == CommandType.Label)
+            {
+                var known = keys ?? (previewControls ? previewNames : null);
+                if (known is not null) for (int j = first; j < i; j++) result.Add(j, known);
+                keys = null; first = i; previewControls = false;
+                if (i == script.Commands.Count) break;
+            }
+            var c = script.Commands[i];
+            // The manual's GetSelected/SetSelected/GetGroupIndex address preview buttons, not
+            // plain text choices. Template callback/permission blocks use these without a file operand.
+            if (!previewControls && c.Expressions().Any(e => e.Operations.Any(o => o.Function is CalcFunction.GetSelected or CalcFunction.SetSelected or CalcFunction.GetGroupIndex)))
+                previewControls = true;
+            IEnumerable<LiveParser> sources = c.Type switch
+            {
+                CommandType.PrevMenuNew => c.Components.Where(p => p.Property == PropertyType.PR_SOURCE).Select(p => p.Expression),
+                CommandType.Call when c.Arguments.GetValueOrDefault("Params") is List<LiveParser> args => args,
+                _ => []
+            };
+            foreach (var e in sources)
+                if (LiteralAssignments.Result(e) is Operand.String s && previewMenus.TryGetValue(s.Value.Text.Replace('\\', '/'), out var buttons))
+                    (keys ??= new(StringComparer.Ordinal)).UnionWith(buttons);
+        }
+        return result;
+    }
 
     internal LiteralRole Classify(string text, LiteralRole role)
     {
@@ -54,6 +106,25 @@ internal sealed record LiteralSite(LiteralPosition Position, LsbString Value, Li
 
 internal static class LiteralScanner
 {
+    internal static IEnumerable<string> ParameterComparisons(LsbScript script)
+    {
+        foreach (var c in script.Commands)
+            foreach (var parser in c.Expressions())
+            {
+                if (!parser.Operations.Any(o => o.Operator == OperatorType.ArrayAccess && o.Operands.FirstOrDefault() is Operand.Variable { Name.Text: "@ParamStr" })) continue;
+                var parameters = new HashSet<string>(StringComparer.Ordinal);
+                var literals = new LiteralAssignments();
+                foreach (var op in parser.Operations)
+                {
+                    if (op.Operator is OperatorType.Equal or OperatorType.NotEqual && op.Operands.Any(a => a is Operand.Variable v && parameters.Contains(v.Name.Text)))
+                        foreach (var arg in op.Operands) if (literals.Resolve(arg) is Operand.String s) yield return s.Value.Text;
+                    bool parameter = op.Operator == OperatorType.ArrayAccess && op.Operands.FirstOrDefault() is Operand.Variable { Name.Text: "@ParamStr" }
+                        || op.Operator == OperatorType.Assign && op.Operands.FirstOrDefault() is Operand.Variable v2 && parameters.Contains(v2.Name.Text);
+                    if (parameter) parameters.Add(op.Result.Text); else parameters.Remove(op.Result.Text);
+                    literals.Observe(op);
+                }
+            }
+    }
     // Include literal names routed through a user variable or a script-call parameter. A variable-name lookup
     // does NOT declare a global exclusion: e.g. the same word may legitimately name an inventory item.
     internal static IEnumerable<string> ObjectNames(LsbScript script)

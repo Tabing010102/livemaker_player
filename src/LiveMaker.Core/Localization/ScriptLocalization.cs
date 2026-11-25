@@ -170,6 +170,7 @@ public static class ScriptLocalization
                     Slot = property.Slot, OriginalHash = TranslationHash.Bytes(single.Write(LsbFileFormat.Utf8))
                 }, value, translated =>
                 {
+                    translated = VnttEntry.RestoreLineEndings(value, translated);
                     _ = LsbExtendedFormat.Utf8.GetByteCount(translated);
                     return value == translated ? null : () => property.Set(translated);
                 });

@@ -11,6 +11,19 @@ public sealed record VnttEntry
     public string? Name { get; init; }
     public List<string>? Names { get; init; }
     public required string Message { get; init; }
+
+    // Plain strings may be CRLF-delimited data. TpWord pages have their own LF/Return codec.
+    public static string RestoreLineEndings(string original, string translation)
+    {
+        if (!translation.Contains('\n', StringComparison.Ordinal) || translation.Contains('\r', StringComparison.Ordinal) || !original.Contains("\r\n", StringComparison.Ordinal)) return translation;
+        for (int i = 0; i < original.Length; i++)
+        {
+            if (original[i] == '\n') return translation;
+            if (original[i] != '\r') continue;
+            if (++i == original.Length || original[i] != '\n') return translation;
+        }
+        return translation.Replace("\n", "\r\n", StringComparison.Ordinal);
+    }
 }
 
 public sealed record TranslationAnchor
@@ -41,7 +54,7 @@ public sealed class TranslationManifest
     public required string Language { get; init; }
     public required string DisplayName { get; init; }
     public List<string> Fonts { get; init; } = [];
-    public string NameTablePath { get; init; } = NameTable.DefaultPath;
+    public string NameTablePath { get; set; } = NameTable.DefaultPath;
     public string? WindowTitle { get; set; }
     public List<TranslationSplash>? Splash { get; init; }
 }

@@ -26,11 +26,12 @@ public sealed class LiteralCatalog
     private readonly HashSet<string> objectNames;
     private readonly HashSet<string> eventSymbols;
     private readonly HashSet<string> menuValues;
+    private readonly Dictionary<string, string> localComparisons = new(StringComparer.Ordinal);
     private readonly HashSet<(string Original, LiteralPosition Position)> keepOriginal = [];
     public LiteralMetadata Metadata { get; }
     public List<VnttEntry> Entries { get; }
     public bool HasChanges { get; }
-    private LiteralCatalog(LiteralMetadata metadata, List<VnttEntry> entries)
+    internal LiteralCatalog(LiteralMetadata metadata, List<VnttEntry> entries)
     {
         if (metadata.FormatVersion != 1 || metadata.Entries is null || metadata.Entries.Count != entries.Count || metadata.ObjectNames is null || metadata.EventSymbols is null)
             throw new InvalidDataException("Unsupported literal metadata or ambiguous ordinal alignment.");
@@ -39,11 +40,15 @@ public sealed class LiteralCatalog
             var anchor = metadata.Entries[i]; var entry = entries[i];
             if (anchor?.Original is null || anchor.OriginalHash != TranslationHash.Text(anchor.Original) || anchor.Occurrences is null
                 || anchor.Occurrences.Any(p => p?.Script is null || p.Slot is null || p.OperationIndex < 0 || p.OperandIndex < 0 || p.CommandIndex < 0 || p.Role is null)
-                || entry?.Message is null || entry.Name is not null || entry.Names is not null || !messages.TryAdd(anchor.Original, entry.Message))
+                || entry?.Message is null || entry.Name is not null || entry.Names is not null || !messages.TryAdd(anchor.Original, VnttEntry.RestoreLineEndings(anchor.Original, entry.Message)))
                 throw new InvalidDataException($"Invalid or duplicate literal at entry {i}.");
             foreach (var p in anchor.Occurrences.Where(p => p.KeepOriginal == true))
                 keepOriginal.Add((anchor.Original, p with { Script = ScriptLocalization.NormalizePath(p.Script).ToUpperInvariant(), KeepOriginal = null }));
-            if (entry.Message != anchor.Original) HasChanges = true;
+            // Only a script-local case token with no independent text/parameter producer qualifies.
+            // Otherwise keeping just the comparison could split it from a translated caller.
+            if (anchor.Occurrences.FirstOrDefault() is { } first && anchor.Occurrences.All(p => p.Script == first.Script && p.Role is "assign" or "compare"))
+                localComparisons.Add(anchor.Original, first.Script);
+            if (messages[anchor.Original] != anchor.Original) HasChanges = true;
         }
         Metadata = metadata; Entries = entries; objectNames = metadata.ObjectNames.ToHashSet(StringComparer.OrdinalIgnoreCase);
         eventSymbols = metadata.EventSymbols.ToHashSet(StringComparer.Ordinal);
@@ -81,12 +86,6 @@ public sealed class LiteralCatalog
         }
     }
 
-    internal static LiteralCatalog? Load(string root)
-    {
-        string data = GamePath.GetContainedPath(root, DataFile), meta = GamePath.GetContainedPath(root, MetaFile);
-        if (!File.Exists(data) && !File.Exists(meta)) return null;
-        return new(LocalizationJson.Read(meta, LocalizationJson.Context.LiteralMetadata), LocalizationJson.Read(data, LocalizationJson.Context.ListVnttEntry));
-    }
     internal void Write(string root)
     {
         LocalizationJson.Write(GamePath.GetContainedPath(root, DataFile), Entries, LocalizationJson.Context.ListVnttEntry);
@@ -128,6 +127,8 @@ public sealed class LiteralCatalog
         bool audit = report?.AuditedLiteralScripts.Add(path) == true;
         var localNames = LiteralScanner.ObjectNames(script).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var localEvents = LiteralScanner.EventSymbols(script).ToHashSet(StringComparer.Ordinal);
+        var externalSelectors = LiteralScanner.ParameterComparisons(script).Where(s => localComparisons.TryGetValue(s, out var owner) && ScriptLocalization.SamePath(owner, path)).ToHashSet(StringComparer.Ordinal);
+        var previewKeys = resources.PreviewSelectionKeys(script);
         foreach (var site in LiteralScanner.Scan(script, path, resources))
         {
             string original = site.Value.Text;
@@ -138,6 +139,10 @@ public sealed class LiteralCatalog
             {
                 if (objectNames.Contains(original) || localNames.Contains(original)) role = LiteralRole.ObjectName;
                 else if (eventSymbols.Contains(original) || localEvents.Contains(original)) role = LiteralRole.EventName;
+                else if (externalSelectors.Contains(original)) role = LiteralRole.ParameterSelector;
+                else if (previewKeys.GetValueOrDefault(site.Position.CommandIndex)?.Contains(original) == true) role = LiteralRole.PreviewName;
+                else if (original.Contains("\r\n", StringComparison.Ordinal) && original.Split("\r\n", StringSplitOptions.RemoveEmptyEntries) is { Length: > 0 } names
+                    && names.All(n => objectNames.Contains(n) || localNames.Contains(n))) role = LiteralRole.ObjectName;
             }
             if (!role.Allowed())
             {
