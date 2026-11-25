@@ -338,7 +338,7 @@ public sealed partial class LmVm
             else if (savedFrames[i].Get<byte>("Suspended") != 0) RestoreNativeWait(frame, savedFrames[i]);
             if (frame.EventKey is { } key) activeEvents.Add(key);
         }
-        gameTemplate = Clone(r);
+        gameTemplate = r; // LoadGame already cloned this slot before applying its companion.
         State = Current?.Wait is not null ? VmState.Waiting : frames.Count == 0 ? VmState.Completed : VmState.Running;
         if (r.Text("AfterLoadScript").Length > 0)
         {

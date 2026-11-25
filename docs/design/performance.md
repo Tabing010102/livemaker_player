@@ -66,6 +66,8 @@ F3 `perf record` 的限时 JSONL 以 `start` 建立基线，随后每秒 `sample
 
 ## 3. 启动、深层恢复与边界
 
+RJ01017228 槽 22（内部 21）的尖峰在 `GameLoad` 恢复 caller，不是正文静候时逐帧重复。`00001643.lsb` 长 22,483,173 字节、1,039 个 TextIns；原路径在一帧内读取资源、解析全章、验证并重建译稿。无头 GPU 宿主隔离存档，经真实标题菜单→读档列表→确认、60 FPS、同一译包测得首次脚本加载累计分配约 801 MiB（资源 21、解析 213、套译 568）。Player 现按正文指令展开，旧版/工具路径见 [D-RJ-TEXT](../decisions.md#d-rj-text播放时按正文指令展开大章节)。用户复核：同一音频/语言设置记录 `perf record 20`，对照槽 20、22，各读一次后停在正文不输入；分别报告读槽区间与后 5 秒的 Alloc、Heap、帧时，区分一次冷载、稳态增长和设备差异。
+
 `build/perf-startup.ps1` 比较同一空白存档初始状态，只复用字体索引和 bundle；20s 播放/40s 墙钟。`StartupMs` 到初始空帧，`title-first-frame-total` 到标题菜单稳定帧（含脚本等待），`ProcessMs` 还含 CLR、解包、退出和整个游戏循环。应用缓存冷不是重启后的磁盘冷。
 
 区分默认 R2R 与可选 AOT 的[发布方式](release.md)。深层 seek 同看 `midi-open-prefix/audio-open-prefix`、`underrunFrames` 与录音：无长帧不等于有声，乐谱空隙不等于欠载。[音频计费](audio.md)单列声库/压缩源与 PCM。分配率不是泄漏；结合 allocatedBytes、pinnedBytes、privateBytes 斜率与 GC 判断。长期真实设备压力/驱动占用仍须实测。

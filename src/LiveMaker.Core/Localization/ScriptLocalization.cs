@@ -78,13 +78,42 @@ public static class ScriptLocalization
             report.Rejected += Math.Max(catalog.Entries.Count, metadata.Entries.Count);
             return report;
         }
-        var units = Units(script, path, null).ToDictionary(u => Key(u.Anchor), StringComparer.Ordinal);
-        if (units.Count != metadata.Entries.Count)
-            report.Warn("source-count", path, null, $"Source has {units.Count} units, catalog has {metadata.Entries.Count}; validating individual anchors.");
+        var indices = Enumerable.Range(0, catalog.Entries.Count);
+        var deferred = script.Commands.Where(c => c.Fields.GetValueOrDefault("Text") is Lazy<TpWord>).ToDictionary(c => c.Index);
+        if (deferred.Count != 0)
+        {
+            // Group *ordinal pairs* once. Validate the whole affected word before changing any of
+            // its glyphs (including duplicate/stale anchors); normal properties still apply now.
+            bool DeferredPage(int i) => metadata.Entries[i] is { Kind: "page" } a && deferred.ContainsKey(a.CommandIndex);
+            var pages = indices.Where(DeferredPage).ToLookup(i => metadata.Entries[i].CommandIndex);
+            foreach (var (index, command) in deferred)
+            {
+                var source = (Lazy<TpWord>)command.Fields["Text"];
+                var ordinals = pages[index].ToArray();
+                command.Fields["Text"] = new Lazy<TpWord>(() =>
+                {
+                    var word = source.Value;
+                    ApplyUnits(script, path, catalog, names, report, PageUnits(word, path, index, command.LineNumber), ordinals);
+                    return word;
+                });
+            }
+            indices = indices.Where(i => !DeferredPage(i));
+        }
+        ApplyUnits(script, path, catalog, names, report, Units(script, path, null, skipDeferred: true), indices.ToArray());
+        return report;
+    }
+
+    private static void ApplyUnits(LsbScript script, string path, TranslationCatalog catalog, NameTranslationMap? names,
+        LocalizationReport report, IEnumerable<Unit> sourceUnits, int[] indices)
+    {
+        var metadata = catalog.Metadata;
+        var units = sourceUnits.ToDictionary(u => Key(u.Anchor), StringComparer.Ordinal);
+        if (units.Count != indices.Length)
+            report.Warn("source-count", path, null, $"Source has {units.Count} units, catalog has {indices.Length}; validating individual anchors.");
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        var duplicates = metadata.Entries.GroupBy(Key, StringComparer.Ordinal).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
+        var duplicates = indices.Select(i => metadata.Entries[i]).GroupBy(Key, StringComparer.Ordinal).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
         var pending = new List<(Unit Unit, Action Apply)>();
-        for (var i = 0; i < catalog.Entries.Count; i++)
+        foreach (int i in indices)
         {
             var anchor = metadata.Entries[i];
             var entry = catalog.Entries[i];
@@ -119,7 +148,6 @@ public static class ScriptLocalization
         foreach (var item in pending.OrderByDescending(p => p.Unit.Anchor.CommandIndex).ThenByDescending(p => p.Unit.Anchor.PageIndex)) item.Apply();
         foreach (var word in pending.Select(p => p.Unit.Word).OfType<TpWord>().Distinct()) PageTextCodec.UpdateReferenceCounts(word);
         if (pending.Count != 0) script.Format = LsbFileFormat.Utf8;
-        return report;
     }
 
     internal static IReadOnlyList<string> EntryNames(VnttEntry entry)
@@ -136,23 +164,26 @@ public static class ScriptLocalization
     }
     private static string Key(TranslationAnchor anchor) => FormattableString.Invariant($"{anchor.Kind}:{anchor.CommandIndex}:{anchor.LineNumber}:{anchor.PageIndex}:{anchor.Slot}");
 
-    private static IEnumerable<Unit> Units(LsbScript script, string path, LocalizationReport? report)
+    private static IEnumerable<Unit> PageUnits(TpWord word, string path, int commandIndex, uint line)
+    {
+        foreach (var page in TextPageSegmenter.Split(word).Where(p => p.ShouldExport))
+        {
+            var codec = new PageTextCodec(word, page);
+            yield return new(new TranslationAnchor
+            {
+                Script = path, Kind = "page", CommandIndex = commandIndex, LineNumber = line,
+                PageIndex = page.Index, OriginalHash = codec.Hash()
+            }, codec.Message, codec.Prepare, word, page, codec);
+        }
+    }
+
+    private static IEnumerable<Unit> Units(LsbScript script, string path, LocalizationReport? report, bool skipDeferred = false)
     {
         for (var commandIndex = 0; commandIndex < script.Commands.Count; commandIndex++)
         {
             var command = script.Commands[commandIndex];
-            if (command.Text is { } word)
-            {
-                foreach (var page in TextPageSegmenter.Split(word).Where(p => p.ShouldExport))
-                {
-                    var codec = new PageTextCodec(word, page);
-                    yield return new(new TranslationAnchor
-                    {
-                        Script = path, Kind = "page", CommandIndex = commandIndex, LineNumber = command.LineNumber,
-                        PageIndex = page.Index, OriginalHash = codec.Hash()
-                    }, codec.Message, codec.Prepare, word, page, codec);
-                }
-            }
+            if (!(skipDeferred && command.Fields.GetValueOrDefault("Text") is Lazy<TpWord>) && command.Text is { } word)
+                foreach (var unit in PageUnits(word, path, commandIndex, command.LineNumber)) yield return unit;
             foreach (var property in Properties(command))
             {
                 if (report is not null) LocalizationReport.Count(report.PropertyKinds, property.Category + (property.Value is null ? " expression" : " constant"));

@@ -112,7 +112,7 @@ public static class GameApplication
         long wallTimeout = options.WallTimeoutMs > 0 ? options.WallTimeoutMs : scenario is not null ? 120000 : 0;
         var encoding = new LmEncoding(options.Encoding);
         using var files = GameFileSystem.Open(options.Game, saveDirectory: saveDirectory, encoding: encoding.GameEncoding, translationsDirectory: options.TranslationsDirectory);
-        var scripts = new VfsScriptSource(files, encoding);
+        var scripts = new VfsScriptSource(files, encoding, deferText: true);
         var translations = new TranslationSession(files, scripts, encoding);
         string? language = fontSettings is null ? options.Language : fontSettings.Restore(translations, options.Language);
         translations.Select(language == "original" ? null : language);
