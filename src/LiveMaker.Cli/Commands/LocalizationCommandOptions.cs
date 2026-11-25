@@ -15,6 +15,7 @@ internal sealed class LocalizationCommandOptions
     public bool Overwrite { get; init; }
     public bool Json { get; init; }
     public bool IncludeLiterals { get; init; }
+    public bool IncludeVariables { get; init; }
 
     public static LocalizationCommandOptions Parse(string[] arguments, bool import)
     {
@@ -26,6 +27,7 @@ internal sealed class LocalizationCommandOptions
         var overwrite = false;
         var json = false;
         var literals = true;
+        var variables = true;
         for (var i = 0; i < arguments.Length; i++)
         {
             string Value() => ++i < arguments.Length ? arguments[i] : throw new ArgumentException("Missing option value.");
@@ -38,6 +40,7 @@ internal sealed class LocalizationCommandOptions
                 case "--name-table" when !import: nameTable = Value(); break;
                 case "--output" when import: output = Value(); break;
                 case "--no-literals" when !import: literals = false; break;
+                case "--no-variables" when !import: variables = false; break;
                 case "--overwrite": overwrite = true; break;
                 case "--json": json = true; break;
                 default:
@@ -53,7 +56,7 @@ internal sealed class LocalizationCommandOptions
         {
             Source = paths[0], LanguageDirectory = paths[1], OutputDirectory = output, Encoding = new LmEncoding(encoding).GameEncoding,
             Manifest = new() { Language = language, DisplayName = displayName ?? language, Fonts = fonts, NameTablePath = nameTable },
-            Overwrite = overwrite, Json = json, IncludeLiterals = literals
+            Overwrite = overwrite, Json = json, IncludeLiterals = literals, IncludeVariables = variables
         };
     }
 
