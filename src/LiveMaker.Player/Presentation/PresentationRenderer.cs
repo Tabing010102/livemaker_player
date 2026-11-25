@@ -113,10 +113,11 @@ public sealed partial class PresentationRenderer : IDisposable
     public void TransitionTo(PresentationList value, FlipEffect transition, TimeSpan transitionDuration, TimeSpan now)
         => TransitionTo(value, new TransitionSettings(transition), transitionDuration, now);
 
-    public void TransitionTo(PresentationList value, TransitionSettings transition, TimeSpan transitionDuration, TimeSpan now)
+    public void TransitionTo(PresentationList value, TransitionSettings transition, TimeSpan transitionDuration, TimeSpan now, PresentationList? outgoing = null)
     {
         if (transitionDuration < TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(transitionDuration));
-        Raylib.BeginTextureMode(from); Raylib.ClearBackground(Color.Black); DrawTarget(final, 1); Raylib.EndTextureMode();
+        if (outgoing is not null && (effect == FlipEffect.None || now >= start + duration)) DrawSceneTo(from, outgoing);
+        else { Raylib.BeginTextureMode(from); Raylib.ClearBackground(Color.Black); DrawTarget(final, 1); Raylib.EndTextureMode(); }
         scene = value; effect = transitionDuration == TimeSpan.Zero ? FlipEffect.None : transition.Effect; transitionSettings = transition;
         start = now; duration = transitionDuration;
     }
@@ -124,13 +125,7 @@ public sealed partial class PresentationRenderer : IDisposable
     public void Render(TimeSpan now, bool drawToWindow = true)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        PrepareCinemaTransitions(scene);
-        Raylib.BeginTextureMode(to);
-        Raylib.ClearBackground(Color.Black);
-        // Letterbox bars always remain opaque black.
-        Raylib.DrawRectangleRec(new(Viewport.X, Viewport.Y, Viewport.Width, Viewport.Height), ColorOf(scene.Background) with { A = 255 });
-        foreach (var item in scene.Items) DrawItem(item);
-        Raylib.EndTextureMode();
+        DrawSceneTo(to, scene);
         float progress = effect == FlipEffect.None ? 1 : Math.Clamp((float)((now - start).TotalSeconds / duration.TotalSeconds), 0, 1);
         Raylib.BeginTextureMode(final); Raylib.ClearBackground(Color.Black);
         ComposeTransition(from, to, new(0, 0, LogicalWidth, LogicalHeight), transitionSettings with { Effect = effect }, progress, (float)duration.TotalMilliseconds);
@@ -214,17 +209,17 @@ public sealed partial class PresentationRenderer : IDisposable
 
     public RgbaImage CaptureScene(PresentationList value)
     {
-        PrepareCinemaTransitions(value);
         var target = Raylib.LoadRenderTexture(OutputWidth, OutputHeight);
-        try
-        {
-            Raylib.BeginTextureMode(target); Raylib.ClearBackground(Color.Black);
-            Raylib.DrawRectangleRec(new(Viewport.X, Viewport.Y, Viewport.Width, Viewport.Height), ColorOf(value.Background) with { A = 255 });
-            foreach (var item in value.Items) DrawItem(item);
-            Raylib.EndTextureMode();
-            return CaptureTarget(target);
-        }
+        try { DrawSceneTo(target, value); return CaptureTarget(target); }
         finally { Raylib.UnloadRenderTexture(target); }
+    }
+    private void DrawSceneTo(RenderTexture2D target, PresentationList value)
+    {
+        PrepareCinemaTransitions(value);
+        Raylib.BeginTextureMode(target); Raylib.ClearBackground(Color.Black);
+        Raylib.DrawRectangleRec(new(Viewport.X, Viewport.Y, Viewport.Width, Viewport.Height), ColorOf(value.Background) with { A = 255 });
+        foreach (var item in value.Items) DrawItem(item);
+        Raylib.EndTextureMode();
     }
     private static unsafe RgbaImage CaptureTarget(RenderTexture2D target)
     {

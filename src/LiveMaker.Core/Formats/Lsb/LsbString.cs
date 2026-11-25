@@ -27,6 +27,12 @@ public sealed class LsbString
 
     public static LsbString FromText(string text, Encoding encoding) => new(text, encoding, null);
 
+    internal static LsbString FromSaveBytes(ReadOnlySpan<byte> bytes, Encoding encoding) =>
+        new(Core.Text.NativeStringBytes.Decode(bytes, encoding), encoding, bytes.ToArray());
+
+    internal static LsbString FromSaveText(string text, Encoding encoding) =>
+        new(text, encoding, Core.Text.NativeStringBytes.Original(text, encoding));
+
     /// <summary>Encoding is explicit; no per-string encoding detection is performed.</summary>
     public byte[] GetBytes() => IsUnmodified ? (byte[])originalBytes!.Clone() : Encoding.GetBytes(Text);
 

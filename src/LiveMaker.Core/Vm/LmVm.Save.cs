@@ -42,6 +42,8 @@ public sealed partial class LmVm
     public IReadOnlyList<VmHistoryEntry> History => historyEntries;
     public IReadOnlySet<VmReadMark> ReadMarks => readMarks;
     public VmSaveStore? Saves { get; private set; }
+    /// <summary>The native frame is drawn before the deferred GameLoad replaces the scene.</summary>
+    public event Action? BeforeDeferredLoad;
     private NativeSaveMapper Mapper => new(Expressions.Encoding.GameEncoding);
 
     /// <summary>Attach before Start/LoadProject so persistent declarations retain their saved values.</summary>
@@ -110,7 +112,7 @@ public sealed partial class LmVm
     {
         if (saveRequest is not { } request) return false;
         saveRequest = null;
-        if (request.Load) return LoadGame(request.Slot);
+        if (request.Load) { BeforeDeferredLoad?.Invoke(); return LoadGame(request.Slot); }
         SaveGame(request.Slot, request.Caption, request.Script, request.Label);
         return false;
     }
@@ -171,7 +173,8 @@ public sealed partial class LmVm
                 encoded["Flag24"].Value = original["Flag24"].Value;
                 // Preserve Extended payloads, legacy duplicate encodings, scalar dimensions and flag bits when unchanged.
                 var decoded = m.ReadVariable(original);
-                if (decoded is not null && decoded.Variable.Type == e.Variable.Type && decoded.Variable.Values.SequenceEqual(e.Variable.Values)
+                if (decoded is not null && decoded.Variable.Type == e.Variable.Type && decoded.Variable.Count == e.Variable.Count
+                    && decoded.Variable.Values.Zip(e.Variable.Values, SameScalar).All(equal => equal)
                     && decoded.Variable.IsArray == e.Variable.IsArray && decoded.Variable.Dimensions.SequenceEqual(e.Variable.Dimensions)) return Clone(original);
             }
             return encoded;
@@ -335,7 +338,7 @@ public sealed partial class LmVm
             else if (savedFrames[i].Get<byte>("Suspended") != 0) RestoreNativeWait(frame, savedFrames[i]);
             if (frame.EventKey is { } key) activeEvents.Add(key);
         }
-        gameTemplate = Clone(r);
+        gameTemplate = r; // LoadGame already cloned this slot before applying its companion.
         State = Current?.Wait is not null ? VmState.Waiting : frames.Count == 0 ? VmState.Completed : VmState.Running;
         if (r.Text("AfterLoadScript").Length > 0)
         {
@@ -446,7 +449,8 @@ public sealed partial class LmVm
             if (table is null || table.Records.Count != saved.Rows.Length) throw new InvalidDataException("VM DB supplement does not match native data.");
             for (var row = 0; row < saved.Rows.Length; row++)
                 for (var column = 0; column < table.Fields.Count; column++)
-                    if (table.Fields[column].Type == OperandType.String) table.Records[row][column] = saved.Rows[row][column];
+                    if (table.Fields[column].Type == OperandType.String && table.Records[row][column].AsString() != saved.Rows[row][column])
+                        table.Records[row][column] = saved.Rows[row][column];
         }
     }
     private List<SaveRecord> CaptureHistory(List<SaveRecord> templates)

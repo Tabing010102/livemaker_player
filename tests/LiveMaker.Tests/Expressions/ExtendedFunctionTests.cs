@@ -112,7 +112,9 @@ public sealed class ExtendedFunctionTests
     {
         using var fixture = new FunctionFixture(); var vm = fixture.Vm; var e = vm.Expressions.Evaluator;
         e.Evaluate("DBCreateTable(\"persistent\",TRUE)"); e.Evaluate("DBAddField(\"name\",PT_STR,3)");
-        e.Evaluate("DBInsert(\"あいう\")"); Assert.Equal("あ", e.Evaluate("DBGetStr(\"name\")").AsString());
+        e.Evaluate("DBInsert(\"あいう\")");
+        Assert.Equal(3, e.Evaluate("Length(DBGetStr(\"name\"))").AsInt());
+        Assert.Equal("あ", e.Evaluate("FixStr(DBGetStr(\"name\"))").AsString());
         Assert.False(e.Evaluate("DBAddField(\"name\",PT_STR,3)").AsBool()); Assert.False(e.Evaluate("DBInsertTable(\"db\")").AsBool());
         e.Evaluate("DBCreateTable(\"persistent\",TRUE)"); Assert.Equal(1, e.Evaluate("DBRecordCount()").AsInt());
         e.Evaluate("DBSetActive(\"db\")"); e.Evaluate("DBSetInt(\"HP\",73)"); vm.SaveGame(0, "tables");

@@ -16,18 +16,30 @@ namespace LiveMaker.Core.Formats.Gal;
 /// <summary>GraphicsGale 100–107 / GaleX200 decoder. Block layout follows pylivemaker and the native reader.</summary>
 public static partial class GalDecoder
 {
+    private enum Planes { Headers, Full, Playback }
     public static GalDocument Decode(ReadOnlyMemory<byte> data, Encoding? encoding = null)
     {
-        var document = ReadDocument(data, encoding, decodePixels: true);
+        var document = ReadDocument(data, encoding, Planes.Full);
         foreach (var frame in document.Frames) frame.Composite = Composite(frame);
         return document;
+    }
+
+    /// <summary>Open an immutable GAL payload for display. The render thread requests frames by index.</summary>
+    public static GalDisplayFrames OpenForDisplay(ReadOnlyMemory<byte> data, Encoding? encoding = null)
+    {
+        var document = ReadDocument(data, encoding, Planes.Playback);
+        // JPEG bypasses GAL block references (including for the separate alpha plane). Other
+        // compressions can reference earlier frames/layers, so keep their complete decode path.
+        return document.Compression == 2
+            ? new(document.Frames.Count, data.Length, i => DecodeJpegFrame(data, document, document.Frames[i]))
+            : new(document.Frames.Select(Composite).ToArray());
     }
 
     /// <summary>Reads every frame header, palette, layer envelope and rectangle table. Pixel payloads are
     /// bounds-checked but not decompressed: use Decode for validation, export, or display.</summary>
     public static GalMetadata ReadMetadata(ReadOnlyMemory<byte> data, Encoding? encoding = null)
     {
-        var document = ReadDocument(data, encoding, decodePixels: false);
+        var document = ReadDocument(data, encoding, Planes.Headers);
         var frames = new GalFrameMetadata[document.Frames.Count];
         for (int i = 0; i < frames.Length; i++)
         {
@@ -37,7 +49,7 @@ public static partial class GalDecoder
         return new(document.Width, document.Height, document.BitsPerPixel, frames);
     }
 
-    private static GalDocument ReadDocument(ReadOnlyMemory<byte> data, Encoding? encoding, bool decodePixels)
+    private static GalDocument ReadDocument(ReadOnlyMemory<byte> data, Encoding? encoding, Planes planes)
     {
         var reader = new MediaReader(data, encoding);
         if (!reader.Take(4).SequenceEqual("Gale"u8)) throw new InvalidDataException("Not a GAL image.");
@@ -45,14 +57,14 @@ public static partial class GalDecoder
         var frames = new List<GalFrame>();
         document.Frames = frames;
         if (reader.Remaining == 0) throw new InvalidDataException("Truncated GAL signature.");
-        if (data.Span[4] == (byte)'X') ReadXml(reader, document, frames, decodePixels);
-        else ReadBinary(reader, document, frames, decodePixels);
+        if (data.Span[4] == (byte)'X') ReadXml(reader, document, frames, planes);
+        else ReadBinary(reader, document, frames, planes);
         reader.End();
         if (frames.Count == 0) throw new InvalidDataException("GAL has no frames.");
         return document;
     }
 
-    private static void ReadBinary(MediaReader r, GalDocument doc, List<GalFrame> frames, bool decodePixels)
+    private static void ReadBinary(MediaReader r, GalDocument doc, List<GalFrame> frames, Planes planes)
     {
         doc.Version = MediaReader.Number(Encoding.ASCII.GetString(r.Take(3)));
         if (doc.Version is < 100 or > 107) throw new NotSupportedException($"Gale{doc.Version} is not supported.");
@@ -103,7 +115,7 @@ public static partial class GalDecoder
                     Opacity = r.Int(), AlphaEnabled = doc.Version >= 101 && r.Flag(), Name = r.String(),
                 };
                 if (doc.Version >= 107) layer.Locked = r.Flag();
-                ReadLayerPlanes(r, doc, frame, layer, frames, decodePixels);
+                ReadLayerPlanes(r, doc, frame, layer, frames, planes);
                 list.Add(layer);
             }
             // These rectangle tables are why scanning for a plausible next frame loses metadata.
@@ -126,7 +138,7 @@ public static partial class GalDecoder
         return rectangles;
     }
 
-    private static void ReadXml(MediaReader r, GalDocument doc, List<GalFrame> frames, bool decodePixels)
+    private static void ReadXml(MediaReader r, GalDocument doc, List<GalFrame> frames, Planes planes)
     {
         if (!r.Take(4).SequenceEqual("X200"u8)) throw new NotSupportedException("Only GaleX200 is supported.");
         doc.Version = 200;
@@ -181,7 +193,7 @@ public static partial class GalDecoder
                     TransparentColor = N(l, "TransColor", -1), Opacity = N(l, "Alpha", 255),
                     AlphaEnabled = N(l, "AlphaOn") != 0, Locked = N(l, "Lock") != 0,
                 };
-                ReadLayerPlanes(r, doc, frame, layer, frames, decodePixels);
+                ReadLayerPlanes(r, doc, frame, layer, frames, planes);
                 list.Add(layer);
             }
             if (N(group, "Count", list.Count) != list.Count) throw new InvalidDataException("GAL layer count mismatch.");
@@ -190,14 +202,58 @@ public static partial class GalDecoder
         if (N(root, "Count", frames.Count) != frames.Count) throw new InvalidDataException("GAL frame count mismatch.");
     }
 
-    private static void ReadLayerPlanes(MediaReader r, GalDocument doc, GalFrame frame, GalLayer layer, List<GalFrame> previous, bool decodePixels)
+    private static void ReadLayerPlanes(MediaReader r, GalDocument doc, GalFrame frame, GalLayer layer, List<GalFrame> previous, Planes planes)
     {
-        if (decodePixels) { ReadPixels(r, doc, frame, layer, previous); return; }
+        if (planes == Planes.Full || planes == Planes.Playback && doc.Compression != 2) { ReadPixels(r, doc, frame, layer, previous); return; }
+        layer.PayloadOffset = r.Position;
         int colorLength = r.Int();
         r.Take(colorLength);
         r.Take(r.Int()); // Even when AlphaOn is false, an alpha length follows the color plane.
         if (colorLength != 0 && doc.Compression is not (0 or 1 or 2))
             throw new NotSupportedException($"GAL compression {doc.Compression} is not supported.");
+    }
+
+    private static RgbaImage DecodeJpegFrame(ReadOnlyMemory<byte> data, GalDocument doc, GalFrame frame)
+    {
+        // The usual effects/cut-ins are a full-size JPEG and an 8-bit alpha stream. The JPEG
+        // decoder already produced RGBA: apply the mask in place rather than retaining RGBA,
+        // padded BGR, a second layer RGBA and a composite RGBA at the same time.
+        if (frame.Layers is [{ Visible: true, Left: 0, Top: 0 } layer] && frame.BitsPerPixel == 24)
+        {
+            var reader = new MediaReader(data[layer.PayloadOffset..]);
+            int len = reader.Int();
+            if (len != 0)
+            {
+                var image = StandardImageCodec.Decode(data.Slice(layer.PayloadOffset + reader.Position, len));
+                if (image.Width != frame.Width || image.Height != frame.Height) throw new InvalidDataException("GAL JPEG dimensions/pixel format mismatch.");
+                reader.Take(len); var alpha = reader.Blob();
+                using var input = new MemoryStream(alpha, writable: false);
+                using var mask = alpha.Length != 0 ? new ZLibStream(input, CompressionMode.Decompress) : null;
+                var row = mask is null ? [] : new byte[Stride(frame.Width, 8)];
+                int opacity = Math.Clamp(layer.Opacity, 0, 255);
+                var rgba = image.Pixels;
+                if (mask is null && opacity == 255 && frame.TransparentColor < 0 && layer.TransparentColor < 0) return image;
+                for (int y = 0, p = 0; y < frame.Height; y++)
+                {
+                    mask?.ReadExactly(row);
+                    for (int x = 0; x < frame.Width; x++, p += 4)
+                    {
+                        int rgb = rgba[p] << 16 | rgba[p + 1] << 8 | rgba[p + 2];
+                        int a = mask is not null && layer.AlphaEnabled ? row[x] : rgb == layer.TransparentColor ? 0 : 255;
+                        rgba[p + 3] = rgb == frame.TransparentColor ? (byte)0 : (byte)(a * opacity / 255);
+                    }
+                }
+                if (mask is not null && mask.ReadByte() >= 0) throw new InvalidDataException("Unexpected trailing bytes in GAL alpha plane.");
+                return image;
+            }
+        }
+        // Layered/offset JPEG: use exactly the existing composition rules, one frame at a time.
+        try
+        {
+            foreach (var l in frame.Layers) ReadPixels(new MediaReader(data[l.PayloadOffset..]), doc, frame, l, []);
+            return Composite(frame);
+        }
+        finally { foreach (var l in frame.Layers) { l.Image = null!; l.ColorData = l.AlphaData = []; } }
     }
 
     private static void ReadPixels(MediaReader r, GalDocument doc, GalFrame frame, GalLayer layer, List<GalFrame> previous)

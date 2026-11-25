@@ -121,7 +121,7 @@ internal static class LiteralScanner
         foreach (var p in c.Components)
             yield return (p.Property.ToString(), p.Expression,
                 p.Property == PropertyType.PR_TEXT && LiteralAssignments.Result(p.Expression) is Operand.String ? LiteralRole.StaticText : LiteralRoles.Property(p.Property));
-        foreach (var (slot, value) in c.Arguments)
+        foreach (var (slot, value) in c.Fields)
         {
             if (value is LiveParser parser)
             {

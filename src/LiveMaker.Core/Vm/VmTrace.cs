@@ -51,6 +51,8 @@ public sealed class VmOptions
     public int MaximumStackDepth { get; init; } = 256;
     public bool InstantText { get; init; }
     public DateTime CalendarEpoch { get; init; } = new(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+    /// <summary>Interactive calendar, independent of playback speed and pauses. Null uses CalendarEpoch + VM time.</summary>
+    public TimeProvider? CalendarClock { get; init; }
     public uint RandomSeed { get; init; } = 0x4c4d3301;
     /// <summary>May also be toggled by the host on the VM thread between updates.</summary>
     public bool TraceInstructions { get; set; }

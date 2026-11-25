@@ -43,9 +43,7 @@ public sealed partial class MemoryTable(string name, bool status)
         {
             if (line.Length == 0) continue;
             var cells = SplitTabs(UnescapeDataLine(line));
-            Records.Add(Fields.Select((field, i) => i >= cells.Count ? LmValue.Default(field.Type)
-                : field.Type == OperandType.String ? LmValue.From(LegacyByteView.FixStr(bytes.Copy(cells[i], 1, field.ByteLength)))
-                : LmValue.From(cells[i]).ConvertTo(field.Type)).ToArray());
+            Records.Add(Fields.Select((field, i) => i >= cells.Count ? LmValue.Default(field.Type) : Cell(i, cells[i], bytes)).ToArray());
         }
         RecordNumber = Records.Count - 1;
         return true;

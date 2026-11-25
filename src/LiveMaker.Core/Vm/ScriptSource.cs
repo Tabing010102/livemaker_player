@@ -7,7 +7,7 @@ using LiveMaker.Core.Text;
 namespace LiveMaker.Core.Vm;
 
 public interface IScriptSource { LsbScript Load(string path); }
-public sealed class VfsScriptSource(GameFileSystem files, LmEncoding encoding) : IScriptSource
+public sealed class VfsScriptSource(GameFileSystem files, LmEncoding encoding, bool deferText = false) : IScriptSource
 {
     private readonly Dictionary<string, LsbScript> cache = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Allows runtime translation to transform a freshly loaded script before it is cached.</summary>
@@ -30,7 +30,7 @@ public sealed class VfsScriptSource(GameFileSystem files, LmEncoding encoding) :
             var resolved = files.Resolve(path) ?? throw new FileNotFoundException("Script not found.", path);
             script = resolved.Path.EndsWith(".lsc", StringComparison.OrdinalIgnoreCase)
                 ? LscReader.Read(files.ReadAllBytes(path), encoding, files.Exists("live.lpr") ? LprProject.Read(files.ReadAllBytes("live.lpr"), encoding) : null)
-                : LsbScript.Read(files.ReadAllBytes(path), encoding.GameEncoding);
+                : LsbScript.Read(files.ReadView(resolved), encoding.GameEncoding, deferText);
             script = Transform?.Invoke(path, script) ?? script;
             cache.Add(path, script);
         }

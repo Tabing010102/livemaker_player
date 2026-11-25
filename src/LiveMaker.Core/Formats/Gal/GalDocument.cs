@@ -50,6 +50,7 @@ public sealed class GalFrame
 
 public sealed class GalLayer
 {
+    internal int PayloadOffset { get; set; }
     public string Name { get; internal set; } = "";
     public int Left { get; internal set; }
     public int Top { get; internal set; }
@@ -64,4 +65,33 @@ public sealed class GalLayer
     /// <summary>Decoded pixels including the enabled alpha plane and layer color key; excludes layer opacity.</summary>
     public RgbaImage Image { get; internal set; } = null!;
     public IReadOnlyDictionary<string, string> Attributes { get; internal set; } = new Dictionary<string, string>();
+}
+
+/// <summary>Playback cache: a JPEG-backed GAL has independently decodable frames.</summary>
+public sealed class GalDisplayFrames
+{
+    private readonly RgbaImage?[] frames;
+    private Func<int, RgbaImage>? decode;
+    private readonly int sourceBytes;
+    private int remaining;
+    public long ResidentBytes { get; private set; }
+    public IEnumerable<RgbaImage> Decoded => frames.OfType<RgbaImage>();
+
+    internal GalDisplayFrames(RgbaImage[] decoded)
+    { frames = decoded; ResidentBytes = decoded.Sum(f => (long)f.Pixels.Length); }
+
+    internal GalDisplayFrames(int count, int sourceBytes, Func<int, RgbaImage> decode)
+    {
+        frames = new RgbaImage?[count]; remaining = count; this.decode = decode;
+        this.sourceBytes = sourceBytes; ResidentBytes = sourceBytes;
+    }
+
+    public RgbaImage GetFrame(int index)
+    {
+        index = Math.Clamp(index, 0, frames.Length - 1);
+        if (frames[index] is { } old) return old;
+        var image = decode!(index); frames[index] = image; ResidentBytes += image.Pixels.Length;
+        if (--remaining == 0) { decode = null; ResidentBytes -= sourceBytes; }
+        return image;
+    }
 }

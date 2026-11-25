@@ -28,6 +28,33 @@ public sealed class LegacyByteView
         return length;
     }
 
+    // Native DB setters use StrLCopy: clamp the byte count at assignment, stop at NUL,
+    // and keep a partial final character. FixStr is a separate, explicit script operation.
+    internal string FixedField(string value, int capacity)
+    {
+        int nul = value.IndexOf('\0', StringComparison.Ordinal);
+        if (nul >= 0) value = value[..nul];
+        if (NativeStringBytes.Original(value, encoding) is { } raw)
+            return raw.Length <= capacity ? value : NativeStringBytes.Decode(raw.AsSpan(0, capacity), encoding);
+        int position = 0, chars = 0;
+        foreach (var rune in value.EnumerateRunes())
+        {
+            int left = capacity - position;
+            if (left == 0) return value[..chars];
+            int width = Width(rune);
+            if (width > left)
+            {
+                var wire = Encoding.GetEncoding(encoding.CodePage, EncoderFallback.ReplacementFallback, DecoderFallback.ExceptionFallback);
+                var prefix = value[..chars];
+                var bytes = wire.GetBytes(value[..(chars + rune.Utf16SequenceLength)]);
+                Array.Resize(ref bytes, Math.Min(bytes.Length, wire.GetByteCount(prefix) + left));
+                return NativeStringBytes.Remember(prefix + new string(LeadBytePlaceholder, left), encoding, bytes);
+            }
+            position += width; chars += rune.Utf16SequenceLength;
+        }
+        return value;
+    }
+
     public string Copy(string value, int index, int? count = null)
     {
         ArgumentNullException.ThrowIfNull(value);

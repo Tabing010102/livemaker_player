@@ -62,6 +62,29 @@ public sealed class RuntimeSessionTests
     }
 
     [Fact]
+    public void DeferredTextValidatesOnlyVisitedWordsAndKeepsOrdinalTranslationsOnWrite()
+    {
+        using var tmp = new LocalizationTemporaryDirectory();
+        const string path = "chapter.lsb";
+        var plain = Fixture("first", "stale", "third");
+        File.WriteAllBytes(Path.Combine(tmp.Path, path), plain.Write(LsbFileFormat.Legacy));
+        var catalog = ScriptLocalization.Export(plain, path);
+        catalog.Entries[0] = catalog.Entries[0] with { Message = "第一页" };
+        catalog.Metadata.Entries[1] = catalog.Metadata.Entries[1] with { OriginalHash = "out of date" };
+        catalog.Entries[2] = catalog.Entries[2] with { Message = "第三页" };
+        using var files = GameFileSystem.Open(tmp.Path);
+        var chapter = new VfsScriptSource(files, new(), deferText: true).Load(path);
+        var report = ScriptLocalization.Apply(chapter, path, catalog);
+        Assert.Equal(0, report.Accepted); Assert.Empty(report.Diagnostics);
+        var word = chapter.Commands[2].Get<TpWord>("Text");
+        Assert.Equal("第三页", string.Concat(word.Glyphs.OfType<CharacterGlyph>().Select(c => c.Character.Text)));
+        Assert.Same(word, chapter.Commands[2].Arguments["Text"]); Assert.Equal(1, report.Accepted);
+        ScriptLocalization.Apply(plain, path, catalog);
+        Assert.Equal(plain.Write(), chapter.Write());
+        Assert.Equal(2, report.Accepted); Assert.Equal(1, report.Rejected); Assert.Equal(1, Assert.Single(report.Diagnostics).Entry);
+    }
+
+    [Fact]
     public void SwitchAndReloadUpdateCurrentAndFuturePagesWithoutRepeatingEventsOrVariables()
     {
         using var tmp = new LocalizationTemporaryDirectory(); string game = Path.Combine(tmp.Path, "game"), root = Path.Combine(tmp.Path, "translations"), lang = Path.Combine(root, "zh");

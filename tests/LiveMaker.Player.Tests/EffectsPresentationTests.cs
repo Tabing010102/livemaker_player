@@ -14,6 +14,19 @@ namespace LiveMaker.Player.Tests;
 public sealed class EffectsPresentationTests
 {
     [Fact]
+    public void FadeStartsFromTheScriptFrontEvenWhenItWasNeverPresented()
+    {
+        RequireGpu(); using var window = new PlayerWindow(64, 64, 64, 64, true);
+        using var fonts = new FontProvider(SystemFontCatalog.ScanSystem());
+        using var renderer = new PresentationRenderer(64, 64, 64, 64, fonts);
+        PresentationList Color(byte r, byte g, byte b) => new([new SolidItem(new(0, 0, 64, 64), new(r, g, b))]);
+        renderer.SetScene(Color(0, 255, 0)); renderer.Render(TimeSpan.Zero, false);
+        renderer.TransitionTo(Color(240, 0, 0), new TransitionSettings(FlipEffect.Fade), TimeSpan.FromMilliseconds(500), TimeSpan.Zero, Color(0, 0, 240));
+        renderer.Render(TimeSpan.Zero, false); Assert.Equal(new byte[] { 0, 0, 240, 255 }, Pixel(renderer.Capture(), 32, 32));
+        renderer.Render(TimeSpan.FromMilliseconds(250), false); Assert.Equal(new byte[] { 120, 0, 120, 255 }, Pixel(renderer.Capture(), 32, 32));
+    }
+
+    [Fact]
     public void StableTextRevealAndGlyphOpacityParticipateInBrightnessAndTransitions()
     {
         RequireGpu(); using var window = new PlayerWindow(320, 180, 320, 180, true);

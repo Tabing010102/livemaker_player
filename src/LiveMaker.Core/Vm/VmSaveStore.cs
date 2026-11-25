@@ -63,7 +63,7 @@ public sealed class VmSaveStore
         using var reader = new BinaryReader(entry.Payload.OpenRead());
         reader.ReadInt32(); var length = reader.ReadInt32();
         if (length < 0 || length > reader.BaseStream.Length - 8) throw new InvalidDataException("Invalid save caption length.");
-        return options.Encoding.GetString(reader.ReadBytes(length));
+        return NativeStringBytes.Decode(reader.ReadBytes(length), options.Encoding);
     }
     internal void Put(string key, SaveRecord record) { var entry = GetOrAdd(key); entry.Record = record; entry.Payload = GameFileData.Empty; }
     internal void Put(string key, byte[] data) { var entry = GetOrAdd(key); entry.Record = null; entry.Payload = new(data.ToArray()); }

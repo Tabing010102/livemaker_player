@@ -191,7 +191,7 @@ internal sealed partial class SaveStreamReader
     private void Parser(SaveRecord r, string name)
     {
         if (create) { Add(r, name, SaveStorage.Parser, new LiveParser()); return; }
-        var reader = new LsbBinaryReader(data[position..], options.Encoding);
+        var reader = new LsbBinaryReader(data[position..], options.Encoding, saveStrings: true);
         var value = LiveParser.Read(reader);
         Take(reader.Position);
         Add(r, name, SaveStorage.Parser, value);

@@ -15,18 +15,27 @@ public sealed class LsbCommand
     public byte NotUpdate { get; set; }
     public uint LineNumber { get; set; }
     /// <summary>Named fields: LsbString, LiveParser, List&lt;LiveParser&gt;, LabelReference, TpWord, byte or uint.</summary>
-    public Dictionary<string, object> Arguments { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, object> Arguments { get { if (Type == CommandType.TextIns) _ = Text; return Fields; } }
+    internal Dictionary<string, object> Fields { get; } = new(StringComparer.Ordinal);
     public List<ComponentParameter> Components { get; } = [];
 
-    public T Get<T>(string name) => Arguments.TryGetValue(name, out var value) && value is T typed
+    public T Get<T>(string name) => (Type == CommandType.TextIns && name == "Text" ? Text : Fields.GetValueOrDefault(name)) is T typed
         ? typed : throw new InvalidDataException($"{Type} has no {typeof(T).Name} argument '{name}'.");
 
-    public TpWord? Text => Arguments.GetValueOrDefault("Text") as TpWord;
+    public TpWord? Text
+    {
+        get
+        {
+            var value = Fields.GetValueOrDefault("Text");
+            if (value is Lazy<TpWord> deferred) Fields["Text"] = value = deferred.Value;
+            return value as TpWord;
+        }
+    }
 
     public IEnumerable<LiveParser> Expressions()
     {
         foreach (var component in Components) yield return component.Expression;
-        foreach (var value in Arguments.Values)
+        foreach (var value in Fields.Values)
         {
             if (value is LiveParser parser) yield return parser;
             else if (value is List<LiveParser> parsers)
@@ -61,7 +70,9 @@ public sealed class LsbScript
             if ((bytes[bit / 8] & (1 << (bit % 8))) != 0) yield return (PropertyType)(bit + 1);
     }
 
-    public static LsbScript Read(ReadOnlyMemory<byte> data, Encoding encoding)
+    public static LsbScript Read(ReadOnlyMemory<byte> data, Encoding encoding) => Read(data, encoding, deferText: false);
+
+    internal static LsbScript Read(ReadOnlyMemory<byte> data, Encoding encoding, bool deferText)
     {
         var unicode = data.Span.StartsWith(LsbExtendedFormat.Magic);
         var reader = new LsbBinaryReader(data, unicode ? LsbExtendedFormat.Utf8 : encoding, unicode);
@@ -90,7 +101,7 @@ public sealed class LsbScript
                     {
                         foreach (var property in script.ComponentProperties(command.Type)) command.Components.Add(new(property, LiveParser.Read(reader)));
                     }
-                    else command.Arguments.Add(field.Name, ReadField(reader, field));
+                    else command.Fields.Add(field.Name, ReadField(reader, field, deferText));
                 }
             }
             catch (InvalidDataException ex)
@@ -103,7 +114,12 @@ public sealed class LsbScript
         return script;
     }
 
-    public byte[] Write() => Write(Format);
+    public byte[] Write()
+    {
+        // Deferred page translations can promote a runtime script to UTF-8 on first use.
+        foreach (var command in Commands) if (command.Type == CommandType.TextIns) _ = command.Text;
+        return Write(Format);
+    }
 
     public byte[] Write(LsbFileFormat format) => Write(format, null);
 
@@ -147,7 +163,7 @@ public sealed class LsbScript
         if (version is < 103 or > 117) throw new InvalidDataException($"Unsupported LSB/LPB version {version} (supported: 103–117).");
     }
 
-    private static object ReadField(LsbBinaryReader r, CommandField field)
+    private static object ReadField(LsbBinaryReader r, CommandField field, bool deferText)
     {
         switch (field.Kind)
         {
@@ -156,7 +172,13 @@ public sealed class LsbScript
             case FieldKind.UInt32: return r.UInt32();
             case FieldKind.Label: return new LabelReference(r.String(), r.UInt32());
             case FieldKind.Expression: return LiveParser.Read(r);
-            case FieldKind.Text: return TpWord.Read(r.Take(r.Count()), r.Encoding, r.UnicodeCharacters);
+            case FieldKind.Text:
+                var block = r.Take(r.Count());
+                // 102+ stores variable-glyph expressions as text: there are no embedded LiveParsers
+                // for command/literal scanners to visit before the TextIns actually executes.
+                if (deferText && block.Length >= 9 && block.Span[..8].SequenceEqual("TpWord10"u8) && block.Span[8] is >= (byte)'2' and <= (byte)'5')
+                    return DeferredWord(block, r.Encoding, r.UnicodeCharacters);
+                return TpWord.Read(block, r.Encoding, r.UnicodeCharacters);
             case FieldKind.Expressions:
             case FieldKind.Pair:
                 var count = field.Kind == FieldKind.Pair ? 2 : r.Count(4);
@@ -166,6 +188,9 @@ public sealed class LsbScript
             default: throw new InvalidDataException($"Unsupported field {field}.");
         }
     }
+
+    private static Lazy<TpWord> DeferredWord(ReadOnlyMemory<byte> block, Encoding encoding, bool unicodeCharacters) =>
+        new(() => TpWord.Read(block, encoding, unicodeCharacters));
 
     private static void WriteField(BinaryWriter w, CommandField field, object value)
     {

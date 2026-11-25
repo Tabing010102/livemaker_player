@@ -61,7 +61,7 @@ public sealed partial class LmVm
             int height = TextMeasurer.Measure(new(display.VisibleText, measure.Get(PropertyType.PR_FONTNAME).AsString(), measure.Get(PropertyType.PR_FONTHEIGHT).AsInt(),
                 measure.Get(PropertyType.PR_WIDTH).AsInt(), measure.Get(PropertyType.PR_LINESPACE).AsInt()) { Owner = measure }).Height;
             int count = format?.Formatted == true ? 1 + TextMeasurer.PageBreaks(new(rich, display.PreparedGlyphs, measure, 0, display.PreparedGlyphs.Count)).Count : 1;
-            historyEntries.Add(new(name, playback.HistoryText, playback.Origin.Script, playback.Origin.Instruction, playback.PageIndex, Options.CalendarEpoch.AddMilliseconds(Now).ToOADate())
+            historyEntries.Add(new(name, playback.HistoryText, playback.Origin.Script, playback.Origin.Instruction, playback.PageIndex, CalendarNow.ToOADate())
             {
                 RichText = rich.Write(true), Height = height + (int)MathF.Ceiling(Math.Max(0, TextMeasurer.LineSpace(measure))), LayoutPages = count,
                 MeasuredScale = TextMeasurer.FontScale == 100 ? 0 : TextMeasurer.FontScale,

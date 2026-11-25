@@ -54,7 +54,7 @@ public sealed record GameOptions(string Game)
     public LogLevel RaylibLevel { get => RayLevelOverride ?? PlayerLog.EnvironmentLevel("LM_RAYLIB_LOG_LEVEL", LogLevel.Info); init => RayLevelOverride = value; }
     /// <summary>Optional command port for an embedding host. A supplied port is always headless.</summary>
     public DebugCommandQueue? DebugCommands { get; init; }
-    private bool IsInteractive => !Hidden && !VirtualTime && !AutoClick && Scenario is null && Report is null &&
+    internal bool IsInteractive => !Hidden && !VirtualTime && !AutoClick && Scenario is null && Report is null &&
         ScreenshotDirectory is null && ScreenshotMs is null && CaptureTimesMs.Count == 0 && ExitAfterPages == 0 &&
         Frames == int.MaxValue && WallTimeoutMs == 0 && !CollectCoverage && LocalizationActions.Count == 0 &&
         FrameDriver is null && FrameObserver is null && DebugCommands is null;

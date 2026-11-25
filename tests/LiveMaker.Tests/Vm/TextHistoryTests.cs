@@ -12,6 +12,32 @@ namespace LiveMaker.Tests.Vm;
 public sealed class TextHistoryTests
 {
     internal static string Evidence() => TestArtifacts.DirectoryFor("text-history");
+    private sealed class Calendar : TimeProvider
+    {
+        public DateTimeOffset Utc { get; set; } = new(2034, 12, 31, 18, 42, 59, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => Utc;
+        public override TimeZoneInfo LocalTimeZone { get; } = TimeZoneInfo.CreateCustomTimeZone("test", TimeSpan.FromHours(9), "test", "test");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CalendarVariablesAndHistoryUseTheSameLocalOrDeterministicClock(bool wall)
+    {
+        var word = new TpWord(); word.Glyphs.Add(new CharacterGlyph(Str("A")));
+        var scripts = new MemoryScriptSource(); scripts.Add("main.lsb", Script(ExecutionTests.Text(word, true)));
+        var calendar = new Calendar();
+        using var vm = new LmVm(scripts, new() { CalendarClock = wall ? calendar : null });
+        vm.Start("main.lsb"); vm.Update(0); vm.Update(1234);
+        var expected = wall ? calendar.GetLocalNow().DateTime : new DateTime(2000, 1, 1, 0, 0, 1, 234, DateTimeKind.Utc);
+        int Get(string name) => vm.Expressions.Resolve(name)!.Value.AsInt();
+        Assert.Equal([expected.Year, expected.Month, expected.Day, expected.Hour, expected.Minute, expected.Second, (int)expected.DayOfWeek + 1],
+            new[] { "@Year", "@Month", "@Day", "@Hour", "@Min", "@Sec", "@Week" }.Select(Get));
+        Assert.Equal(expected.ToOADate(), Assert.Single(vm.History).Timestamp);
+        calendar.Utc = calendar.Utc.AddDays(1); // even while game time is stopped
+        Assert.Equal(wall ? expected.Day + 1 : expected.Day, Get("@Day"));
+        Assert.Equal(1234, Get("@TickCount"));
+    }
     [Fact]
     public void OverflowPagesWaitForClearAndCommitReadOnlyWhenComplete()
     {

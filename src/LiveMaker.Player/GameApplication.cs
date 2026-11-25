@@ -112,7 +112,7 @@ public static class GameApplication
         long wallTimeout = options.WallTimeoutMs > 0 ? options.WallTimeoutMs : scenario is not null ? 120000 : 0;
         var encoding = new LmEncoding(options.Encoding);
         using var files = GameFileSystem.Open(options.Game, saveDirectory: saveDirectory, encoding: encoding.GameEncoding, translationsDirectory: options.TranslationsDirectory);
-        var scripts = new VfsScriptSource(files, encoding);
+        var scripts = new VfsScriptSource(files, encoding, deferText: true);
         var translations = new TranslationSession(files, scripts, encoding);
         string? language = fontSettings is null ? options.Language : fontSettings.Restore(translations, options.Language);
         translations.Select(language == "original" ? null : language);
@@ -156,7 +156,8 @@ public static class GameApplication
         var capture = new RendererScreenCapture { Renderer = renderer };
         var system = new PlayerSystemHost(files, saveDirectory, encoding, window, capture,
             interactive: !options.Hidden && !options.VirtualTime && options.Scenario is null);
-        using var vm = new LmVm(scripts, new() { CollectCoverage = options.CollectCoverage }, encoding: encoding, textMeasurer: text, audio: audio, screenCapture: capture, system: system, video: video) { Files = files };
+        var vmOptions = new VmOptions { CollectCoverage = options.CollectCoverage, CalendarClock = options.IsInteractive ? TimeProvider.System : null };
+        using var vm = new LmVm(scripts, vmOptions, encoding: encoding, textMeasurer: text, audio: audio, screenCapture: capture, system: system, video: video) { Files = files };
         // Subscribe before AttachSaves/LoadGame: an invalid STATUS or slot supplement reports here.
         vm.Diagnostics.Trace += entry =>
         {
@@ -172,6 +173,9 @@ public static class GameApplication
             if (options.LoadSlot is not null) translations.Reload(vm);
         });
         var presenter = new ScenePresenter(vm, media, text, fonts); capture.Presenter = presenter;
+        PresentationList? beforeFlip = null, beforeLoad = null;
+        vm.BeforeAnimatedFlip += () => beforeFlip = presenter.Build(updateHits: false, retainMovieFrames: true);
+        vm.BeforeDeferredLoad += () => beforeLoad = presenter.Build(updateHits: false, retainMovieFrames: true);
         var input = new SceneInput(vm, presenter) { ReadClipboard = Raylib.GetClipboardText_, WriteClipboard = Raylib.SetClipboardText };
         var dialogs = new DialogSlot();
         using var paths = OperatingSystem.IsWindows() && options.AllowsDeveloperWindows ? new Win32PathDialogs(window.Handle, dialogs) : null;
@@ -314,19 +318,21 @@ public static class GameApplication
             if (!paused && !startup.Playing) { vm.Update(startup.GameTime); perfTitle?.VmUpdated(); }
             Stage("vm");
             if (!startup.Playing) window.SetFullscreen(vm.Expressions.Resolve("@FullScr")!.Value.AsBool());
-            var scene = localization.Compose(startup.Scene ?? presenter.Build(), presenter);
+            var currentScene = startup.Scene ?? presenter.Build(); // input hits belong to the restored live objects
+            var scene = localization.Compose(beforeLoad ?? currentScene, presenter);
             string cursorSource = localization.BlocksGameInput ? "" : presenter.Hover?.Owner.Get(PropertyType.PR_CURSOR).AsString() ?? "";
             if (cursorSource.Length == 0) cursorSource = vm.Expressions.Resolve("@Cursor")!.Value.AsString();
             window.SetCursorSource(cursorSource, path => files.ReadAllBytes(path), ResourceWarning);
             if (!localization.BlocksGameInput && presenter.EditCaret is { } caret) window.SetTextCaret(caret.Position, caret.Height);
             window.SetTextInput(localization.BlocksGameInput ? null : vm.FocusedControl);
-            if (vm.Flip is { } flip && !ReferenceEquals(flip, lastFlip))
+            if (beforeLoad is null && vm.Flip is { } flip && !ReferenceEquals(flip, lastFlip))
             {
                 var transition = new TransitionSettings((FlipEffect)flip.Wipe, flip.Reverse, flip.Parameter0, flip.Parameter1, flip.DifferenceOnly,
                     flip.Wipe is >= 19 and <= 21 && flip.Source.Length > 0 ? media.TransitionMask(flip.Source) : null);
-                renderer.TransitionTo(scene, transition, TimeSpan.FromMilliseconds(flip.DurationMs), TimeSpan.FromMilliseconds(flip.StartMs)); lastFlip = flip;
+                renderer.TransitionTo(scene, transition, TimeSpan.FromMilliseconds(flip.DurationMs), TimeSpan.FromMilliseconds(flip.StartMs), beforeFlip); lastFlip = flip;
             }
             else renderer.SetScene(scene);
+            beforeFlip = beforeLoad = null;
             Stage("scene");
             bool ended = options.ExitAfterPages > 0 && pageCount >= options.ExitAfterPages || vm.State is VmState.Faulted or VmState.Terminated or VmState.Completed || frame + 1 == options.Frames;
             if (ended && scenario is { Finished: false }) scenario.Fail(scenarioHost!, $"Player ended in {vm.State} before scenario completion.");

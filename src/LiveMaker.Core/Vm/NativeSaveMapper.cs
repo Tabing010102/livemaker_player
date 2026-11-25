@@ -5,6 +5,7 @@ using LiveMaker.Core.Db;
 using LiveMaker.Core.Expressions;
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Formats.SaveDat;
+using LiveMaker.Core.Text;
 
 namespace LiveMaker.Core.Vm;
 
@@ -13,7 +14,7 @@ internal sealed class NativeSaveMapper(Encoding encoding)
 {
     // Unicode is retained in the companion entry; native strings use the game's legacy encoding.
     private readonly Encoding legacy = Encoding.GetEncoding(encoding.CodePage, EncoderFallback.ReplacementFallback, DecoderFallback.ExceptionFallback);
-    internal LsbString String(string value) => LsbString.FromText(value, legacy);
+    internal LsbString String(string value) => LsbString.FromSaveText(value, legacy);
     internal SaveRecord Record(string kind, params SaveField[] fields) { var r = new SaveRecord(kind); r.Fields.AddRange(fields); return r; }
     internal SaveField S(string name, string value) => new(name, SaveStorage.String, String(value));
     internal static SaveField I(string name, int value) => new(name, SaveStorage.Int32, value);
@@ -29,7 +30,7 @@ internal sealed class NativeSaveMapper(Encoding encoding)
         if (field is null) return;
         field.Value = field.Storage switch
         {
-            SaveStorage.String => field.Value is LsbString old && old.Text == value.AsString() ? old : String(value.AsString()),
+            SaveStorage.String => field.Value is LsbString old && NativeStringBytes.SameValue(old.Text, value.AsString()) ? old : String(value.AsString()),
             SaveStorage.Byte => (byte)(value.AsBool() ? 1 : 0), SaveStorage.Int32 => value.AsInt(),
             SaveStorage.Extended80 => Extended80.FromDouble(value.AsFloat()), _ => field.Value
         };
@@ -83,7 +84,7 @@ internal sealed class NativeSaveMapper(Encoding encoding)
             L("Columns", table.Fields.Select((f, i) => Record("Column", I("Width", widths[i]), S("Name", f.Name), new("Type", SaveStorage.Byte, (byte)f.Type)))),
             L("Rows", table.Records.Select((row, rowIndex) => Record("Row", row.Select((value, i) =>
             {
-                if (previous is not null && rowIndex < previous.Records.Count && value.Equals(previous.Records[rowIndex][i]))
+                if (previous is not null && rowIndex < previous.Records.Count && SameScalar(value, previous.Records[rowIndex][i]))
                 {
                     var old = original!.Records("Rows")[rowIndex].Fields[i];
                     return new SaveField(old.Name, old.Storage, ((byte[])old.Value).ToArray(), old.FixedLength);
@@ -96,9 +97,9 @@ internal sealed class NativeSaveMapper(Encoding encoding)
                     case OperandType.Float: Extended80.FromDouble(value.AsFloat()).RawBytes.Span.CopyTo(bytes); break;
                     case OperandType.Boolean: bytes[0] = (byte)(value.AsBool() ? 1 : 0); break;
                     default:
-                        var text = new Text.LegacyByteView(legacy).Copy(value.AsString(), 1, Math.Max(0, bytes.Length - 1));
-                        var encoded = legacy.GetBytes(Text.LegacyByteView.FixStr(text));
-                        encoded.AsSpan(0, Math.Min(bytes.Length, encoded.Length)).CopyTo(bytes); break;
+                        var text = value.AsString();
+                        var encoded = NativeStringBytes.Original(text, legacy) ?? legacy.GetBytes(text);
+                        encoded.AsSpan(0, Math.Min(Math.Max(0, bytes.Length - 1), encoded.Length)).CopyTo(bytes); break;
                 }
                 return new SaveField(i.ToString(CultureInfo.InvariantCulture), SaveStorage.FixedBytes, bytes, bytes.Length);
             }).ToArray()))), I("SelectedRow", table.RecordNumber));
@@ -110,6 +111,7 @@ internal sealed class NativeSaveMapper(Encoding encoding)
         }
         return result;
     }
+    internal static bool SameScalar(LmValue a, LmValue b) => a.Equals(b) && (a.Type != OperandType.String || NativeStringBytes.SameValue(a.AsString(), b.AsString()));
     internal IEnumerable<MemoryTable> ReadDatabase(SaveRecord database)
     {
         foreach (var r in database.Records("Tables"))
@@ -128,7 +130,7 @@ internal sealed class NativeSaveMapper(Encoding encoding)
                         OperandType.Float when bytes.Length == 10 => LmValue.From(new Extended80(bytes).Value),
                         OperandType.Float when bytes.Length == 8 => LmValue.From(BinaryPrimitives.ReadDoubleLittleEndian(bytes)),
                         OperandType.Boolean when bytes.Length > 0 => LmValue.From(bytes[0] != 0),
-                        OperandType.String => LmValue.From(legacy.GetString(bytes.AsSpan(0, Array.IndexOf(bytes, (byte)0) is var end && end >= 0 ? end : bytes.Length))),
+                        OperandType.String => LmValue.From(NativeStringBytes.Decode(bytes.AsSpan(0, Array.IndexOf(bytes, (byte)0) is var end && end >= 0 ? end : bytes.Length), legacy)),
                         _ => throw new InvalidDataException("Unsupported saved DB cell width.")
                     };
                 }).ToArray());
