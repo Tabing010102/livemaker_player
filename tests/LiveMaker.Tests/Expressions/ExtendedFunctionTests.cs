@@ -94,6 +94,20 @@ public sealed class ExtendedFunctionTests
     }
 
     [Fact]
+    public void DbLoadTsvFileReturnsTheLoadResultAndSelectsTheLastRow()
+    {
+        using var fixture = new FunctionFixture(); var e = fixture.Vm.Expressions.Evaluator;
+        fixture.Files.WriteAllBytes("mem:empty.tsv", []);
+        fixture.Files.WriteAllBytes("mem:rows.tsv", "name\tHP int\t\r\nTaro\t1\t\r\nHanako\t2\t\r\n"u8);
+        fixture.Files.WriteAllBytes("mem:bad.tsv", "name\tnote\t\t\r\nTaro\tx\r\n"u8);
+        Assert.False(e.Evaluate("DBLoadTsvFile(\"mem:empty.tsv\")").AsBool()); Assert.Equal(2, e.Evaluate("DBRecordCount()").AsInt());
+        Assert.True(e.Evaluate("DBLoadTsvFile(\"mem:rows.tsv\")").AsBool()); Assert.Equal(1, e.Evaluate("DBGetRecNo()").AsInt());
+        Assert.Equal("Hanako", e.Evaluate("DBGetStr(\"name\")").AsString());
+        Assert.False(e.Evaluate("DBLoadTsvFile(\"mem:bad.tsv\")").AsBool());
+        Assert.Equal(0, e.Evaluate("DBRecordCount()").AsInt()); Assert.Equal(-1, e.Evaluate("DBGetRecNo()").AsInt());
+    }
+
+    [Fact]
     public void DbSchemaCopiesStatusBoundaryAndByteWidthArePreserved()
     {
         using var fixture = new FunctionFixture(); var vm = fixture.Vm; var e = vm.Expressions.Evaluator;

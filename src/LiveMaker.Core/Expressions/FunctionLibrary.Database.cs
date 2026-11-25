@@ -46,7 +46,9 @@ public sealed partial class FunctionLibrary
                 return active?.Set(S(0), V(1).ConvertTo(DatabaseValueType(function)), runtime.Bytes) ?? false;
             case CalcFunction.DBLoadTsvFile:
                 if (active is null || runtime.Files?.Exists(S(0)) != true) return false;
-                active.LoadTsv(runtime.Encoding.DecodeText(runtime.Files.ReadAllBytes(S(0))), runtime.Bytes); return true;
+                // Native skips an empty file without clearing the active table; otherwise the load result is returned.
+                var tsv = runtime.Files.ReadAllBytes(S(0));
+                return tsv.Length > 0 && active.LoadTsv(runtime.Encoding.DecodeText(tsv), runtime.Bytes);
             case CalcFunction.DBDirectGetStr: case CalcFunction.DBDirectGetInt: case CalcFunction.DBDirectGetFloat: case CalcFunction.DBDirectGetBool:
                 return (db.Find(S(0))?.DirectGet(A(1), A(2), V(3).AsBool(), V(4).AsBool(), S(5)) ?? V(6)).ConvertTo(DatabaseValueType(function));
             case CalcFunction.DBDirectSetStr: case CalcFunction.DBDirectSetInt: case CalcFunction.DBDirectSetFloat: case CalcFunction.DBDirectSetBool:

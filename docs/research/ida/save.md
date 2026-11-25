@@ -26,6 +26,10 @@
 | `10B724` | `TDBTable_ReadSaveState` |
 | `194324` / `1943DC` | `TComTextIns_WriteSuspendedState` / `TComTextIns_ReadSuspendedState` |
 | `10B360` / `793B8` | `TDBTable_LoadTsvLines` / `Text_UnescapeDbcsBackslashSequences` |
+| `78FF4` / `6ED68` | `TDelimiterList_Split`（每个 TAB 前都成项，含空项；末尾余段非空才成项）/ `Str_CutFirstWord`（切出首个分隔符前的部分并从原串删去） |
+| `10B628` / `10A714` / `10A52C` | `TDBTable_Clear`（字段、行、游标 -1）/ `TDBTable_AppendRecord`（追加后 `Select` 新行）/ `TDBTable_Select` |
+| `109E54` / `109F40` | `TDBTable_AddField`（同名已存在则不加）/ `TDBTable_FieldIndex` |
+| modern `10FE48` / `7B028` | 同上 `LoadTsvLines` / `Split`；逻辑相同，分列的 DBCS 判断改用 `IsDBCSLeadByteEx` |
 
 关键常量：`1B9D68=200` 是游戏状态版本；`1B9D6C=103` 是 Status 版本。
 Cabinet class-reference `167470`、VMT `1674BC`、type 27，流方法与 Control 相同。
