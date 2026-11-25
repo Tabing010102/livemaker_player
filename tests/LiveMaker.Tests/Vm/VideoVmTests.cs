@@ -55,7 +55,7 @@ public sealed class VideoVmTests
         public void Seek(string name, double positionMs, long now) => host.Seek(name, positionMs, now);
         public void SetVolume(string name, double volume, double balance) => host.SetVolume(name, volume, balance);
         public void SetRepeat(string name, bool repeat, double? positionMs = null) => host.SetRepeat(name, repeat);
-        public bool FadeOut(string name, double durationMs) => host.FadeOut(name, durationMs);
+        public bool FadeOut(string name, double durationMs, string? retiringName = null) => host.FadeOut(name, durationMs);
         public AudioPlayback GetPlayback(string name) => host.GetPlayback(name);
         public void Update(long now) => host.Update(now);
         public VideoSize GetSize(string name) => new(160, 96);

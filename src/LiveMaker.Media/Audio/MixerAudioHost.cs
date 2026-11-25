@@ -28,7 +28,7 @@ public sealed class MixerAudioHost(AudioMixer mixer, bool virtualClock, Lazy<Sou
     private readonly HashSet<string> pinned = new(StringComparer.Ordinal);
     private readonly BudgetCache<string, AudioClip> cache = new(budgetBytes, StringComparer.Ordinal, lifetime);
     private readonly float[] scratch = new float[4096];
-    private long lastTime, remainder;
+    private long lastTime, remainder, nextExternalClip;
     public AudioMixer Mixer { get; } = mixer;
     public bool VirtualClock { get; } = virtualClock;
     public long BudgetBytes
@@ -85,7 +85,7 @@ public sealed class MixerAudioHost(AudioMixer mixer, bool virtualClock, Lazy<Sou
         : MidiDecoder.DecodeWithSoundFont(data, null, out _);
     public void LoadClip(string name, AudioClip clip)
     {
-        string key = "external:" + name;
+        string key = FormattableString.Invariant($"external:{++nextExternalClip}");
         Mixer.Remove(Key(name)); tracks[name] = new(clip, false, key); cache.Set(key, clip, clip.BudgetBytes); Trim();
     }
     private static string Key(string name) => name.ToUpperInvariant();
@@ -103,7 +103,13 @@ public sealed class MixerAudioHost(AudioMixer mixer, bool virtualClock, Lazy<Sou
         if (tracks.Remove(name, out var track) && track.Key.StartsWith("external:", StringComparison.Ordinal)) cache.Remove(track.Key);
         Trim();
     }
-    public bool FadeOut(string name, double durationMs) { Mixer.Stop(Key(name), TimeSpan.FromMilliseconds(durationMs)); return true; }
+    public bool FadeOut(string name, double durationMs, string? retiringName = null)
+    {
+        if (!tracks.TryGetValue(name, out var track)) return true;
+        if (retiringName is not null) { tracks.Remove(name); tracks[retiringName] = track; }
+        Mixer.Stop(Key(name), TimeSpan.FromMilliseconds(durationMs), !track.Midi, retiringName is null ? null : Key(retiringName));
+        return true;
+    }
     public void SetPaused(string name, bool paused, long now) => Mixer.Pause(Key(name), paused);
     public void Seek(string name, double positionMs, long now)
     {

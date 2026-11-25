@@ -58,7 +58,7 @@ public sealed class FfmpegVideoHost(FfmpegBackend backend, MixerAudioHost audio)
         if (!tracks.TryGetValue(name, out var track) || track.Repeat == repeat) return;
         track.Repeat = repeat; track.Frames?.SetRepeat(repeat);
     }
-    public bool FadeOut(string name, double durationMs) => audio.FadeOut(Key(name), durationMs);
+    public bool FadeOut(string name, double durationMs, string? retiringName = null) => audio.FadeOut(Key(name), durationMs);
     public AudioPlayback GetPlayback(string name) => audio.GetPlayback(Key(name));
     public void Update(long now) => audio.Update(now);
     public VideoSize GetSize(string name) => tracks.TryGetValue(name, out var track) ? new(track.Asset.Info.Width, track.Asset.Info.Height) : default;

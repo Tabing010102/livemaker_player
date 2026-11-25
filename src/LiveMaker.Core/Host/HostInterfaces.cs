@@ -36,7 +36,8 @@ public interface IAudioHost
     /// <summary>Volume is 0..1, balance is -1..1; script property units are converted by the VM.</summary>
     void SetVolume(string name, double volume, double balance);
     void SetRepeat(string name, bool repeat, double? positionMs = null) { }
-    bool FadeOut(string name, double durationMs) => false;
+    /// <summary>Fade the existing voice, optionally transferring it to the retiring Sound's new name.</summary>
+    bool FadeOut(string name, double durationMs, string? retiringName = null) => false;
     AudioPlayback GetPlayback(string name);
     void Update(long now);
 }

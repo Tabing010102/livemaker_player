@@ -163,7 +163,8 @@ public sealed partial class LmVm
             if (property == PropertyType.PR_PAUSED || property == PropertyType.PR_ANIPAUSED && item.Kind == SceneObjectKind.Movie)
                 host.SetPaused(name, item.Get(PropertyType.PR_PAUSED).AsBool() || item.Kind == SceneObjectKind.Movie && item.Get(PropertyType.PR_ANIPAUSED).AsBool(), Now);
             if (property == PropertyType.PR_INDEX) host.Seek(name, value.AsInt(), Now);
-            if (property is PropertyType.PR_VOLUME or PropertyType.PR_BALANCE) ApplyMediaVolume(item);
+            // A stopping Movie has handed its media item to the fade mixer.
+            if (property is PropertyType.PR_VOLUME or PropertyType.PR_BALANCE && !(item.Kind == SceneObjectKind.Movie && mediaStops.ContainsKey(name))) ApplyMediaVolume(item);
             if (property is PropertyType.PR_REPEAT or PropertyType.PR_REPEATPOS)
                 host.SetRepeat(name, item.Get(PropertyType.PR_REPEAT).AsBool(), item.Properties.ContainsKey(PropertyType.PR_REPEATPOS) ? item.Get(PropertyType.PR_REPEATPOS).AsFloat() : null);
         }

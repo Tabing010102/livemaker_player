@@ -515,6 +515,8 @@
 
 - **手册确认**（`media.html`、mes-control PLAYSND/WAITPLAY）：非循环 Sound 的 AUTOSCRAP=true 在结束即销毁，不发 ONPLAYEND；否则留对象并通知，重复播放不通知。无头 FadeOut 缺轨成功空操作，有轨以可播放虚拟 ms 到期，暂停冻结、跨大帧只推进到终点；是时间线约定非原生音量逐样本证明。
 
+- **官方新版 EXE 静态确认**（[媒体地标](research/ida/media.md)，`script.html` 同证时间/销毁）：MovieStop 渐停 Sound 时立即把旧对象改名 `\x01SCRAP_` 加原名。因此对原名 SetProp/再建 Sound 不碰旧声轨。Movie 则转交媒体而不改名。首次调度采实际媒体衰减 h，正常 PCM 在时限内线性走向 `(h−10000)/2`（百分之一 dB），到期销毁至静音；不是 PCM 振幅线性。MIDI 使用完整差值缩放 CC7。Player 按消耗的输出帧平滑采样，不模拟原版调度抖动或设备音量级差。
+
 <a id="comp-media-02"></a>
 ### COMP-MEDIA-02：MIDI CC111 和 OGG 标签没有足够原版规则证据
 
