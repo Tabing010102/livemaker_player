@@ -15,12 +15,15 @@ public sealed class FontProvider(SystemFontCatalog catalog, IEnumerable<string>?
     private string[] fallbacks = (fallbackNames ?? []).Concat(Defaults).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     // Keep references to the actual rasterizer sources (owned/disposed by FontSystem).
     // FontStash chooses the first drawable glyph's ascent, including for fallback glyphs.
-    private sealed class GlyphSources : IFontLoader
+    private sealed class GlyphSources(FontStorage storage, SystemFontFace[] faces, StbTrueTypeSharpSettings settings) : IFontLoader
     {
-        private readonly StbTrueTypeSharpLoader loader = new(new() { UseEmToPixelsScale = true });
         private readonly List<IFontSource> sources = [];
         private readonly Dictionary<(int, float), (int Ascent, int Advance, int Top, int Bottom)?> metrics = [];
-        public IFontSource Load(byte[] data) { var source = loader.Load(data); sources.Add(source); return source; }
+        public IFontSource Load(byte[] data)
+        {
+            var source = new StbFontSource(storage, faces[sources.Count], settings);
+            sources.Add(source); return source;
+        }
         public (int Ascent, int Advance, int Top, int Bottom)? Metric(FontSystem system, int code, float em)
         {
             if (metrics.TryGetValue((code, em), out var found)) return found;
@@ -33,20 +36,23 @@ public sealed class FontProvider(SystemFontCatalog catalog, IEnumerable<string>?
             return metrics[(code, em)] = found;
         }
     }
-    private sealed record SystemEntry(FontSystem System, SystemFontFace[] Faces, GlyphSources? Glyphs) { public long LastUse { get; set; } }
+    private sealed record SystemEntry(FontSystem System, GlyphSources? Glyphs) { public long LastUse { get; set; } }
     private readonly Dictionary<(string, bool, bool, bool), SystemEntry> systems = [];
     private readonly Dictionary<(string, bool, bool, int), ScriptFontCell> cells = [];
     private readonly Dictionary<(string, bool, bool, int, int), int[]?> abcWidths = [];
-    private readonly Dictionary<SystemFontFace, byte[]> data = [];
+    private readonly FontStorage storage = new();
+    private bool disposed;
     private readonly Dictionary<(string, int, bool, bool), LftFont> pixelFonts = [];
     internal long MetricsRevision { get; private set; }
     public void AddPixelFont(LftFont font)
     {
+        ObjectDisposedException.ThrowIf(disposed, this);
         pixelFonts[(font.Name.ToUpperInvariant(), font.Height, font.Bold, font.Italic)] = font;
         MetricsRevision++;
     }
     public void LoadPixelFonts(LiveMaker.Core.Archive.GameFileSystem files, System.Text.Encoding encoding, Action<string>? diagnostic = null)
     {
+        ObjectDisposedException.ThrowIf(disposed, this);
         pixelFonts.Clear(); MetricsRevision++;
         IEnumerable<string> names = files.Archive?.ActiveEntries.Select(e => e.Name) ?? [];
         foreach (string root in new[] { files.GameDirectory, files.TranslationFilesDirectory }.OfType<string>())
@@ -73,11 +79,18 @@ public sealed class FontProvider(SystemFontCatalog catalog, IEnumerable<string>?
         glyphs = list; return true;
     }
     private long generation, hits, misses, evictions;
-    public CacheStatistics Statistics => new(systems.Count + pixelFonts.Count, data.Values.Sum(v => v.LongLength) + pixelFonts.Values.Sum(f => f.ResidentBytes), hits, misses, evictions);
+    public FontStorageStatistics StorageStatistics => storage.Statistics(catalog.ManagedBytes + pixelFonts.Values.Sum(f => f.ResidentBytes));
+    public CacheStatistics Statistics
+    {
+        get
+        {
+            var s = StorageStatistics;
+            return new(systems.Count + pixelFonts.Count, s.ManagedBytes, hits, misses, evictions) { FontStorage = s };
+        }
+    }
     public IEnumerable<object> AtlasTextures => systems.Values.SelectMany(e => e.System.Atlases).Select(a => a.Texture).OfType<object>();
     /// <summary>Changes when a font system discards atlas handles. Render adapters can skip their page census on ordinary frames.</summary>
     public long AtlasRevision { get; private set; }
-    private bool sweepFaces;
     public Action<MediaOperation>? Operation { get; set; }
     public void BeginFrame() => generation++;
     public void TrimUnused()
@@ -86,26 +99,32 @@ public sealed class FontProvider(SystemFontCatalog catalog, IEnumerable<string>?
             foreach (var (key, entry) in systems.OrderBy(p => p.Value.LastUse).ToArray())
             {
                 if (systems.Count <= 16 || entry.LastUse == generation) break;
-                entry.System.Dispose(); systems.Remove(key); evictions++; AtlasRevision++; sweepFaces = true;
+                entry.System.Dispose(); systems.Remove(key); evictions++; AtlasRevision++;
             }
-        if (!sweepFaces) return; // All successfully loaded face data still belongs to a resident system.
-        var used = systems.Values.SelectMany(e => e.Faces).ToHashSet();
-        foreach (var face in data.Keys.Where(f => !used.Contains(f)).ToArray()) data.Remove(face);
-        sweepFaces = false;
     }
     /// <summary>Layouts store styles/metrics, never atlas handles; rebuilding glyphs preserves positions.</summary>
     public void ResetAtlases() { foreach (var entry in systems.Values) entry.System.Reset(); AtlasRevision++; }
 
-    public void SetFallbacks(IEnumerable<string> names)
+    public void SetFallbacks(IEnumerable<string> names) => SetFallbacks(names, reloadFiles: false);
+
+    public void SetFallbacks(IEnumerable<string> names, bool reloadFiles)
     {
+        ObjectDisposedException.ThrowIf(disposed, this);
         var next = names.Concat(Defaults).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        if (fallbacks.SequenceEqual(next, StringComparer.OrdinalIgnoreCase)) return;
+        if (!reloadFiles && fallbacks.SequenceEqual(next, StringComparer.OrdinalIgnoreCase)) return;
+        ClearSystems(); fallbacks = next;
+        if (reloadFiles) catalog.RefreshFiles();
+    }
+
+    private void ClearSystems()
+    {
         foreach (var entry in systems.Values) entry.System.Dispose();
-        systems.Clear(); data.Clear(); fallbacks = next; MetricsRevision++; AtlasRevision++;
+        systems.Clear(); cells.Clear(); abcWidths.Clear(); MetricsRevision++; AtlasRevision++;
     }
 
     private SystemEntry GetSystem(TextStyle style)
     {
+        ObjectDisposedException.ThrowIf(disposed, this);
         bool game = style.ScriptFont is not null || style.FixedPitch.HasValue;
         var key = (style.FontFamily, style.Bold, style.Italic, game);
         if (!systems.TryGetValue(key, out var entry))
@@ -114,19 +133,20 @@ public sealed class FontProvider(SystemFontCatalog catalog, IEnumerable<string>?
             long started = Stopwatch.GetTimestamp();
             var faces = new[] { style.FontFamily }.Concat(fallbacks).Select(n => catalog.Find(n, style.Bold, style.Italic)).OfType<SystemFontFace>().Distinct().ToArray();
             if (faces.Length == 0) throw new InvalidOperationException($"No fonts found for {style.FontFamily} or the fallback chain.");
-            var sources = game ? new GlyphSources() : null;
-            var system = new FontSystem(new FontSystemSettings { GlyphRenderResult = GlyphRenderResult.NonPremultiplied, FontLoader = sources }) { UseKernings = false };
+            var settings = new FontSystemSettings { GlyphRenderResult = GlyphRenderResult.NonPremultiplied, TextShaper = null };
+            var sources = new GlyphSources(storage, faces, game ? new() { UseEmToPixelsScale = true } : new()
+            { UseEmToPixelsScale = settings.UseEmToPixelsScale, UseOldRasterizer = settings.StbTrueTypeUseOldRasterizer, KernelWidth = settings.KernelWidth, KernelHeight = settings.KernelHeight });
+            settings.FontLoader = sources;
+            var system = new FontSystem(settings) { UseKernings = false };
             try
             {
-                foreach (var face in faces)
-                {
-                    if (!data.TryGetValue(face, out var bytes)) data.Add(face, bytes = face.Load());
-                    system.AddFont(bytes);
-                }
-                systems.Add(key, entry = new(system, faces, sources));
+                // FontStashSharp 1.6.2 calls our loader synchronously, once per AddFont. An empty
+                // argument is sufficient ONLY with TextShaper=null (no RegisterTtfFont(byte[])).
+                for (int i = 0; i < faces.Length; i++) system.AddFont(Array.Empty<byte>());
                 Operation?.Invoke(new("font-load", style.FontFamily, Stopwatch.GetElapsedTime(started).TotalMilliseconds));
+                systems.Add(key, entry = new(system, game ? sources : null));
             }
-            catch { system.Dispose(); sweepFaces = true; throw; }
+            catch { system.Dispose(); throw; }
         }
         else hits++;
         entry.LastUse = generation;
@@ -137,7 +157,7 @@ public sealed class FontProvider(SystemFontCatalog catalog, IEnumerable<string>?
     {
         int raw = Math.Max(1, (int)MathF.Round(style.Size / style.UserScale));
         var key = (style.ScriptFont ?? style.FontFamily, style.Bold, style.Italic, raw);
-        if (!cells.TryGetValue(key, out var cell)) cells[key] = cell = ScriptFontCell.Resolve(catalog.Find(key.Item1, style.Bold, style.Italic), raw, style.Bold, style.Italic);
+        if (!cells.TryGetValue(key, out var cell)) cells[key] = cell = ScriptFontCell.Resolve(storage, catalog.Find(key.Item1, style.Bold, style.Italic), raw, style.Bold, style.Italic);
         return new(cell.Em * style.UserScale, cell.Baseline * style.UserScale);
     }
 
@@ -205,7 +225,7 @@ public sealed class FontProvider(SystemFontCatalog catalog, IEnumerable<string>?
 
     public void Dispose()
     {
-        foreach (var entry in systems.Values) entry.System.Dispose();
-        systems.Clear(); data.Clear(); pixelFonts.Clear(); AtlasRevision++;
+        if (disposed) return;
+        ClearSystems(); pixelFonts.Clear(); disposed = true;
     }
 }

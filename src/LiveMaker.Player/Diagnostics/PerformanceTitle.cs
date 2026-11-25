@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using LiveMaker.Core.Vm;
+using LiveMaker.Media.Diagnostics;
 using Raylib_cs;
 
 namespace LiveMaker.Player.Diagnostics;
@@ -55,6 +56,7 @@ internal sealed class PerformanceTitle
     private readonly TimeProvider clock;
     private readonly Func<VmTitleState> readVm;
     private readonly Func<RuntimeTotals> readTotals;
+    private readonly Func<FontStorageStatistics>? fontStorage;
     private FrameHistory? history;
     public PerformancePage Page { get; private set; }
     private float scale = 1;
@@ -68,14 +70,14 @@ internal sealed class PerformanceTitle
     private int frames, intervals, updates;
     private RuntimeTotals baseline;
 
-    private PerformanceTitle(WindowCaption caption, Func<VmTitleState> readVm, TimeProvider clock, Func<RuntimeTotals> readTotals)
-    { this.caption = caption; this.readVm = readVm; this.clock = clock; this.readTotals = readTotals; }
+    private PerformanceTitle(WindowCaption caption, Func<VmTitleState> readVm, TimeProvider clock, Func<RuntimeTotals> readTotals, Func<FontStorageStatistics>? fontStorage)
+    { this.caption = caption; this.readVm = readVm; this.clock = clock; this.readTotals = readTotals; this.fontStorage = fontStorage; }
 
     public static PerformanceTitle? Create(GameOptions options, WindowCaption caption, Func<VmTitleState> readVm,
-        TimeProvider? clock = null, Func<RuntimeTotals>? readTotals = null)
+        TimeProvider? clock = null, Func<RuntimeTotals>? readTotals = null, Func<FontStorageStatistics>? fontStorage = null)
     {
         if (!options.AllowsDeveloperWindows) return null;
-        var title = new PerformanceTitle(caption, readVm, clock ?? TimeProvider.System, readTotals ?? RuntimeTotals.Read);
+        var title = new PerformanceTitle(caption, readVm, clock ?? TimeProvider.System, readTotals ?? RuntimeTotals.Read, fontStorage);
         if (options.PerfTitle != PerformancePage.Off) title.Show(options.PerfTitle);
         return title;
     }
@@ -170,8 +172,10 @@ internal sealed class PerformanceTitle
                 return string.Create(CultureInfo.InvariantCulture, $"[2/3] VM {N(sample?.Tps, "0.#")} TPS | {N(sample?.Ips, "F0")} i/s | {vm.State} {location} | cap {cap}, VSync {(vsync ? "on" : "off")}, speed {speed}×");
             case PerformancePage.Runtime:
                 string gc = sample is { } s ? string.Create(CultureInfo.InvariantCulture, $"{s.Gen0}/{s.Gen1}/{s.Gen2}") : "-/-/-";
+                string fonts = fontStorage?.Invoke() is { } f ? string.Create(CultureInfo.InvariantCulture,
+                    $" | Font map {f.MappedBytes / MiB:F1}MiB (WS {N(f.ResidentMappedBytes / MiB, "F1")}) managed {f.ManagedBytes / MiB:F1}MiB") : "";
                 return string.Create(CultureInfo.InvariantCulture,
-                    $"[3/3] Heap {baseline.HeapBytes / MiB:F0}MiB Alloc {N(sample?.AllocMiBPerSecond, "F1")}MiB/s GC {gc} | WS {baseline.WorkingSetBytes / MiB:F0}MiB T{baseline.Threads} CPU {N(sample?.CpuPercent, "F0")}%");
+                    $"[3/3] Heap {baseline.HeapBytes / MiB:F0}MiB Alloc {N(sample?.AllocMiBPerSecond, "F1")}MiB/s GC {gc} | WS {baseline.WorkingSetBytes / MiB:F0}MiB T{baseline.Threads} CPU {N(sample?.CpuPercent, "F0")}%{fonts}");
             default: return null;
         }
     }

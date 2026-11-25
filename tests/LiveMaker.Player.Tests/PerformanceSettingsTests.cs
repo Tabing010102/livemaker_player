@@ -129,7 +129,8 @@ public sealed class PerformanceSettingsTests
     internal static Dictionary<string, CacheStatistics> Example(CacheBudgets b) => new()
     {
         ["images"] = new(18, 12478054, 12672, 0, 0, b.Image, 6186600), ["textures"] = new(16, 12478054, 111456, 0, 0, b.Texture, 6186600),
-        ["audio"] = new(4, 903700, 31, 4, 0, b.Audio, 903700), ["fontAtlases"] = new(1, 4 * MiB, 6624, 1, 0, b.Atlas)
+        ["audio"] = new(4, 903700, 31, 4, 0, b.Audio, 903700), ["fontAtlases"] = new(1, 4 * MiB, 6624, 1, 0, b.Atlas),
+        ["fontFaces"] = new(2, MiB, 0, 2, 0) { FontStorage = new(2, 28 * MiB, MiB / 2, MiB) }
     };
 
     [Fact]
@@ -142,7 +143,8 @@ public sealed class PerformanceSettingsTests
         var perf = new PerformanceCommands(s, recording, Stats, value => { b = value; lru.BudgetBytes = value.Image; lru.Trim((key, _) => key == "pinned"); }, () => 1, false, () => { });
         using var vm = new LmVm(new MemoryScriptSource()); var q = new DebugCommandQueue { Locale = new(false) }; using var session = new DebugSession(vm, q, new()) { Player = new Host(root, perf) };
         DebugReply Run(string cmd) { var t = q.Submit(cmd); session.RunPending(); return t.GetAwaiter().GetResult(); }
-        Assert.Contains("1 / 0 / 0", Run("cache").Text, StringComparison.Ordinal);
+        var table = Run("cache").Text; Assert.Contains("1 / 0 / 0", table, StringComparison.Ordinal);
+        Assert.Contains("28.0 MiB mapped (0.5 MiB resident), 1.0 MiB managed", table, StringComparison.Ordinal);
         var edit = q.Submit("cache image 0"); Assert.False(edit.IsCompleted); Assert.Equal(9 * MiB, lru.Statistics.Bytes);
         session.RunPending(); Assert.Equal("Preset: Custom", (await edit).Text); Assert.Equal(8 * MiB, lru.Statistics.PinnedBytes); Assert.Equal(MiB * 8, lru.Statistics.Bytes);
         var peek = q.CacheSnapshot(); session.RunPending(); Assert.Equal(1, (await peek).Usage[0].Evictions); // Must not consume the console delta.

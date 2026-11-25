@@ -31,7 +31,7 @@ public sealed class PerformanceTitleTests
         public Session(PerformancePage page = PerformancePage.Off)
         {
             Title = PerformanceTitle.Create(new("game") { PerfTitle = page }, new(Vm.GameTitle, Titles.Add),
-                () => Vm, Clock, () => { Reads++; return Totals; })!;
+                () => Vm, Clock, () => { Reads++; return Totals; }, () => new(2, 24 * MiB, MiB / 2, MiB))!;
         }
         public void NextPage() { Title.FilterInput(Press); Title.FilterInput(Release); }
         public void Present(long time) { Clock.Milliseconds = time; Title.Presented(Vm.GameTitle); }
@@ -67,11 +67,11 @@ public sealed class PerformanceTitleTests
         s.NextPage(); Assert.Equal("物語・中文 | [2/3] VM 2.4 TPS | 1600 i/s | Waiting 分岐.lsb pc19 | cap 60, VSync off, speed 1×", s.Titles[^1]);
         s.Vm = s.Vm with { GameTitle = "第二章・夜" }; s.Present(1270);
         Assert.Equal("第二章・夜 | [2/3] VM 2.4 TPS | 1600 i/s | Waiting 分岐.lsb pc19 | cap 60, VSync off, speed 1×", s.Titles[^1]);
-        s.NextPage(); Assert.Equal("第二章・夜 | [3/3] Heap 12MiB Alloc 8.0MiB/s GC 5/2/1 | WS 64MiB T7 CPU 50%", s.Titles[^1]);
+        s.NextPage(); Assert.Equal("第二章・夜 | [3/3] Heap 12MiB Alloc 8.0MiB/s GC 5/2/1 | WS 64MiB T7 CPU 50% | Font map 24.0MiB (WS 0.5) managed 1.0MiB", s.Titles[^1]);
         Assert.Equal(2, s.Reads); // Switching pages does not manufacture a short measurement interval.
         s.Present(2259); Assert.Equal(2, s.Reads);
         s.Present(2260); Assert.Equal(3, s.Reads);
-        Assert.Equal("第二章・夜 | [3/3] Heap 12MiB Alloc 0.0MiB/s GC 0/0/0 | WS 64MiB T7 CPU 0%", s.Titles[^1]);
+        Assert.Equal("第二章・夜 | [3/3] Heap 12MiB Alloc 0.0MiB/s GC 0/0/0 | WS 64MiB T7 CPU 0% | Font map 24.0MiB (WS 0.5) managed 1.0MiB", s.Titles[^1]);
         s.Vm = s.Vm with { GameTitle = "終章" }; s.NextPage(); Assert.Equal("終章", s.Titles[^1]);
         int clockReads = s.Clock.Reads, writes = s.Titles.Count;
         s.Title.VmUpdated(); s.Present(8000); Assert.Equal(clockReads, s.Clock.Reads); Assert.Equal(writes, s.Titles.Count);

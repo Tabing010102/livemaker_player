@@ -4,15 +4,26 @@ using System.Text.Json.Serialization;
 
 namespace LiveMaker.Media.Text;
 
-public sealed record SystemFontFace(string Path, FontFaceInfo Face)
+public sealed record SystemFontFace
 {
-    public byte[] Load() => TtcSplitter.Extract(File.ReadAllBytes(Path), Face.Index);
+    public string Path { get => Asset.Path; init => Asset = new(value); }
+    public FontFaceInfo Face { get; init; }
+    internal FontAsset Asset { get; private init; }
+    public SystemFontFace(string Path, FontFaceInfo Face) : this(new FontAsset(Path), Face) { }
+    internal SystemFontFace(FontAsset asset, FontFaceInfo face) { Asset = asset; Face = face; }
+    public void Deconstruct(out string path, out FontFaceInfo face) { path = Path; face = Face; }
+    /// <summary>Explicit standalone sfnt export. Rendering and metrics read the original view instead.</summary>
+    public byte[] Load() { using var view = new FontView(Asset); return TtcSplitter.Extract(view.Bytes, Face.Index); }
 }
 
 /// <summary>Indexes all Unicode family/full/PostScript names, including every TTC face.</summary>
 public sealed class SystemFontCatalog
 {
     private readonly Dictionary<string, List<SystemFontFace>> names = new(StringComparer.OrdinalIgnoreCase);
+    private sealed record Registration(FontAsset Asset, FontIndexEntry Index, bool Private);
+    private readonly List<Registration> registrations = [];
+    private readonly HashSet<string> paths = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+    internal long ManagedBytes { get; private set; }
     public List<string> Diagnostics { get; } = [];
     public IEnumerable<SystemFontFace> Faces => names.Values.SelectMany(v => v).Distinct();
     public int CacheHits { get; private set; }
@@ -20,13 +31,16 @@ public sealed class SystemFontCatalog
 
     public static SystemFontCatalog ScanSystem(string? cachePath = null)
     {
-        string[] directories = OperatingSystem.IsWindows()
-            ? [Environment.GetFolderPath(Environment.SpecialFolder.Fonts), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft/Windows/Fonts")]
-            : ["/usr/share/fonts", "/usr/local/share/fonts", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local/share/fonts"), "/System/Library/Fonts", "/Library/Fonts"];
-        return ScanDirectories(directories, cachePath);
+        string user = OperatingSystem.IsWindows() ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft/Windows/Fonts")
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local/share/fonts");
+        string[] directories = OperatingSystem.IsWindows() ? [Environment.GetFolderPath(Environment.SpecialFolder.Fonts), user]
+            : ["/usr/share/fonts", "/usr/local/share/fonts", user, "/System/Library/Fonts", "/Library/Fonts"];
+        return ScanDirectories(directories, cachePath, directory => directory == user);
     }
 
-    public static SystemFontCatalog ScanDirectories(IEnumerable<string> directories, string? cachePath = null)
+    public static SystemFontCatalog ScanDirectories(IEnumerable<string> directories, string? cachePath = null) => ScanDirectories(directories, cachePath, _ => true);
+
+    private static SystemFontCatalog ScanDirectories(IEnumerable<string> directories, string? cachePath, Func<string, bool> isPrivate)
     {
         var catalog = new SystemFontCatalog();
         FontIndex? previous = null;
@@ -46,7 +60,7 @@ public sealed class SystemFontCatalog
                         if (old.TryGetValue(path, out var cached) && cached.Length == file.Length && cached.LastWriteTicks == file.LastWriteTimeUtc.Ticks && cached.Faces is not null)
                         { entry = cached; catalog.CacheHits++; }
                         else { using var stream = File.OpenRead(path); entry = new(file.Length, file.LastWriteTimeUtc.Ticks, TtcSplitter.Faces(stream).ToArray()); catalog.FilesRead++; }
-                        foreach (var face in entry.Faces) catalog.AddFace(path, face);
+                        catalog.RegisterFile(path, entry, isPrivate(directory));
                         updated[path] = entry;
                     }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or OverflowException or ArgumentException)
@@ -72,15 +86,59 @@ public sealed class SystemFontCatalog
         try
         {
             using var stream = File.OpenRead(path);
-            foreach (var face in TtcSplitter.Faces(stream))
-                AddFace(path, face);
+            RegisterFile(path, new(stream.Length, File.GetLastWriteTimeUtc(path).Ticks, TtcSplitter.Faces(stream).ToArray()), isPrivate: true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or OverflowException or ArgumentException)
         { Diagnostics.Add($"{path}: {e.Message}"); }
     }
-    private void AddFace(string path, FontFaceInfo face)
+    /// <summary>Register a TTF/OTF/TTC archive entry or other non-file asset. The caller may reuse
+    /// its input immediately: the catalog owns one pinned snapshot shared by all faces and systems.</summary>
+    public void AddMemory(ReadOnlySpan<byte> bytes)
     {
-        var entry = new SystemFontFace(path, face);
+        var asset = FontAsset.Snapshot(bytes);
+        var faces = TtcSplitter.Faces(asset.Buffer!).ToArray();
+        Register(new(asset, new(bytes.Length, 0, faces), false)); ManagedBytes += bytes.Length;
+    }
+
+    private void RegisterFile(string path, FontIndexEntry info, bool isPrivate)
+    {
+        path = Path.GetFullPath(path);
+        if (paths.Add(path)) Register(new(new(path), info, isPrivate));
+    }
+    private void Register(Registration registration)
+    {
+        registrations.Add(registration);
+        foreach (var face in registration.Index.Faces) AddFace(registration.Asset, face);
+    }
+
+    // Preserve the original insertion order, including ties for names shared by multiple files.
+    // Explicit private registrations are refreshed even if the replacement preserved size/mtime.
+    internal void RefreshFiles()
+    {
+        bool changed = false;
+        for (int i = 0; i < registrations.Count; i++)
+        {
+            var r = registrations[i]; if (r.Asset.Buffer is not null) continue;
+            FontIndexEntry index;
+            try
+            {
+                var info = new FileInfo(r.Asset.Path);
+                if (!r.Private && info.Exists && info.Length == r.Index.Length && info.LastWriteTimeUtc.Ticks == r.Index.LastWriteTicks) continue;
+                using var stream = File.OpenRead(info.FullName);
+                index = new(stream.Length, info.LastWriteTimeUtc.Ticks, TtcSplitter.Faces(stream).ToArray());
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or OverflowException or ArgumentException)
+            { Diagnostics.Add($"{r.Asset.Path}: {e.Message}"); index = new(-1, 0, []); }
+            registrations[i] = r with { Index = index }; changed = true;
+        }
+        if (!changed) return;
+        names.Clear();
+        foreach (var r in registrations) foreach (var face in r.Index.Faces) AddFace(r.Asset, face);
+    }
+
+    private void AddFace(FontAsset asset, FontFaceInfo face)
+    {
+        var entry = new SystemFontFace(asset, face);
         foreach (string name in face.Names)
         {
             string key = Normalize(name);

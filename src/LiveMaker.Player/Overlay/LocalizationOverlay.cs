@@ -24,7 +24,7 @@ public sealed partial class LocalizationOverlay : IDisposable
     private readonly FontProvider fonts;
     private readonly VmTextMeasurer text;
     private readonly SystemFontCatalog catalog;
-    private readonly string[] fontNames;
+    private string[]? fontNames;
     private readonly Dictionary<string, string?> selectedFonts = new(StringComparer.OrdinalIgnoreCase);
     private string? launchFont;
     private readonly int? launchScale;
@@ -64,8 +64,6 @@ public sealed partial class LocalizationOverlay : IDisposable
         this.catalog = catalog; this.settings = settings; this.dialogFactory = dialogFactory; launchScale = initialScale;
         this.diagnostic = diagnostic ?? Console.Error.WriteLine;
         languages = session.Discover();
-        fontNames = new[] { "Microsoft YaHei", "SimHei", "SimSun", "MS Gothic", "Noto Sans CJK SC" }
-            .Concat(catalog.Faces.Select(f => f.Face.Names.First())).Where(n => catalog.Find(n) is not null).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         this.actions = new((actions ?? []).OrderBy(a => a.TimeMs));
         if (settings is null) selectedFonts[session.Language ?? ""] = initialFont;
         else launchFont = initialFont;
@@ -173,7 +171,7 @@ public sealed partial class LocalizationOverlay : IDisposable
                 session.Select(string.IsNullOrEmpty(value) || value == "original" ? null : value, vm);
                 if (!string.Equals(previousLanguage, session.Language, StringComparison.OrdinalIgnoreCase)) launchFont = null;
                 ApplyFont(); settings?.Remember(session, true); if (!RowEnabled(row)) MoveRow(-1); break;
-            case "reload": CloseFontPicker(); session.Reload(vm); languages = session.Discover(); ApplyFont(); break;
+            case "reload": CloseFontPicker(); session.Reload(vm); languages = session.Discover(); ApplyFont(reloadFiles: true); break;
             case "font":
                 if (value is not null && !HasFont(value)) throw new ArgumentException("Font was not found: " + value);
                 CommitFont(value, null); break;
@@ -185,9 +183,10 @@ public sealed partial class LocalizationOverlay : IDisposable
         status = $"{session.Package?.Manifest.DisplayName ?? "Original / 原文"} · {text.FontOverride ?? "script font"}";
         Changes.Add($"{vm.Now}ms {action}={value ?? ""}; {status}");
     }
-    private void ApplyFont()
+    private void ApplyFont(bool reloadFiles = false)
     {
-        fonts.SetFallbacks(session.Package?.Manifest.Fonts ?? []);
+        fonts.SetFallbacks(session.Package?.Manifest.Fonts ?? [], reloadFiles);
+        if (reloadFiles) fontNames = null;
         fonts.LoadPixelFonts(files, vm.Expressions.Encoding.GameEncoding, Warn);
         text.FontOverride = SelectedFont ?? session.Package?.Manifest.Fonts.FirstOrDefault();
         text.SetFontScale(SelectedScale);
@@ -232,7 +231,9 @@ public sealed partial class LocalizationOverlay : IDisposable
     private string? SelectedFont => launchFont ?? (selectedFonts.TryGetValue(session.Language ?? "", out var font) ? font :
         selectedFonts[session.Language ?? ""] = settings?.Get(session.Language ?? "", HasFont));
     internal string?[] FontChoices() => new string?[] { null }.Concat((session.Package?.Manifest.Fonts ?? []).Where(HasFont))
-        .Concat(fontNames).Concat(SelectedFont is { } current && HasFont(current) ? [current] : []).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        .Concat(fontNames ??= new[] { "Microsoft YaHei", "SimHei", "SimSun", "MS Gothic", "Noto Sans CJK SC" }
+            .Concat(catalog.Faces.Select(f => f.Face.Names.First())).Where(HasFont).Distinct(StringComparer.OrdinalIgnoreCase).ToArray())
+        .Concat(SelectedFont is { } current && HasFont(current) ? [current] : []).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     internal string? NextFont(int direction)
     {
         var choices = FontChoices();

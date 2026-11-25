@@ -7,13 +7,14 @@ namespace LiveMaker.Media.Text;
 /// authored font even when a different face supplies the outlines.</summary>
 internal readonly record struct ScriptFontCell(float Em, float Baseline)
 {
-    internal static ScriptFontCell Resolve(SystemFontFace? face, int height, bool bold, bool italic)
+    internal static ScriptFontCell Resolve(FontStorage storage, SystemFontFace? face, int height, bool bold, bool italic)
     {
         if (face is null) return new(height, MathF.Round(height * (220f / 256))); // MS Gothic proportions
         if (OperatingSystem.IsWindows() && WithFont<ScriptFontCell?>(face, height, bold, italic, dc => GetTextMetricsW(dc, out var tm) && tm.Height > tm.InternalLeading
             ? new(tm.Height - tm.InternalLeading, tm.Ascent) : null) is { } cell) return cell;
         // A private/package face or a non-Windows host has no GDI realization.
-        return TtcSplitter.DesignCell(face.Load(), height);
+        using var lease = storage.Open(face);
+        return lease.Face.DesignCell(height);
     }
 
     [SupportedOSPlatform("windows")]
