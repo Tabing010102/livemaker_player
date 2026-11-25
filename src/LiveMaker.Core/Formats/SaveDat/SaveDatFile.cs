@@ -12,9 +12,22 @@ public sealed class SaveDatEntry
     internal byte[]? OriginalDecoded { get; init; }
     public required string Name { get; init; }
     public SaveRecord? Record { get; set; }
-    public byte[] Data { get; set; } = [];
+    private GameFileData snapshot = GameFileData.Empty;
+    private byte[]? editable;
+    // Format editing still supports mutation through the public byte array. Only an explicitly
+    // exposed array needs comparison; normal mounted entries replace whole immutable snapshots.
+    public byte[] Data { get => editable ??= snapshot.View.ToArray(); set => editable = value; }
+    internal GameFileData Payload
+    {
+        get
+        {
+            if (editable is not null && !snapshot.View.Span.SequenceEqual(editable)) snapshot = new(editable.ToArray());
+            return snapshot;
+        }
+        set { snapshot = value; editable = null; }
+    }
     public VfCompressionMethod Compression { get; set; } = VfCompressionMethod.Zlib;
-    public byte[] GetBytes() => Record is null ? (byte[])Data.Clone() : SaveDataCodec.Write(Record);
+    public byte[] GetBytes() => Record is null ? Payload.View.ToArray() : SaveDataCodec.Write(Record);
 }
 
 /// <summary>
@@ -26,7 +39,7 @@ public sealed class SaveDatFile
     public uint ArchiveVersion { get; set; } = 102;
     public bool IncludeTrailer { get; set; }
     public System.Text.Encoding Encoding { get; init; } = LmEncoding.Cp932;
-    public List<SaveDatEntry> Entries { get; } = [];
+    public SaveDatEntries Entries { get; } = [];
 
     public static SaveDatFile Read(string path, SaveReadOptions? options = null)
     {
@@ -45,8 +58,8 @@ public sealed class SaveDatFile
                 record = SaveDataCodec.ReadGame(data, options);
             result.Entries.Add(new SaveDatEntry
             {
-                Name = entry.Name, Record = record, Data = data, Compression = entry.CompressionMethod,
-                OriginalEntry = entry, OriginalStored = archive.ReadRaw(entry), OriginalDecoded = (byte[])data.Clone()
+                Name = entry.Name, Record = record, Payload = new(data), Compression = entry.CompressionMethod,
+                OriginalEntry = entry, OriginalStored = archive.ReadRaw(entry), OriginalDecoded = data
             });
         }
         return result;

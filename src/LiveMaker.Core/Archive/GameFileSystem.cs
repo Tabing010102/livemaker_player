@@ -14,15 +14,22 @@ public enum GameFileLayer
 }
 
 public sealed record ResolvedGameFile(string Path, string? Label, GameFileLayer Layer,
-    string? PhysicalPath = null, VfEntry? ArchiveEntry = null);
+    string? PhysicalPath = null, VfEntry? ArchiveEntry = null)
+{
+    internal GameFileData? Data { get; init; }
+    internal object? SaveMount { get; init; }
+}
 
 /// <summary>Translation files, loose files and VF data, plus isolated mem: and save: mounts.</summary>
 public sealed partial class GameFileSystem : IDisposable
 {
-    private readonly ConcurrentDictionary<string, byte[]> memory = new(StringComparer.OrdinalIgnoreCase);
-    private readonly ConcurrentDictionary<string, byte[]> translations = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, GameFileData> memory = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, GameFileData> translations = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> selectedFiles = new(StringComparer.OrdinalIgnoreCase);
     private Func<string, byte[]?>? readSave;
+    private Func<string, SaveResource?>? lookupSave;
+    internal readonly record struct SaveResource(GameFileData? Data);
+    private object saveMount = new();
     private Action<string, byte[]>? writeSave;
     private bool disposed;
 
@@ -103,19 +110,22 @@ public sealed partial class GameFileSystem : IDisposable
     {
         var directory = language is null ? null : GamePath.GetContainedPath(LanguageDirectory(language), "files");
         Language = language; TranslationFilesDirectory = directory;
-        translations.Clear(); archiveHints.Clear(); TranslationRevision++;
+        translations.Clear(); archiveHints.Clear(); physicalHints.Clear(); translationMount = new(); TranslationRevision++;
     }
 
-    public void MountSaveResources(Func<string, byte[]?> read, Action<string, byte[]> write) { readSave = read; writeSave = write; }
-    internal Dictionary<string, byte[]> CaptureMemory() => memory.ToDictionary(p => p.Key, p => p.Value.ToArray(), StringComparer.OrdinalIgnoreCase);
+    public void MountSaveResources(Func<string, byte[]?> read, Action<string, byte[]> write)
+    { readSave = read; writeSave = write; lookupSave = null; saveMount = new(); }
+    internal void MountSaveResources(Func<string, SaveResource?> lookup, Func<string, byte[]?> read, Action<string, byte[]> write)
+    { MountSaveResources(read, write); lookupSave = lookup; }
+    internal Dictionary<string, byte[]> CaptureMemory() => memory.ToDictionary(p => p.Key, p => p.Value.View.ToArray(), StringComparer.OrdinalIgnoreCase);
     internal void RestoreMemory(IReadOnlyDictionary<string, byte[]> snapshot)
     {
         memory.Clear();
-        foreach (var (name, bytes) in snapshot) memory[name] = bytes.ToArray();
+        foreach (var (name, bytes) in snapshot) memory[name] = new(bytes.ToArray());
     }
     public void SetTranslationOverride(string reference, byte[] data)
     {
-        translations[GamePath.Normalize(reference)] = data.ToArray(); archiveHints.Clear(); TranslationRevision++;
+        translations[GamePath.Normalize(reference)] = new(data.ToArray()); archiveHints.Clear(); physicalHints.Clear(); TranslationRevision++;
     }
 
     public ResolvedGameFile? Resolve(string reference) => Resolve(reference, null);
@@ -129,17 +139,25 @@ public sealed partial class GameFileSystem : IDisposable
         var candidates = Candidates(path).ToArray();
         if (prefix == "mem:")
         {
-            return candidates.Where(memory.ContainsKey)
-                .Select(candidate => new ResolvedGameFile(prefix + candidate, parsed.Label, GameFileLayer.Memory)).FirstOrDefault();
+            foreach (var candidate in candidates)
+                if (memory.TryGetValue(candidate, out var data)) return new(prefix + candidate, parsed.Label, GameFileLayer.Memory) { Data = data };
+            return null;
         }
         if (prefix == "save:")
         {
-            var saved = candidates.FirstOrDefault(p => readSave?.Invoke(prefix + p) is not null);
-            if (saved is not null) return new(prefix + saved, parsed.Label, GameFileLayer.Save);
+            foreach (var candidate in candidates)
+            {
+                string key = prefix + candidate;
+                if (lookupSave is not null)
+                {
+                    if (lookupSave(key) is { } saved) return new(key, parsed.Label, GameFileLayer.Save) { Data = saved.Data, SaveMount = saveMount };
+                }
+                else if (readSave?.Invoke(key) is not null) return new(key, parsed.Label, GameFileLayer.Save) { SaveMount = saveMount };
+            }
             return FindPhysical(SaveDirectory, candidates, parsed.Label, GameFileLayer.Save, prefix, batch);
         }
-        var translated = candidates.FirstOrDefault(translations.ContainsKey);
-        if (translated is not null) return new(translated, parsed.Label, GameFileLayer.Translation);
+        foreach (var candidate in candidates)
+            if (translations.TryGetValue(candidate, out var data)) return new(candidate, parsed.Label, GameFileLayer.Translation) { Data = data };
         var physical = FindPhysical(TranslationFilesDirectory, candidates, parsed.Label, GameFileLayer.Translation, batch: batch) ??
             FindPhysical(GameDirectory, candidates, parsed.Label, GameFileLayer.Loose, batch: batch);
         if (physical != null)
@@ -166,25 +184,32 @@ public sealed partial class GameFileSystem : IDisposable
     public byte[] ReadAllBytes(ResolvedGameFile resolved)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
+        if (resolved.Data is { } data) return data.View.ToArray();
         return resolved.Layer switch
         {
-            GameFileLayer.Memory => memory[SplitPrefix(resolved.Path).Path].ToArray(),
+            GameFileLayer.Memory => memory[SplitPrefix(resolved.Path).Path].View.ToArray(),
             GameFileLayer.Archive => Archive!.Read(resolved.ArchiveEntry!),
             GameFileLayer.Save when resolved.PhysicalPath is null => readSave!(resolved.Path)!.ToArray(),
-            GameFileLayer.Translation when resolved.PhysicalPath is null => translations[resolved.Path].ToArray(),
+            GameFileLayer.Translation when resolved.PhysicalPath is null => translations[resolved.Path].View.ToArray(),
             _ => File.ReadAllBytes(resolved.PhysicalPath!),
         };
+    }
+
+    /// <summary>Immutable for the caller's lifetime. Player-owned payloads share their resolved snapshot.</summary>
+    public ReadOnlyMemory<byte> ReadView(ResolvedGameFile resolved)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        return resolved.Data?.View ?? ReadAllBytes(resolved);
     }
 
     public Stream OpenRead(string reference)
     {
         var resolved = Resolve(reference) ?? throw new FileNotFoundException("Game resource not found.", reference);
+        if (resolved.Data is { } data) return data.OpenRead();
         return resolved.Layer switch
         {
-            GameFileLayer.Memory => new MemoryStream(memory[SplitPrefix(resolved.Path).Path], writable: false),
             GameFileLayer.Archive => new MemoryStream(Archive!.Read(resolved.ArchiveEntry!), writable: false),
             GameFileLayer.Save when resolved.PhysicalPath is null => new MemoryStream(readSave!(resolved.Path)!, writable: false),
-            GameFileLayer.Translation when resolved.PhysicalPath is null => new MemoryStream(translations[resolved.Path], writable: false),
             _ => File.OpenRead(resolved.PhysicalPath!),
         };
     }
@@ -205,7 +230,7 @@ public sealed partial class GameFileSystem : IDisposable
         }
         if (prefix == "mem:")
         {
-            memory[path] = data.ToArray();
+            memory[path] = new(data.ToArray());
             return;
         }
         if (prefix != "save:")

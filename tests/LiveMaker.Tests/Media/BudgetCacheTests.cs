@@ -1,5 +1,7 @@
 using LiveMaker.Core.Archive;
 using LiveMaker.Core.Formats.Image;
+using LiveMaker.Core.Formats.Gal;
+using LiveMaker.Core.Vm;
 using LiveMaker.Core.Imaging;
 using LiveMaker.Core.Text;
 using LiveMaker.Media;
@@ -12,6 +14,59 @@ namespace LiveMaker.Tests.Media;
 
 public sealed class BudgetCacheTests
 {
+    [Fact]
+    public void PlayerOwnedSnapshotsTrackOverwritesRemovalsRestoresAndMountReplacement()
+    {
+        using var files = GameFileSystem.Open(TestArtifacts.DirectoryFor("versioned-images"));
+        var store = new VmSaveStore(new()); store.Mount(files);
+        var cache = new GameMediaCache(files, LmEncoding.Cp932); var retired = new List<RgbaImage>(); cache.ImageInvalidated = retired.Add;
+        static byte[] Gal(byte red) => GalEncoder.Encode(new(2, 1, [red, 0, 0, 255, 0, 0, 0, 255]));
+        foreach (var prefix in new[] { "mem:", "save:" })
+        {
+            var path = prefix + "pic.gal"; var first = Gal(11); files.WriteAllBytes(path, first);
+            var resolved = files.Resolve(path)!; var snapshot = files.ReadView(resolved);
+            Assert.Equal(snapshot, files.ReadView(files.Resolve(path)!)); // same backing storage, no payload copy on lookup
+            var old = cache.Image(path); var strip = cache.StripImage(path, 2, 0); Assert.Equal(11, old!.Pixels[0]);
+            Assert.Same(old, cache.Image(path.ToUpperInvariant()));
+            byte[] copy = files.ReadAllBytes(resolved); copy[0] = 0; Assert.Equal(first, snapshot.ToArray());
+            files.WriteAllBytes(path, Gal(12)); Assert.NotEqual(files.VersionOf(resolved), files.VersionOf(files.Resolve(path)!));
+            Assert.Equal(12, cache.Image(path)!.Pixels[0]); Assert.Contains(old, retired); Assert.Contains(strip!, retired);
+            Assert.Equal(first, files.ReadView(resolved).ToArray());
+            if (prefix == "mem:")
+            {
+                var saved = files.CaptureMemory(); Assert.True(files.RemoveMemoryFile(path)); Assert.Null(cache.TransitionMask(path));
+                files.RestoreMemory(saved); Assert.Equal(12, cache.Image(path)!.Pixels[0]);
+            }
+            else
+            {
+                store.Remove(path); Assert.Null(cache.TransitionMask(path)); files.WriteAllBytes("save:pic.png", Gal(14));
+                Assert.Equal(14, cache.Image(path)!.Pixels[0]); files.WriteAllBytes(path, Gal(15)); Assert.Equal(15, cache.Image(path)!.Pixels[0]);
+                var before = cache.Image(path); store.Mount(files); Assert.NotSame(before, cache.Image(path)); // identical entry, new mount
+                var replacement = new VmSaveStore(new()); replacement.Mount(files); Assert.Null(cache.TransitionMask(path));
+                files.WriteAllBytes(path, Gal(16)); Assert.Equal(16, cache.Image(path)!.Pixels[0]);
+                // Legacy format-edit access stays writable, but cannot change a previously issued snapshot.
+                var fixedView = files.ReadView(files.Resolve(path)!); replacement.Find(path)!.Data[0] = 0;
+                Assert.Equal((byte)'G', fixedView.Span[0]); Assert.Equal(0, files.ReadView(files.Resolve(path)!).Span[0]);
+            }
+        }
+        const string original = "ui.gal"; files.SetTranslationOverride(original, Gal(20)); Assert.Equal(20, cache.Image(original)!.Pixels[0]);
+        files.SetTranslationOverride(original, Gal(21)); Assert.Equal(21, cache.Image(original)!.Pixels[0]);
+        files.SetLanguage(null); Assert.Null(cache.TransitionMask(original));
+    }
+
+    [Fact]
+    public void ExternalSaveImagesStillDetectSameLengthTimestampPreservingEdits()
+    {
+        var root = TestArtifacts.DirectoryFor("physical-save-image-" + Guid.NewGuid().ToString("N"));
+        string game = Directory.CreateDirectory(Path.Combine(root, "game")).FullName, save = Path.Combine(root, "saves");
+        using var files = GameFileSystem.Open(game, saveDirectory: save); var cache = new GameMediaCache(files, LmEncoding.Cp932);
+        byte[] image = [.. "BM"u8, 58,0,0,0, 0,0,0,0, 54,0,0,0, 40,0,0,0, 1,0,0,0, 1,0,0,0, 1,0, 24,0, .. new byte[24], 0,0,1,0];
+        files.WriteAllBytes("save:p.bmp", image); const string reference = "save:p.gal";
+        var first = cache.Image(reference); Assert.Equal(1, first!.Pixels[0]); Assert.Same(first, cache.Image(reference));
+        var path = Path.Combine(save, "p.bmp"); var stamp = File.GetLastWriteTimeUtc(path); image[^2] = 2; File.WriteAllBytes(path, image); File.SetLastWriteTimeUtc(path, stamp);
+        Assert.Equal(2, cache.Image(reference)!.Pixels[0]); File.Delete(path); Assert.Null(cache.TransitionMask(reference));
+    }
+
     [Fact]
     public void SameSizeReplacementAndDerivedGrowthRearmPressureChecksButHitsDoNot()
     {

@@ -65,20 +65,20 @@ public sealed partial class LmVm
         (int Width, int Height) dimensions = default;
         if (resolved is not null)
         {
-            var version = files.VersionOf(resolved);
-            if (version.HasValue && imageSizes.TryGetValue(source, out var old) && old.Version == version)
+            var version = pass?.Files is { } read ? read.VersionOf(resolved) : files.VersionOf(resolved);
+            if (version is { CompareContent: false } && imageSizes.TryGetValue(source, out var old) && old.Version == version)
                 dimensions = (old.Size.Width, old.Size.Height);
             else
             {
-                var bytes = files.ReadAllBytes(resolved);
+                var bytes = files.ReadView(resolved);
                 (int Width, int Height, int Count) size = default;
-                if (bytes.AsSpan().StartsWith("Gale"u8))
+                if (bytes.Span.StartsWith("Gale"u8))
                 {
                     var gal = GalDecoder.ReadMetadata(bytes, Expressions.Encoding.GameEncoding); size = (gal.Width, gal.Height, gal.Frames.Count);
                     controlFrameDurations[source] = gal.Frames.Select(f => Math.Max(1, f.DelayMilliseconds)).ToArray();
                 }
-                else if (!bytes.AsSpan().StartsWith("Live"u8)) { var image = StandardImageCodec.Decode(bytes); size = (image.Width, image.Height, 1); }
-                if (version.HasValue && size.Count > 0) imageSizes[source] = (version.Value, size);
+                else if (!bytes.Span.StartsWith("Live"u8)) { var image = StandardImageCodec.Decode(bytes); size = (image.Width, image.Height, 1); }
+                if (version is { CompareContent: false } known && size.Count > 0) imageSizes[source] = (known, size);
                 dimensions = (size.Width, size.Height);
             }
         }

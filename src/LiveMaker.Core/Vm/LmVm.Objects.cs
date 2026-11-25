@@ -189,8 +189,8 @@ public sealed partial class LmVm
             else if (item.Kind != SceneObjectKind.PreviewMenu) ResetMissingImage(item);
             ReportMissingResource(source); return;
         }
-        var version = Files!.VersionOf(resolved);
-        if (version.HasValue && imageSizes.TryGetValue(source, out var cached) && cached.Version == version && item.Kind is not (SceneObjectKind.Sound or SceneObjectKind.Movie or SceneObjectKind.PreviewMenu))
+        var version = item.Kind is SceneObjectKind.Sound or SceneObjectKind.Movie or SceneObjectKind.PreviewMenu ? null : Files!.VersionOf(resolved);
+        if (version is { CompareContent: false } && imageSizes.TryGetValue(source, out var cached) && cached.Version == version)
         { SetImageSize(item, cached.Size); return; }
         var bytes = Files!.ReadAllBytes(resolved);
         if (item.Kind == SceneObjectKind.Movie) { LoadMovie(item, source, bytes); return; }
@@ -229,7 +229,7 @@ public sealed partial class LmVm
             var image = StandardImageCodec.Decode(bytes); size = (image.Width, image.Height, 1);
         }
         else { ReportUnimplemented("media", source); return; }
-        if (version.HasValue) imageSizes[source] = (version.Value, size);
+        if (version is { CompareContent: false } known) imageSizes[source] = (known, size);
         SetImageSize(item, size);
     }
     private static void SetImageSize(SceneObject item, (int Width, int Height, int Count) size)

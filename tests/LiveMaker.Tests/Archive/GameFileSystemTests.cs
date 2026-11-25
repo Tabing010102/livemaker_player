@@ -7,6 +7,32 @@ namespace LiveMaker.Tests.Archive;
 public sealed class GameFileSystemTests
 {
     [Fact]
+    public void PhysicalHintsRecheckLinksAndHigherExtensionCandidatesOnTheNextBuild()
+    {
+        using var temp = new ArchiveTemporaryDirectory(); string game = Directory.CreateDirectory(temp.File("game")).FullName;
+        string dir = Directory.CreateDirectory(Path.Combine(game, "Ui")).FullName; File.WriteAllBytes(Path.Combine(dir, "a.Gal"), [1]);
+        using var files = GameFileSystem.Open(game, "fr"); const string requested = "ui/a.gal";
+        Assert.Equal(GameFileLayer.Loose, files.BeginReadBatch().Resolve(requested)!.Layer);
+        var higher = Directory.CreateDirectory(Path.Combine(files.TranslationFilesDirectory!, "ui")).FullName;
+        File.WriteAllBytes(Path.Combine(higher, "a.png"), [2]);
+        Assert.Equal(GameFileLayer.Translation, files.BeginReadBatch().Resolve(requested)!.Layer);
+        Directory.Delete(higher, true); Assert.Equal(GameFileLayer.Loose, files.BeginReadBatch().Resolve(requested)!.Layer);
+        string twin = Path.Combine(dir, "A.GAL");
+        if (!File.Exists(twin)) // case-sensitive host or directory
+        {
+            File.WriteAllBytes(twin, [3]); Assert.Throws<IOException>(() => files.BeginReadBatch().Resolve(requested)); File.Delete(twin);
+        }
+        Directory.Move(dir, temp.File("moved"));
+        try { Directory.CreateSymbolicLink(dir, temp.File("moved")); }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { return; } // link privilege is optional
+        try
+        {
+            var batch = files.BeginReadBatch(); Assert.Throws<IOException>(() => batch.Resolve(requested)); Assert.Throws<IOException>(() => batch.Resolve(requested));
+        }
+        finally { Directory.Delete(dir); }
+    }
+
+    [Fact]
     public void LayerPriorityAndExtensionFallbackAreAppliedPerLayer()
     {
         using var directory = new ArchiveTemporaryDirectory();

@@ -24,7 +24,7 @@ public sealed partial class LmVm
         var original = Saves;
         var isolated = new VmSaveStore(Expressions.Encoding);
         if (original is not null)
-            foreach (var entry in original.File.Entries) isolated.File.Entries.Add(new() { Name = entry.Name, Data = entry.GetBytes() });
+            foreach (var entry in original.File.Entries) isolated.File.Entries.Add(new() { Name = entry.Name, Payload = new(entry.GetBytes()) });
         var reserved = new[] { VmSaveStore.SlotKey(int.MaxValue), VmSaveStore.ExtraKey(int.MaxValue) }
             .Select(isolated.Find).OfType<SaveDatEntry>().ToDictionary(e => e.Name, e => e.GetBytes(), StringComparer.OrdinalIgnoreCase);
         Saves = isolated;
@@ -49,7 +49,7 @@ public sealed partial class LmVm
     {
         var store = new VmSaveStore(Expressions.Encoding);
         foreach (var (name, data) in checkpoint.Entries)
-            store.File.Entries.Add(new() { Name = name, Data = data.ToArray(),
+            store.File.Entries.Add(new() { Name = name, Payload = new(data.ToArray()),
                 Record = name.Equals("STATUSSAVEDATA", StringComparison.OrdinalIgnoreCase) ? SaveDataCodec.ReadStatus(data, new() { Encoding = Expressions.Encoding.GameEncoding }) : null });
         Input.Reset(); Now = checkpoint.Time;
         Files?.RestoreMemory(checkpoint.Memory);

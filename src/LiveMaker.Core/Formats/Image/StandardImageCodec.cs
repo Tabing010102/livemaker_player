@@ -1,5 +1,6 @@
 using LiveMaker.Core.Imaging;
 using StbImageSharp;
+using System.Runtime.InteropServices;
 
 namespace LiveMaker.Core.Formats.Image;
 
@@ -8,9 +9,16 @@ public static class StandardImageCodec
     public static RgbaImage Decode(byte[] data)
     {
         ArgumentNullException.ThrowIfNull(data);
+        return Decode(data.AsMemory());
+    }
+
+    public static RgbaImage Decode(ReadOnlyMemory<byte> data)
+    {
         try
         {
-            var image = ImageResult.FromMemory(data, ColorComponents.RedGreenBlueAlpha);
+            using var stream = MemoryMarshal.TryGetArray(data, out var array)
+                ? new MemoryStream(array.Array!, array.Offset, array.Count, writable: false) : new MemoryStream(data.ToArray(), writable: false);
+            var image = ImageResult.FromStream(stream, ColorComponents.RedGreenBlueAlpha);
             return new RgbaImage(image.Width, image.Height, image.Data);
         }
         catch (InvalidOperationException exception)

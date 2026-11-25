@@ -27,7 +27,9 @@ public sealed class GameMediaCache
     private readonly BudgetCache<string, ImageSet> images;
     private readonly Dictionary<string, LpmDocument> menus = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> missing = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, string> revisions = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (GameFileVersion? Version, string? Hash)> revisions = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ImageSet placeholder = new([missingImage]);
+    private GameFileSystem.ReadBatch? activeReads;
     private long translationRevision;
     internal long TranslationRevision => files.TranslationRevision;
     public GameMediaCache(GameFileSystem files, Encoding encoding, long budgetBytes = DefaultBudgetBytes)
@@ -49,6 +51,19 @@ public sealed class GameMediaCache
     public CacheStatistics Statistics => images.Statistics;
     public bool NeedsTrim(bool recheckPins) => images.NeedsTrim(recheckPins);
     public long BudgetBytes { get => images.BudgetBytes; set => images.BudgetBytes = value; }
+
+    public sealed class BuildReads : IDisposable
+    {
+        private readonly GameMediaCache owner;
+        private readonly GameFileSystem.ReadBatch? previous;
+        internal BuildReads(GameMediaCache owner)
+        {
+            this.owner = owner; previous = owner.activeReads; owner.activeReads = owner.files.BeginReadBatch();
+        }
+        public GameFileSystem.ReadBatch? For(GameFileSystem? files) => ReferenceEquals(files, owner.files) ? owner.activeReads : files?.BeginReadBatch();
+        public void Dispose() => owner.activeReads = previous;
+    }
+    public BuildReads BeginBuild() => new(this);
     public RgbaImage? TransitionMask(string source)
     {
         var image = Image(source);
@@ -64,25 +79,26 @@ public sealed class GameMediaCache
         CheckLanguage();
         if (source.Length == 0 || source.StartsWith('$')) return null;
         var key = GamePath.ParseReference(source).Path;
-        byte[]? current = null;
-        string? hash = null;
-        if (source.StartsWith("mem:", StringComparison.OrdinalIgnoreCase) || source.StartsWith("save:", StringComparison.OrdinalIgnoreCase))
-        {
-            if (!files.Exists(source)) { images.Remove(key); if (missing.Add(source)) Diagnostic?.Invoke(source); return new([missingImage]); }
-            missing.Remove(source); current = files.ReadAllBytes(source); hash = Convert.ToHexString(SHA256.HashData(current));
-            if (revisions.GetValueOrDefault(key) != hash) images.Remove(key);
-        }
+        var resolved = activeReads is { } batch ? batch.Resolve(source) : files.Resolve(source);
+        var version = resolved is null ? null : activeReads is { } read ? read.VersionOf(resolved) : files.VersionOf(resolved);
+        ReadOnlyMemory<byte>? current = null; string? hash = null;
+        // Legacy callback mounts and external physical save: files have no owned revision.
+        // Keep content detection there, including same-size edits with a preserved timestamp.
+        if (resolved is not null && version is not { CompareContent: false })
+        { current = files.ReadView(resolved); hash = Convert.ToHexString(SHA256.HashData(current.Value.Span)); }
+        if (revisions.TryGetValue(key, out var old) && (resolved is null || old != (version, hash))) images.Remove(key);
         if (!images.TryGet(key, out var set))
         {
-            if (!files.Exists(source)) { if (missing.Add(source)) Diagnostic?.Invoke(source); return new([missingImage]); }
+            if (resolved is null) { if (missing.Add(source)) Diagnostic?.Invoke(source); return placeholder; }
+            missing.Remove(source);
             long started = Stopwatch.GetTimestamp();
-            var data = current ?? files.ReadAllBytes(source);
-            if (data.AsSpan().StartsWith("LiveCinema"u8) || data.AsSpan().StartsWith("LiveMotion"u8)) return null;
-            set = new(data.AsSpan().StartsWith("Gale"u8)
+            var data = current ?? files.ReadView(resolved);
+            if (data.Span.StartsWith("LiveCinema"u8) || data.Span.StartsWith("LiveMotion"u8)) return null;
+            set = new(data.Span.StartsWith("Gale"u8)
                 ? GalDecoder.Decode(data, encoding).Frames.Select(f => f.Composite).ToArray()
                 : [StandardImageCodec.Decode(data)]);
             images.Set(key, set, set.Bytes); DecodedImages++;
-            if (hash is not null) revisions[key] = hash;
+            revisions[key] = (version, hash);
             Operation?.Invoke(new("image-decode", source, Stopwatch.GetElapsedTime(started).TotalMilliseconds));
         }
         return set;

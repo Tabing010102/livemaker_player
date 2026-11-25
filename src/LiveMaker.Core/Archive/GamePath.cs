@@ -77,12 +77,14 @@ public static class GamePath
         foreach (var part in normalized.Split('\\').Prepend(""))
         {
             current = Path.Combine(current, part);
-            if ((File.Exists(current) || Directory.Exists(current)) && (File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
-            {
-                throw new IOException($"Game paths cannot traverse symbolic links: {current}");
-            }
+            CheckExistingLink(current);
         }
         return full;
+    }
+    internal static void CheckExistingLink(string path)
+    {
+        if ((File.Exists(path) || Directory.Exists(path)) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException($"Game paths cannot traverse symbolic links: {path}");
     }
 }
 

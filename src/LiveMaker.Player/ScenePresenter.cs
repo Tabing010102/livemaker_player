@@ -75,8 +75,9 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
     {
         var items = new List<PresentationItem>();
         var overlays = new List<PresentationItem>();
+        using var reads = media.BeginBuild();
         LmVm.ControlMeasurePass? measurements = null;
-        LmVm.ControlMeasurePass Controls() => measurements ??= new(vm.Files?.BeginReadBatch());
+        LmVm.ControlMeasurePass Controls() => measurements ??= new(reads.For(vm.Files));
         if (updateHits) { hits.Clear(); inputOrigins.Clear(); }
         if (updateHits) EditCaret = null;
         Visit(backSurface ? SceneGraph.BackSurface : "", Vector2.Zero, null, null);

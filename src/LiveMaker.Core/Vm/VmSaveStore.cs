@@ -40,11 +40,11 @@ public sealed class VmSaveStore
     }
     internal static string SlotKey(int slot) => "GAMESAVEDATA" + slot.ToString(CultureInfo.InvariantCulture);
     internal static string ExtraKey(int slot) => "LMPLAYER_VM_" + slot.ToString(CultureInfo.InvariantCulture);
-    internal SaveDatEntry? Find(string key) => File.Entries.FirstOrDefault(e => string.Equals(e.Name, key, StringComparison.OrdinalIgnoreCase));
+    internal SaveDatEntry? Find(string key) => File.Entries.Find(key);
     internal SaveRecord? ReadSlot(int slot, Func<string, int, SaveCommandKind> resolver, Func<string, int> trackCount)
     {
         var entry = Find(SlotKey(slot));
-        return entry is null ? null : entry.Record ??= SaveDataCodec.ReadGame(entry.Data, options with { ResolveCommand = resolver, ResolveTrackCount = trackCount });
+        return entry is null ? null : entry.Record ??= SaveDataCodec.ReadGame(entry.Payload.View, options with { ResolveCommand = resolver, ResolveTrackCount = trackCount });
     }
     public string GetCaption(int slot)
     {
@@ -60,13 +60,13 @@ public sealed class VmSaveStore
             catch (System.Text.Json.JsonException) { }
         }
         if (entry.Record is not null) return entry.Record.Text("Caption");
-        using var reader = new BinaryReader(new MemoryStream(entry.Data));
+        using var reader = new BinaryReader(entry.Payload.OpenRead());
         reader.ReadInt32(); var length = reader.ReadInt32();
-        if (length < 0 || length > entry.Data.Length - 8) throw new InvalidDataException("Invalid save caption length.");
+        if (length < 0 || length > reader.BaseStream.Length - 8) throw new InvalidDataException("Invalid save caption length.");
         return options.Encoding.GetString(reader.ReadBytes(length));
     }
-    internal void Put(string key, SaveRecord record) { var entry = GetOrAdd(key); entry.Record = record; entry.Data = []; }
-    internal void Put(string key, byte[] data) { var entry = GetOrAdd(key); entry.Record = null; entry.Data = data.ToArray(); }
+    internal void Put(string key, SaveRecord record) { var entry = GetOrAdd(key); entry.Record = record; entry.Payload = GameFileData.Empty; }
+    internal void Put(string key, byte[] data) { var entry = GetOrAdd(key); entry.Record = null; entry.Payload = new(data.ToArray()); }
     internal void Remove(string key) => File.Entries.RemoveAll(e => string.Equals(e.Name, key, StringComparison.OrdinalIgnoreCase));
     private SaveDatEntry GetOrAdd(string key)
     {
@@ -75,6 +75,7 @@ public sealed class VmSaveStore
         return entry;
     }
     internal void Mount(GameFileSystem files) => files.MountSaveResources(
+        key => Find(key) is { } entry ? new(entry.Record is null ? entry.Payload : null) : null,
         key => Find(key)?.GetBytes(), (key, bytes) => { Put(key, bytes); Flush(); });
     public void Flush()
     {
