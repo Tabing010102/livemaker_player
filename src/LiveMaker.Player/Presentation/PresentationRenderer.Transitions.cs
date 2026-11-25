@@ -12,11 +12,12 @@ public sealed partial class PresentationRenderer
     {
         transitionShader = Raylib.LoadShaderFromMemory(null, TransitionShader.Fragment);
         if (!Raylib.IsShaderValid(transitionShader)) throw new InvalidOperationException("Transition shader failed.");
-        foreach (string name in new[] { "nextImage", "maskImage", "outputSize", "area", "logicalSize", "maskSize", "effect", "progress", "durationMs", "parameters", "reverse", "differenceOnly", "hasMask" })
+        foreach (string name in new[] { "nextImage", "maskImage", "blurredImage", "screenPhase", "outputSize", "area", "logicalSize", "maskSize", "effect", "progress", "durationMs", "parameters", "reverse", "differenceOnly", "hasMask" })
             transitionUniforms[name] = Raylib.GetShaderLocation(transitionShader, name);
     }
 
-    private void ComposeTransition(RenderTexture2D previous, RenderTexture2D next, RectF bounds, TransitionSettings settings, float progress, float durationMs)
+    private void ComposeTransition(RenderTexture2D previous, RenderTexture2D next, RectF bounds, TransitionSettings settings, float progress, float durationMs,
+        int screenPhase = -1, Texture2D blurred = default)
     {
         if (bounds.Width <= 0 || bounds.Height <= 0) return;
         var rect = OutputRect(bounds);
@@ -28,10 +29,12 @@ public sealed partial class PresentationRenderer
         Raylib.SetShaderValue(transitionShader, transitionUniforms["parameters"], new Vector2(settings.Parameter0, settings.Parameter1), ShaderUniformDataType.Vec2);
         Float("progress", Math.Clamp(progress, 0, 1)); Float("durationMs", Math.Max(1, durationMs));
         Int("effect", (int)settings.Effect); Int("reverse", settings.Reverse ? 1 : 0); Int("differenceOnly", settings.DifferenceOnly ? 1 : 0); Int("hasMask", settings.Mask is null ? 0 : 1);
+        Int("screenPhase", screenPhase);
         // Both opaque screen targets and transparent Cinema layers contain premultiplied RGB.
         Rlgl.SetBlendFactorsSeparate(1, 0, 1, 0, 0x8006, 0x8006); Raylib.BeginBlendMode(BlendMode.CustomSeparate);
         // Uniform writes flush raylib's batch and its auxiliary sampler bindings. Bind textures last.
         Raylib.SetShaderValueTexture(transitionShader, transitionUniforms["nextImage"], next.Texture);
+        if (blurred.Id != 0) Raylib.SetShaderValueTexture(transitionShader, transitionUniforms["blurredImage"], blurred);
         if (settings.Mask is { } mask) Raylib.SetShaderValueTexture(transitionShader, transitionUniforms["maskImage"], textures.Get(mask));
         Raylib.DrawTextureRec(previous.Texture, new(0, 0, OutputWidth, -OutputHeight), Vector2.Zero, Color.White);
         Raylib.EndBlendMode(); Raylib.EndShaderMode();

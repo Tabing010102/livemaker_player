@@ -473,6 +473,7 @@
 - **接口确认，光栅近似**（`graphic.html`、`1BA30C`、样例动态16种）：Flip/Cinema 共用39种编号、两个参数、Source/DifferenceOnly/Reverse 与 FADE 起始位移。条块默认大小、时序剪裁、随机/角度与波形是策略；同位置整屏差分、空遮罩回退相应普通淡入/白/黑均属推测。[参数与原版对照](design/effects.md)。
 - **静态确认**（现代版 [TComFlip 与 GameLoad 顺序](research/ida/save.md#请求提交循环与恢复队列)，官方 `graphic.html`）：有时长的 Flip 在交换/删除目标前取当刻表面；本批次创建的图即使从未单独上屏，也是表面的一部分。GameLoad 恢复场景和回调，但不回滚进程内 `mem:` 文件。RJ01017228 的读档回调先建 `mem:screen.gal` 顶层图，再将其淡出；应从此次读档菜单截图开始。
 - **静态确认输入时序，动画帧待实测**（[两版表面命中分支](research/ida/scene.md#stationary-hit)）：无按键、无捕获也会重测当前坐标；命中改为新控件时不必移动鼠标就可进入预览项。输入先于延迟读档提交，因此指的是新菜单可命中后的输入更新，不保证提交当帧高亮。菜单确定动画结束时，指令重绘的控件相位与最后显示的一帧可能不同；普通 Flip 保留已显示的帧，见[场景与实机对照](design/effects.md#2-转场)。
+- **静态确认（整屏 Flip）**：WHITE/BLACK（12/13）复制当前半程所选面再对 RGB 饱和加/减灰度；BLURWHITE/BLURBLACK（25/26）先从清晰表面过渡到其模糊副本，中间两小段在模糊表/裏上加/减灰度，最后从模糊裏面回到清晰裏面。这四个绘制器都不读 `DifferenceOnly`。依据：[现代版分派、绘制与像素算术](research/ida/scene.md#modern-screen-wipes)、手册 `graphic.html` 的效果名。RJ01017228 标题出现前的白色字形轮廓来自旧 Player 的差分遮罩；该组 GAL 的 JPEG 色面和独立 alpha 解码一致。[相位和实机对照步骤](design/effects.md#screen-tones)。
 
 <a id="comp-fx-05"></a>
 ### COMP-FX-05：可视组件同名创建/改名保留旧对象

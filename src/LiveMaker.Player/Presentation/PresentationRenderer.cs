@@ -28,8 +28,8 @@ public sealed partial class PresentationRenderer : IDisposable
     public int OutputHeight => final.Texture.Height;
     public CacheStatistics TextureStatistics => textures.Statistics;
     public CacheStatistics FontAtlasStatistics => text.Statistics;
-    public CacheStatistics RenderTargetStatistics => new(3 + cinemaTargets.Count * 3 + waveTargets.Count,
-        (3L + cinemaTargets.Count * 3L + waveTargets.Count) * OutputWidth * OutputHeight * 8, 0, 0, 0);
+    public CacheStatistics RenderTargetStatistics => new(3 + cinemaTargets.Count * 3 + waveTargets.Count + ScreenBlurTargets,
+        (3L + cinemaTargets.Count * 3L + waveTargets.Count + ScreenBlurTargets) * OutputWidth * OutputHeight * 8, 0, 0, 0);
     public Action<MediaOperation>? Operation { get => textures.Operation; set => textures.Operation = value; }
     public long FontAtlasBudgetBytes { get => text.BudgetBytes; set => text.BudgetBytes = value; }
     public void BeginFrame() => text.BeginFrame();
@@ -118,8 +118,10 @@ public sealed partial class PresentationRenderer : IDisposable
         if (transitionDuration < TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(transitionDuration));
         if (outgoing is not null && (effect == FlipEffect.None || now >= start + duration)) DrawSceneTo(from, outgoing);
         else { Raylib.BeginTextureMode(from); Raylib.ClearBackground(Color.Black); DrawTarget(final, 1); Raylib.EndTextureMode(); }
+        ReleaseScreenBlur();
         scene = value; effect = transitionDuration == TimeSpan.Zero ? FlipEffect.None : transition.Effect; transitionSettings = transition;
         start = now; duration = transitionDuration;
+        if (effect is FlipEffect.BlurWhite or FlipEffect.BlurBlack) FreezeScreenBlur(value);
     }
 
     public void Render(TimeSpan now, bool drawToWindow = true)
@@ -127,10 +129,15 @@ public sealed partial class PresentationRenderer : IDisposable
         ObjectDisposedException.ThrowIf(disposed, this);
         DrawSceneTo(to, scene);
         float progress = effect == FlipEffect.None ? 1 : Math.Clamp((float)((now - start).TotalSeconds / duration.TotalSeconds), 0, 1);
+        bool blur = effect is FlipEffect.BlurWhite or FlipEffect.BlurBlack;
+        int phase = -1;
+        if (progress < 1 && (blur || effect is FlipEffect.White or FlipEffect.Black))
+            phase = (int)((Int128)Math.Max(0, (now - start).Ticks) * (blur ? 639 : 511) / duration.Ticks);
         Raylib.BeginTextureMode(final); Raylib.ClearBackground(Color.Black);
-        ComposeTransition(from, to, new(0, 0, LogicalWidth, LogicalHeight), transitionSettings with { Effect = effect }, progress, (float)duration.TotalMilliseconds);
+        ComposeTransition(from, to, new(0, 0, LogicalWidth, LogicalHeight), transitionSettings with { Effect = effect }, progress, (float)duration.TotalMilliseconds,
+            phase, blur && phase >= 0 ? (phase < 320 ? blurredFrom.Texture : blurredTo.Texture) : default);
         Raylib.EndTextureMode();
-        if (progress >= 1) effect = FlipEffect.None;
+        if (progress >= 1) { effect = FlipEffect.None; if (blur) ReleaseScreenBlur(); }
         if (drawToWindow)
         {
             Raylib.BeginDrawing(); Raylib.ClearBackground(Color.Black);
@@ -241,6 +248,7 @@ public sealed partial class PresentationRenderer : IDisposable
     private static RectF Intersect(RectF a, RectF b) => new(Math.Max(a.X, b.X), Math.Max(a.Y, b.Y), Math.Min(a.X + a.Width, b.X + b.Width) - Math.Max(a.X, b.X), Math.Min(a.Y + a.Height, b.Y + b.Height) - Math.Max(a.Y, b.Y));
     private void ReleaseTargets()
     {
+        ReleaseScreenBlur();
         if (from.Id != 0) Raylib.UnloadRenderTexture(from);
         if (to.Id != 0) Raylib.UnloadRenderTexture(to);
         if (final.Id != 0) Raylib.UnloadRenderTexture(final);
@@ -250,5 +258,6 @@ public sealed partial class PresentationRenderer : IDisposable
     {
         if (disposed) return;
         disposed = true; text.Dispose(); textures.Dispose(); ReleaseTargets(); ReleaseCinemaTransitions(); ReleaseWaves(); Raylib.UnloadShader(shader); Raylib.UnloadShader(transitionShader);
+        if (screenBlurShader.Id != 0) Raylib.UnloadShader(screenBlurShader);
     }
 }

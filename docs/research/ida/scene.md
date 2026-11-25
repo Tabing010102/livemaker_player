@@ -153,6 +153,19 @@ RJ 菜单调查：以下对照来自两个 IDB。新版 `LivePlayer.exe` 与 RJ0
 
 `1BA30C/1BA4BC` 分别为 39 项 wipe 与 5 项 IgnoreMouse 名表；索引见 COMP-INT-03。
 
+<a id="modern-screen-wipes"></a>
+### 现代版：整屏白/黑及模糊转场
+
+下列 VA 属于 `LivePlayer.exe`（同 RJ01017228 `4H29.exe`），根据调用、VMT 与汇编还原。`19B600` 将 Flip 的 DifferenceOnly 写到 wipe `+0Ch`；这四种效果的初始化/绘制不读它。`178526/17857D` 的两种整屏路径均以 VMT `+18h` 调用绘制。
+
+| VA | 定位与语义 |
+|---|---|
+| `19B57C → 1785A4 → 165450` | Flip 建 wipe。工厂 `165618/165630` 为 WHITE/BLACK，`165750/165768` 为 BLURWHITE/BLURBLACK。 |
+| `1672C0 / 1673C4` | `elapsed*511 div duration` 选择表或裏，复制面后加/减等 RGB 通道。 |
+| `16BAD4 / 16BB59..16BB96 / 16BD27..16BD76` | 模糊类先各复制一张表/裏到 `+3Ch/+40h`，按短轴整除 20 的半径调用 `69590`；`6911C` 按滑动窗口的通道和/计数取平均。16 位另经位图转换。 |
+| `16BDD8..16BFFA` | 模糊类共用绘制，按 `elapsed*639 div duration` 在 256、320、384 三界切换，灰度最大 252。两侧只操作各自的表或裏，见[相位表](../../design/effects.md#screen-tones)。 |
+| `1AA7D5 / 1AAB7D / 1AC075..1AC0AA` | 32 位软件面 VMT `+78h/+7Ch` 为 `paddusb/psubusb` 饱和加/减；`+98h` 混合跳过完全相同的像素，否则 `(源×权重 + 目标×(255−权重)) >> 8`。这次局部 blit 优化不等于按初始两面相同性裁掉整段转场。 |
+
 ## 程序化图元与残像
 
 | VA | 名称/核实用途 |
