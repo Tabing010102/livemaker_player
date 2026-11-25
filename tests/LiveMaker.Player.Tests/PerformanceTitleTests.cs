@@ -166,7 +166,7 @@ public sealed class PerformanceTitleTests
         Assert.Equal(PerformancePage.Runtime, o.PerfTitle);
         Assert.Throws<ArgumentException>(() => PlayerCommandLine.Parse(["game", "--perf-title", "4"]));
         GameOptions[] cases = [o with { Hidden = true }, o with { VirtualTime = true }, o with { Scenario = "scenario" },
-            o with { Report = "visible-verification" }, o with { AutoClick = true }, o with { PerfLog = "perf" },
+            o with { Report = "visible-verification" }, o with { AutoClick = true }, o with { PerfLog = "perf", Hidden = true },
             o with { Frames = 3 }, o with { ExitMs = 10 }, o with { FrameDriver = _ => { } }, o with { CollectCoverage = true }];
         foreach (var options in cases)
             Assert.Null(PerformanceTitle.Create(options, new("検証", _ => throw new InvalidOperationException()),

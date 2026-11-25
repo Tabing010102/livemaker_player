@@ -148,7 +148,7 @@ public sealed class UiSnapshotConsoleTests
         var langs = GetSubMenu(help, 1); SendMessageW(hwnd, 0x117, langs, 1);
         return langs != 0 && (GetMenuState(langs, 1, 0x400) & 8) != 0;
     }
-    private static string Text(nint hwnd) { var s = new StringBuilder(GetWindowTextLengthW(hwnd) + 1); GetWindowTextW(hwnd, s, s.Capacity); return s.ToString(); }
+    internal static string Text(nint hwnd) { var s = new StringBuilder(GetWindowTextLengthW(hwnd) + 1); GetWindowTextW(hwnd, s, s.Capacity); return s.ToString(); }
 
     private static int CheckRowPitch(nint output)
     {
@@ -174,14 +174,19 @@ public sealed class UiSnapshotConsoleTests
 
     private static void DumpMenus(nint hwnd, ConsoleLocale ui, string path)
     {
-        var output = new StringBuilder(); Walk(GetMenu(hwnd), 0); output.AppendLine().AppendLine(ui.Select("Log context menu", "日志右键菜单"));
+        var output = new StringBuilder(MenuText(hwnd)); output.AppendLine().AppendLine(ui.Select("Log context menu", "日志右键菜单"));
         foreach (var item in ConsoleMenu.Context(ui, true, true, false, true)) output.AppendLine(item == ConsoleMenuItem.Separator ? "  ──" : "  " + (item.Checked ? "[x] " : "[ ] ") + item.Text);
         var text = output.ToString();
         foreach (var binding in ConsoleMenu.Keys) Assert.Contains("\t" + binding.Caption, text, StringComparison.Ordinal);
         File.WriteAllText(path, text);
-        void Walk(nint menu, int depth)
+    }
+
+    internal static string MenuText(nint hwnd, int? top = null, int? submenu = null)
+    {
+        var output = new StringBuilder(); Walk(GetMenu(hwnd), 0, top); return output.ToString();
+        void Walk(nint menu, int depth, int? only = null)
         {
-            for (int i = 0; i < GetMenuItemCount(menu); i++)
+            for (int i = only ?? 0; i < (only + 1 ?? GetMenuItemCount(menu)); i++)
             {
                 output.Append(' ', 2 * depth); uint state = GetMenuState(menu, (uint)i, 0x400);
                 var popup = GetSubMenu(menu, i); // For popups GetMenuState's high byte is the item count (not MF_SEPARATOR).
@@ -189,12 +194,12 @@ public sealed class UiSnapshotConsoleTests
                 var name = new StringBuilder(512); GetMenuStringW(menu, (uint)i, name, name.Capacity, 0x400);
                 output.Append(popup == 0 ? (state & 8) != 0 ? "[x] " : "[ ] " : "");
                 if ((state & 3) != 0) output.Append("[disabled] "); output.AppendLine(name.ToString());
-                if (popup != 0) { SendMessageW(hwnd, 0x117, popup, i); Walk(popup, depth + 1); }
+                if (popup != 0) { SendMessageW(hwnd, 0x117, popup, i); Walk(popup, depth + 1, depth == 0 ? submenu : null); }
             }
         }
     }
 
-    private static void SaveWindow(nint hwnd, string path)
+    internal static void SaveWindow(nint hwnd, string path)
     {
         Assert.True(GetWindowRect(hwnd, out var r)); Assert.True(r.Right < 0); int w = r.Right - r.Left, h = r.Bottom - r.Top;
         var header = new DibHeader { Size = 40, Width = w, Height = -h, Planes = 1, Bits = 32 };
@@ -232,7 +237,7 @@ public sealed class UiSnapshotConsoleTests
     [StructLayout(LayoutKind.Sequential)] private struct Point { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] private struct BarInfo { public uint Size; public R Bounds; public nint Menu, Popup; public uint Flags; }
     [StructLayout(LayoutKind.Sequential)] private struct DibHeader { public uint Size; public int Width, Height; public ushort Planes, Bits; public uint Compression, ImageSize; public int X, Y; public uint Colors, Important; }
-    [DllImport("user32")] private static extern nint GetDlgItem(nint hwnd, int id);
+    [DllImport("user32")] internal static extern nint GetDlgItem(nint hwnd, int id);
     [DllImport("user32")] private static extern nint GetClassLongPtrW(nint hwnd, int index);
     [DllImport("kernel32", CharSet = CharSet.Unicode)] private static extern uint GetModuleFileNameW(nint module, StringBuilder path, int max);
     [DllImport("user32", CharSet = CharSet.Unicode)] private static extern bool SetWindowTextW(nint hwnd, string s);

@@ -148,10 +148,13 @@ public sealed class DebugConsoleTests
         var normal = PlayerCommandLine.Parse(["game", "--debug-console", "--log-level", "WARN"]);
         Assert.True(normal.AllowsDeveloperWindows); Assert.True(normal.AllowsFaultDialog); Assert.True(normal.DebugConsole); Assert.Equal(LogLevel.Warn, normal.ConsoleLevel);
         Assert.False((normal with { ExitMs = 60000 }).AllowsFaultDialog);
+        var recording = PlayerCommandLine.Parse(["game", "--perf-log", "perf.jsonl"]);
+        Assert.True(recording.AllowsDeveloperWindows); Assert.Equal(0, recording.ExitMs);
+        Assert.Equal(OperatingSystem.IsWindows(), Win32ConsoleShortcut.ForGame(recording) is not null);
         GameOptions[] automated = [normal with { Hidden = true }, normal with { Scenario = "a" }, normal with { VirtualTime = true },
             normal with { AutoClick = true }, normal with { CollectCoverage = true }, normal with { Frames = 4 }, normal with { ExitAfterPages = 2 },
             normal with { ScreenshotDirectory = "a" }, normal with { CaptureTimesMs = [5] }, normal with { ScreenshotMs = 1 },
-            normal with { WallTimeoutMs = 10 }, normal with { ExitMs = 100 }, normal with { PerfLog = "perf" }, normal with { Report = "report" },
+            normal with { WallTimeoutMs = 10 }, normal with { ExitMs = 100 }, recording with { Hidden = true }, normal with { Report = "report" },
             normal with { FrameDriver = _ => { } }, normal with { FrameObserver = _ => { } }, normal with { DebugCommands = new() },
             normal with { LocalizationActions = [new(0, "reload")] }];
         Assert.Equal(OperatingSystem.IsWindows(), Win32ConsoleShortcut.ForGame(normal) is not null);

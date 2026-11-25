@@ -18,11 +18,15 @@ public static class SceneResources
     {
         bool recheckPins = frame % PinnedRecheckFrames == 0;
         if (frame % 60 != 0 && !media.NeedsTrim(recheckPins) && !renderer.TexturesNeedTrim(recheckPins)) return false;
+        Trim(graph, media, renderer);
+        return true;
+    }
+    internal static void Trim(SceneGraph graph, GameMediaCache media, PresentationRenderer renderer)
+    {
         var sources = Sources(graph);
         var retained = new HashSet<RgbaImage>(media.ReferencedImages(sources), ReferenceEqualityComparer.Instance);
         renderer.TrimTextures(retained); // Adds retained layout, surface, and transition dependencies for both caches.
         media.Trim(sources, retained);
-        return true;
     }
 
     private static readonly HashSet<PropertyType> SourceProperties = Enum.GetValues<PropertyType>()

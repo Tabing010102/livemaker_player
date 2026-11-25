@@ -28,6 +28,11 @@ public sealed class MixerAudioHost(AudioMixer mixer, string? soundFont = null, b
     private long lastTime, remainder;
     public AudioMixer Mixer { get; } = mixer;
     public bool VirtualClock { get; } = virtualClock;
+    public long BudgetBytes
+    {
+        get => cache.BudgetBytes;
+        set { long previous = cache.BudgetBytes; cache.BudgetBytes = value; if (value < previous) Trim(); }
+    }
     public Action<MediaOperation>? Operation { get; set; }
     public CacheStatistics Statistics
     {

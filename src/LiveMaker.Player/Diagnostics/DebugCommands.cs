@@ -70,6 +70,7 @@ public sealed class DebugSession : IDisposable
     internal IDebugPlayer? Player { get; init; }
     internal PlayerPathCommands? Paths { get; init; }
     internal RaylibLog? RayLog { get; init; }
+    internal PerformanceSettings? Settings { get; init; }
     private ConsoleLocale Ui => queue.Locale;
     internal VariableInspector Variables { get; }
     public static string Help => ConsoleHelp.Summary(ConsoleLocale.Create());
@@ -117,11 +118,11 @@ public sealed class DebugSession : IDisposable
                 if (arg is not null) log.View = log.View with { Minimum = Named<LogLevel>(arg) };
                 return Level(UiText.ConsoleLevel, log.View.Minimum);
             case "filelevel":
-                if (arg is not null) log.FileMinimum = Named<LogLevel>(arg);
+                if (arg is not null) { log.FileMinimum = Named<LogLevel>(arg); Settings?.FileLevel.Set(log.FileMinimum); Settings?.SaveGlobal(); }
                 return Level(UiText.FileLevel, log.FileMinimum);
             case "raylevel":
                 if (RayLog is null) throw Unavailable();
-                if (arg is not null) RayLog.Minimum = Named<LogLevel>(arg);
+                if (arg is not null) { RayLog.Minimum = Named<LogLevel>(arg); Settings?.RayLevel.Set(RayLog.Minimum); Settings?.SaveGlobal(); }
                 return Level(UiText.RayLevel, RayLog.Minimum);
             case "filter":
                 if (arg is not null) log.View = log.View with { Source = arg.Equals("all", StringComparison.OrdinalIgnoreCase) ? null : Named<LogSource>(arg) };

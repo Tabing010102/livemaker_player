@@ -7,12 +7,14 @@ namespace LiveMaker.Player.Diagnostics;
 
 /// <summary>Only constructed for interactive games. Effects run at the same frame boundary as VM inspection.</summary>
 internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title, LocalizationOverlay overlay, LmVm vm,
-    PlaybackTuning tuning, string saveDirectory, PlayerPathCommands paths, RecentGame[] recent) : IDebugPlayer
+    PlaybackTuning tuning, string saveDirectory, PlayerPathCommands paths, RecentGame[] recent, PerformanceCommands performance) : IDebugPlayer
 {
     public string Execute(CommandSpec cmd, string? arg, ConsoleLocale ui, string? operand = null)
     {
         if (PlayerPathCommands.Handles(cmd.Name)) return paths.Execute(cmd, arg, ui, operand);
         string? option = arg?.ToLowerInvariant();
+        if (cmd.Name is "cache" or "settings" || cmd.Name == "perf" && option == "record") return performance.Execute(cmd, option, operand, ui);
+        if (operand is not null) throw cmd.Invalid(ui);
         switch (cmd.Name)
         {
             case "perf":
@@ -75,7 +77,8 @@ internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title
     public DebugPlayerStatus Status() => new(window.Fullscreen, window.Viewport.Scale, tuning.Speed, tuning.FrameCap, tuning.Vsync,
         title.Page, overlay.Visible, overlay.DebugLayout, overlay.Language,
         overlay.Languages.FirstOrDefault(l => l.Language.Equals(overlay.Language, StringComparison.OrdinalIgnoreCase))?.DisplayName,
-        [.. overlay.Languages], overlay.FontOverride, actualFps, saveDirectory) { FontScale = overlay.FontScale, GameDirectory = overlay.GameDirectory, Recent = [.. recent] };
+        [.. overlay.Languages], overlay.FontOverride, actualFps, saveDirectory) { FontScale = overlay.FontScale, GameDirectory = overlay.GameDirectory, Recent = [.. recent],
+            MinimizedCap = tuning.MinimizedCap, Budgets = performance.Budgets, RecordingLeft = performance.RecordingLeft };
 
     public IEnumerable<string> Candidates(string command) => command switch
     {
@@ -86,13 +89,28 @@ internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title
     };
 }
 
-internal sealed class PlaybackTuning(PlaybackClock clock, Action<int> limitFrames, Action<bool> syncFrames, Action<int, bool, double> updateTitle)
+internal sealed class PlaybackTuning(PlaybackClock clock, Action<int> limitFrames, Action<bool> syncFrames, Action<int, bool, double> updateTitle, PerformanceSettings? settings = null)
 {
     private int fps = 60;
-    private bool vsync;
+    private bool vsync, minimized;
+    internal bool MinimizedCap { get; private set; }
     internal int FrameCap => fps;
     internal bool Vsync => vsync;
     internal double Speed => clock.Speed;
+    private int Target => minimized && MinimizedCap ? 10 : fps;
+    private void Changed() => updateTitle(Target, vsync, clock.Speed);
+    internal void WindowMinimized(bool value)
+    {
+        int previous = Target; minimized = value;
+        if (Target != previous) { limitFrames(Target); Changed(); }
+    }
+    internal void Restore()
+    {
+        if (settings is null) return;
+        fps = settings.FrameCap.Value; MinimizedCap = settings.Minimized.Value;
+        if (vsync != settings.Vsync.Value) syncFrames(vsync = settings.Vsync.Value);
+        limitFrames(Target); Changed();
+    }
 
     public string Execute(CommandSpec cmd, string? arg, ConsoleLocale ui)
     {
@@ -103,16 +121,20 @@ internal sealed class PlaybackTuning(PlaybackClock clock, Action<int> limitFrame
                 if (option is not null)
                 {
                     int value = option == "unlimited" ? 0 : int.TryParse(option, NumberStyles.None, CultureInfo.InvariantCulture, out int cap) && cap is >= 15 and <= 360 ? cap : throw cmd.Invalid(ui);
-                    limitFrames(value); fps = value; Changed();
+                    fps = value; limitFrames(Target); Changed(); settings?.FrameCap.Set(value); settings?.SaveGlobal();
                 }
                 return $"{ui[UiText.Fps]}: {(fps == 0 ? "unlimited" : fps.ToString(CultureInfo.InvariantCulture))}";
             case "vsync":
                 if (option is not null)
                 {
                     bool value = option switch { "on" => true, "off" => false, _ => throw cmd.Invalid(ui) };
-                    syncFrames(value); vsync = value; Changed();
+                    syncFrames(value); vsync = value; Changed(); settings?.Vsync.Set(value); settings?.SaveGlobal();
                 }
                 return $"{ui[UiText.Vsync]}: {ui.State(vsync)}";
+            case "minimized":
+                MinimizedCap = option switch { "on" => true, "off" => false, _ => throw cmd.Invalid(ui) };
+                limitFrames(Target); Changed(); settings?.Minimized.Set(MinimizedCap); settings?.SaveGlobal();
+                return $"{ui[UiText.PsMinimized]}: {ui.State(MinimizedCap)}";
             case "speed":
                 if (option is not null)
                 {
@@ -122,6 +144,5 @@ internal sealed class PlaybackTuning(PlaybackClock clock, Action<int> limitFrame
                 return string.Create(CultureInfo.InvariantCulture, $"{ui[UiText.Speed]}: {clock.Speed}×");
             default: throw cmd.Invalid(ui);
         }
-        void Changed() => updateTitle(fps, vsync, clock.Speed);
     }
 }

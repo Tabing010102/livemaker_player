@@ -1,0 +1,156 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using LiveMaker.Core.Host;
+using LiveMaker.Player.Overlay;
+using LiveMaker.Player.Shell;
+
+namespace LiveMaker.Player.Diagnostics;
+
+internal sealed record CacheBudgets(long Image, long Texture, long Audio, long Atlas)
+{
+    internal const long MiB = 1024 * 1024;
+    internal static readonly CacheBudgets Standard = new(Media.GameMediaCache.DefaultBudgetBytes, Presentation.TextureCache.DefaultBudgetBytes, Media.Audio.MixerAudioHost.DefaultBudgetBytes, 32 * MiB);
+    internal static readonly CacheBudgets Low = new(128 * MiB, 128 * MiB, 64 * MiB, 16 * MiB);
+    internal UiText Preset => this == Standard ? UiText.PsStandard : this == Low ? UiText.PsLow : UiText.PsCustom;
+}
+
+/// <summary>A launch override never becomes a saved value, even when another preference is written.
+/// An explicit menu edit replaces the launch value for this session; reset reinstates it.</summary>
+internal sealed class PerformanceSetting<T>(T fallback, T? launch = null, T? environment = null) where T : struct
+{
+    internal T? Saved { get; set; }
+    internal bool Edited { get; private set; }
+    internal T Value => !Edited && launch.HasValue ? launch.Value : Saved ?? environment ?? fallback;
+    internal UiText Source => !Edited && launch.HasValue ? UiText.PsCli : Saved.HasValue ? UiText.PsSaved : UiText.PsDefault;
+    private bool CanOmit(T v) => EqualityComparer<T>.Default.Equals(v, fallback) && EqualityComparer<T>.Default.Equals(v, environment ?? fallback);
+    internal T? ForFile => Saved is T value && !CanOmit(value) ? value : null;
+    internal void Set(T value) { Edited = true; Saved = CanOmit(value) ? null : value; }
+    internal void Reset() { Edited = false; Saved = null; }
+}
+
+/// <summary>Game-thread preferences. Retain unknown JSON, including siblings of known nested fields.</summary>
+internal sealed class PerformanceSettings
+{
+    private readonly PlayerFontSettings? game;
+    private readonly Action<string> warn, info;
+    private readonly ConsoleLocale ui;
+    private readonly bool persistent;
+    private JsonObject document = new();
+    internal string GlobalPath { get; }
+    internal string GamePath { get; }
+    internal PerformanceSetting<int> FrameCap { get; } = new(60);
+    internal PerformanceSetting<bool> Vsync { get; } = new(false);
+    internal PerformanceSetting<bool> Minimized { get; } = new(false);
+    internal PerformanceSetting<long> Image { get; }
+    internal PerformanceSetting<long> Texture { get; }
+    internal PerformanceSetting<long> Audio { get; }
+    internal PerformanceSetting<long> Atlas { get; }
+    internal PerformanceSetting<LogLevel> FileLevel { get; }
+    internal PerformanceSetting<LogLevel> RayLevel { get; }
+    internal PerformanceSetting<double> Scale { get; }
+    internal CacheBudgets Budgets => new(Image.Value, Texture.Value, Audio.Value, Atlas.Value);
+
+    internal PerformanceSettings(GameOptions options, string saveDirectory, PlayerFontSettings? game, Action<string> warn, Action<string> info, string? root = null, ConsoleLocale? locale = null)
+    {
+        this.warn = warn; this.info = info; this.game = game; ui = locale ?? ConsoleLocale.Create(options.ConsoleLanguage);
+        persistent = options.AllowsDeveloperWindows;
+        GlobalPath = Path.GetFullPath(Path.Combine(root ?? PlayerDataPaths.Root, "settings.json"));
+        GamePath = Path.GetFullPath(Path.Combine(saveDirectory, "player-settings.json"));
+        var standard = CacheBudgets.Standard;
+        Image = new(standard.Image, options.ImageOverride); Texture = new(standard.Texture, options.TextureOverride);
+        Audio = new(standard.Audio, options.AudioOverride); Atlas = new(standard.Atlas, options.AtlasOverride);
+        FileLevel = LogPreference("LM_FILE_LOG_LEVEL", LogLevel.Trace, options.FileLevelOverride);
+        RayLevel = LogPreference("LM_RAYLIB_LOG_LEVEL", LogLevel.Info, options.RayLevelOverride);
+        Scale = new(1, options.ScaleOverride);
+        if (!persistent) return;
+        Scale.Saved = game?.WindowScale;
+        try
+        {
+            if (!File.Exists(GlobalPath)) return;
+            document = JsonNode.Parse(File.ReadAllBytes(GlobalPath)) as JsonObject ?? throw new JsonException(ui[UiText.PsExpectedObject]);
+            _ = Read<int>(document, "version", n => Integer(n) is 1 ? 1 : null);
+            FrameCap.Saved = Read<int>(document, "frameCap", n => Integer(n) is int cap && cap is 0 or >= 15 and <= 360 ? cap : null);
+            Vsync.Saved = Read<bool>(document, "vsync", Boolean); Minimized.Saved = Read<bool>(document, "minimizedCap", Boolean);
+            var cache = Group("cache");
+            Image.Saved = Budget("imageMb"); Texture.Saved = Budget("textureMb"); Audio.Saved = Budget("audioMb"); Atlas.Saved = Budget("atlasMb");
+            long? Budget(string name) => Read<long>(cache, name, n => Integer(n) is int m && m is >= 0 and <= 4096 ? m * CacheBudgets.MiB : null);
+            var log = Group("log"); FileLevel.Saved = Read<LogLevel>(log, "file", Level); RayLevel.Saved = Read<LogLevel>(log, "raylib", Level);
+        }
+        catch (Exception e) when (e is JsonException or ArgumentException or IOException or UnauthorizedAccessException) { Warn(e); }
+    }
+
+    private static PerformanceSetting<LogLevel> LogPreference(string variable, LogLevel fallback, LogLevel? launch)
+    {
+        // A valid environment default matters even with a CLI override: explicitly choosing the
+        // standard preset must survive the next launch with that same environment. An invalid
+        // environment variable still cannot defeat an explicit valid launch argument.
+        try { return new(fallback, launch, PlayerLog.EnvironmentLevel(variable, fallback)); }
+        catch (FormatException) when (launch.HasValue) { return new(fallback, launch); }
+    }
+
+    private static int? Integer(JsonValue n) => n.TryGetValue<int>(out var i) ? i : null;
+    private static bool? Boolean(JsonValue n) => n.TryGetValue<bool>(out var b) ? b : null;
+    private static LogLevel? Level(JsonValue n) => n.TryGetValue<string>(out var s) && Enum.GetNames<LogLevel>().Contains(s, StringComparer.OrdinalIgnoreCase) ? Enum.Parse<LogLevel>(s, true) : null;
+    private T? Read<T>(JsonObject? parent, string name, Func<JsonValue, T?> parse) where T : struct
+    {
+        if (parent is null || !parent.TryGetPropertyValue(name, out var node)) return null;
+        if (node is JsonValue value && parse(value) is T valid) return valid;
+        Invalid(name); return null;
+    }
+    private JsonObject? Group(string name)
+    {
+        if (!document.TryGetPropertyValue(name, out var n)) return null;
+        if (n is JsonObject group) return group;
+        Invalid(name); return null;
+    }
+    private void Invalid(string field) => info(ui.Format(UiText.PsInvalidField, field, GlobalPath));
+    private void Warn(Exception e) => warn(ui.Format(UiText.PsSettingsError, GlobalPath, e.Message));
+
+    internal void RememberScale(double value)
+    {
+        Scale.Set(value);
+        if (persistent) game?.SetWindowScale(value);
+    }
+    internal void Reset()
+    {
+        FrameCap.Reset(); Vsync.Reset(); Minimized.Reset(); Image.Reset(); Texture.Reset(); Audio.Reset(); Atlas.Reset(); FileLevel.Reset(); RayLevel.Reset(); Scale.Reset();
+        if (persistent) game?.SetWindowScale(1);
+        SaveGlobal();
+    }
+    internal void SaveGlobal()
+    {
+        if (!persistent) return;
+        try
+        {
+            document["version"] = 1;
+            Put(document, "frameCap", FrameCap.ForFile); Put(document, "vsync", Vsync.ForFile); Put(document, "minimizedCap", Minimized.ForFile);
+            var cache = document["cache"] as JsonObject ?? new();
+            Put(cache, "imageMb", Image.ForFile / CacheBudgets.MiB); Put(cache, "textureMb", Texture.ForFile / CacheBudgets.MiB);
+            Put(cache, "audioMb", Audio.ForFile / CacheBudgets.MiB); Put(cache, "atlasMb", Atlas.ForFile / CacheBudgets.MiB);
+            var log = document["log"] as JsonObject ?? new();
+            Put(log, "file", FileLevel.ForFile?.ToString().ToLowerInvariant()); Put(log, "raylib", RayLevel.ForFile?.ToString().ToLowerInvariant());
+            Put(document, "cache", cache.Count == 0 ? null : cache); Put(document, "log", log.Count == 0 ? null : log);
+            PlayerJsonFile.Replace(GlobalPath, document, PerformanceSettingsJson.Default.JsonObject);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException) { Warn(e); }
+        static void Put(JsonObject o, string name, JsonNode? n) { if (n is null) o.Remove(name); else o[name] = n; }
+    }
+
+    internal string Describe(ConsoleLocale ui, double appliedScale, bool explicitSize)
+    {
+        string Row(UiText name, object value, UiText source) => ui.Format(UiText.PsSetting, ui[name], value, ui[source]);
+        string Budget(UiText name, PerformanceSetting<long> b) => Row(name, MiBLabel(b.Value), b.Source);
+        return string.Join('\n', Row(UiText.CCap, FrameCap.Value == 0 ? ui[UiText.CUnlimited] : FrameCap.Value, FrameCap.Source),
+            Row(UiText.CVsync, ui.State(Vsync.Value), Vsync.Source), Row(UiText.PsMinimized, ui.State(Minimized.Value), Minimized.Source),
+            Budget(UiText.PsImage, Image), Budget(UiText.PsTexture, Texture), Budget(UiText.PsAudio, Audio), Budget(UiText.PsAtlas, Atlas),
+            Row(UiText.FileLevel, FileLevel.Value.ToString().ToLowerInvariant(), FileLevel.Source), Row(UiText.RayLevel, RayLevel.Value.ToString().ToLowerInvariant(), RayLevel.Source),
+            Row(UiText.CSize, appliedScale.ToString("0.##×", CultureInfo.InvariantCulture), explicitSize && !Scale.Edited ? UiText.PsCli : Scale.Source),
+            ui.Format(UiText.PsGlobalPath, GlobalPath), ui.Format(UiText.PsGamePath, GamePath));
+    }
+    internal static string MiBLabel(long bytes) => string.Create(CultureInfo.InvariantCulture, $"{(double)bytes / CacheBudgets.MiB:0.##} MiB");
+}
+
+[JsonSerializable(typeof(JsonObject))]
+internal sealed partial class PerformanceSettingsJson : JsonSerializerContext;

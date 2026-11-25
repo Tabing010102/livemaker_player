@@ -52,6 +52,8 @@ CPU/GPU/PCM 为 LRU，在完整帧提交后回收；原生 GPU 创建/销毁始�
   不把推测的驱动调度、GC 或 OS 抢占写成已确认原因。初始化中的操作随对应 startup 记录。
 - sample 有指令数、页完成次数和脚本位置；退出前 final 刷出不足一个采样区间的数据。不强制 GC，不改 VM 时钟。
 
+F3 `perf record` 的限时 JSONL 以 `start` 建立基线，随后每秒 `sample`，最后一段为 `final`。它只收集呈现间隔和周期快照；逐阶段停顿仍用启动参数的记录。设 `LM_PERF_SETTINGS_RUN_DIR` 为工作区的证据目录（另设 `LM_GPU_TESTS=1`、`LM_SAMPLE_GAME`），`PerformanceSettingsIntegrationTests` 会把实际交互宿主的 GPU 窗口保持隐藏，验证启动值与 5 秒记录，留下日志、JSONL 及隔离的用户/存档目录。命令行 `--hidden` 始终不读也不写用户偏好。
+
 从仓库根运行 `build/perf-soak.ps1`，传 `-Player`、`-SampleGame`、`-OfficialDirectory`、`-CheckpointDirectory`、新的 `-OutputDirectory`、`-Seconds 900` 及可选 `-SoundFont`。样例从头/深层槽2/官方各有独立存档、真实时钟和进程 watchdog；15分钟不是全游戏上限。对照时保持资源、初始 Status、声库和负载一致，避免同时编译或跑其它套件。
 
 汇总脚本仅需 Python 标准库，通过 uv 执行；每个日志旁输出 `.summary.json` 和独立 SVG。
@@ -76,5 +78,6 @@ CPU/GPU/PCM 为 LRU，在完整帧提交后回收；原生 GPU 创建/销毁始�
 | PERF-M1：8 GB 实际设备连续游玩 | 安装标准发布包，默认预算、开启音频；用户按正常路线玩 60–120 分钟，加载多个场景/CG/曲目；带 `--timeout-ms 7200000 --wall-timeout-ms 7260000 --perf-log` | 每 5s 的私有字节/工作集、缓存 pinnedBytes、设备音频断续、温度/降频环境；区分缓存稳定、活动场景确实超预算、驱动增长和外部内存压力 |
 | PERF-M2：声音切换与随机 seek | 用户实际音频设备上连续换 OGG/MIDI、暂停/恢复、循环、音量淡出，并打开重图场景；同设置原版副本作主观听感对照 | 录音与 Player clip 位置/长帧日志；区分媒体解码阻塞首音、输出设备欠载、原有 MIDI 循环尾音差异，不把本次 PCM 逐样本测试当原版听感证明 |
 | PERF-M3：真正存储冷启动 | 用户重启机器后首开发布包，再关闭重开两次，保持字体/驱动/分辨率/SoundFont 相同，统一工具截取首个标题帧 | OS 创建进程到首标题的端到端时间，分段 startup 日志与截图；区分 bundle 解包、磁盘冷页、字体索引重建、游戏脚本固有等待 |
+| PERF-M4：最小化、设备时钟与恢复 | 有声设备上使用可计时的音乐/场景，`--inactive continue`，选 60 FPS、`minimized on`、`perf record 30`。先只切到另一窗口 5 秒，再最小化 10 秒、恢复 5 秒；另用 `--inactive pause` 对照。 | 对齐 JSONL `timeMs`、呈现间隔/帧数、`audio.underrunFrames` 与录音。仅最小化段约 10 FPS；恢复立即回原上限。continue 计时/播放应连续，pause 应暂停且不追补；记录硬件、驱动、实际刷新率及听见的断音。 |
 
 [原始证据与阶段记录](../archive/docs/design/performance.md)。

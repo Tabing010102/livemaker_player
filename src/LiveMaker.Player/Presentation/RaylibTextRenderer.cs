@@ -20,7 +20,11 @@ internal sealed class RaylibTextRenderer(FontProvider fonts, TextureCache images
     public HashSet<RgbaImage> PixelImages { get; } = new(ReferenceEqualityComparer.Instance);
     private long draws, uploads, evictions, activeWorkingSet;
     private bool resetPending, rebuilding;
-    public long BudgetBytes { get; set; } = 32L * 1024 * 1024;
+    public long BudgetBytes
+    {
+        get;
+        set { if (field != value) resetPending = Statistics.Bytes > Math.Max(value, activeWorkingSet); field = value; }
+    } = 32L * 1024 * 1024;
     public CacheStatistics Statistics => new(atlases.Count(a => a.Texture.Id != 0), atlases.Sum(a => (long)a.Texture.Width * a.Texture.Height * 4), draws, uploads, evictions, BudgetBytes, activeWorkingSet);
     public void BeginFrame()
     {

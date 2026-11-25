@@ -1,0 +1,70 @@
+using System.Globalization;
+using LiveMaker.Media.Diagnostics;
+
+namespace LiveMaker.Player.Diagnostics;
+
+/// <summary>Called only by the game-thread consumer. Reading other diagnostics does not advance the
+/// cache command's counter baseline, and changing one budget does not save the other three.</summary>
+internal sealed class PerformanceCommands(PerformanceSettings settings, PerformanceRecording recording, Func<Dictionary<string, CacheStatistics>> stats,
+    Action<CacheBudgets> applyBudgets, Func<double> scale, bool explicitSize, Action restore)
+{
+    private Dictionary<string, CacheStatistics>? previous;
+    internal CacheBudgets Budgets => settings.Budgets;
+    internal int? RecordingLeft => recording.Remaining;
+    internal string Execute(CommandSpec cmd, string? option, string? operand, ConsoleLocale ui)
+    {
+        switch (cmd.Name)
+        {
+            case "perf" when option == "record":
+                if (string.Equals(operand, "stop", StringComparison.OrdinalIgnoreCase)) return recording.Stop(ui);
+                int seconds = operand is null ? 30 : int.TryParse(operand, NumberStyles.None, CultureInfo.InvariantCulture, out int duration) && duration is >= 5 and <= 600 ? duration : throw cmd.Invalid(ui);
+                return recording.Start(seconds, ui);
+            case "settings" when operand is null && option is null or "reset":
+                if (option == "reset") { settings.Reset(); applyBudgets(settings.Budgets); restore(); }
+                return settings.Describe(ui, scale(), explicitSize);
+            case "cache":
+                if (option is null && operand is null)
+                {
+                    var current = stats(); string table = Table(ui, Budgets, current, previous); previous = current; return table;
+                }
+                if (option is "standard" or "low" && operand is null)
+                {
+                    var b = option == "low" ? CacheBudgets.Low : CacheBudgets.Standard;
+                    settings.Image.Set(b.Image); settings.Texture.Set(b.Texture); settings.Audio.Set(b.Audio); settings.Atlas.Set(b.Atlas);
+                }
+                else
+                {
+                    var field = option switch { "image" => settings.Image, "texture" => settings.Texture, "audio" => settings.Audio, "atlas" => settings.Atlas, _ => throw cmd.Invalid(ui) };
+                    if (!int.TryParse(operand, NumberStyles.None, CultureInfo.InvariantCulture, out int mb) || mb is < 0 or > 4096) throw cmd.Invalid(ui);
+                    field.Set(mb * CacheBudgets.MiB);
+                }
+                var budgets = settings.Budgets; applyBudgets(budgets); settings.SaveGlobal();
+                return ui.Format(UiText.PsPreset, ui[budgets.Preset]);
+            default: throw cmd.Invalid(ui);
+        }
+    }
+
+    internal static string Table(ConsoleLocale ui, CacheBudgets budgets, IReadOnlyDictionary<string, CacheStatistics> current, IReadOnlyDictionary<string, CacheStatistics>? previous)
+    {
+        List<string[]> rows = [[ui[UiText.PsCache], ui[UiText.PsCurrent], ui[UiText.PsPinned], ui[UiText.PsBudget], ui[UiText.PsDeltas]]];
+        Add("images", UiText.PsImage); Add("textures", UiText.PsTexture); Add("audio", UiText.PsAudio); Add("fontAtlases", UiText.PsAtlas);
+        int[] widths = [.. Enumerable.Range(0, 4).Select(i => rows.Max(r => Width(r[i])))];
+        return string.Join('\n', rows.Select(r => string.Join("  ", r.Select(Align))))
+            + "\n" + ui.Format(UiText.PsCacheNote, ui[budgets.Preset]);
+
+        string Align(string cell, int i)
+        {
+            if (i == 4) return cell;
+            string pad = new(' ', widths[i] - Width(cell)); return i == 0 ? cell + pad : pad + cell;
+        }
+
+        void Add(string key, UiText label)
+        {
+            var s = current[key]; var old = previous?.GetValueOrDefault(key);
+            rows.Add([ui[label], Bytes(s.Bytes), key == "fontAtlases" ? "—" : Bytes(s.PinnedBytes), PerformanceSettings.MiBLabel(s.BudgetBytes),
+                string.Create(CultureInfo.InvariantCulture, $"{s.Hits - (old?.Hits ?? 0):N0} / {s.Misses - (old?.Misses ?? 0):N0} / {s.Evictions - (old?.Evictions ?? 0):N0}")]);
+        }
+        static int Width(string s) => s.Sum(c => c >= '\u2e80' ? 2 : 1); // CJK labels occupy two monospace cells.
+        static string Bytes(long b) => string.Create(CultureInfo.InvariantCulture, $"{b / (double)CacheBudgets.MiB:F1} MiB");
+    }
+}

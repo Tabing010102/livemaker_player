@@ -114,7 +114,9 @@ internal sealed unsafe partial class Win32DebugWindows
         {
             if (cmd == "quit" && MessageBoxW(console, Ui[UiText.CConfirmQuit], Ui[UiText.ConsoleTitle], 0x124) != 6) return; // Yes/No; default No
             if (item.OpenTitle is { } title && (!CanOpenDialog() || !GameOpening.Confirm(console, title, Ui))) return;
-            SubmitConsoleCommand(cmd); return;
+            SubmitConsoleCommand(cmd);
+            if (item.SecondCommand is { } second) SubmitConsoleCommand(second);
+            return;
         }
         switch (item.Id)
         {
@@ -143,6 +145,7 @@ internal sealed unsafe partial class Win32DebugWindows
             case nameof(UiText.CShotFolder): OpenLogTarget(Path.Combine(snapshot!.Player!.SaveDirectory, "screenshots"), directory: true); break;
             case nameof(UiText.CSaveFolder): OpenLogTarget(snapshot!.Player!.SaveDirectory, directory: true); break;
             case nameof(UiText.CLogFolder): OpenLogTarget(Path.GetDirectoryName(snapshot!.LogPath!)!, directory: true); break;
+            case nameof(UiText.PsFolder): OpenLogTarget(PerformanceRecording.DirectoryForLog(snapshot?.LogPath), directory: true); break;
             case nameof(UiText.CLogFile): OpenLogTarget(snapshot!.LogPath!, directory: false); break;
         }
         bool CanOpenDialog() => !dialogs.RaiseIfBusy();

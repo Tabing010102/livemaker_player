@@ -34,54 +34,64 @@ internal sealed partial class PerformanceJsonContext : JsonSerializerContext;
 public sealed class PerformanceLog : IDisposable
 {
     private readonly StreamWriter writer;
-    private readonly Process process = Process.GetCurrentProcess();
-    private readonly Stopwatch clock = Stopwatch.StartNew();
+    private readonly Process process;
+    private readonly TimeProvider clock;
+    private readonly long started;
+    internal double ElapsedMs => clock.GetElapsedTime(started).TotalMilliseconds;
     private readonly List<double> frames = [];
     private readonly List<MediaOperation> operations = [];
     private readonly int intervalMs;
     private long nextSample;
-    public PerformanceLog(string path, int intervalMs = 5000)
+    public PerformanceLog(string path, int intervalMs = 5000) : this(path, intervalMs, TimeProvider.System, FileMode.Create) { }
+    internal PerformanceLog(string path, int intervalMs, TimeProvider clock, FileMode mode)
     {
-        this.intervalMs = intervalMs; nextSample = intervalMs;
+        this.clock = clock; started = clock.GetTimestamp(); this.intervalMs = intervalMs; nextSample = intervalMs;
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-        writer = new(path, false, new System.Text.UTF8Encoding(false)) { AutoFlush = true };
+        writer = new(new FileStream(path, mode, FileAccess.Write, FileShare.Read), new System.Text.UTF8Encoding(false)) { AutoFlush = true };
+        process = Process.GetCurrentProcess();
     }
     public void Operation(MediaOperation value) => operations.Add(value);
     public void Startup(string stage, double milliseconds)
     {
-        Write(new("startup", clock.Elapsed.TotalMilliseconds) { StagesMs = new() { [stage] = milliseconds }, Operations = operations.ToArray() });
+        Write(new("startup", ElapsedMs) { StagesMs = new() { [stage] = milliseconds }, Operations = operations.ToArray() });
         operations.Clear();
     }
     public void Frame(double milliseconds, long now, Dictionary<string, double> stages)
     {
         frames.Add(milliseconds);
-        if (milliseconds > 50) Write(new("stall", clock.Elapsed.TotalMilliseconds)
+        if (milliseconds > 50) Write(new("stall", ElapsedMs)
             { TimeMs = now, FrameMs = milliseconds, StagesMs = stages, Operations = operations.ToArray() });
         operations.Clear();
     }
+    internal void PresentInterval(double milliseconds) => frames.Add(milliseconds);
+    internal bool SampleDue => ElapsedMs >= nextSample;
     public void Sample(long now, long instructions, int pages, string? location, Func<Dictionary<string, CacheStatistics>> caches, bool final = false)
     {
-        if (!final && clock.ElapsedMilliseconds < nextSample) return;
-        nextSample = clock.ElapsedMilliseconds + intervalMs;
+        if (final || SampleDue) WriteSample(final ? "final" : "sample", now, instructions, pages, location, caches, aligned: false);
+    }
+    internal PerformanceRecord WriteSample(string kind, long now, long instructions, int pages, string? location, Func<Dictionary<string, CacheStatistics>> caches, bool aligned)
+    {
+        double elapsed = ElapsedMs;
+        nextSample = aligned ? ((long)elapsed / intervalMs + 1) * intervalMs : (long)elapsed + intervalMs;
         process.Refresh();
         var memory = GC.GetGCMemoryInfo();
-        Write(new(final ? "final" : "sample", clock.Elapsed.TotalMilliseconds)
+        var record = new PerformanceRecord(kind, elapsed)
         {
             TimeMs = now, Instructions = instructions, Pages = pages, Location = location,
             WorkingSetBytes = process.WorkingSet64, PrivateBytes = process.PrivateMemorySize64,
             ManagedBytes = GC.GetTotalMemory(false), HeapBytes = memory.HeapSizeBytes,
             AllocatedBytes = GC.GetTotalAllocatedBytes(false), Collections = [GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2)],
             GcPauseMs = GC.GetTotalPauseDuration().TotalMilliseconds, Frames = Distribution(frames), Caches = caches()
-        });
-        frames.Clear();
+        };
+        Write(record); frames.Clear(); return record;
     }
     public static FrameDistribution Distribution(IEnumerable<double> values)
     {
         var sorted = values.Order().ToArray();
         if (sorted.Length == 0) return new(0, 0, 0, 0, 0, 0);
-        double Percentile(double p) => sorted[Math.Clamp((int)Math.Ceiling(sorted.Length * p) - 1, 0, sorted.Length - 1)];
-        return new(sorted.Length, sorted.Average(), Percentile(.95), Percentile(.99), sorted[^1], sorted.Count(v => v > 50));
+        return new(sorted.Length, sorted.Average(), Percentile(sorted, .95), Percentile(sorted, .99), sorted[^1], sorted.Count(v => v > 50));
     }
+    internal static double Percentile(IReadOnlyList<double> sorted, double p) => sorted.Count == 0 ? 0 : sorted[(int)Math.Ceiling(sorted.Count * p) - 1];
     private void Write(PerformanceRecord value) => writer.WriteLine(JsonSerializer.Serialize(value, PerformanceJsonContext.Default.PerformanceRecord));
-    public void Dispose() { writer.Dispose(); process.Dispose(); }
+    public void Dispose() { try { writer.Dispose(); } finally { process.Dispose(); } }
 }
