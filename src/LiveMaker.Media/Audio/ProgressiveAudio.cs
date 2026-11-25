@@ -72,10 +72,12 @@ public sealed class ProgressiveAudio
         private sealed record SeekRequest(long Frame);
         private readonly ConcurrentDictionary<long, Page> pages = new();
         private SeekRequest? seekRequest;
-        private readonly CancellationTokenSource cancellation = new();
+        private readonly AutoResetEvent changed = new(false);
         private readonly Task worker;
-        private long requested, loopStart, loopEnd;
-        private int looping, disposed;
+        private long requestedBlock, loopStart, loopEnd;
+        private int looping, disposed, requestRevision, passes;
+        internal int PrefetchPasses => Volatile.Read(ref passes);
+        private bool Stopping => Volatile.Read(ref disposed) != 0;
         private Exception? failure;
         public Exception? Failure => Volatile.Read(ref failure);
         public Task Completion => worker;
@@ -88,16 +90,22 @@ public sealed class ProgressiveAudio
             worker = Task.Factory.StartNew(Run, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         }
 
-        // Only atomics and dictionary reads are used by the callback. Decoder and page ownership stay on the worker.
+        // Mixer controls serialize the producers. Publish the complete request before signaling;
+        // no managed lock or allocation in the audio callback, no signal for movement inside a block.
         public void Request(long frame, bool repeat, long start, long end)
         {
+            long block = frame / BlockFrames; int loop = repeat ? 1 : 0;
+            if (block == requestedBlock && loop == looping && start == loopStart && end == loopEnd) return;
             Volatile.Write(ref loopStart, start); Volatile.Write(ref loopEnd, end);
-            Volatile.Write(ref looping, repeat ? 1 : 0); Volatile.Write(ref requested, frame);
+            Volatile.Write(ref looping, loop); Volatile.Write(ref requestedBlock, block);
+            Signal();
         }
         public void Seek(long frame)
         {
             if (source.nativeSeek) Volatile.Write(ref seekRequest, new(frame));
+            Signal();
         }
+        private void Signal() { Interlocked.Increment(ref requestRevision); changed.Set(); }
         public bool TrySample(long frame, int channel, out float sample)
         {
             if (pages.TryGetValue(frame / BlockFrames, out var page) && ReferenceEquals(page.Seek, Volatile.Read(ref seekRequest)))
@@ -115,16 +123,24 @@ public sealed class ProgressiveAudio
             long decoded = 0;
             SeekRequest? activeSeek = null;
             var discard = new float[BlockFrames * source.Channels];
+            var wanted = new List<long>(WindowBlocks);
+            var resident = new List<long>(WindowBlocks);
+            if (source.prefix is not null) resident.Add(0);
+            int handled = -1;
             Interlocked.Add(ref source.residentBytes, (long)discard.Length * sizeof(float));
             try
             {
-                while (!cancellation.IsCancellationRequested)
+                while (!Stopping)
                 {
+                    int revision = Volatile.Read(ref requestRevision);
+                    if (revision == handled) { changed.WaitOne(); continue; }
+                    handled = revision; Interlocked.Increment(ref passes);
                     var pendingSeek = Volatile.Read(ref seekRequest);
                     if (!ReferenceEquals(activeSeek, pendingSeek))
                     {
                         activeSeek = pendingSeek;
-                        foreach (long old in pages.Keys) RemovePage(old);
+                        foreach (long old in resident) RemovePage(old);
+                        resident.Clear();
                         decoder ??= source.open();
                         var seekable = (ISeekablePcmDecoder)decoder;
                         // Sample-preserving decoders can fill the whole page, including samples a loop may revisit.
@@ -132,28 +148,28 @@ public sealed class ProgressiveAudio
                         if (seekable.CanSeekForLoop) decoded -= decoded % BlockFrames;
                         seekable.Seek(decoded);
                     }
-                    long target = Volatile.Read(ref requested), start = Volatile.Read(ref loopStart);
-                    long end = Volatile.Read(ref looping) != 0 ? Volatile.Read(ref loopEnd) : source.FrameCount;
-                    var wanted = new List<long>(WindowBlocks);
-                    long block = target / BlockFrames;
+                    long block = Volatile.Read(ref requestedBlock), start = Volatile.Read(ref loopStart);
+                    bool repeat = Volatile.Read(ref looping) != 0;
+                    long end = repeat ? Volatile.Read(ref loopEnd) : source.FrameCount;
+                    wanted.Clear();
                     for (int i = 0; i < WindowBlocks; i++, block++)
                     {
                         if (block * BlockFrames >= end)
                         {
-                            if (Volatile.Read(ref looping) == 0) break;
+                            if (!repeat) break;
                             block = start / BlockFrames;
                         }
                         if (block * BlockFrames >= source.FrameCount) break;
                         if (wanted.Contains(block)) break;
                         wanted.Add(block);
                     }
-                    foreach (long old in pages.Keys)
-                        if (!wanted.Contains(old)) RemovePage(old);
+                    for (int i = resident.Count - 1; i >= 0; i--)
+                        if (!wanted.Contains(resident[i])) { RemovePage(resident[i]); resident.RemoveAt(i); }
                     foreach (long index in wanted)
                     {
-                        if (cancellation.IsCancellationRequested || !ReferenceEquals(activeSeek, Volatile.Read(ref seekRequest)) || Volatile.Read(ref requested) / BlockFrames != target / BlockFrames) break;
+                        if (Stopping || revision != Volatile.Read(ref requestRevision)) break;
                         if (pages.ContainsKey(index)) continue;
-                        if (index == 0 && source.prefix is not null && activeSeek is null) { pages[0] = new(source.prefix, null); continue; }
+                        if (index == 0 && source.prefix is not null && activeSeek is null) { pages[0] = new(source.prefix, null); resident.Add(0); continue; }
                         long first = index * BlockFrames;
                         bool partialSeekPage = activeSeek is not null && first <= activeSeek.Frame && activeSeek.Frame < first + BlockFrames && decoded == activeSeek.Frame;
                         if (decoder is null || decoded > first && !partialSeekPage)
@@ -165,12 +181,12 @@ public sealed class ProgressiveAudio
                         // Large gaps can chase MIDI state; forward-only codecs retain exact PCM reconstruction.
                         if (decoded + BlockFrames < first && decoder is ISeekablePcmDecoder seekable)
                         { seekable.Seek(first); decoded = first; }
-                        while (decoded < first && !cancellation.IsCancellationRequested)
+                        while (decoded < first && !Stopping)
                         {
-                            if (!ReferenceEquals(activeSeek, Volatile.Read(ref seekRequest)) || Volatile.Read(ref requested) / BlockFrames != target / BlockFrames) break;
+                            if (revision != Volatile.Read(ref requestRevision)) break;
                             ReadBlock(decoder, discard); decoded += BlockFrames;
                         }
-                        if (decoded != first && !partialSeekPage || cancellation.IsCancellationRequested) break;
+                        if (decoded != first && !partialSeekPage || Stopping) break;
                         var pcm = new float[checked((int)Math.Min(BlockFrames, source.FrameCount - first) * source.Channels)];
                         int leading = partialSeekPage ? checked((int)(decoded - first) * source.Channels) : 0;
                         int read = leading == 0 ? ReadBlock(decoder, pcm) : leading + decoder.Read(pcm, leading, pcm.Length - leading);
@@ -182,9 +198,9 @@ public sealed class ProgressiveAudio
                         }
                         decoded = first + pcm.Length / source.Channels;
                         pages[index] = new(pcm, activeSeek);
+                        resident.Add(index);
                         Interlocked.Add(ref source.residentBytes, (long)pcm.Length * sizeof(float));
                     }
-                    cancellation.Token.WaitHandle.WaitOne(5);
                 }
             }
             catch (Exception ex) { Volatile.Write(ref failure, ex); source.diagnostic?.Invoke(ex.Message); }
@@ -192,9 +208,7 @@ public sealed class ProgressiveAudio
             {
                 decoder?.Dispose();
                 Interlocked.Add(ref source.residentBytes, -(long)discard.Length * sizeof(float));
-                foreach (var page in pages.Values)
-                    if (!ReferenceEquals(page.Samples, source.prefix)) Interlocked.Add(ref source.residentBytes, -(long)page.Samples.Length * sizeof(float));
-                pages.Clear();
+                foreach (long index in resident) RemovePage(index);
             }
         }
         private void RemovePage(long index)
@@ -205,9 +219,9 @@ public sealed class ProgressiveAudio
         public void Dispose()
         {
             if (Interlocked.Exchange(ref disposed, 1) != 0) return;
-            cancellation.Cancel();
+            changed.Set();
             // No join on the control thread: a MIDI seek may be reconstructing a long effects history.
-            _ = worker.ContinueWith(_ => cancellation.Dispose(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            _ = worker.ContinueWith(_ => changed.Dispose(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         }
     }
 }

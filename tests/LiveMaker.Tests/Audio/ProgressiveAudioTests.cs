@@ -7,6 +7,51 @@ namespace LiveMaker.Tests.Audio;
 public sealed class ProgressiveAudioTests
 {
     [Fact]
+    public async Task PrefetchWakesForBlockLoopSeekAndCancelButNotForSubBlockCallbacks()
+    {
+        const int block = ProgressiveAudio.BlockFrames, end = block * 64;
+        var source = new ProgressiveAudio(48000, 1, end, () => new SeekDecoder(), warmStart: false, nativeSeek: true);
+        using var cursor = source.CreateCursor(); var timeout = TimeSpan.FromSeconds(5);
+        void Ready(int page) => Assert.True(SpinWait.SpinUntil(() => cursor.IsReady(page * block), timeout));
+        Ready(23); int before = cursor.PrefetchPasses;
+        for (int i = 1; i < block; i++) cursor.Request(i, false, 0, end);
+        await Task.Delay(75, TestContext.Current.CancellationToken); Assert.Equal(before, cursor.PrefetchPasses);
+        cursor.Request(4 * block, false, 0, end); Ready(27); Assert.False(cursor.IsReady(0));
+        cursor.Request(4 * block, true, block, 6 * block); Ready(1); Assert.False(cursor.IsReady(27 * block));
+        cursor.Request(4 * block, true, 0, 6 * block); Ready(0);
+        cursor.Seek(4 * block + 17); Ready(5); Assert.True(cursor.TrySample(4 * block + 17, 0, out var sample)); Assert.Equal(.25f, sample);
+        cursor.Request(4 * block, false, 0, end); Ready(27);
+        cursor.Dispose(); await cursor.Completion.WaitAsync(timeout, TestContext.Current.CancellationToken); Assert.Equal(0, source.ResidentBytes);
+    }
+
+    [Fact]
+    public async Task PrefetchKeepsTheLastRequestDeliveredDuringDecode()
+    {
+        const int block = ProgressiveAudio.BlockFrames, end = 80 * block;
+        using var entered = new ManualResetEventSlim(); using var release = new ManualResetEventSlim();
+        var source = new ProgressiveAudio(48000, 1, end, () => new GateDecoder(entered, release), warmStart: false);
+        using var cursor = source.CreateCursor(); var timeout = TimeSpan.FromSeconds(5);
+        Assert.True(entered.Wait(timeout, TestContext.Current.CancellationToken));
+        cursor.Request(2 * block, false, 0, end); cursor.Request(36 * block, false, 0, end);
+        release.Set(); Assert.True(SpinWait.SpinUntil(() => cursor.IsReady(59 * block), timeout));
+        Assert.False(cursor.IsReady(2 * block)); Assert.Equal(2, cursor.PrefetchPasses);
+        cursor.Dispose(); await cursor.Completion.WaitAsync(timeout, TestContext.Current.CancellationToken);
+    }
+
+    private sealed class SeekDecoder : ISeekablePcmDecoder
+    {
+        private float marker;
+        public void Seek(long frame) => marker = .25f;
+        public int Read(float[] samples, int offset, int count) { samples.AsSpan(offset, count).Fill(marker); return count; }
+        public void Dispose() { }
+    }
+    private sealed class GateDecoder(ManualResetEventSlim entered, ManualResetEventSlim release) : IPcmDecoder
+    {
+        public int Read(float[] samples, int offset, int count) { entered.Set(); if (!release.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException(); return count; }
+        public void Dispose() { }
+    }
+
+    [Fact]
     public async Task AudioStatisticsChargeLiveWorkerPagesEvenAfterPausingWithoutATrim()
     {
         const int block = ProgressiveAudio.BlockFrames, retained = 317;
