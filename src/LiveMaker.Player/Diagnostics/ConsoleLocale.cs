@@ -48,7 +48,13 @@ internal enum UiText
     // P6-CACHE-PRESETS: cache tiers, idle eviction and the modeless cache editor.
     CacheLeast, CacheDefaultTier, CacheIdle, CacheSeconds, CacheOff, CacheIdleReply, CacheTen, CacheThirty, CacheMinute, CacheFiveMinutes, CacheNever,
     CacheEdit, CacheTitle, CacheOpened, CachePreset, CacheBudget, CacheImage, CacheTexture, CacheAudio, CacheGlyphs, CacheEvict, CacheUnit, CacheDisable,
-    CacheExplanation, CacheRestore, CacheBudgetError, CacheIdleError, PsFontStorage
+    CacheExplanation, CacheRestore, CacheBudgetError, CacheIdleError, PsFontStorage,
+    // P6-VARS2: stable selection, batch editing and shared variable history.
+    VarUnavailable, VarAutoRefresh, VarSelected, VarNewValues, VarMixed, BatchEdit, BatchMenu, BatchTitle, BatchTargets, BatchAll,
+    BatchOperation, BatchSet, BatchAdd, BatchSubtract, BatchMultiply, BatchInvert, BatchAlsoLock, BatchColumns, BatchAddress, BatchCurrent, BatchNew,
+    BatchMore, BatchReadOnly, BatchWrongType, BatchInvalid, BatchOverflow, BatchLength, BatchContainer, BatchMissing, BatchUnchanged, BatchPreview,
+    BatchLimit, BatchDone, BatchLockMenu, BatchUnlockMenu, BatchLocked, BatchUnlocked, BatchSkipped, VarUndo, VarRedo, UndoDone, RedoDone,
+    UndoSkipped, RedoSkipped, UndoSingle, RedoSingle, NoUndo, NoRedo,
 }
 
 /// <summary>One game/UI-thread language choice; no CultureInfo construction or satellite resources in invariant/AOT builds.</summary>
@@ -250,6 +256,27 @@ internal sealed class ConsoleLocale(bool chinese)
         [UiText.CacheExplanation] = ("Budgets include resources in use. These stay pinned, even over budget.\r\nIdle resources expire. The combined budgets do not cap process memory.",
             "上限包括当前画面正在使用的部分。正在使用的不会被淘汰，可以超过上限；\r\n超过闲置时间没有用到的部分会被释放。上限之和不是进程的内存上限。"),
         [UiText.CacheRestore] = ("Restore &defaults", "恢复默认(&D)"), [UiText.CacheBudgetError] = ("{0} budget must be between 0 and 4096 MiB.", "{0}上限须在 0–4096 MiB 之间。"),
-        [UiText.CacheIdleError] = ("Idle time must be between 5 and 3600 seconds.", "闲置时间须在 5–3600 秒之间。")
+        [UiText.CacheIdleError] = ("Idle time must be between 5 and 3600 seconds.", "闲置时间须在 5–3600 秒之间。"),
+
+        // P6-VARS2
+        [UiText.VarUnavailable] = ("{0} is not available", "{0} 当前不存在"), [UiText.VarAutoRefresh] = ("Auto-refre&sh", "自动刷新(&S)"),
+        [UiText.VarSelected] = ("{0} selected ({1})", "已选 {0} 项（{1}）"), [UiText.VarNewValues] = ("New value for {0} items", "{0} 项的新值"), [UiText.VarMixed] = ("Mixed types", "类型不一致"),
+        [UiText.BatchEdit] = ("Batc&h edit…", "批量修改(&H)…"), [UiText.BatchMenu] = ("Batc&h edit…\tCtrl+B", "批量修改(&H)…\tCtrl+B"), [UiText.BatchTitle] = ("Batch edit", "批量修改"),
+        [UiText.BatchTargets] = ("Targets: {0} ({1})", "对象：{0} 项（{1}）"), [UiText.BatchAll] = ("Targets: all {0} items in the list", "对象：当前列表全部 {0} 项"),
+        [UiText.BatchOperation] = ("&Operation", "操作(&O)"), [UiText.BatchSet] = ("Set to", "设为"), [UiText.BatchAdd] = ("Add", "加"), [UiText.BatchSubtract] = ("Subtract", "减"),
+        [UiText.BatchMultiply] = ("Multiply by", "乘以"), [UiText.BatchInvert] = ("Invert Boolean", "布尔取反"), [UiText.BatchAlsoLock] = ("Also &lock", "同时锁定(&L)"),
+        [UiText.BatchColumns] = ("All &columns of selected rows", "所选行的所有列(&C)"), [UiText.BatchAddress] = ("Address", "地址"), [UiText.BatchCurrent] = ("Current", "当前值"), [UiText.BatchNew] = ("New", "新值"),
+        [UiText.BatchMore] = ("…and {0} more", "…另有 {0} 项"), [UiText.BatchReadOnly] = ("Skipped: read-only", "跳过：只读"), [UiText.BatchWrongType] = ("Skipped: wrong type", "跳过：类型不符"),
+        [UiText.BatchInvalid] = ("Skipped: invalid value", "跳过：值无效"), [UiText.BatchOverflow] = ("Skipped: out of range", "跳过：超出范围"),
+        [UiText.BatchLength] = ("Skipped: too long for field", "跳过：超过字段长度"), [UiText.BatchContainer] = ("Skipped: array or table", "跳过：数组或表"), [UiText.BatchMissing] = ("Skipped: missing", "跳过：不存在"),
+        [UiText.BatchUnchanged] = ("Unchanged", "不变"), [UiText.BatchPreview] = ("{0} to change, {1} unchanged, {2} skipped", "将修改 {0} 项，不变 {1} 项，跳过 {2} 项"),
+        [UiText.BatchLimit] = ("Up to 200,000 items per batch", "一次最多修改 200,000 项"), [UiText.BatchDone] = ("Batch edit: {0} changed, {1} skipped", "批量修改：修改 {0} 项，跳过 {1} 项"),
+        [UiText.BatchLockMenu] = ("&Lock selected", "锁定所选(&K)"), [UiText.BatchUnlockMenu] = ("&Unlock selected", "解锁所选(&U)"),
+        [UiText.BatchLocked] = ("Locked {0} items", "已锁定 {0} 项"), [UiText.BatchUnlocked] = ("Unlocked {0} items", "已解锁 {0} 项"), [UiText.BatchSkipped] = (", {0} skipped", "，跳过 {0} 项"),
+        [UiText.VarUndo] = ("&Undo", "撤销(&U)"), [UiText.VarRedo] = ("R&edo", "重做(&E)"), [UiText.UndoDone] = ("Undo: restored {0}", "撤销：恢复 {0} 项"),
+        [UiText.RedoDone] = ("Redo: changed {0}", "重做：修改 {0} 项"), [UiText.UndoSkipped] = ("Undo: restored {0}; {1} changed by the game, left as is", "撤销：恢复 {0} 项，{1} 项已被游戏改动，未恢复"),
+        [UiText.RedoSkipped] = ("Redo: changed {0}; {1} changed by the game, left as is", "重做：修改 {0} 项，{1} 项已被游戏改动，未修改"),
+        [UiText.UndoSingle] = ("Undo: {0}: {1} → {2}", "撤销：{0}：{1} → {2}"), [UiText.RedoSingle] = ("Redo: {0}: {1} → {2}", "重做：{0}：{1} → {2}"),
+        [UiText.NoUndo] = ("Nothing to undo", "没有可撤销的修改"), [UiText.NoRedo] = ("Nothing to redo", "没有可重做的修改"),
     };
 }

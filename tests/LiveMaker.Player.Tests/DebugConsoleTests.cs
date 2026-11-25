@@ -67,7 +67,7 @@ public sealed class DebugConsoleTests
     }
 
     [Fact]
-    public async Task InspectAndEditScopedArraysAndTableCellsAndRejectStaleFrameSelection()
+    public async Task InspectAndEditScopedArraysAndTableCellsAndRebindCompatibleFrameSelection()
     {
         var scripts = new MemoryScriptSource(); var main = new LsbScript(); var sub = new LsbScript();
         using var vm = new LmVm(scripts); LsbString S(string text) => LsbString.FromText(text, vm.Expressions.Encoding.GameEncoding);
@@ -97,7 +97,7 @@ public sealed class DebugConsoleTests
         Assert.False((await Run("set table:得点[0,1] 日本")).Success); Assert.True((await Run("set table:得点[0,0] 10")).Success);
         Assert.Equal(10, table.Get("点")!.Value.AsInt());
         store.ReturnFrom(1); var replacement = store.Declare("x", OperandType.Integer, VariableScope.Local, () => 0); replacement.Resize(3, 100);
-        edit = port.Set(cell, "42"); game.RunPending(); Assert.False((await edit).Success); Assert.Equal(0, replacement.Get(199).AsInt());
+        edit = port.Set(cell, "42"); game.RunPending(); Assert.True((await edit).Success); Assert.Equal(42, replacement.Get(199).AsInt());
     }
 
     [Fact]

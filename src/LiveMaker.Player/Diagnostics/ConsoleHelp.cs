@@ -51,10 +51,12 @@ internal static class ConsoleHelp
             new("vars", "", 0, 0, "Open the variable inspector.", "打开变量修改器。", "vars"),
             new("find", "[NAME [OFFSET]]", 0, 2, "Search names, case-insensitively, from a zero-based offset.", "按名称搜索，忽略大小写；偏移量从零开始。", "find HP 0"),
             new("get", "ADDRESS [OFFSET]", 1, 2, "Read a value or one page of array/table elements.", "读取变量，或显示一页数组/表元素。", "get @Title"),
-            new("set", "ADDRESS VALUE", 2, 2, "Set a typed value. Quote spaces and empty strings; indices start at zero.", "按变量类型赋值。空串或含空格的参数须加双引号；索引从零开始。", "set @TextDelay 80"),
+            new("set", "ADDRESS VALUE [--escaped]", 2, 3, "Set a typed value. Quote spaces and empty strings; indices start at zero. Copied multiline values use --escaped.", "按变量类型赋值。空串或含空格的参数须加双引号；索引从零开始。复制多行值时使用 --escaped。", "set @TextDelay 80"),
             new("lock", "ADDRESS [VALUE]", 1, 2, "Hold the supplied or current value, including after loading a save.", "锁定指定值或当前值，读档后仍生效。", "lock global:HP 90"),
             new("unlock", "ADDRESS|all", 1, 1, "Release one address or all locks.", "解除指定地址或全部锁。", "unlock global:HP"),
-            new("locks", "", 0, 0, "List held values, status and blocked writes.", "列出锁定地址、锁定值、状态和阻止次数。", "locks"))
+            new("locks", "", 0, 0, "List held values, status and blocked writes.", "列出锁定地址、锁定值、状态和阻止次数。", "locks"),
+            new("undo", "", 0, 0, "Undo the last variable change.", "撤销上一次变量修改。", "undo"),
+            new("redo", "", 0, 0, "Redo the last undone variable change.", "重做上一次撤销的变量修改。", "redo"))
     ];
 
     private static readonly Dictionary<string, CommandSpec> ByName = Groups.SelectMany(g => g.Commands).ToDictionary(c => c.Name, StringComparer.OrdinalIgnoreCase);

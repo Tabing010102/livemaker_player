@@ -95,11 +95,13 @@ public sealed partial class UiSnapshotVarsTests
     {
         if (!OperatingSystem.IsWindows()) Assert.Skip("Windows controls");
         using var f = new InspectorFixture(); var hp = f.Add("HP", OperandType.Integer, 20); f.Open();
-        using var combo = new ControlProbe(f.H(204));
+        using var combo = new ControlProbe(f.H(204)); using var text = new ControlProbe(f.H(206)); using var type = new ControlProbe(f.H(208));
+        using var number = new ControlProbe(f.H(221)); using var boolean = new ControlProbe(f.H(222));
         SetWindowTextW(f.H(221), "123456"); f.Cmd(221, 5); SendMessageW(f.H(221), 0x142, 0, (4 << 16) | 2);
         var caret = SendMessageW(f.H(221), 0x140, 0, 0); Assert.Equal((4 << 16) | 2, caret);
         for (int i = 0; i < 3; i++) { hp.Set(40 + i); f.Wait(() => f.Label(219).Contains((40 + i).ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)); }
-        Assert.Equal(0, combo.Sizes); Assert.Equal("123456", f.Label(221)); Assert.Equal(caret, SendMessageW(f.H(221), 0x140, 0, 0));
+        Assert.Equal(0, combo.Sizes + text.Sizes + type.Sizes + number.Sizes + boolean.Sizes); Assert.Equal(0, number.Resets);
+        Assert.Equal("123456", f.Label(221)); Assert.Equal(caret, SendMessageW(f.H(221), 0x140, 0, 0));
     }
 
     [Fact, SupportedOSPlatform("windows")]
