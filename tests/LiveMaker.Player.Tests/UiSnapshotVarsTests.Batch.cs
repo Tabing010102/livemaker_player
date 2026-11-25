@@ -46,21 +46,22 @@ public sealed partial class UiSnapshotVarsTests
         {
             if (directory is null) return;
             Directory.CreateDirectory(directory); var hwnd = dialog ? f.Windows.BatchHandle : f.Window;
-            Assert.True(GetWindowRect(hwnd, out var r)); Assert.True(r.Right < 0); Print(hwnd, r.Right - r.Left, r.Bottom - r.Top, Path.Combine(directory, "vars2-" + name + ".png"));
+            Assert.True(GetWindowRect(hwnd, out var r)); Assert.True(r.Right < 0); Assert.NotEqual(hwnd, GetForegroundWindow());
+            Print(hwnd, r.Right - r.Left, r.Bottom - r.Top, Path.Combine(directory, "vars2-" + name + ".png"));
         }
 
         Select("global:HP", "global:MaxHP", "global:Flag", "global:Name", "system:@1Hour");
-        Assert.Equal("已选 5 项（整数 2 · 布尔 1 · 字符串 1 · 只读 1）", f.Label(218)); Assert.False(IsWindowEnabled(f.H(221))); Shot("multi-mixed");
-        Batch(); Add10(); Assert.Equal("将修改 2 项，不变 0 项，跳过 3 项", Read(B(609))); Shot("batch-add", true);
+        Assert.Equal("已选 5 项（整数 2 · 布尔 1 · 字符串 1 · 只读 1）", f.Label(218)); Assert.False(IsWindowEnabled(f.H(221))); Assert.Equal("类型不一致", f.Label(221)); Shot("multi-mixed");
+        Batch(); Add10(); Assert.Equal("将修改 2 项，不变 0 项，跳过 3 项", Read(B(609))); AssertHeader(B(608), "地址"); Shot("batch-add", true);
         f.Session.Command("lang en"); f.Wait(() => Read(B(609)) == "2 to change, 0 unchanged, 3 skipped"); Shot("batch-en", true);
         var dialog = f.Windows.BatchHandle; f.Cycles(); Assert.Equal(dialog, f.Windows.BatchHandle); Assert.Equal("10", Read(B(605))); Cancel();
         f.Session.Command("lang zh"); f.Wait(() => f.Label(218).StartsWith("已选", StringComparison.Ordinal));
         Select("global:HP", "global:MaxHP", "global:MP"); Assert.Equal("", f.Label(221)); Assert.True(IsWindowEnabled(f.H(224))); Shot("multi-int");
         Assert.True(f.Session.Command("set MP 37").Success); f.Cmd(227); f.Wait(() => hp.Get().AsInt() == 100 && f.Label(234).Contains("批量修改", StringComparison.Ordinal));
         hp.Set(89); f.Cmd(237); f.Wait(() => f.Label(234).Contains("1 项已被游戏改动", StringComparison.Ordinal) && IsWindowEnabled(f.H(238))); Shot("undo");
-        SendMessageW(f.H(235), 0xf5, 0, 0); Assert.Equal(0, SendMessageW(f.H(235), 0xf0, 0, 0)); Shot("paused");
+        f.Toggle(235); Assert.Equal(0, SendMessageW(f.H(235), 0xf0, 0, 0)); Shot("paused");
         f.Search("table:得点"); f.Wait(() => f.Label(218).StartsWith("table:得点 ·", StringComparison.Ordinal)); f.Key(13); f.Wait(() => f.Label(213).Contains("得点", StringComparison.Ordinal));
-        f.Row(0); f.State(2, 2, 2); f.Wait(() => f.Label(218).Contains("已选 2 项", StringComparison.Ordinal)); Batch(); SendMessageW(B(607), 0xf5, 0, 0); Add10();
+        f.Row(0); f.State(2, 2, 2); f.Wait(() => f.Label(218).Contains("已选 2 项", StringComparison.Ordinal)); Batch(); SendMessageW(B(607), 0xf1, 1, 0); BatchCmd(607); Add10();
         Assert.Equal("将修改 2 项，不变 0 项，跳过 4 项", Read(B(609))); Shot("batch-grid", true);
         table.Set("得点", 60, f.Vm.Expressions.Bytes, 0); BatchCmd(1); f.Wait(() => f.Windows.BatchHandle == 0 && table.Records[0][1].AsInt() == 70);
         f.Key(8); f.Wait(() => f.Label(213) == ""); f.Search("global:World"); f.Wait(() => f.Label(218).StartsWith("global:World ·", StringComparison.Ordinal));
@@ -68,7 +69,7 @@ public sealed partial class UiSnapshotVarsTests
         f.Wait(() => f.Label(218).StartsWith("已选 1000000 项", StringComparison.Ordinal)); Batch(); Assert.Equal("一次最多修改 200,000 项", Read(B(609))); Assert.False(IsWindowEnabled(B(1))); Shot("batch-limit", true); Cancel();
         f.Key(8); f.Wait(() => f.Label(213) == ""); f.Search("frame:0:@ParamStr"); f.Wait(() => f.Label(218).StartsWith("frame:0:@ParamStr ·", StringComparison.Ordinal));
         f.Key(13); f.Wait(() => f.Label(213).Contains("@ParamStr", StringComparison.Ordinal)); f.Row(1); f.Wait(() => f.Label(218).StartsWith("frame:0:@ParamStr[1]", StringComparison.Ordinal));
-        SendMessageW(f.H(235), 0xf5, 0, 0); f.Vm.Update(0); f.Wait(() => f.Label(234).Contains("frame:0:@ParamStr 当前不存在", StringComparison.Ordinal)); Shot("parent-missing");
+        f.Toggle(235); f.Vm.Update(0); f.Wait(() => f.Label(234).Contains("frame:0:@ParamStr 当前不存在", StringComparison.Ordinal)); Shot("parent-missing");
         f.Vm.Start("調査.lsb", ["道", "星", "夜"]); f.Wait(() => f.Label(218).StartsWith("frame:0:@ParamStr[1]", StringComparison.Ordinal)); Assert.Equal("星", f.Label(223));
         if (directory is not null)
         {
@@ -87,7 +88,7 @@ public sealed partial class UiSnapshotVarsTests
     {
         if (!OperatingSystem.IsWindows()) Assert.Skip("Windows controls");
         using var f = new InspectorFixture(); var hp = f.Add("HP", OperandType.Integer, 90); f.Add("Map", OperandType.Integer, 0).Resize(1000); f.Open();
-        var inspector = f.Session.Variables; SendMessageW(f.H(235), 0xf5, 0, 0); f.Cycles(); long reads = inspector.BrowseCalls;
+        var inspector = f.Session.Variables; f.Toggle(235); f.Cycles(); long reads = inspector.BrowseCalls;
         hp.Set(49); f.Cycles(); Assert.Equal(reads, inspector.BrowseCalls); Assert.Equal("90", f.Label(221));
         f.Key(0x74); f.Wait(() => f.Label(221) == "49");
         SetWindowTextW(f.H(221), "7"); f.Cmd(221, 5); f.Cmd(231); f.Wait(() => hp.Get().AsInt() == 7 && IsWindowEnabled(f.H(237)));
@@ -119,4 +120,17 @@ public sealed partial class UiSnapshotVarsTests
         var retained = new int[cols]; ColumnOrder(list, 0x103b, cols, retained); Assert.Equal(order, retained);
     }
     [DllImport("user32")] private static extern int GetScrollPos(nint h, int bar);
+    [DllImport("user32")] private static extern nint GetForegroundWindow();
+    [StructLayout(LayoutKind.Sequential)] private struct Heading { public uint Mask; public int Width; public nint Text, Bitmap; public int Cap, Format; public nint Data; public int Image, Order; public uint Type; public nint Filter; public uint State; }
+    [DllImport("user32", EntryPoint = "SendMessageW")] private static extern nint GetHeading(nint h, uint msg, nint w, ref Heading heading);
+    private static void AssertHeader(nint list, string caption)
+    {
+        var text = Marshal.AllocHGlobal(256);
+        try
+        {
+            var h = new Heading { Mask = 2 | 4, Text = text, Cap = 128 }; Assert.NotEqual(0, GetHeading(SendMessageW(list, 0x101f, 0, 0), 0x120b, 0, ref h));
+            Assert.Equal(caption, Marshal.PtrToStringUni(text)); Assert.NotEqual(0, h.Format & 0x4000); // HDF_STRING must actually paint.
+        }
+        finally { Marshal.FreeHGlobal(text); }
+    }
 }

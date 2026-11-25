@@ -41,6 +41,7 @@ internal sealed unsafe partial class Win32DebugWindows
         Caption(hold, Ui[locked ? UiText.VarUnlock : UiText.VarLock], true);
         string value = !many && item is { Row.Expandable: false } ? item.Row.Value : "";
         string nextCue = many ? can ? Ui.Format(UiText.VarNewValues, multi!.Total) : Ui[UiText.VarMixed] : "";
+        if (many && !can) value = nextCue; // Disabled native combo edits suppress their cue banner.
         if (cue != nextCue)
         {
             cue = nextCue; SendText(number, 0x1703, 0, cue); SendText(boolean, 0x1703, 0, cue);
@@ -202,7 +203,7 @@ internal sealed unsafe partial class Win32DebugWindows
         if (!multiple) yield return (1, UiText.VarEditMenu, writable);
         yield return (10, UiText.BatchMenu, true); yield return (2, multiple ? UiText.BatchLockMenu : UiText.VarLock, writable && (!locked || multiple)); yield return (3, multiple ? UiText.BatchUnlockMenu : UiText.VarUnlock, locked);
         yield return (0, null, true); yield return (4, UiText.VarCopyName, true); yield return (5, UiText.VarCopyValue, true);
-        yield return (6, UiText.VarCopyAddress, true); yield return (7, UiText.VarCopySet, writable); yield return (0, null, true);
+        yield return (6, multiple ? UiText.BatchCopyAddress : UiText.VarCopyAddress, true); yield return (7, UiText.VarCopySet, writable); yield return (0, null, true);
         yield return multiple ? (11, UiText.CSelectAll, true) : (8, UiText.VarExpand, expandable); if (lockedCategory) yield return (9, UiText.VarUnlockAll, true);
     }
     private void CopySelected(int format) { if (Selection() is { Count: > 0 } s) copying = commands.CopyVariables(s, format); }

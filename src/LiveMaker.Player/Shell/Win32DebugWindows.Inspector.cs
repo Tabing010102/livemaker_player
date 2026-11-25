@@ -330,6 +330,8 @@ internal sealed unsafe partial class Win32DebugWindows
         if (data.MissingParent)
         {
             chosen = RowSet.Empty; Caption(detail, ""); Caption(gameValue, "", true);
+            if (!dirty && old?.MissingParent != true)
+            { if (ActiveInput() == boolean) SendMessageW(boolean, ComboSelect, -1, 0); else SetWindowTextW(ActiveInput(), ""); }
             foreach (var h in new[] { apply, hold, batchButton, copy }) EnableWindow(h, false);
             foreach (var h in steps) EnableWindow(h, false);
         }
@@ -383,7 +385,7 @@ internal sealed unsafe partial class Win32DebugWindows
     {
         string? notice = slice is { IndexProgress: < 100 } s ? Ui.Format(UiText.VarIndexing, s.IndexProgress) : slice?.IndexError is { } error ? Ui.Format(UiText.VarIndexFailed, error) :
             slice?.Limited == true ? Ui[UiText.VarScanLimit] : browser.Category == VarCategory.Recent && slice?.RecentLimited == true ? Ui[UiText.VarRecentLimit] : null;
-        noticeColor = resultText is null || notice is not null ? GetSysColor(18) : (uint)(resultSuccess ? Rgb(16, 124, 16) : Rgb(196, 43, 28));
+        noticeColor = slice?.MissingParent == true ? GetSysColor(17) : resultText is null || notice is not null ? GetSysColor(18) : (uint)(resultSuccess ? Rgb(16, 124, 16) : Rgb(196, 43, 28));
         Caption(status, slice?.MissingParent == true ? Ui.Format(UiText.VarUnavailable, browser.Parent!) : string.Join("   ·   ", new[] { resultText, notice }.OfType<string>()));
     }
 }

@@ -31,7 +31,6 @@ internal sealed unsafe partial class Win32DebugWindows
         previewList = ChildControl(608, "SysListView32", TabStop | 0x1000 | 4 | 1, true);
         SendMessageW(previewList, Lv + 54, 0, 0x10000 | 0x20); SetWindowTheme(previewList, "Explorer", null);
         batchSummary = ChildControl(609, "STATIC", 0x4200); batchOK = ChildControl(1, "BUTTON", TabStop | 1); batchCancel = ChildControl(2, "BUTTON", TabStop);
-        for (int i = 0; i < 3; i++) { var col = new ColumnInfo { Mask = 2, Width = 1 }; SendMessageW(previewList, Lv + 97, i, (nint)(&col)); }
         BatchFont(); BatchLabels(); Shown(allColumns, selected.Rows.Grid); creatingBatch = false;
         BatchLayout(); ChangePreview(0); EnableWindow(editor, false); ShowWindow(batchWindow, snapshotMode ? 4 : 5);
         if (!snapshotMode) SetFocus(operation);
@@ -50,7 +49,11 @@ internal sealed unsafe partial class Win32DebugWindows
         SetWindowTextW(alsoLock, Ui[UiText.BatchAlsoLock]); SetWindowTextW(allColumns, Ui[UiText.BatchColumns]);
         SetWindowTextW(batchOK, Ui[UiText.FontOk]); SetWindowTextW(batchCancel, Ui[UiText.FontCancel]);
         UiText[] keys = [UiText.BatchAddress, UiText.BatchCurrent, UiText.BatchNew];
-        for (int i = 0; i < keys.Length; i++) fixed (char* p = Ui[keys[i]]) { var col = new ColumnInfo { Mask = 4, Text = p }; SendMessageW(previewList, Lv + 96, i, (nint)(&col)); }
+        // A width-only insertion leaves the native header without HDF_STRING, even if its
+        // text is set afterwards. Insert complete columns as in the inspector's report view.
+        for (int i = (int)SendMessageW(SendMessageW(previewList, LvHeader, 0, 0), 0x1200, 0, 0) - 1; i >= 0; i--) SendMessageW(previewList, Lv + 28, i, 0);
+        for (int i = 0; i < keys.Length; i++) fixed (char* p = Ui[keys[i]])
+        { var col = new ColumnInfo { Mask = 0xf, Text = p, Sub = i, Width = B(120) }; SendMessageW(previewList, Lv + 97, i, (nint)(&col)); }
     }
     private void BatchLayout()
     {

@@ -54,7 +54,7 @@ internal enum UiText
     BatchOperation, BatchSet, BatchAdd, BatchSubtract, BatchMultiply, BatchInvert, BatchAlsoLock, BatchColumns, BatchAddress, BatchCurrent, BatchNew,
     BatchMore, BatchReadOnly, BatchWrongType, BatchInvalid, BatchOverflow, BatchLength, BatchContainer, BatchMissing, BatchUnchanged, BatchPreview,
     BatchLimit, BatchDone, BatchLockMenu, BatchUnlockMenu, BatchLocked, BatchUnlocked, BatchSkipped, VarUndo, VarRedo, UndoDone, RedoDone,
-    UndoSkipped, RedoSkipped, UndoSingle, RedoSingle, NoUndo, NoRedo,
+    UndoSkipped, RedoSkipped, UndoSingle, RedoSingle, NoUndo, NoRedo, BatchCopyAddress,
 }
 
 /// <summary>One game/UI-thread language choice; no CultureInfo construction or satellite resources in invariant/AOT builds.</summary>
@@ -278,5 +278,6 @@ internal sealed class ConsoleLocale(bool chinese)
         [UiText.RedoSkipped] = ("Redo: changed {0}; {1} changed by the game, left as is", "重做：修改 {0} 项，{1} 项已被游戏改动，未修改"),
         [UiText.UndoSingle] = ("Undo: {0}: {1} → {2}", "撤销：{0}：{1} → {2}"), [UiText.RedoSingle] = ("Redo: {0}: {1} → {2}", "重做：{0}：{1} → {2}"),
         [UiText.NoUndo] = ("Nothing to undo", "没有可撤销的修改"), [UiText.NoRedo] = ("Nothing to redo", "没有可重做的修改"),
+        [UiText.BatchCopyAddress] = ("Copy a&ddress", "复制完整地址"),
     };
 }

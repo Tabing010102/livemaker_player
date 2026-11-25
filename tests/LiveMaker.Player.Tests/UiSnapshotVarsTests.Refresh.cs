@@ -40,6 +40,7 @@ public sealed partial class UiSnapshotVarsTests
         }
         internal void Cycles() { var watch = Stopwatch.StartNew(); Wait(() => watch.ElapsedMilliseconds >= 1550); }
         internal void Cmd(int id, int code = 0) => SendMessageW(Window, 0x111, (code << 16) | id, H(id));
+        internal void Toggle(int id) { SendMessageW(H(id), 0xf1, SendMessageW(H(id), 0xf0, 0, 0) == 0 ? 1 : 0, 0); Cmd(id); }
         internal void Key(int key) => PostMessageW(H(217), 0x100, (nuint)key, 0);
         internal void Search(string text) => SetWindowTextW(H(202), text);
         internal void State(int row, uint bits = 3, uint mask = 3)

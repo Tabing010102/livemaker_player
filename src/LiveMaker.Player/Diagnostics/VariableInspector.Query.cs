@@ -41,7 +41,7 @@ internal sealed partial class VariableInspector
             (plan.ParentIdentity != parentRow.Identity || !Shape(parent!).AsSpan().SequenceEqual(plan.Shape)) ||
             missing && plan.ParentIdentity != 0 || q.Category == VarCategory.Locked && plan.LockRevision != lockRevision || q.Category == VarCategory.Recent && plan.RecentRevision != recentRevision)
         {
-            plan = missing ? new(q) { StructureRevision = structureRevision } : BuildPlan(q, parent, now);
+            plan = BuildPlan(q, missing ? null : parent, now);
             var rows = plan.Map();
             if (browserRows?.Query != q || !browserRows.SameOrder(rows)) { browserRows = rows; browserVersion++; }
         }
@@ -150,6 +150,11 @@ internal sealed partial class VariableInspector
             int cat = (int)SplitAddress(root.Address).Category; p.Counts[cat] = p.Counts[cat] with { Total = p.Counts[cat].Total + 1 };
         }
         p.Counts[0] = new(0, roots.Length);
+        if (q.Parent is not null && parent is null)
+        {
+            if (!Filtered(q)) for (int i = 0; i < p.Counts.Length; i++) p.Counts[i] = p.Counts[i] with { Matches = p.Counts[i].Total };
+            return p;
+        }
         if (parent is not null)
         {
             p.Shape = Shape(parent); p.ParentIdentity = RootCell(parent).Row.Identity;
