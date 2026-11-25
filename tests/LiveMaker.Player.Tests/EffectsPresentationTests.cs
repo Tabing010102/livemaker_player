@@ -26,6 +26,52 @@ public sealed class EffectsPresentationTests
         renderer.Render(TimeSpan.FromMilliseconds(250), false); Assert.Equal(new byte[] { 120, 0, 120, 255 }, Pixel(renderer.Capture(), 32, 32));
     }
 
+    [Theory]
+    [InlineData(FlipEffect.BlurWhite)]
+    [InlineData(FlipEffect.BlurBlack)]
+    public void ScreenBlurUsesOneSideAtATimeAndFlashesTheWholeCanvas(FlipEffect effect)
+    {
+        RequireGpu(); using var window = new PlayerWindow(80, 60, 80, 80, true);
+        using var fonts = new FontProvider(SystemFontCatalog.ScanSystem());
+        using var renderer = new PresentationRenderer(80, 60, 80, 80, fonts);
+        PresentationList Stripes(int x) => new([new SolidItem(new(0, 0, 80, 60), new(30, 80, 190)),
+            new SolidItem(new(x, 0, 7, 60), new(240, 220, 50))]);
+        renderer.SetScene(Stripes(12)); renderer.Render(TimeSpan.Zero, false);
+        renderer.TransitionTo(Stripes(58), new TransitionSettings(effect, DifferenceOnly: true), TimeSpan.FromMilliseconds(639), TimeSpan.Zero);
+        renderer.SetScene(Stripes(32)); // even before the first presented frame, only the sharp destination can change
+        RgbaImage At(int ms) { renderer.Render(TimeSpan.FromMilliseconds(ms), false); return renderer.Capture(); }
+
+        var front = At(255); // radius 3: the pixel just outside the left stripe includes 3 stripe and 4 background texels
+        Assert.Equal(new byte[] { 119, 139, 129, 255 }, Pixel(front, 11, 40)); // 32-bit blend: (120,140,130) * 255 >> 8
+        Assert.Equal(new byte[] { 30, 80, 190, 255 }, Pixel(front, 60, 40)); // no silhouette of the next stripe
+        var pulse = At(276); // additive/subtractive grey 80, even where both sharp images are identical
+        Assert.Equal(effect == FlipEffect.BlurWhite ? new byte[] { 110, 160, 255, 255 } : new byte[] { 0, 0, 110, 255 }, Pixel(pulse, 35, 40));
+        Assert.Equal(new byte[] { 0, 0, 0, 255 }, Pixel(pulse, 35, 5)); // letterbox isn't part of the surface
+
+        var rear = At(383);
+        Assert.Equal(new byte[] { 120, 140, 130, 255 }, Pixel(rear, 57, 40));
+        Assert.Equal(new byte[] { 30, 80, 190, 255 }, Pixel(rear, 34, 40));
+        Assert.Equal(new byte[] { 240, 220, 50, 255 }, Pixel(At(639), 34, 40));
+    }
+
+    [Theory]
+    [InlineData(FlipEffect.White)]
+    [InlineData(FlipEffect.Black)]
+    public void ScreenWhiteAndBlackApplySaturatedRgbToEachSide(FlipEffect effect)
+    {
+        RequireGpu(); using var window = new PlayerWindow(64, 64, 64, 64, true);
+        using var fonts = new FontProvider(SystemFontCatalog.ScanSystem());
+        using var renderer = new PresentationRenderer(64, 64, 64, 64, fonts);
+        PresentationList old = new([new SolidItem(new(0, 0, 64, 64), new(20, 100, 240))]);
+        PresentationList next = new([..old.Items, new SolidItem(new(32, 0, 32, 64), new(245, 180, 10))]);
+        renderer.SetScene(old); renderer.Render(TimeSpan.Zero, false);
+        renderer.TransitionTo(next, new TransitionSettings(effect, DifferenceOnly: true), TimeSpan.FromMilliseconds(511), TimeSpan.Zero);
+        renderer.Render(TimeSpan.FromMilliseconds(64), false);
+        Assert.Equal(effect == FlipEffect.White ? new byte[] { 84, 164, 255, 255 } : new byte[] { 0, 36, 176, 255 }, Pixel(renderer.Capture(), 16, 32));
+        renderer.Render(TimeSpan.FromMilliseconds(447), false);
+        Assert.Equal(effect == FlipEffect.White ? new byte[] { 255, 244, 74, 255 } : new byte[] { 181, 116, 0, 255 }, Pixel(renderer.Capture(), 48, 32));
+    }
+
     [Fact]
     public void StableTextRevealAndGlyphOpacityParticipateInBrightnessAndTransitions()
     {

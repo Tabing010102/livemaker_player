@@ -34,7 +34,7 @@ alpha 为 ONE / ONE_MINUS_SRC_ALPHA。加算 RGB 为 SRC_ALPHA / ONE，alpha 为
 亮度 shader 只乘 RGB，不乘 alpha。整项 alpha 与原图片/字形 alpha 相乘。
 
 同页定义：WHITE 为表→白→裏，BLACK 为表→黑→裏，FLASH 为白→裏，FADE 为裏淡入。
-当前 NONE 直接切换，FADE 线性交叉淡入，WHITE/BLACK 两半时长，FLASH 白色覆盖渐退。
+当前 NONE 直接切换，FADE 线性交叉淡入，整屏 WHITE/BLACK 两半用 RGB 饱和加/减，FLASH 白色覆盖渐退。整屏 BLURWHITE/BLACK 的四段相位和固定模糊面见[特效](effects.md#screen-tones)。
 P4-FX 已加入编号0–38的几何/遮罩效果、FADE起始XY、Reverse和DifferenceOnly；详细公式策略与边界见 [`effects.md`](effects.md)。
 Flip和Cinema共用光栅入口，列表clip与黑边在转场期间保持正确。
 中断转场时新的前景是上一帧最终合成结果，避免跳回先前场景。

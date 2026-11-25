@@ -9,9 +9,10 @@ internal static class TransitionShader
         uniform sampler2D texture0;
         uniform sampler2D nextImage;
         uniform sampler2D maskImage;
+        uniform sampler2D blurredImage;
         uniform vec2 outputSize, logicalSize, maskSize, parameters;
         uniform vec4 area;
-        uniform int effect, reverse, differenceOnly, hasMask;
+        uniform int effect, reverse, differenceOnly, hasMask, screenPhase;
         uniform float progress, durationMs;
         out vec4 finalColor;
         const float PI = 3.141592653589793;
@@ -39,6 +40,12 @@ internal static class TransitionShader
             for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++) c+=sampleImage(next,clamp(p+vec2(x,y)*radius/logicalSize,0.0,1.0));
             return c/9.0;
         }
+        // The 32-bit surface blit skips equal pixels; otherwise its byte weights sum
+        // to 255 and it shifts the accumulated channels right by eight.
+        vec3 blendBlur(vec3 sharp, vec3 soft, int weight) {
+            if(weight==0 || all(equal(sharp, soft))) return sharp;
+            return floor((round(sharp*255.0)*float(255-weight)+round(soft*255.0)*float(weight))/256.0)/255.0;
+        }
         void main() {
             vec2 pixel=vec2(fragTexCoord.x,1.0-fragTexCoord.y)*outputSize;
             vec2 p=(pixel-area.xy)/area.zw;
@@ -46,6 +53,26 @@ internal static class TransitionShader
             vec4 a=sampleImage(false,p), b=sampleImage(true,p);
             float t=progress, direction=reverse!=0 ? -1.0:1.0;
             if(effect==0 || t>=1.0) { finalColor=b; return; }
+            // The native screen WHITE/BLACK and BLURWHITE/BLURBLACK draw the entire
+            // surface. A per-pixel difference mask would expose the next image's silhouette.
+            if(screenPhase>=0) {
+                int k=screenPhase;
+                vec3 rgb;
+                int level;
+                if(effect==25 || effect==26) {
+                    vec3 soft=texture(blurredImage,fragTexCoord).rgb;
+                    if(k<256) rgb=blendBlur(a.rgb,soft,k);
+                    else if(k>=384) rgb=blendBlur(b.rgb,soft,639-k);
+                    else rgb=soft;
+                    level=4*max(0,min(k-256,383-k));
+                } else {
+                    rgb=k<256?a.rgb:b.rgb;
+                    level=min(k,511-k);
+                }
+                float shift=float(level)*(effect==12 || effect==25 ? 1.0:-1.0)/255.0;
+                finalColor=vec4(clamp(rgb+shift,0.0,1.0),1);
+                return;
+            }
             if(differenceOnly!=0 && all(lessThan(abs(a-b),vec4(0.5/255.0)))) { finalColor=b; return; }
             if(t<=0.0) { finalColor=effect==14 ? vec4(1):a; return; }
             vec4 result=mix(a,b,t);
