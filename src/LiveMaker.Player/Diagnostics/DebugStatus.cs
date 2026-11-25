@@ -16,6 +16,9 @@ public sealed record DebugPlayerStatus(bool Fullscreen, double Scale, double Spe
     internal string? GameDirectory { get; init; }
     internal int FontScale { get; init; } = 100;
     internal ImmutableArray<RecentGame> Recent { get; init; } = [];
+    internal bool MinimizedCap { get; init; }
+    internal CacheBudgets Budgets { get; init; } = CacheBudgets.Standard;
+    internal int? RecordingLeft { get; init; }
 }
 
 /// <summary>Interactive game-thread operations. A headless command session needs none of these.</summary>

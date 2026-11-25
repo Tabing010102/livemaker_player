@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using LiveMaker.Core.Localization;
+using LiveMaker.Player.Diagnostics;
 using LiveMaker.Player.Shell;
 
 namespace LiveMaker.Player.Overlay;
@@ -10,23 +11,29 @@ internal sealed class PlayerFontSettings
 {
     private readonly string path;
     private readonly Action<string> warn, info;
+    private readonly ConsoleLocale ui;
     private readonly Dictionary<string, string> fonts = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, int> scales = new(StringComparer.OrdinalIgnoreCase);
     private string[] sources = [];
     private SavedLanguage? selected;
+    private Dictionary<string, JsonElement>? extra;
+    internal double? WindowScale { get; private set; }
     private Dictionary<string, Dictionary<string, string>> packages = new(StringComparer.OrdinalIgnoreCase);
 
-    internal static PlayerFontSettings? ForGame(GameOptions options, string directory, Action<string> warn, Action<string> info) =>
-        options.AllowsDeveloperWindows ? new(directory, warn, info) : null;
+    internal static PlayerFontSettings? ForGame(GameOptions options, string directory, Action<string> warn, Action<string> info, ConsoleLocale? ui = null) =>
+        options.AllowsDeveloperWindows ? new(directory, warn, info, ui ?? ConsoleLocale.Create(options.ConsoleLanguage)) : null;
 
-    private PlayerFontSettings(string directory, Action<string> warn, Action<string> info)
+    private PlayerFontSettings(string directory, Action<string> warn, Action<string> info, ConsoleLocale ui)
     {
-        this.warn = warn; this.info = info; path = Path.Combine(directory, "player-settings.json");
+        this.warn = warn; this.info = info; this.ui = ui; path = Path.Combine(directory, "player-settings.json");
         try
         {
             if (!File.Exists(path)) return;
             var saved = JsonSerializer.Deserialize(File.ReadAllBytes(path), FontSettingsJson.Default.FontPreferences);
             if (saved is not { Version: 1 or 2, Fonts: not null }) throw new JsonException("Invalid player settings version or fonts object.");
+            extra = saved.Extra;
+            if (saved.WindowScale.ValueKind == JsonValueKind.Number && saved.WindowScale.TryGetDouble(out double scale) && WindowSizing.Scales.Contains(scale)) WindowScale = scale;
+            else if (saved.WindowScale.ValueKind != JsonValueKind.Undefined) info(ui.Format(UiText.PsInvalidField, "windowScale", path));
             foreach (var (key, value) in saved.Fonts) if (!string.IsNullOrWhiteSpace(value)) fonts[key] = value;
             if (saved.FontScales.ValueKind == JsonValueKind.Object)
                 foreach (var property in saved.FontScales.EnumerateObject())
@@ -60,6 +67,12 @@ internal sealed class PlayerFontSettings
         if (n == 100) scales.Remove(language); else scales[language] = n;
     }
     internal void SetScale(string language, int n) { RememberScale(language, n); Save(); }
+
+    internal void SetWindowScale(double scale)
+    {
+        if (!WindowSizing.Scales.Contains(scale)) throw new ArgumentOutOfRangeException(nameof(scale));
+        WindowScale = scale == 1 ? null : scale; Save();
+    }
 
     internal void Set(string language, string? name, int? scale = null)
     {
@@ -108,10 +121,11 @@ internal sealed class PlayerFontSettings
     private void Save()
     {
         try { PlayerJsonFile.Replace(path, new FontPreferences(2, fonts, sources, selected, packages.Count == 0 ? null : packages)
-            { FontScales = scales.Count == 0 ? default : JsonSerializer.SerializeToElement(scales, FontSettingsJson.Default.DictionaryStringInt32) }, FontSettingsJson.Default.FontPreferences); }
+            { FontScales = scales.Count == 0 ? default : JsonSerializer.SerializeToElement(scales, FontSettingsJson.Default.DictionaryStringInt32),
+                WindowScale = WindowScale is double s && s != 1 ? JsonSerializer.SerializeToElement(s, FontSettingsJson.Default.Double) : default, Extra = extra }, FontSettingsJson.Default.FontPreferences); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { ReportError(e); }
     }
-    private void ReportError(Exception e) => warn($"Player settings ({path}): {e.Message}");
+    private void ReportError(Exception e) => warn(ui.Format(UiText.PsSettingsError, path, e.Message));
 }
 
 internal sealed record SavedLanguage(string? Source, string Name);
@@ -119,8 +133,11 @@ internal sealed record FontPreferences(int Version, Dictionary<string, string> F
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, Dictionary<string, string>>? SourcePackages)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public JsonElement FontScales { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public JsonElement WindowScale { get; init; }
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(FontPreferences))]
 [JsonSerializable(typeof(Dictionary<string, int>))]
+[JsonSerializable(typeof(double))]
 internal sealed partial class FontSettingsJson : JsonSerializerContext;

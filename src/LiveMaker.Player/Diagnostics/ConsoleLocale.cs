@@ -39,7 +39,12 @@ internal enum UiText
     PathGame, PathTranslation, PathLastPlayed, PathToday, PathYesterday, PathRemoveRecent, PathPlay, PathMissingGame, PathEmptyRecent,
     PathEmptyHelp, PathNotGame, PathConfirmOpen, PathOpening, PathFaultTitle, PathFault, PathOneDrop, PathBadDrop,
     // Game text size (F8 and localization menu).
-    SizeLabel, SizeMenu, SizeUp, SizeDown, SizeReset, SizeStatus, SizeOriginal, SizeHans, SizeHant
+    SizeLabel, SizeMenu, SizeUp, SizeDown, SizeReset, SizeStatus, SizeOriginal, SizeHans, SizeHant,
+    // P6-PERF-SETTINGS: performance preferences, cache statistics and timed recordings.
+    PsPowerSaving, PsMinimized, PsCache, PsRecommended, PsStandard, PsLow, PsCustom, PsCustomCache, PsShowCache, PsRecord, PsStop, PsFolder,
+    PsVolume, PsQuiet, PsCustomLog, PsCurrent, PsPinned, PsBudget, PsDeltas, PsImage, PsTexture, PsAudio, PsAtlas, PsPreset, PsCacheNote,
+    PsRecordingStarted, PsAlreadyRecording, PsNotRecording, PsSummary, PsCli, PsSaved, PsDefault, PsSetting, PsGlobalPath, PsGamePath,
+    PsInvalidField, PsSettingsError, PsExpectedObject
 }
 
 /// <summary>One game/UI-thread language choice; no CultureInfo construction or satellite resources in invariant/AOT builds.</summary>
@@ -205,6 +210,28 @@ internal sealed class ConsoleLocale(bool chinese)
         [UiText.SizeLabel] = ("Text size(&Z)", "字号(&Z)"), [UiText.SizeMenu] = ("Text size ({0}%)", "字号（{0}%）"),
         [UiText.SizeUp] = ("Larger (+5%)", "放大 5%"), [UiText.SizeDown] = ("Smaller (−5%)", "缩小 5%"), [UiText.SizeReset] = ("Reset to 100%", "恢复 100%"),
         [UiText.SizeStatus] = ("Text size: {0}% ({1})", "字号缩放：{0}%（{1}）"), [UiText.SizeOriginal] = ("original", "原文"),
-        [UiText.SizeHans] = ("Simplified Chinese", "简体中文"), [UiText.SizeHant] = ("Traditional Chinese", "繁体中文")
+        [UiText.SizeHans] = ("Simplified Chinese", "简体中文"), [UiText.SizeHant] = ("Traditional Chinese", "繁体中文"),
+
+        // P6-PERF-SETTINGS
+        [UiText.PsPowerSaving] = ("30 (power saving)", "30（省电）"), [UiText.PsMinimized] = ("Limit to 10 FPS when minimized", "最小化时降到 10 FPS"),
+        [UiText.PsCache] = ("Cache", "缓存"), [UiText.PsRecommended] = ("Standard (recommended)", "标准（推荐）"), [UiText.PsStandard] = ("Standard", "标准"),
+        [UiText.PsLow] = ("Low memory", "低内存"), [UiText.PsCustom] = ("Custom", "自定义"),
+        [UiText.PsCustomCache] = ("Custom (image {0} / texture {1} / audio {2} / atlas {3} MiB)", "自定义（图片 {0} / 纹理 {1} / 音频 {2} / 字形 {3} MiB）"),
+        [UiText.PsShowCache] = ("Show cache statistics", "显示缓存统计"), [UiText.PsRecord] = ("Record performance for 30 seconds", "记录 30 秒性能数据"),
+        [UiText.PsStop] = ("Stop recording ({0} s left)", "停止记录（还剩 {0} 秒）"), [UiText.PsFolder] = ("Open performance recordings folder", "打开性能记录文件夹"),
+        [UiText.PsVolume] = ("Log volume", "日志量"), [UiText.PsQuiet] = ("Quiet", "安静"), [UiText.PsCustomLog] = ("Custom (file {0}, raylib {1})", "自定义（文件 {0}，raylib {1}）"),
+        [UiText.PsCurrent] = ("Current", "当前"), [UiText.PsPinned] = ("Pinned", "固定"), [UiText.PsBudget] = ("Budget", "上限"),
+        [UiText.PsDeltas] = ("Hits / misses / evictions (since last cache)", "命中 / 未命中 / 淘汰（自上次 cache 起）"),
+        [UiText.PsImage] = ("Image", "图片"), [UiText.PsTexture] = ("Texture", "纹理"), [UiText.PsAudio] = ("Audio", "音频"), [UiText.PsAtlas] = ("Glyph atlas", "字形图集"),
+        [UiText.PsPreset] = ("Preset: {0}.", "预设：{0}。"),
+        [UiText.PsCacheNote] = ("Preset: {0}. Pinned resources are in use by the current scene and cannot be evicted; budgets are not a total memory limit.", "预设：{0}。“固定”是当前画面正在使用、不能淘汰的部分；上限不是内存总上限。"),
+        [UiText.PsRecordingStarted] = ("Recording performance: {0}", "正在记录性能数据：{0}"), [UiText.PsAlreadyRecording] = ("Already recording ({0} s left).", "正在记录（还剩 {0} 秒）。"),
+        [UiText.PsNotRecording] = ("No performance recording is in progress.", "当前没有正在进行的性能记录。"),
+        [UiText.PsSummary] = ("Average FPS: {0:F1} · p95 frame time: {1:F1} ms · Alloc: {2:F1} MiB/s · GC 0/1/2: {3}/{4}/{5} · Peak working set: {6:F1} MiB\n{7}",
+            "平均 FPS：{0:F1} · p95 帧时间：{1:F1} ms · Alloc：{2:F1} MiB/s · GC 0/1/2：{3}/{4}/{5} · 工作集峰值：{6:F1} MiB\n{7}"),
+        [UiText.PsCli] = ("command line", "命令行"), [UiText.PsSaved] = ("saved", "已保存"), [UiText.PsDefault] = ("default", "默认"), [UiText.PsSetting] = ("{0}: {1} ({2})", "{0}：{1}（{2}）"),
+        [UiText.PsGlobalPath] = ("Global settings: {0}", "全局设置：{0}"), [UiText.PsGamePath] = ("Game settings: {0}", "游戏设置：{0}"),
+        [UiText.PsInvalidField] = ("Ignoring invalid {0} in {1}.", "已忽略 {1} 中无效的 {0}。"), [UiText.PsSettingsError] = ("Player settings ({0}): {1}", "播放器设置（{0}）：{1}"),
+        [UiText.PsExpectedObject] = ("Expected a settings object.", "设置文件的根必须是对象。")
     };
 }

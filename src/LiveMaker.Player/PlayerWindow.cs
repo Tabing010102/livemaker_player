@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Text;
 using LiveMaker.Player.Input;
+using LiveMaker.Player.Diagnostics;
 using LiveMaker.Player.Presentation;
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Vm;
@@ -19,6 +20,8 @@ public sealed class PlayerWindow : IDisposable
     private readonly Win32Cursor? cursor;
     private readonly HashSet<string> failedCursors = new(StringComparer.OrdinalIgnoreCase);
     private double scale = 1;
+    internal Action<double>? ScaleSelected { get; set; }
+    internal double SelectedScale => scale;
     private bool disposed;
     public int LogicalWidth { get; }
     public int LogicalHeight { get; }
@@ -64,10 +67,27 @@ public sealed class PlayerWindow : IDisposable
     public bool SetImeOpened(string name, bool opened) => OperatingSystem.IsWindows() && textInput?.SetOpened(name, opened) == true;
     public void SetScale(double value)
     {
+        ApplyScale(value); ScaleSelected?.Invoke(value);
+    }
+    private void ApplyScale(double value)
+    {
         if (!WindowSizing.Scales.Contains(value)) throw new ArgumentOutOfRangeException(nameof(value));
         scale = value; SetFullscreen(false);
         var size = WindowSizing.Size(LogicalWidth, LogicalHeight, scale, Dpi.X);
         Raylib.SetWindowSize(size.Width, size.Height);
+    }
+    internal void RestoreSize(GameOptions options, PerformanceSetting<double> preference, bool initial)
+    {
+        bool full = !initial && Fullscreen;
+        if (options.Width == 0 && options.Height == 0)
+            ApplyScale(preference.Source == UiText.PsSaved ? WindowSizing.FitSaved(LogicalWidth, LogicalHeight, preference.Value, Handle, Dpi.X) : preference.Value);
+        else if (!initial)
+        {
+            SetFullscreen(false); scale = preference.Value;
+            var size = WindowSizing.Size(LogicalWidth, LogicalHeight, scale);
+            Raylib.SetWindowSize(options.Width > 0 ? options.Width : size.Width, options.Height > 0 ? options.Height : size.Height);
+        }
+        if (full) SetFullscreen(true);
     }
     public PlayerInput ApplyShortcuts(PlayerInput input)
     {

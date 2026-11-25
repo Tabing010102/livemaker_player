@@ -32,7 +32,8 @@ public sealed record GameOptions(string Game)
     public int Frames { get; init; } = int.MaxValue;
     public int Width { get; init; }
     public int Height { get; init; }
-    public double Scale { get; init; } = 1;
+    internal double? ScaleOverride { get; private init; }
+    public double Scale { get => ScaleOverride ?? 1; init => ScaleOverride = value; }
     public bool Fullscreen { get; init; }
     public string Inactive { get; init; } = "project";
     public string? ScreenshotDirectory { get; init; }
@@ -46,24 +47,29 @@ public sealed record GameOptions(string Game)
     public bool DebugConsole { get; init; } = Environment.GetEnvironmentVariable("LM_DEBUG_CONSOLE") == "1";
     public LogLevel ConsoleLevel { get; init; } = LogLevel.Info;
     public string? ConsoleLanguage { get; init; }
-    private readonly LogLevel? fileLevel, raylibLevel;
-    public LogLevel FileLevel { get => fileLevel ?? PlayerLog.EnvironmentLevel("LM_FILE_LOG_LEVEL", LogLevel.Trace); init => fileLevel = value; }
-    public LogLevel RaylibLevel { get => raylibLevel ?? PlayerLog.EnvironmentLevel("LM_RAYLIB_LOG_LEVEL", LogLevel.Info); init => raylibLevel = value; }
+    internal LogLevel? FileLevelOverride { get; private init; }
+    internal LogLevel? RayLevelOverride { get; private init; }
+    public LogLevel FileLevel { get => FileLevelOverride ?? PlayerLog.EnvironmentLevel("LM_FILE_LOG_LEVEL", LogLevel.Trace); init => FileLevelOverride = value; }
+    public LogLevel RaylibLevel { get => RayLevelOverride ?? PlayerLog.EnvironmentLevel("LM_RAYLIB_LOG_LEVEL", LogLevel.Info); init => RayLevelOverride = value; }
     /// <summary>Optional command port for an embedding host. A supplied port is always headless.</summary>
     public DebugCommandQueue? DebugCommands { get; init; }
     private bool IsInteractive => !Hidden && !VirtualTime && !AutoClick && Scenario is null && Report is null &&
         ScreenshotDirectory is null && ScreenshotMs is null && CaptureTimesMs.Count == 0 && ExitAfterPages == 0 &&
-        Frames == int.MaxValue && WallTimeoutMs == 0 && !CollectCoverage && PerfLog is null && LocalizationActions.Count == 0 &&
+        Frames == int.MaxValue && WallTimeoutMs == 0 && !CollectCoverage && LocalizationActions.Count == 0 &&
         FrameDriver is null && FrameObserver is null && DebugCommands is null;
     public bool AllowsDeveloperWindows => IsInteractive && ExitMs is 0 or 60000;
     internal bool AllowsFaultDialog => IsInteractive && ExitMs == 0;
     public string? PerfLog { get; init; }
     public PerformancePage PerfTitle { get; init; }
     public int PerfIntervalMs { get; init; } = 5000;
-    public long ImageBudgetBytes { get; init; } = Media.GameMediaCache.DefaultBudgetBytes;
-    public long TextureBudgetBytes { get; init; } = Presentation.TextureCache.DefaultBudgetBytes;
-    public long AudioBudgetBytes { get; init; } = 128L * 1024 * 1024;
-    public long FontAtlasBudgetBytes { get; init; } = 32L * 1024 * 1024;
+    internal long? ImageOverride { get; private init; }
+    internal long? TextureOverride { get; private init; }
+    internal long? AudioOverride { get; private init; }
+    internal long? AtlasOverride { get; private init; }
+    public long ImageBudgetBytes { get => ImageOverride ?? CacheBudgets.Standard.Image; init => ImageOverride = value; }
+    public long TextureBudgetBytes { get => TextureOverride ?? CacheBudgets.Standard.Texture; init => TextureOverride = value; }
+    public long AudioBudgetBytes { get => AudioOverride ?? CacheBudgets.Standard.Audio; init => AudioOverride = value; }
+    public long FontAtlasBudgetBytes { get => AtlasOverride ?? CacheBudgets.Standard.Atlas; init => AtlasOverride = value; }
     public string? FontCacheDirectory { get; init; }
     public Action<GameFrame>? FrameDriver { get; init; }
     /// <summary>Optional diagnostic observer, called on the presented scene before the next update/input.</summary>
