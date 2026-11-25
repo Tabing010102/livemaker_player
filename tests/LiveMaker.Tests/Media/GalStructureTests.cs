@@ -155,6 +155,33 @@ public sealed class GalStructureTests
         for (int i = 0; i < pixels.Length; i++) Assert.InRange(Math.Abs(pixels[i] - image.Pixels[i]), 0, format == "bmp" ? 0 : 2);
     }
 
+    [Fact]
+    public void PlaybackDecodesIndependentJpegFramesOnDemandWithExactAlphaAndLayerComposition()
+    {
+        const string xml = """
+            <Frames Width="3" Height="2" Bpp="24" Count="3" CompType="2">
+              <Frame><Layers><Layer AlphaOn="1" Alpha="173"/></Layers></Frame>
+              <Frame TransColor="0"><Layers><Layer TransColor="0"/></Layers></Frame>
+              <Frame><Layers><Layer/><Layer Left="1" Alpha="81" AlphaOn="1"/></Layers></Frame>
+            </Frames>
+            """;
+        using var jpg = new MemoryStream();
+        new ImageWriter().WriteJpg(Enumerable.Range(0, 18).Select(i => (byte)(i * 13)).ToArray(), 3, 2, ColorComponents.RedGreenBlue, jpg, 95);
+        using var stream = new MemoryStream(); using var writer = new BinaryWriter(stream);
+        writer.Write("GaleX200"u8); WriteCompressed(writer, Encoding.UTF8.GetBytes(xml));
+        foreach (bool alpha in new[] { true, false, false, true })
+        {
+            writer.Write((int)jpg.Length); writer.Write(jpg.ToArray());
+            if (alpha) WriteCompressed(writer, [0, 42, 255, 0, 113, 0, 240, 0]); else writer.Write(0);
+        }
+        var bytes = stream.ToArray(); var expected = GalDecoder.Decode(bytes).Frames;
+        var frames = GalDecoder.OpenForDisplay(bytes); Assert.Empty(frames.Decoded);
+        var layered = frames.GetFrame(2); Assert.Same(layered, frames.GetFrame(20)); Assert.Single(frames.Decoded);
+        Assert.Equal(bytes.Length + layered.Pixels.Length, frames.ResidentBytes);
+        for (int i = 0; i < expected.Count; i++) Assert.Equal(expected[i].Composite.Pixels, frames.GetFrame(i).Pixels);
+        Assert.Equal(3 * 3 * 2 * 4, frames.ResidentBytes); // the backing GAL is released after the last frame
+    }
+
     private static byte[] Binary(int version, int bpp, byte[] plane, int key)
     {
         using var stream = new MemoryStream(); using var w = new BinaryWriter(stream);

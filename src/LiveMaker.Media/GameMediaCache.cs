@@ -14,12 +14,17 @@ namespace LiveMaker.Media;
 public sealed class GameMediaCache
 {
     public const long DefaultBudgetBytes = 128L * 1024 * 1024;
-    private sealed class ImageSet(IReadOnlyList<RgbaImage> frames)
+    private sealed class ImageSet
     {
-        public IReadOnlyList<RgbaImage> Frames { get; } = frames;
+        private readonly RgbaImage? single;
+        private readonly GalDisplayFrames? gal;
+        public ImageSet(RgbaImage image) => single = image;
+        public ImageSet(GalDisplayFrames frames) => gal = frames;
+        public RgbaImage Frame(int index) => gal?.GetFrame(index) ?? single!;
+        public long FrameBytes => gal?.ResidentBytes ?? single!.Pixels.Length;
         public Dictionary<(RgbaImage Image, int Count, int Index), RgbaImage> Strips { get; } = [];
-        public IEnumerable<RgbaImage> All => Frames.Concat(Strips.Values);
-        public long Bytes => All.Sum(i => (long)i.Pixels.Length);
+        public IEnumerable<RgbaImage> All => (gal?.Decoded ?? [single!]).Concat(Strips.Values);
+        public long Bytes => FrameBytes + Strips.Values.Sum(i => (long)i.Pixels.Length);
     }
     private static readonly RgbaImage missingImage = new(8, 8, new byte[8 * 8 * 4]);
     private readonly GameFileSystem files;
@@ -28,7 +33,7 @@ public sealed class GameMediaCache
     private readonly Dictionary<string, LpmDocument> menus = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> missing = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (GameFileVersion? Version, string? Hash)> revisions = new(StringComparer.OrdinalIgnoreCase);
-    private readonly ImageSet placeholder = new([missingImage]);
+    private readonly ImageSet placeholder = new(missingImage);
     private GameFileSystem.ReadBatch? activeReads;
     private long translationRevision;
     internal long TranslationRevision => files.TranslationRevision;
@@ -72,7 +77,18 @@ public sealed class GameMediaCache
     public RgbaImage? Image(string source, int index = 0)
     {
         var set = Load(source);
-        return set is null || set.Frames.Count == 0 ? null : set.Frames[Math.Clamp(index, 0, set.Frames.Count - 1)];
+        return set is null ? null : Frame(set, source, index);
+    }
+    private RgbaImage Frame(ImageSet set, string source, int index)
+    {
+        long size = set.FrameBytes, started = Operation is null ? 0 : Stopwatch.GetTimestamp();
+        var frame = set.Frame(index);
+        if (size != set.FrameBytes)
+        {
+            images.UpdateSize(GamePath.ParseReference(source).Path, set.Bytes);
+            Operation?.Invoke(new("image-frame-decode", source, Stopwatch.GetElapsedTime(started).TotalMilliseconds));
+        }
+        return frame;
     }
     private ImageSet? Load(string source)
     {
@@ -94,9 +110,7 @@ public sealed class GameMediaCache
             long started = Stopwatch.GetTimestamp();
             var data = current ?? files.ReadView(resolved);
             if (data.Span.StartsWith("LiveCinema"u8) || data.Span.StartsWith("LiveMotion"u8)) return null;
-            set = new(data.Span.StartsWith("Gale"u8)
-                ? GalDecoder.Decode(data, encoding).Frames.Select(f => f.Composite).ToArray()
-                : [StandardImageCodec.Decode(data)]);
+            set = data.Span.StartsWith("Gale"u8) ? new(GalDecoder.OpenForDisplay(data, encoding)) : new(StandardImageCodec.Decode(data));
             images.Set(key, set, set.Bytes); DecodedImages++;
             revisions[key] = (version, hash);
             Operation?.Invoke(new("image-decode", source, Stopwatch.GetElapsedTime(started).TotalMilliseconds));
@@ -114,10 +128,12 @@ public sealed class GameMediaCache
     /// <summary>Control states are equal horizontal cells in one image, independent of GAL animation frames.</summary>
     public RgbaImage? StripImage(string source, int count, int index)
     {
-        var set = Load(source); var image = set?.Frames.FirstOrDefault();
-        if (image is null || count < 1 || image.Width < count) return null;
+        var set = Load(source);
+        if (set is null || count < 1) return null;
+        var image = Frame(set, source, 0);
+        if (image.Width < count) return null;
         index = Math.Clamp(index, 0, count - 1);
-        if (!set!.Strips.TryGetValue((image, count, index), out var cell))
+        if (!set.Strips.TryGetValue((image, count, index), out var cell))
         {
             int width = image.Width / count; var pixels = new byte[checked(width * image.Height * 4)];
             for (int row = 0; row < image.Height; row++) image.Pixels.AsSpan((row * image.Width + index * width) * 4, width * 4).CopyTo(pixels.AsSpan(row * width * 4));
