@@ -3,18 +3,11 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using LiveMaker.Core.Host;
+using LiveMaker.Media.Diagnostics;
 using LiveMaker.Player.Overlay;
 using LiveMaker.Player.Shell;
 
 namespace LiveMaker.Player.Diagnostics;
-
-internal sealed record CacheBudgets(long Image, long Texture, long Audio, long Atlas)
-{
-    internal const long MiB = 1024 * 1024;
-    internal static readonly CacheBudgets Standard = new(Media.GameMediaCache.DefaultBudgetBytes, Presentation.TextureCache.DefaultBudgetBytes, Media.Audio.MixerAudioHost.DefaultBudgetBytes, 32 * MiB);
-    internal static readonly CacheBudgets Low = new(128 * MiB, 128 * MiB, 64 * MiB, 16 * MiB);
-    internal UiText Preset => this == Standard ? UiText.PsStandard : this == Low ? UiText.PsLow : UiText.PsCustom;
-}
 
 /// <summary>A launch override never becomes a saved value, even when another preference is written.
 /// An explicit menu edit replaces the launch value for this session; reset reinstates it.</summary>
@@ -47,6 +40,7 @@ internal sealed class PerformanceSettings
     internal PerformanceSetting<long> Texture { get; }
     internal PerformanceSetting<long> Audio { get; }
     internal PerformanceSetting<long> Atlas { get; }
+    internal PerformanceSetting<int> IdleSeconds { get; }
     internal PerformanceSetting<LogLevel> FileLevel { get; }
     internal PerformanceSetting<LogLevel> RayLevel { get; }
     internal PerformanceSetting<double> Scale { get; }
@@ -58,9 +52,10 @@ internal sealed class PerformanceSettings
         persistent = options.AllowsDeveloperWindows;
         GlobalPath = Path.GetFullPath(Path.Combine(root ?? PlayerDataPaths.Root, "settings.json"));
         GamePath = Path.GetFullPath(Path.Combine(saveDirectory, "player-settings.json"));
-        var standard = CacheBudgets.Standard;
-        Image = new(standard.Image, options.ImageOverride); Texture = new(standard.Texture, options.TextureOverride);
-        Audio = new(standard.Audio, options.AudioOverride); Atlas = new(standard.Atlas, options.AtlasOverride);
+        var defaults = CacheBudgets.Default; var preset = options.PresetOverride;
+        Image = new(defaults.Image, options.ImageOverride ?? preset?.Image); Texture = new(defaults.Texture, options.TextureOverride ?? preset?.Texture);
+        Audio = new(defaults.Audio, options.AudioOverride ?? preset?.Audio); Atlas = new(defaults.Atlas, options.AtlasOverride ?? preset?.Atlas);
+        IdleSeconds = new(CacheLifetime.DefaultIdleSeconds, options.IdleOverride);
         FileLevel = LogPreference("LM_FILE_LOG_LEVEL", LogLevel.Trace, options.FileLevelOverride);
         RayLevel = LogPreference("LM_RAYLIB_LOG_LEVEL", LogLevel.Info, options.RayLevelOverride);
         Scale = new(1, options.ScaleOverride);
@@ -75,6 +70,7 @@ internal sealed class PerformanceSettings
             Vsync.Saved = Read<bool>(document, "vsync", Boolean); Minimized.Saved = Read<bool>(document, "minimizedCap", Boolean);
             var cache = Group("cache");
             Image.Saved = Budget("imageMb"); Texture.Saved = Budget("textureMb"); Audio.Saved = Budget("audioMb"); Atlas.Saved = Budget("atlasMb");
+            IdleSeconds.Saved = Read<int>(cache, "idleSeconds", n => Integer(n) is int s && CacheLifetime.ValidIdleSeconds(s) ? s : null);
             long? Budget(string name) => Read<long>(cache, name, n => Integer(n) is int m && m is >= 0 and <= 4096 ? m * CacheBudgets.MiB : null);
             var log = Group("log"); FileLevel.Saved = Read<LogLevel>(log, "file", Level); RayLevel.Saved = Read<LogLevel>(log, "raylib", Level);
         }
@@ -115,7 +111,7 @@ internal sealed class PerformanceSettings
     }
     internal void Reset()
     {
-        FrameCap.Reset(); Vsync.Reset(); Minimized.Reset(); Image.Reset(); Texture.Reset(); Audio.Reset(); Atlas.Reset(); FileLevel.Reset(); RayLevel.Reset(); Scale.Reset();
+        FrameCap.Reset(); Vsync.Reset(); Minimized.Reset(); Image.Reset(); Texture.Reset(); Audio.Reset(); Atlas.Reset(); IdleSeconds.Reset(); FileLevel.Reset(); RayLevel.Reset(); Scale.Reset();
         if (persistent) game?.SetWindowScale(1);
         SaveGlobal();
     }
@@ -129,6 +125,7 @@ internal sealed class PerformanceSettings
             var cache = document["cache"] as JsonObject ?? new();
             Put(cache, "imageMb", Image.ForFile / CacheBudgets.MiB); Put(cache, "textureMb", Texture.ForFile / CacheBudgets.MiB);
             Put(cache, "audioMb", Audio.ForFile / CacheBudgets.MiB); Put(cache, "atlasMb", Atlas.ForFile / CacheBudgets.MiB);
+            Put(cache, "idleSeconds", IdleSeconds.ForFile);
             var log = document["log"] as JsonObject ?? new();
             Put(log, "file", FileLevel.ForFile?.ToString().ToLowerInvariant()); Put(log, "raylib", RayLevel.ForFile?.ToString().ToLowerInvariant());
             Put(document, "cache", cache.Count == 0 ? null : cache); Put(document, "log", log.Count == 0 ? null : log);
@@ -145,6 +142,7 @@ internal sealed class PerformanceSettings
         return string.Join('\n', Row(UiText.CCap, FrameCap.Value == 0 ? ui[UiText.CUnlimited] : FrameCap.Value, FrameCap.Source),
             Row(UiText.CVsync, ui.State(Vsync.Value), Vsync.Source), Row(UiText.PsMinimized, ui.State(Minimized.Value), Minimized.Source),
             Budget(UiText.PsImage, Image), Budget(UiText.PsTexture, Texture), Budget(UiText.PsAudio, Audio), Budget(UiText.PsAtlas, Atlas),
+            Row(UiText.CacheIdle, CacheBudgets.IdleLabel(ui, IdleSeconds.Value), IdleSeconds.Source),
             Row(UiText.FileLevel, FileLevel.Value.ToString().ToLowerInvariant(), FileLevel.Source), Row(UiText.RayLevel, RayLevel.Value.ToString().ToLowerInvariant(), RayLevel.Source),
             Row(UiText.CSize, appliedScale.ToString("0.##×", CultureInfo.InvariantCulture), explicitSize && !Scale.Edited ? UiText.PsCli : Scale.Source),
             ui.Format(UiText.PsGlobalPath, GlobalPath), ui.Format(UiText.PsGamePath, GamePath));

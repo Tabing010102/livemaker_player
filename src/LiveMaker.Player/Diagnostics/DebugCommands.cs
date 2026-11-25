@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using LiveMaker.Core.Expressions;
 using LiveMaker.Core.Vm;
+using LiveMaker.Media.Diagnostics;
 
 namespace LiveMaker.Player.Diagnostics;
 
@@ -55,6 +56,13 @@ public sealed class DebugCommandQueue
     internal Task<DebugReply> Release(VariableRow row) => Post(s => s.Reply(() => s.Variables.Unlock(row.Address, row)));
 
     public Task<DebugStatus> Status() => Post(s => s.Status());
+    internal Task<CacheDialogSnapshot> CacheSnapshot() => Post(s => s.CacheSnapshot());
+    internal Task<DebugReply> CommitCache(string[] commands) => Post(s =>
+    {
+        // One frame-boundary request; exactly the same echo, validation and persistence as F3.
+        foreach (string command in commands) if (s.Command(command) is { Success: false } failure) return failure;
+        return new DebugReply(true, "");
+    });
     internal Task<string[]> Candidates(string command, string prefix) => Post(s => s.Candidates(command, prefix));
 }
 
@@ -67,6 +75,7 @@ public sealed class DebugSession : IDisposable
     private readonly PlayerLog log;
     private readonly Action? openInspector;
     internal Action? ToggleConsole { get; init; }
+    internal Action<CacheDialogSnapshot>? OpenCache { get; init; }
     internal IDebugPlayer? Player { get; init; }
     internal PlayerPathCommands? Paths { get; init; }
     internal RaylibLog? RayLog { get; init; }
@@ -132,6 +141,10 @@ public sealed class DebugSession : IDisposable
                 return $"{Ui[UiText.InstructionTrace]}: {Ui.State(vm.Options.TraceInstructions)}";
             case "vars":
                 if (openInspector is null) throw Unavailable(); openInspector(); return Ui[UiText.OpenInspector];
+            case "cache" when string.Equals(arg, "edit", StringComparison.OrdinalIgnoreCase):
+                if (parts.Length != 2) throw cmd.Invalid(Ui);
+                if (OpenCache is null) throw new FormatException(Ui.Format(UiText.Unavailable, "cache edit"));
+                OpenCache(CacheSnapshot()); return Ui[UiText.CacheOpened];
             case "find": return Rows(Variables.Inspect(new(arg ?? "", Offset: Offset())));
             case "get":
                 var row = Variables.Get(parts[1]);
@@ -172,6 +185,8 @@ public sealed class DebugSession : IDisposable
         RayLog?.Minimum, vm.Options.TraceInstructions, Ui.Code, openInspector is not null, log.FilePath,
         vm.State == VmState.Waiting && vm.Scene.Objects.Any(o => o.TextPlayback is { AtPageBoundary: true, Finished: false }
             || o.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu && vm.IsInputAvailable(o)));
+
+    internal CacheDialogSnapshot CacheSnapshot() => Player?.CacheSnapshot() ?? new(Settings?.Budgets ?? CacheBudgets.Default, Settings?.IdleSeconds.Value ?? CacheLifetime.DefaultIdleSeconds);
 
     internal string[] Candidates(string command, string prefix)
     {

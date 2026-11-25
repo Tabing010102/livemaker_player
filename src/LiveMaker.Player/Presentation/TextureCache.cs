@@ -8,12 +8,12 @@ namespace LiveMaker.Player.Presentation;
 /// <summary>GL-thread owned. Trim only after submitted batches, with every retained scene image pinned.</summary>
 public sealed class TextureCache : IDisposable
 {
-    public const long DefaultBudgetBytes = 256L * 1024 * 1024;
+    public const long DefaultBudgetBytes = 128L * 1024 * 1024;
     private readonly BudgetCache<RgbaImage, Texture2D> textures;
     private readonly Dictionary<RgbaImage, long> revisions = new(ReferenceEqualityComparer.Instance);
-    public TextureCache(long budgetBytes = DefaultBudgetBytes)
+    public TextureCache(long budgetBytes = DefaultBudgetBytes, CacheLifetime? lifetime = null)
     {
-        textures = new(budgetBytes, ReferenceEqualityComparer.Instance) { Removed = (image, texture) => { revisions.Remove(image); Raylib.UnloadTexture(texture); } };
+        textures = new(budgetBytes, ReferenceEqualityComparer.Instance, lifetime) { Removed = (image, texture) => { revisions.Remove(image); Raylib.UnloadTexture(texture); } };
     }
     public CacheStatistics Statistics => textures.Statistics;
     internal bool NeedsTrim(bool recheckPins) => textures.NeedsTrim(recheckPins);

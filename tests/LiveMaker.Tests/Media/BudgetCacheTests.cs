@@ -96,6 +96,60 @@ public sealed class BudgetCacheTests
     }
 
     [Fact]
+    public void IdleTimeFollowsHitsInsertionsAndFirstUnpinnedCensusWithoutChangingPressureLru()
+    {
+        var time = new CacheLifetime { FrameMilliseconds = 0, IdleSeconds = 5 };
+        var cache = new BudgetCache<string, int>(100, lifetime: time);
+        List<string> retired = []; cache.Removed = (key, _) => retired.Add(key);
+        cache.Set("cold", 1, 4); cache.Set("warm", 2, 4); cache.Set("held", 3, 8); cache.Trim((k, _) => k == "held");
+        time.FrameMilliseconds = 4000; Assert.True(cache.TryGet("warm", out _)); cache.Set("new", 4, 4);
+        time.FrameMilliseconds = 5000; cache.Trim((k, _) => k == "held"); Assert.Equal(["cold"], retired);
+        Assert.Equal((16L, 8L, 1L), (cache.Statistics.Bytes, cache.Statistics.PinnedBytes, cache.Statistics.Evictions));
+        time.FrameMilliseconds = 90_000; cache.Trim((k, _) => k == "held"); Assert.Equal(["cold", "warm", "new"], retired);
+        time.FrameMilliseconds = 190_000; cache.Trim(); Assert.Equal(8, cache.Statistics.Bytes); // Held until this census, not stale at release.
+        time.FrameMilliseconds += 4999; cache.Trim(); Assert.Equal(8, cache.Statistics.Bytes);
+        time.FrameMilliseconds++; cache.Trim(); Assert.Equal(4, cache.Statistics.Evictions); Assert.Equal(0, cache.Count);
+        time.IdleSeconds = 0; cache.Set("off", 5, 128); cache.Trim((_, _) => true);
+        time.FrameMilliseconds += 9_000_000; cache.Trim((_, _) => true);
+        Assert.Equal(128, cache.Statistics.PinnedBytes); Assert.False(cache.NeedsTrim(false));
+        cache.BudgetBytes = 128; cache.Trim(); time.FrameMilliseconds += 9_000_000; cache.Trim(); Assert.Equal(1, cache.Count);
+        cache.BudgetBytes = 0; cache.Trim(); Assert.Equal(5, cache.Statistics.Evictions);
+    }
+
+    [Fact]
+    public void SteadyHitsAndIdleCensusesAllocateNoManagedBytes()
+    {
+        var clock = new CacheLifetime { FrameMilliseconds = 0 };
+        var cache = new BudgetCache<string, int>(1, lifetime: clock);
+        Func<string, int, bool> pin = static (_, _) => true;
+        cache.Set("scene", 1, 2); cache.TryGet("scene", out _); cache.Trim(pin);
+        long before = GC.GetAllocatedBytesForCurrentThread(); bool missed = false, unnecessary = false;
+        for (int i = 1; i <= 3600; i++)
+        {
+            clock.FrameMilliseconds = i * 16L;
+            missed |= !cache.TryGet("scene", out _); unnecessary |= cache.NeedsTrim(false);
+            if (i % 60 == 0) cache.Trim(pin);
+        }
+        long delta = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(0, delta); Assert.False(missed); Assert.False(unnecessary);
+    }
+
+    [Fact]
+    public void IdleAudioProtectsSharedLoadedAndPausedClipsThenExpiresFromLastTrackRelease()
+    {
+        var time = new CacheLifetime { FrameMilliseconds = 0, IdleSeconds = 5 };
+        using var host = new MixerAudioHost(new AudioMixer(4), lifetime: time);
+        byte[] a = Wave([0, .25f, .5f, .75f]), b = Wave([1, 1, 1, 1]);
+        host.Load("paused", "a.wav", a, 0); host.Play("paused", true, 0); host.SetPaused("paused", true, 0);
+        host.Load("mirror", "a.wav", a, 0); host.Load("loaded", "b.wav", b, 0);
+        time.FrameMilliseconds = 50_000; host.TrimIdle(); host.Stop("mirror");
+        Assert.Equal((2, 32L), (host.Statistics.Entries, host.Statistics.PinnedBytes)); Assert.True(host.GetPlayback("paused").Paused);
+        host.Stop("paused"); Assert.Equal((2, 16L), (host.Statistics.Entries, host.Statistics.PinnedBytes));
+        time.FrameMilliseconds += 4999; host.TrimIdle(); Assert.Equal(2, host.Statistics.Entries);
+        time.FrameMilliseconds++; host.TrimIdle(); Assert.Equal((1, 1L, 16L), (host.Statistics.Entries, host.Statistics.Evictions, host.Statistics.PinnedBytes));
+    }
+
+    [Fact]
     public void ImageBudgetIncludesStripsAndPinsInvisibleSceneSourcesOrRetainedLayouts()
     {
         string root = TestArtifacts.DirectoryFor("perf-images");

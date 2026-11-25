@@ -9,7 +9,7 @@ using DrawingRectangle = System.Drawing.Rectangle;
 
 namespace LiveMaker.Player.Presentation;
 
-internal sealed class RaylibTextRenderer(FontProvider fonts, TextureCache images) : IFontStashRenderer, ITexture2DManager, IDisposable
+internal sealed class RaylibTextRenderer(FontProvider fonts, TextureCache images, CacheLifetime lifetime) : IFontStashRenderer, ITexture2DManager, IDisposable
 {
     private sealed class Atlas(Texture2D texture) : IDisposable
     {
@@ -17,44 +17,62 @@ internal sealed class RaylibTextRenderer(FontProvider fonts, TextureCache images
         public void Dispose() { if (Texture.Id != 0) { Raylib.UnloadTexture(Texture); Texture = default; } }
     }
     private readonly List<Atlas> atlases = [];
+    private readonly HashSet<object> live = new(ReferenceEqualityComparer.Instance);
     public HashSet<RgbaImage> PixelImages { get; } = new(ReferenceEqualityComparer.Instance);
-    private long draws, uploads, evictions, activeWorkingSet;
-    private bool resetPending, rebuilding;
+    private long draws, uploads, evictions, activeWorkingSet, lastGlyphUse, atlasRevision, bytes;
+    private bool resetPending, rebuilding, pagesChanged;
     public long BudgetBytes
     {
         get;
         set { if (field != value) resetPending = Statistics.Bytes > Math.Max(value, activeWorkingSet); field = value; }
-    } = 32L * 1024 * 1024;
+    } = 16L * 1024 * 1024;
     public CacheStatistics Statistics => new(atlases.Count(a => a.Texture.Id != 0), atlases.Sum(a => (long)a.Texture.Width * a.Texture.Height * 4), draws, uploads, evictions, BudgetBytes, activeWorkingSet);
     public void BeginFrame()
     {
         PixelImages.Clear();
         fonts.BeginFrame();
         rebuilding = resetPending;
-        if (!resetPending) return;
+        if (resetPending) ResetPages();
+    }
+    public void TrimIdle()
+    {
+        if (atlases.Count == 0 || !lifetime.Expired(lifetime.Now, lastGlyphUse)) return;
+        activeWorkingSet = 0;
+        ResetPages();
+    }
+    private void ResetPages()
+    {
         evictions += Statistics.Entries;
         fonts.ResetAtlases();
         // PlatformAgnostic FontSystem.Reset drops atlas references but leaves GPU ownership to the adapter.
         foreach (var atlas in atlases) atlas.Dispose();
-        atlases.Clear();
+        atlases.Clear(); live.Clear(); bytes = 0;
         resetPending = false;
     }
     public void EndFrame()
     {
         fonts.TrimUnused();
-        var live = fonts.AtlasTextures.ToHashSet(ReferenceEqualityComparer.Instance);
-        foreach (var atlas in atlases)
-            if (atlas.Texture.Id != 0 && !live.Contains(atlas)) { atlas.Dispose(); evictions++; }
-        atlases.RemoveAll(a => a.Texture.Id == 0);
-        long bytes = Statistics.Bytes;
+        if (pagesChanged || atlasRevision != fonts.AtlasRevision)
+        {
+            // A page can leave FontStash only when pages/systems change. No full atlas scan,
+            // LINQ enumerators or per-frame resident-set allocation on a steady scene.
+            atlasRevision = fonts.AtlasRevision; pagesChanged = false; bytes = 0;
+            live.Clear(); live.UnionWith(fonts.AtlasTextures);
+            foreach (var atlas in atlases)
+                if (atlas.Texture.Id != 0 && !live.Contains(atlas)) { atlas.Dispose(); evictions++; }
+                else bytes += (long)atlas.Texture.Width * atlas.Texture.Height * 4;
+            atlases.RemoveAll(a => a.Texture.Id == 0);
+            live.Clear();
+        }
         if (rebuilding) activeWorkingSet = bytes;
         resetPending = bytes > Math.Max(BudgetBytes, activeWorkingSet);
     }
     public ITexture2DManager TextureManager => this;
     public object CreateTexture(int width, int height)
     {
+        lastGlyphUse = lifetime.Now;
         var atlas = new Atlas(TextureCache.Upload(new(width, height, new byte[checked(width * height * 4)])));
-        atlases.Add(atlas); return atlas;
+        atlases.Add(atlas); pagesChanged = true; return atlas;
     }
     public System.Drawing.Point GetTextureSize(object texture) { var t = ((Atlas)texture).Texture; return new(t.Width, t.Height); }
     public unsafe void SetTextureData(object texture, DrawingRectangle bounds, byte[] data)
@@ -65,7 +83,7 @@ internal sealed class RaylibTextRenderer(FontProvider fonts, TextureCache images
     }
     public void Draw(object texture, Vector2 position, DrawingRectangle? source, FSColor color, float rotation, Vector2 scale, float depth)
     {
-        draws++;
+        draws++; lastGlyphUse = lifetime.Now;
         var t = ((Atlas)texture).Texture;
         var r = source ?? new DrawingRectangle(0, 0, t.Width, t.Height);
         Raylib.DrawTexturePro(t, new(r.X, r.Y, r.Width, r.Height), new(position.X, position.Y, r.Width * scale.X, r.Height * scale.Y), Vector2.Zero, rotation, new(color.R, color.G, color.B, color.A));

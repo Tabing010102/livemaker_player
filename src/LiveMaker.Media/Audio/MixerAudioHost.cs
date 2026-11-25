@@ -7,9 +7,9 @@ using LiveMaker.Core.Host;
 namespace LiveMaker.Media.Audio;
 
 /// <summary>Millisecond VM properties over a PCM mixer; virtual runs consume PCM without opening a device.</summary>
-public sealed class MixerAudioHost(AudioMixer mixer, string? soundFont = null, bool virtualClock = false, long budgetBytes = MixerAudioHost.DefaultBudgetBytes, Video.FfmpegBackend? external = null, Task<SoundFont?>? bank = null) : IAudioHost, IDisposable
+public sealed class MixerAudioHost(AudioMixer mixer, string? soundFont = null, bool virtualClock = false, long budgetBytes = MixerAudioHost.DefaultBudgetBytes, Video.FfmpegBackend? external = null, Task<SoundFont?>? bank = null, CacheLifetime? lifetime = null) : IAudioHost, IDisposable
 {
-    public const long DefaultBudgetBytes = 128L * 1024 * 1024;
+    public const long DefaultBudgetBytes = 64L * 1024 * 1024;
     private sealed class Track(AudioClip clip, bool midi, string key)
     {
         public string Key { get; } = key;
@@ -22,7 +22,7 @@ public sealed class MixerAudioHost(AudioMixer mixer, string? soundFont = null, b
     }
     private readonly Dictionary<string, Track> tracks = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> pinned = new(StringComparer.Ordinal);
-    private readonly BudgetCache<string, AudioClip> cache = new(budgetBytes, StringComparer.Ordinal);
+    private readonly BudgetCache<string, AudioClip> cache = new(budgetBytes, StringComparer.Ordinal, lifetime);
     private readonly Task<SoundFont?> loadedSoundFont = bank ?? Task.Run(() => !string.IsNullOrEmpty(soundFont) && File.Exists(soundFont) ? new SoundFont(soundFont) : null);
     private readonly float[] scratch = new float[4096];
     private long lastTime, remainder;
@@ -57,6 +57,9 @@ public sealed class MixerAudioHost(AudioMixer mixer, string? soundFont = null, b
         foreach (var track in tracks.Values) pinned.Add(track.Key);
         cache.Trim((key, _) => pinned.Contains(key));
     }
+    // Track mutations already census every loaded (including paused) clip. A periodic idle
+    // check can do nothing until a content-keyed clip has lost its last track.
+    public void TrimIdle() { if (lifetime?.IdleSeconds != 0 && cache.Count > pinned.Count) Trim(); }
     public void Load(string name, string source, ReadOnlyMemory<byte> data, long now)
     {
         var key = Convert.ToHexString(SHA256.HashData(data.Span));

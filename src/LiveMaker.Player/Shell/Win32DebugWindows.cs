@@ -40,7 +40,11 @@ internal sealed unsafe partial class Win32DebugWindows : IDebugWindows
     }
     public void ToggleConsole() => PostMessageW(console, Toggle, 0, 0);
     public void OpenInspector() => PostMessageW(console, Inspect, 0, 0);
-    public void Dispose() { shuttingDown = true; Win32PathDialogs.CancelModal(Volatile.Read(ref modalReceiver)); PostMessageW(console, Shutdown, 0, 0); thread.Join(); ready.Dispose(); }
+    private CacheDialog? cacheDialog;
+    public void OpenCache(CacheDialogSnapshot snapshot) => OpenCache(snapshot, activate: true);
+    internal void OpenCache(CacheDialogSnapshot snapshot, bool activate) => (cacheDialog ??= new(commands, log, console, activate)).Show(snapshot);
+    internal nint CacheHandle => cacheDialog?.Handle ?? 0;
+    public void Dispose() { shuttingDown = true; cacheDialog?.Dispose(); Win32PathDialogs.CancelModal(Volatile.Read(ref modalReceiver)); PostMessageW(console, Shutdown, 0, 0); thread.Join(); ready.Dispose(); }
 
     private void Run()
     {

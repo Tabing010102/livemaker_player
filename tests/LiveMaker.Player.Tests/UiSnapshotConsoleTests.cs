@@ -70,8 +70,9 @@ public sealed class UiSnapshotConsoleTests
         {
             var clock = Stopwatch.StartNew();
             while (clock.ElapsedMilliseconds < 5000) { session.RunPending(); if (done()) return; Thread.Sleep(10); }
-            file.Flush();
-            Assert.Fail($"Console did not reach {stage}: {Text(hint)} / {Text(count)} / {Text(edit)}.\n{string.Join('\n', File.ReadLines(Path.Combine(root, "console-snapshot.log")).TakeLast(5))}");
+            long cursor = 0; LogView? view = null;
+            var tail = log.Read(ref cursor, ref view, out _).TakeLast(5).Select(line => line.DisplayText());
+            Assert.Fail($"Console did not reach {stage}: {Text(hint)} / {Text(count)} / {Text(edit)}.\n{string.Join('\n', tail)}");
         }
         Until(() => Text(output).Contains("> level trace", StringComparison.Ordinal) && (GetMenuState(GetMenu(hwnd), 1, 0x400) & 3) == 0, "initial snapshot");
         void Input(string text)
@@ -88,7 +89,7 @@ public sealed class UiSnapshotConsoleTests
         File.WriteAllLines(Path.Combine(root, "font-scale-menu-zh.txt"), rows);
         var english = port.Submit("lang en"); session.RunPending(); Assert.True(english.IsCompletedSuccessfully);
         Until(() => Text(hwnd).EndsWith("Debug Console", StringComparison.Ordinal) && Text(hint).Contains("Shortcut", StringComparison.Ordinal), "English UI");
-        Input("perf 2"); Until(() => Text(hint).StartsWith("perf 【", StringComparison.Ordinal), "English performance hint");
+        Input("perf 2"); Until(() => Text(hint).StartsWith("perf [【next|off|1|2|3|record】 [5..600|stop]]", StringComparison.Ordinal), "English performance hint");
         Assert.Equal(pitch, CheckRowPitch(output));
         Image("console-en.png");
         // Let the menu read the post-command snapshot (asynchronous and independent of the UI locale).
@@ -149,6 +150,11 @@ public sealed class UiSnapshotConsoleTests
         return langs != 0 && (GetMenuState(langs, 1, 0x400) & 8) != 0;
     }
     internal static string Text(nint hwnd) { var s = new StringBuilder(GetWindowTextLengthW(hwnd) + 1); GetWindowTextW(hwnd, s, s.Capacity); return s.ToString(); }
+    internal static void ResizeOffscreen(nint hwnd, int width, int height)
+    {
+        int dpi = (int)GetDpiForWindow(hwnd);
+        Assert.True(SetWindowPos(hwnd, 0, -20000, 0, width * dpi / 96, height * dpi / 96, 0x14));
+    }
 
     private static int CheckRowPitch(nint output)
     {

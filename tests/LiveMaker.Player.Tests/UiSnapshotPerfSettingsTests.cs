@@ -35,19 +35,26 @@ public sealed class UiSnapshotPerfSettingsTests
             Assert.Fail("Offscreen console snapshot did not refresh.");
         }
         Run("cache"); var output = UiSnapshotConsoleTests.GetDlgItem(hwnd, 101);
-        Until(() => UiSnapshotConsoleTests.Text(output).Contains(ui.Format(UiText.PsCacheNote, ui[UiText.PsStandard]), StringComparison.Ordinal));
-        Until(() => Menu(1).Contains("[x] 标准（推荐）", StringComparison.Ordinal)); // First detached status has also reached the status bar.
+        Until(() => UiSnapshotConsoleTests.Text(output).Contains(ui[UiText.PsCacheNote], StringComparison.Ordinal));
+        Until(() => Menu(1).Contains("[x] 128 MiB（默认）", StringComparison.Ordinal)); // First detached status has also reached the status bar.
         UiSnapshotConsoleTests.SaveWindow(hwnd, Path.Combine(outDir, "perf-cache-zh.png"));
-        Run("cache image 192"); Run("filelevel debug");
         string Menu(int top, int? sub = null) => UiSnapshotConsoleTests.MenuText(hwnd, top, sub);
+        var zh = Menu(1, 6); Assert.Contains("[x] 30 秒（默认）", zh, StringComparison.Ordinal); File.WriteAllText(Path.Combine(outDir, "cache-menu-zh.txt"), zh);
+        Run("cache idle off"); Run("help cache");
+        Until(() => UiSnapshotConsoleTests.Text(output).Contains("示例: cache idle 60", StringComparison.Ordinal));
+        UiSnapshotConsoleTests.ResizeOffscreen(hwnd, 1220, 600); // Include the full help usage and description with the fixed log prefix.
+        UiSnapshotConsoleTests.SaveWindow(hwnd, Path.Combine(outDir, "cache-console-zh.png"));
+        Run("cache 256"); Run("cache image 192"); Run("cache idle 45"); Run("filelevel debug");
         Until(() => Menu(1).Contains("[x] [disabled] 自定义（图片 192 / 纹理 256 / 音频 128 / 字形 32 MiB）", StringComparison.Ordinal));
         File.WriteAllText(Path.Combine(outDir, "perf-menu-game-zh.txt"), Menu(1));
         string perfMenu = Menu(1, 7); Assert.Contains("记录 30 秒性能数据\tperf record 30", perfMenu, StringComparison.Ordinal);
         File.WriteAllText(Path.Combine(outDir, "perf-menu-perf-zh.txt"), perfMenu);
         Until(() => Menu(3, 0).Contains("[x] [disabled] 自定义（文件 debug，raylib info）", StringComparison.Ordinal));
         File.WriteAllText(Path.Combine(outDir, "perf-menu-log-zh.txt"), Menu(3, 0));
-        Run("cache standard"); Run("lang en");
-        Until(() => Menu(1).Contains("[x] Standard (recommended)", StringComparison.Ordinal));
+        Run("lang en"); Until(() => Menu(1, 6) is var menu && menu.StartsWith("&Game", StringComparison.Ordinal) && menu.Contains("[x] [disabled] Custom (45 s)", StringComparison.Ordinal));
+        var en = Menu(1, 6); Assert.Contains("[x] [disabled] Custom (image 192 / texture 256 / audio 128 / atlas 32 MiB)", en, StringComparison.Ordinal);
+        File.WriteAllText(Path.Combine(outDir, "cache-menu-en.txt"), en);
+        Run("cache default"); Until(() => Menu(1).Contains("[x] 128 MiB (default)", StringComparison.Ordinal));
         File.WriteAllText(Path.Combine(outDir, "perf-menu-game-en.txt"), Menu(1));
     }
 }

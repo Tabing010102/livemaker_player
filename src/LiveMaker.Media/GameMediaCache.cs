@@ -13,7 +13,7 @@ namespace LiveMaker.Media;
 /// <summary>Resolved VFS images. Budgets apply to complete animation sets and derived control strips.</summary>
 public sealed class GameMediaCache
 {
-    public const long DefaultBudgetBytes = 256L * 1024 * 1024;
+    public const long DefaultBudgetBytes = 128L * 1024 * 1024;
     private sealed class ImageSet(IReadOnlyList<RgbaImage> frames)
     {
         public IReadOnlyList<RgbaImage> Frames { get; } = frames;
@@ -32,10 +32,10 @@ public sealed class GameMediaCache
     private GameFileSystem.ReadBatch? activeReads;
     private long translationRevision;
     internal long TranslationRevision => files.TranslationRevision;
-    public GameMediaCache(GameFileSystem files, Encoding encoding, long budgetBytes = DefaultBudgetBytes)
+    public GameMediaCache(GameFileSystem files, Encoding encoding, long budgetBytes = DefaultBudgetBytes, CacheLifetime? lifetime = null)
     {
         this.files = files; this.encoding = encoding; translationRevision = files.TranslationRevision;
-        images = new(budgetBytes, StringComparer.OrdinalIgnoreCase);
+        images = new(budgetBytes, StringComparer.OrdinalIgnoreCase, lifetime);
         images.Removed = (key, set) => { revisions.Remove(key); foreach (var image in set.All) ImageInvalidated?.Invoke(image); };
     }
     private void CheckLanguage()

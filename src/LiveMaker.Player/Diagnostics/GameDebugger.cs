@@ -9,6 +9,7 @@ internal interface IDebugWindows : IDisposable
 {
     void ToggleConsole();
     void OpenInspector();
+    void OpenCache(CacheDialogSnapshot snapshot);
 }
 
 internal sealed class GameDebugger : IDisposable
@@ -44,7 +45,7 @@ internal sealed class GameDebugger : IDisposable
             var queue = new DebugCommandQueue { Locale = locale };
             try { windows = new Win32DebugWindows(queue, log, dialogs); }
             catch (InvalidOperationException ex) { log.Write(LogLevel.Error, LogSource.Player, ex.Message); return; }
-            session = new(vm, queue, log, windows.OpenInspector) { ToggleConsole = windows.ToggleConsole, Player = player, RayLog = rayLog, Settings = settings };
+            session = new(vm, queue, log, windows.OpenInspector) { ToggleConsole = windows.ToggleConsole, OpenCache = windows.OpenCache, Player = player, RayLog = rayLog, Settings = settings };
             log.Write(LogLevel.Info, LogSource.Console, locale[UiText.Ready]);
         }
         windows.ToggleConsole();

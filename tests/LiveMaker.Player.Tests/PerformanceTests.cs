@@ -1,13 +1,16 @@
 using LiveMaker.Core.Archive;
+using LiveMaker.Core.Expressions;
 using LiveMaker.Core.Formats.Gal;
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Imaging;
 using LiveMaker.Core.Text;
 using LiveMaker.Core.Vm;
 using LiveMaker.Media;
+using LiveMaker.Media.Diagnostics;
 using LiveMaker.Media.Text;
 using LiveMaker.Player.Diagnostics;
 using LiveMaker.Player.Presentation;
+using System.Text.Json;
 
 namespace LiveMaker.Player.Tests;
 
@@ -79,5 +82,91 @@ public sealed class PerformanceTests
         }
         Assert.True(renderer.FontAtlasStatistics.Evictions > 0);
         Assert.Equal(renderer.FontAtlasStatistics.Entries, renderer.FontAtlasStatistics.Evictions);
+    }
+
+    [Fact]
+    public void VirtualIdleCensusHasReproducibleFrameAndInvalidatesEvenARecentlyUsedTexture()
+    {
+        if (Environment.GetEnvironmentVariable("LM_GPU_TESTS") != "1") Assert.Skip("Set LM_GPU_TESTS=1 for hidden GPU tests.");
+        using var window = new PlayerWindow(8, 8, 32, 32, hidden: true);
+        using var fonts = new FontProvider(SystemFontCatalog.ScanSystem());
+        using var files = GameFileSystem.Open(TestArtifacts.DirectoryFor("idle-texture")); files.WriteAllBytes("mem:idle.gal", GalEncoder.Encode(new(1, 1, [37, 0, 0, 255])));
+        int Run()
+        {
+            var clock = new CacheLifetime { FrameMilliseconds = 0, IdleSeconds = 5 };
+            using var renderer = new PresentationRenderer(8, 8, 32, 32, fonts, clock);
+            var media = new GameMediaCache(files, LmEncoding.Cp932, lifetime: clock) { ImageInvalidated = renderer.Invalidate };
+            var image = media.Image("mem:idle.gal")!; var graph = new SceneGraph();
+            for (int frame = 0; frame < 400; frame++)
+            {
+                clock.FrameMilliseconds = frame * 20L;
+                if (frame == 240) // GPU used at 4.8s, but neither the drawn scene nor the source is retained at census.
+                {
+                    renderer.SetScene(new([new TileRunItem(image, new(0, 0, 1, 1), new(1, 1), new(8, 8))])); renderer.Render(TimeSpan.Zero, false);
+                    Assert.Equal(1, renderer.TextureStatistics.Entries); renderer.SetScene(new([]));
+                }
+                if (!SceneResources.TrimIfNeeded(frame, graph, media, renderer) || media.Statistics.Entries != 0) continue;
+                Assert.Equal(1, media.Statistics.Evictions); Assert.Equal(0, renderer.TextureStatistics.Entries);
+                Assert.Equal(0, renderer.TextureStatistics.Evictions); // Removed by the image callback, too young to expire itself.
+                Assert.Equal(image.Pixels, media.Image("mem:idle.gal")!.Pixels); return frame;
+            }
+            return -1;
+        }
+        Assert.Equal(300, Run()); Assert.Equal(300, Run()); // deadline at frame 250, first periodic trim at 300
+    }
+
+    [Fact]
+    public void EntireIdleAtlasIsReleasedAndTheNextDrawRebuildsIdenticalPixels()
+    {
+        if (Environment.GetEnvironmentVariable("LM_GPU_TESTS") != "1") Assert.Skip("Set LM_GPU_TESTS=1 for hidden GPU tests.");
+        var time = new CacheLifetime { FrameMilliseconds = 0, IdleSeconds = 5 };
+        using var window = new PlayerWindow(320, 120, 320, 120, hidden: true);
+        using var fonts = new FontProvider(SystemFontCatalog.ScanSystem());
+        using var renderer = new PresentationRenderer(320, 120, 320, 120, fonts, time);
+        Assert.Equal(16 * CacheBudgets.MiB, renderer.FontAtlasBudgetBytes);
+        var layout = new TextLayout(fonts).Layout([new TextRun("日本語 中文 ABC", new() { FontFamily = "MS Gothic", Size = 24 })], new(300));
+        var page = new PresentationList([new TextItem(layout, new(4, 4))]);
+        void Draw(PresentationList scene) { renderer.BeginFrame(); renderer.SetScene(scene); renderer.Render(TimeSpan.Zero, false); renderer.EndFrame(); }
+        Draw(page); var pixels = renderer.Capture().Pixels; int pages = renderer.FontAtlasStatistics.Entries; Assert.True(pages > 0);
+        time.FrameMilliseconds = 4900; Draw(page); time.FrameMilliseconds = 5000; Draw(new([])); renderer.TrimIdleAtlases();
+        Assert.Equal(pages, renderer.FontAtlasStatistics.Entries);
+        time.FrameMilliseconds = 9900; renderer.TrimIdleAtlases(); Assert.Equal(0, renderer.FontAtlasStatistics.Entries); Assert.Equal(pages, renderer.FontAtlasStatistics.Evictions);
+        Draw(page); Assert.Equal(pixels, renderer.Capture().Pixels);
+    }
+
+    [Fact]
+    public void HiddenFrameLoopUsesVirtualSecondsAndRedrawsTheSameImageWithEvictionOnOrOff()
+    {
+        if (Environment.GetEnvironmentVariable("LM_GPU_TESTS") != "1") Assert.Skip("Set LM_GPU_TESTS=1 for hidden GPU tests.");
+        string root = TestArtifacts.DirectoryFor("idle-frame-clock"), game = Directory.CreateDirectory(Path.Combine(root, "game")).FullName;
+        var script = new LsbScript(); var wait = new LsbCommand { Type = CommandType.Wait, NotUpdate = 1 };
+        wait.Arguments["Time"] = ExpressionParser.Parse("60000"); wait.Arguments["Calc"] = ExpressionParser.Parse("TRUE"); wait.Arguments["StopEvent"] = ExpressionParser.Parse("FALSE");
+        script.Commands.Add(wait); File.WriteAllBytes(Path.Combine(game, "ゲームメイン.lsb"), script.Write());
+        File.WriteAllBytes(Path.Combine(game, "test.gal"), GalEncoder.Encode(new(1, 1, [192, 77, 11, 255])));
+        byte[]? expected = null;
+        foreach (int idle in new[] { 0, 5 })
+        {
+            string work = Path.Combine(root, idle == 0 ? "off" : "on"), perf = Path.Combine(work, "perf.jsonl");
+            var result = GameApplication.Execute(new(game)
+            {
+                Hidden = true, VirtualTime = true, FrameMs = 100, Frames = 122, NoAudio = true, MidiBank = "none", Width = 64, Height = 64,
+                PerfLog = perf, CacheIdleSeconds = idle, SaveDirectory = Path.Combine(work, "saves"), ScreenshotDirectory = work,
+                FrameDriver = f =>
+                {
+                    if (f.Now is 0 or 12100)
+                    {
+                        var sprite = f.Vm.Scene.Create("sprite", SceneObjectKind.Image);
+                        sprite.Set(PropertyType.PR_SOURCE, "test.gal"); sprite.Set(PropertyType.PR_WIDTH, 800); sprite.Set(PropertyType.PR_HEIGHT, 600);
+                        if (f.Now != 0) f.CaptureName = "restored";
+                    }
+                    if (f.Now == 100) f.Vm.Scene.Delete("sprite"); // Unpinned at frame 60, eligible at frame 120.
+                }
+            });
+            Assert.Empty(result.Errors); var capture = Assert.Single(result.Captures); Assert.Equal(12100, capture.TimeMs);
+            var pixels = LiveMaker.Core.Formats.Image.StandardImageCodec.Decode(File.ReadAllBytes(capture.Path)).Pixels;
+            Assert.Contains((byte)192, pixels); if (expected is null) expected = pixels; else Assert.Equal(expected, pixels);
+            var cache = JsonSerializer.Deserialize(File.ReadLines(perf).Last(), PerformanceJsonContext.Default.PerformanceRecord)!.Caches!["images"];
+            Assert.Equal(idle == 0 ? 0 : 1, cache.Evictions); Assert.Equal(idle == 0 ? 1 : 2, cache.Misses);
+        }
     }
 }

@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using LiveMaker.Core.Localization;
 using LiveMaker.Core.Vm;
+using LiveMaker.Media.Diagnostics;
 using LiveMaker.Player.Shell;
 
 namespace LiveMaker.Player.Diagnostics;
@@ -17,7 +18,8 @@ public sealed record DebugPlayerStatus(bool Fullscreen, double Scale, double Spe
     internal int FontScale { get; init; } = 100;
     internal ImmutableArray<RecentGame> Recent { get; init; } = [];
     internal bool MinimizedCap { get; init; }
-    internal CacheBudgets Budgets { get; init; } = CacheBudgets.Standard;
+    internal CacheBudgets Budgets { get; init; } = CacheBudgets.Default;
+    internal int IdleSeconds { get; init; } = CacheLifetime.DefaultIdleSeconds;
     internal int? RecordingLeft { get; init; }
 }
 
@@ -25,6 +27,7 @@ public sealed record DebugPlayerStatus(bool Fullscreen, double Scale, double Spe
 internal interface IDebugPlayer
 {
     DebugPlayerStatus Status();
+    CacheDialogSnapshot? CacheSnapshot() => null;
     IEnumerable<string> Candidates(string command);
     string Execute(CommandSpec command, string? argument, ConsoleLocale ui, string? operand = null);
 }

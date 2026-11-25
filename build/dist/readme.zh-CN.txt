@@ -55,6 +55,11 @@ F3 调试控制台（交互游玩）
   试试 fps 30、vsync on、speed 2，然后 perf 2 看 VM 页读数。默认 60 FPS、
     VSync 关、1 倍速；fps unlimited 解除帧率上限。游戏计时、文字和转场
     随倍率推进，音频设备、BGM 和外部视频仍按原速播放。
+  「游戏 → 缓存」有 32 / 64 / 128 / 256 / 512 MiB 五档。默认 128 档：
+    图片 128、纹理 128、音频 64、字形图集 16 MiB。闲置 30 秒后释放未用项；
+    正在使用的资源保持固定，可以超过上限。选「缓存设置…」或输入 cache edit
+    可查看用量、改各项上限和闲置时间；cache default 恢复默认，cache idle off
+    关闭闲置淘汰。这些选择会全局记住，预算之和不是进程内存上限。
   下拉框或 level 调整控制台级别，filelevel 调整之后写入 player.log 的下限，
     raylevel 调整 raylib 日志。均接受 trace、debug、info、warn、error。
     启动时可用 --log-level、--file-log-level、--raylib-log-level 分别指定，

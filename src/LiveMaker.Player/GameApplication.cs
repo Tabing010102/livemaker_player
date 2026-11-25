@@ -138,13 +138,14 @@ public static class GameApplication
         Startup("font-catalog");
         using var fonts = new FontProvider(fontCatalog, translations.Package?.Manifest.Fonts);
         fonts.LoadPixelFonts(files, encoding.GameEncoding, ResourceWarning);
-        using var renderer = new PresentationRenderer(width, height, window.FramebufferWidth, window.FramebufferHeight, fonts)
+        var cacheLifetime = new CacheLifetime { FrameMilliseconds = 0, IdleSeconds = settings.IdleSeconds.Value };
+        using var renderer = new PresentationRenderer(width, height, window.FramebufferWidth, window.FramebufferHeight, fonts, cacheLifetime)
             { TextureBudgetBytes = settings.Texture.Value, FontAtlasBudgetBytes = settings.Atlas.Value };
-        var media = new GameMediaCache(files, encoding.GameEncoding, settings.Image.Value);
+        var media = new GameMediaCache(files, encoding.GameEncoding, settings.Image.Value, cacheLifetime);
         media.ImageInvalidated = renderer.Invalidate;
         var text = new VmTextMeasurer(fonts, media, options.Font ?? translations.Package?.Manifest.Fonts.FirstOrDefault()) { OutputScale = renderer.Viewport.Scale };
         var backend = new LiveMaker.Media.Video.FfmpegBackend(diagnostic: message => log.Write(LogLevel.Warn, LogSource.Media, message));
-        using var audio = new MixerAudioHost(new AudioMixer(), options.SoundFont, options.VirtualTime || options.NoAudio, settings.Audio.Value, backend, midiBank);
+        using var audio = new MixerAudioHost(new AudioMixer(), options.SoundFont, options.VirtualTime || options.NoAudio, settings.Audio.Value, backend, midiBank, cacheLifetime);
         using var video = new LiveMaker.Media.Video.FfmpegVideoHost(backend, audio)
         {
             ImageInvalidated = renderer.Invalidate, DebugDiagnostic = message => log.Write(LogLevel.Debug, LogSource.Media, message)
@@ -235,6 +236,7 @@ public static class GameApplication
             var commands = new PerformanceCommands(settings, recording!, CacheStats, b =>
             {
                 bool lower = b.Image < media.BudgetBytes || b.Texture < renderer.TextureBudgetBytes;
+                cacheLifetime.IdleSeconds = settings.IdleSeconds.Value;
                 media.BudgetBytes = b.Image; renderer.TextureBudgetBytes = b.Texture; audio.BudgetBytes = b.Audio; renderer.FontAtlasBudgetBytes = b.Atlas;
                 if (lower) SceneResources.Trim(vm.Scene, media, renderer); // Last frame's pins are still intact.
             }, () => explicitSize && !settings.Scale.Edited ? window.Viewport.Scale / window.Dpi.X : window.SelectedScale, explicitSize, () =>
@@ -254,7 +256,9 @@ public static class GameApplication
             void Stage(string name) { long tick = Stopwatch.GetTimestamp(); if (stages is not null) stages[name] = Stopwatch.GetElapsedTime(stageTick, tick).TotalMilliseconds; stageTick = tick; }
             bool paused = pauseInactive && !window.Focused && !localization.ChoosingPath;
             output?.SetSuspended(paused);
-            long now = options.VirtualTime ? (long)frame * options.FrameMs : playbackClock.Update(clock.ElapsedMilliseconds, paused);
+            long frameTime = options.VirtualTime ? (long)frame * options.FrameMs : clock.ElapsedMilliseconds;
+            cacheLifetime.FrameMilliseconds = frameTime; // Real time continues while paused/minimized; virtual time is the frame clock itself.
+            long now = options.VirtualTime ? frameTime : playbackClock.Update(frameTime, paused);
             bool limit = exitMs > 0 && now > exitMs || wallTimeout > 0 && totalClock.ElapsedMilliseconds >= wallTimeout;
             if (limit && scenario is null) break;
             startup.Advance(now);
@@ -350,7 +354,7 @@ public static class GameApplication
             { Save("time", $"time-{when}.png", ""); timedTaken = true; if (options.ExitAfterPages == 0) break; }
             if (scripted.CaptureName is { } captureName) Save("script", Path.GetFileName(captureName) + ".png", "");
             Stage("captures");
-            SceneResources.TrimIfNeeded(frame, vm.Scene, media, renderer);
+            SceneResources.TrimIfNeeded(frame, vm.Scene, media, renderer, audio);
             Stage("cache-maintenance");
             renderer.EndFrame();
             perf?.Frame(Stopwatch.GetElapsedTime(frameStart).TotalMilliseconds, now, stages!);
