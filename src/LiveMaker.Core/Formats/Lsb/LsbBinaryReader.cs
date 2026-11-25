@@ -3,7 +3,7 @@ using System.Text;
 
 namespace LiveMaker.Core.Formats.Lsb;
 
-internal sealed class LsbBinaryReader(ReadOnlyMemory<byte> data, Encoding encoding, bool unicodeCharacters = false)
+internal sealed class LsbBinaryReader(ReadOnlyMemory<byte> data, Encoding encoding, bool unicodeCharacters = false, bool saveStrings = false)
 {
     public int Position { get; private set; }
     public int Remaining => data.Length - Position;
@@ -37,7 +37,7 @@ internal sealed class LsbBinaryReader(ReadOnlyMemory<byte> data, Encoding encodi
         return (int)count;
     }
 
-    public LsbString String() => LsbString.FromBytes(Take(Count()).Span, Encoding);
+    public LsbString String() => saveStrings ? LsbString.FromSaveBytes(Take(Count()).Span, Encoding) : LsbString.FromBytes(Take(Count()).Span, Encoding);
 
     public void RequireEnd()
     {

@@ -171,7 +171,8 @@ public sealed partial class LmVm
                 encoded["Flag24"].Value = original["Flag24"].Value;
                 // Preserve Extended payloads, legacy duplicate encodings, scalar dimensions and flag bits when unchanged.
                 var decoded = m.ReadVariable(original);
-                if (decoded is not null && decoded.Variable.Type == e.Variable.Type && decoded.Variable.Values.SequenceEqual(e.Variable.Values)
+                if (decoded is not null && decoded.Variable.Type == e.Variable.Type && decoded.Variable.Count == e.Variable.Count
+                    && decoded.Variable.Values.Zip(e.Variable.Values, SameScalar).All(equal => equal)
                     && decoded.Variable.IsArray == e.Variable.IsArray && decoded.Variable.Dimensions.SequenceEqual(e.Variable.Dimensions)) return Clone(original);
             }
             return encoded;
@@ -446,7 +447,8 @@ public sealed partial class LmVm
             if (table is null || table.Records.Count != saved.Rows.Length) throw new InvalidDataException("VM DB supplement does not match native data.");
             for (var row = 0; row < saved.Rows.Length; row++)
                 for (var column = 0; column < table.Fields.Count; column++)
-                    if (table.Fields[column].Type == OperandType.String) table.Records[row][column] = saved.Rows[row][column];
+                    if (table.Fields[column].Type == OperandType.String && table.Records[row][column].AsString() != saved.Rows[row][column])
+                        table.Records[row][column] = saved.Rows[row][column];
         }
     }
     private List<SaveRecord> CaptureHistory(List<SaveRecord> templates)

@@ -32,6 +32,10 @@
 | modern `10FE48` / `7B028` | 同上 `LoadTsvLines` / `Split`；逻辑相同，分列的 DBCS 判断改用 `IsDBCSLeadByteEx` |
 
 关键常量：`1B9D68=200` 是游戏状态版本；`1B9D6C=103` 是 Status 版本。
+
+<a id="modern-db-char"></a>
+现代版 `4H29.exe` 静态反汇编：`10FE48` 从 TSV 表头取默认 80，`110068` 调 `TDBTable` VMT `10E6D4 +78h → 10FA58`。char 分支 `10FB33..10FB50` 以字段宽减一调用 `193E0`，该函数按字节 scan 至 NUL/容量、复制、补 `00`。字符串 getter `10F944` 的 `10FA11..10FA21 → 19560` 从行缓冲按 PChar 转 AnsiString；`110198/11020C` 写/读整行缓冲，步长为总行宽（`1101E4 / 11027E`）。
+
 Cabinet class-reference `167470`、VMT `1674BC`、type 27，流方法与 Control 相同。
 `18FBCC` 仅设置保存请求；`1B52A0→18DABC` 才执行磁盘提交。
 `1309C8→15655C/153E68` 写消息的逐页/glyph 恢复状态，`130E48` 在变量/DB 恢复后重建并应用它。

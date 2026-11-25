@@ -120,6 +120,37 @@ public sealed class SaveIntegrationTests
         Assert.Equal(bytes, SaveDataCodec.Write(SaveDataCodec.ReadGame(bytes, new() { ResolveCommand = (_, _) => SaveCommandKind.Wait })));
     }
     [Fact]
+    public void TruncatedDbAndCountedAnsiStringsSurviveColdReadAndResave()
+    {
+        var scripts = new MemoryScriptSource(); scripts.Add("main.lsb", Script(Wait("TRUE", 1000)));
+        using var original = new LmVm(scripts); original.Start("main.lsb"); original.Update(0);
+        original.Expressions.Database.Create("t", false); var table = original.Expressions.Database.Active!;
+        table.LoadTsv("value char 2\r\nAあ", original.Expressions.Bytes);
+        var a = original.Expressions.Variables.Declare("arr", OperandType.String, VariableScope.Global, () => "");
+        a.Replace(["first", "second"]);
+        var slot = original.CaptureGame();
+        static byte[] Cell(SaveRecord r) => r.Record("Database").Records("Tables")[0].Records("Rows")[0].Get<byte[]>("0");
+        Assert.Equal(new byte[] { 0x41, 0x82, 0 }, Cell(slot));
+        Assert.Equal("A" + LegacyByteView.LeadBytePlaceholder, table.Get("value")!.Value.AsString());
+        var invalid = LsbString.FromBytes([0x81, 0x30, 0x83], System.Text.Encoding.GetEncoding(932));
+        slot["Caption"].Value = invalid;
+        slot.Records("Variables").Single(v => v.Text("Name") == "arr").Record("Value").Records("Elements")[0]["Value"].Value = invalid;
+        var store = new VmSaveStore(new()); store.File.Entries.Add(new() { Name = "GAMESAVEDATA3", Data = SaveDataCodec.Write(slot) });
+        using var vm = new LmVm(scripts); vm.AttachSaves(store);
+        var caption = vm.GetSaveCaption(3); Assert.NotEmpty(caption); Assert.True(vm.LoadGame(3));
+        table = vm.Expressions.Database.Find("t")!;
+        Assert.Equal("A", LegacyByteView.FixStr(table.Get("value")!.Value.AsString()));
+        var restored = vm.Expressions.Variables.Find("arr")!.Variable; restored.Set("edited", 1);
+        Assert.True(vm.SaveGame(4, caption));
+        var saved = store.File.Entries.Single(e => e.Name == "GAMESAVEDATA4").Record!;
+        Assert.Equal(Cell(slot), Cell(saved));
+        Assert.Equal(invalid.GetBytes(), saved.Get<LsbString>("Caption").GetBytes());
+        Assert.Equal(invalid.GetBytes(), saved.Records("Variables").Single(v => v.Text("Name") == "arr").Record("Value").Records("Elements")[0].Get<LsbString>("Value").GetBytes());
+        Assert.True(table.Set("value", "Aア", vm.Expressions.Bytes)); // same display text, different dangling lead
+        Assert.Equal(new byte[] { 0x41, 0x83, 0 }, Cell(vm.CaptureGame()));
+        Assert.True(table.Set("value", "Z\0Y", vm.Expressions.Bytes)); Assert.Equal("Z", table.Get("value")!.Value.AsString());
+    }
+    [Fact]
     public void HashMismatchIgnoresStaleCompanionAndLoadsTheNativeSlot()
     {
         var source = new MemoryScriptSource(); source.Add("main.lsb", Script(Wait("TRUE", 100)));

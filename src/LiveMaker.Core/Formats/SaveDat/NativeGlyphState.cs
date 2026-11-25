@@ -35,7 +35,7 @@ public static class NativeGlyphState
                 int length = reader.ReadInt32();
                 if (length < 0 || length > stream.Length - stream.Position || count < 0 || count > (stream.Length - stream.Position - length) / 4)
                     throw new InvalidDataException("Native glyph state does not match the reconstructed pages.");
-                string pending = encoding.GetString(reader.ReadBytes(length));
+                string pending = Text.NativeStringBytes.Decode(reader.ReadBytes(length), encoding);
                 var opacity = new int[count]; for (var i = 0; i < count; i++) opacity[i] = reader.ReadInt32();
                 if (row < 0 || column < 0 || opacity.Any(a => a is < 0 or > 255)) throw new InvalidDataException($"Invalid native glyph cursor/opacity on page {pages.Count}, offset {stream.Position}, count {count}, row {row}, column {column}.");
                 pages.Add(new(y, row, column, reported, pending, opacity));
@@ -51,7 +51,8 @@ public static class NativeGlyphState
         foreach (var page in pages)
         {
             writer.Write(page.ScrollY); writer.Write(page.Row); writer.Write(page.Column); writer.Write(page.Reported);
-            var pending = encoding.GetBytes(page.PendingEvents); writer.Write(pending.Length); writer.Write(pending);
+            var pending = Text.NativeStringBytes.Original(page.PendingEvents, encoding) ?? encoding.GetBytes(page.PendingEvents);
+            writer.Write(pending.Length); writer.Write(pending);
             foreach (int value in page.Opacity) writer.Write(value);
         }
         return stream.ToArray();

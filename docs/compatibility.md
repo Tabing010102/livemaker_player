@@ -120,6 +120,7 @@
 ### COMP-FUNC-02：DB 游标、复制、字符串容量与多余插入值
 
 - **确认**（`calc.html` 与 `109E54/10A52C/10BA2C/10BCCC/10C4FC/184639/10A76C`）：FindFirst/Last/Next/Prior 移游标，Locate 条件查找。Direct 按查询值类型找首行，不移表/行。STR 宽容量+1 含 NUL；负 RecNo 取消选择，上界及 Next/Prior 到边均不移。排序保留游标序号；重建表激活原表，status=false 清结构/行，true 保留。CopyTable 目标须存在且不同，追加须同结构。DBInsert 多余参数不撤销新行。删除确有副作用：目标返回零与手册成功 TRUE 冲突；Player 依手册，等键排序稳定性待验。
+- **已确认，现代版**（[DB setter、getter 与流](research/ida/save.md#modern-db-char)）：赋值或 TSV 导入时复制至首个 NUL 或 `Width-1` **字节**，再补 NUL；允许留下半个 CP932 字符；getter 取 NUL 前全部字节，未自动 FixStr。存档读写整行，不在此时截断。RJ01017228 原生槽 9/11（界面 10/12）各有且只有一个非法 DB 字段：`メモ表[0].説明文`，宽 81，第 80 字节 `82`，随后 `00`。
 
 <a id="comp-func-03"></a>
 ### COMP-FUNC-03：宽度转换为 CP932 字符表

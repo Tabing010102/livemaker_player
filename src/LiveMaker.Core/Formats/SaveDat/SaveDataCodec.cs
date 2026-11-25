@@ -133,7 +133,7 @@ internal sealed partial class SaveStreamReader(ReadOnlyMemory<byte> data, SaveRe
 
     private LsbString S(SaveRecord r, string name)
     {
-        var value = create ? LsbString.FromText("", options.Encoding) : LsbString.FromBytes(Take(Count()).Span, options.Encoding);
+        var value = create ? LsbString.FromText("", options.Encoding) : LsbString.FromSaveBytes(Take(Count()).Span, options.Encoding);
         Add(r, name, SaveStorage.String, value);
         return value;
     }

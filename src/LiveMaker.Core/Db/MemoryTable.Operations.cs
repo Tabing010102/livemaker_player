@@ -55,7 +55,7 @@ public sealed partial class MemoryTable
     private LmValue Cell(int column, LmValue value, LegacyByteView bytes)
     {
         var field = Fields[column];
-        return field.Type == OperandType.String ? LmValue.From(LegacyByteView.FixStr(bytes.Copy(value.AsString(), 1, field.ByteLength))) : value.ConvertTo(field.Type);
+        return field.Type == OperandType.String ? LmValue.From(bytes.FixedField(value.AsString(), field.ByteLength)) : value.ConvertTo(field.Type);
     }
 
     public int Find(IReadOnlyList<LmValue> keys, IReadOnlyList<LmValue> values, bool ignoreCase, bool partial)
