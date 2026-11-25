@@ -1,6 +1,6 @@
 # 兼容性语义与证据
 
-先按问题或编号查本页，只在复查证据时读[逐条原记录](archive/docs/compatibility.md)。工程取舍见[决策](decisions.md)，地址与适用二进制见 [IDA 地图](research/ida-landmarks.md)。
+先按问题或编号查本页。工程取舍见[决策](decisions.md)，地址与适用二进制见 [IDA 地图](research/ida-landmarks.md)。仅追溯早期实验时读[冻结的登记原稿](archive/docs/compatibility.md)。
 
 来源优先顺序：官方 CP932 手册 → 官方模板源码 → 原版 PE/IDA → 受控原版实验 → 第三方实现。**确认**指适用目标有直接证据；**较可信**指多条证据一致但边界未闭环；**推测/Player 约定**不能当成原版行为。新结论沿用稳定 COMP 编号，写清来源、范围和未验证之处。
 
@@ -19,7 +19,7 @@
 <a id="comp-rj035854"></a><a id="comp-rj035854listcompo-的零匹配输出2026-11-23"></a>
 ### COMP-RJ035854：ListCompo 的零匹配输出
 
-- **高可信**（手册 `calc.html`，2007 EXE `17364A..1736F8` 与样例 `182BF3..182C0B`）：`ListCompo(names,kind,parent)` 返回匹配数；零匹配时仍写 **1 个空字符串元素**，`GetArraySize(names)==1`、`names[0]==""`。有匹配才按个数填名。RJ035854 v115 的 `CHANGECG` 用标量 `i` 的大小作循环上限，不同于 ADV-TYPE1 的 `GetArraySize(ss)`。一般数组仍检查秩/下标；2007 外层求值器可以放弃余下操作，不表示任意指令都能跳过。三个同名散放 v115 LSB 是中文正文覆盖（事件相同、作者不明），仅 EXE、全新存档亦能复现。[两条独立路线、八项标题菜单与原版异常实验](archive/docs/research/p6-rj035854.md)。
+- **高可信**（`calc.html`，2007 EXE `17364A..1736F8`、样例 `182BF3..182C0B`）：`ListCompo(names,kind,parent)` 返回匹配数，零匹配仍写**一个空串元素**（大小1），否则填匹配名。RJ035854 的 CHANGECG 按标量 `i` 的大小循环，非模板的 `GetArraySize(ss)`；原 EXE、空档即可复现。一般数组仍查秩/下标；2007 外层放弃部分求值不能推广为任意指令可跳。[异常边界实验](verification/README.md#rj035854待实机验证)。
 
 <a id="comp-0001"></a>
 ### COMP-0001：Q1 的 `\x01` 是 EVENT END 批次结束标志
@@ -136,6 +136,11 @@
 
 - **手册 `calc.html` / Player 宿主约定**：文件选择成功写 lvalue，取消不改，目录加 `\`；IME 需存在 Edit；Alert/OpenUrl/壁纸交可见 Player，无头/隐藏返回 FALSE。选择只读挂 VFS，导出/复制限 save:/mem: 或播放器目录；不写 Desktop/MyDocuments。`--inactive project` 已接 LPB Flag3 / LPR StopOnDeactive（COMP-KIT-02）。
 
+<a id="comp-p6-vars-01"></a>
+### COMP-P6-VARS-01：变量锁（Player 调试功能）
+
+**Player 扩展**（[D-P6-VARS-01](decisions.md#d-p6-vars-01)、样例 `変数初期化.lsb`/真实档）：锁拦截普通变量/数组元素的脚本写入，重建/读档后按原地址迁移；系统项和表单元每帧恢复，帧内仍可能被改写、读到或保存。不加锁沿原 VM 路径执行。
+
 ## 归档、编码与源编译
 
 <a id="comp-0012"></a>
@@ -154,9 +159,16 @@
 - **确认 v100–103 已测范围**（pylivemaker `archive.py/scramble.py`、样例 2,875 项 CRC 差分）：方法 0/1/2/3=zlib/原字节/TScramble/解密后 zlib。独立 EncryptionFlag=0 的 CRC 覆盖存储数据，否则覆盖解密解压数据。RawNameBytes 为目录 XOR 后、解码前字节。未改项复用原流；重新压缩不保证同字节。
 
 <a id="comp-0015"></a>
-### COMP-0015：VF 来源改变偏移基准，分卷真实样本仍缺
+<a id="comp-0015vf-来源改变偏移基准分卷真实样本仍缺"></a>
+### COMP-0015：VF 来源决定偏移基准
 
-- **确认 EXE/DAT，真实分卷较可信**（样例、官方 save.dat、pylivemaker `LMArchive`、小卷夹具）：EXE 尾 `<u32 archiveOffset>lv`，条目偏移相对 VF；DAT 目录在 0、偏移含目录；EXT 单独目录，同名 DAT 从 0 起、`.001` 等默认 1 GiB。有效逻辑偏移支持 `0…UInt32.MaxValue`，高字段不可当普通 u64 高位；缺真实分卷/大归档。
+- **确认**（样例、官方 save.dat、RJ102113/RJ01230478 实包）：EXE 尾 `<u32 archiveOffset>lv`，条目偏移相对 VF；DAT 目录在0、偏移含目录；EXT 单独目录，同名 DAT 从0起、`.001` 等默认每卷1 GiB。只有 EXE 目录起点限 u32；VF101+ 条目可跨4 GiB，解码见 [COMP-DRILL-VF](#comp-drill-vf)。
+
+<a id="comp-drill-vf"></a>
+### COMP-DRILL-VF：VF101+ 的大分卷偏移
+
+- **原生/实包确认**：RJ102113 `paradise.exe` 每个 i64 偏移只取一个 i32 key，`cdq` 符号扩展后异或两 DWORD（[VF 地址](research/ida/vm.md)）。RJ01230478 v1.11 的29,281项由此单调，末偏移 `0x3_D8CB4C34` 等于16卷总长；仍按条目读取。
+- **实包确认，历史项解释较可信**：两包分别有7/1,724个前导 `/` 项，可与无前缀现用脚本并存，同一前缀名可重复。保留物理目录，VFS 不剥前缀覆盖现用名或当绝对路径（问题是开头斜杠，不是脚本冒号）。原作显式请求行为待 [DRILL-OLD](verification/README.md#drill-probes)。
 
 <a id="comp-0016"></a>
 ### COMP-0016：显式游戏编码与文本资源编码分开
@@ -228,11 +240,11 @@
 <a id="comp-step4b"></a><a id="comp-step4b原版重存flip-中途与子树裁剪2026-11-21"></a>
 ### COMP-STEP4B：原版重存、Flip 中途与子树裁剪
 
-- **确认**（`graphic/interface.html`、样例 PE、两轮原版截图/事件与[单字段槽52对照](archive/docs/research/p6-step4b-portrait.md)）：祖先几何逐层相交，右下不含；空几何无子树。绘制再交各层正宽高 `PR_CLIP*`（控件绝对原点+左上；任一维为零不启用）；命中只用几何，逆序查孩子，不以父透明像素裁孩子。定位叠父原点、位置、plus，再减 zoom 后 offset；旋转图用外包矩形。PrevMenu/Cinema 先查自身矩形，Cabinet 非普通可见子树，两物理面独立裁剪。原版通知 IN/NOTIFY/NOTIFY/OUT，不推广特殊运动/遮罩边缘。
+- **确认**（`graphic/interface.html`、样例 PE、原版图/事件及[单字段槽52](archive/docs/research/p6-step4b-portrait.md)）：祖先几何逐层相交，右下不含，空几何排除子树。绘制再交正宽高 `PR_CLIP*`（绝对原点＋左上，任一维0不启用）；命中只交几何，逆查孩子，不裁父透明像素。位置=父原点＋位置＋plus−缩放后 offset；旋转取外包矩形。PrevMenu/Cinema 先查自身矩形；两物理面各裁，Cabinet 非普通可见树。探针 IN/NOTIFY/NOTIFY/OUT 不证明特殊运动/遮罩边缘。
 
 - `TWdPage.Reported` 为本页完成；行号等于行数可表示页尾，不能按本机字体或其它页未完成截断/重放本页。挂起 Flip 完成才交换活动面，按 Delete 清旧面；Player 换面后的树不可配原生中间 PC。Scene `+44h` 选活动面，type8 的 Idle 页必须写 `+180h`，不可强制重显角色。官方标题 23/57 的调用/等待对照见 D-P6-STEP4B。
 
-- **实机原版自读负对照**：非空 PushVar 且有普通 DB 的 14 不是正向互通基准；空栈存、回调再 Push/Pop，分别观察变量、图、DB、音频与 Timer。声音 `PlayState` 非布尔；`135258/135384`、槽24 验证播放模式、暂停位置、回卷/静音；不推断淡变中途包络。Cinema Repeat 在 `+D0h`。[原版复测](archive/docs/research/p6-step4b.md)。
+- **原版自读与槽24**：非空 PushVar＋普通 DB 的14为负对照，正向须空栈保存、回调再 Push/Pop。`135258/135384`：Sound.PlayState 是模式而非布尔；暂停位置、回卷/静音已验，淡变包络未证。Cinema Repeat 在 `+D0h`。[互通实验](verification/README.md#function-probes)。
 
 <a id="comp-int-03"></a>
 ### COMP-INT-03：几何、父子 alpha 与鼠标忽略枚举
@@ -248,8 +260,8 @@
 ### COMP-PREV-IMAGE：预览菜单的空图、命中与内部名
 
 - **手册与样例 EXE 确认**：`selimg.html`「有効条件」的公园示例：禁用而未配禁用图时地图上没有公园，配图后可见但不可选。`1374D4/13756C/137598`：Enabled、GetVisible、子图的 SOURCE 是独立值。`SetEnabled(FALSE)` 直接赋 Dis（可为空）；`126CD8..126CEA` 空源使宽高为零，无鼠标命中，不能挡下层，也不因鼠标经过而触发 MAPIN。反之，有可命中禁用图时仍可成为活动项、发 MAPIN，不能确认；手册的「无反应」不是不派事件的保证。
-- **汇编确认**：进入/离开并非统一回退普通图。未选中且禁用只在 DisIn/Out → Dis 中取；ON 的转移先查 DownIn/Out → Down，普通按钮的空 Settle 保留当前源及其时钟。各组合、一次性出场图的完成处理见[逐分支表](research/p6-prevmenu.md#状态图)。`139370` 同一菜单内取**文件序第一个真实命中**，`1394B8` 另检 Enabled。`139FEC/13A038` 四箭头循环按子图 Visible，不检查源、宽高、Enabled；键盘也能对未配图禁用项产生 MAPIN，Enter/Space 需要有效活动项且已启用。
-- **汇编、游戏脚本和隐藏 Player 确认**：`136D92..136DFE/170270` 注册 `#1+菜单名+#1+十进制空闲编号` 的独立子图（不是显示名称）。G-RJ124341 从这些子图的 SOURCE、LEFT/TOP、ORIGWIDTH/HEIGHT 确定当前节点，取得世界地图锚 `(366,138)`，非固定地图坐标。设备光标取舍/热点留给[实机实验](research/p6-prevmenu.md#实机实验)。
+- **汇编确认**：进出/选中/确认/完成分别赋源（[逐分支表](design/controls.md#prevmenu-images)）；组0空 Settle 保留图与时钟。`139370` 取同一菜单**文件序第一个真实命中**，`1394B8` 另检 Enabled。`139FEC/13A038` 箭头循环只看子图 Visible，空图禁用项也可由键盘触发 MAPIN；Enter/Space 须已启用的活动项。
+- **汇编/脚本确认**：`136D92..136DFE/170270` 注册 `#1+菜单名+#1+十进制空闲编号` 子图。G-RJ124341 的 `000000FD` 读子图 SOURCE、本地坐标和 ORIGWIDTH/HEIGHT 计算世界地图锚，不是固定坐标。设备光标与同负组边界见[实机实验](verification/README.md#prevmenu-probe)。
 
 <a id="comp-ui-02"></a>
 ### COMP-UI-02：状态图拼接格与菜单几何
@@ -286,9 +298,9 @@
 <a id="comp-step4d"></a>
 ### COMP-STEP4D：Memo 冷读和官方场景回想
 
-- **确认**（v200 `132970/132ADC`、两轮槽36/42、mes-control LSB/用户记录）：Memo 冷读原生槽从正文开头；不存 caret、选区、视口，`PR_SCROLLY` 非存档字段。Player 附加项存 UTF-16 caret/anchor、像素 Scroll；显式滚到 0 也是已指定视口。无 HANDLEKEY 的 Button 不抢焦点；Edit/Memo getter 恒真，基类流仍保存原 `+A1h`；暂停不可聚焦，只读仍可选。应看无输入首帧，不从后来的滚动反推读档。
+- **确认**（v200 `132970/132ADC`、原版36/42）：Memo 冷读从顶，无 caret/选区/视口字段。Player 补充保 UTF-16 caret/anchor、像素 Scroll（含显式0）；看无输入首帧。无 HANDLEKEY 的 Button 不抢焦点，Edit/Memo getter 恒真，基类仍写原 `+A1h`；暂停不可聚焦，只读可选。
 
-- 官方标题「シーン回想」第一屏第三项在 `0000001B(10)` 的13页后 `11→49→50 Exit` 回列表，长按 Ctrl/逐页点出口相同；不是正文「シナリオ回想」履历。40s 冷读窗口的时限可在回列表后关闭；原版快进耗时未核。[原版对照与判据](archive/docs/research/p6-step4d.md)。
+- mes-control LSB/回传：标题「シーン回想」第三项在 `0000001B(10)` 的13页后 `11→49→50 Exit` 回列表，Ctrl/逐页点出口相同。与正文「シナリオ回想」履历不同，原版快进耗时未核。
 
 <a id="comp-rel-01"></a>
 ### COMP-REL-01：窗口标题、自定义光标与离焦设置
@@ -309,7 +321,17 @@
 ### COMP-INT-02：Decorator 字段与继承值
 
 - **确认**（`1529C0` 读表、`1579CC` FONT 与 TWdChar VMT `151288`）：Unknown2/3/4/5/6/7/8/10/11 的实例偏移（十进制）为 8/12/20/24/32/40/28/44/16，对应字色/边色/字号/样式/AA/描边宽/字体/影位移/影色；Ruby 在 36。样式位 1/2/4/8 粗/斜/下划/删除。字号0、字体空、颜色/宽/阴影 FFFFFFFF 继承组件（如负描边 `15498C`）。格式名与字节保留；Player 现代 AA、影正 X/Y 等距，Ruby 像素未全验。
-- **高可信：TpWord 文字度量**（手册 `interface.html`、[IDA](research/ida/text.md#字格与-gdi样例-exep6-text-metrics)、[三组原版图](research/p6-text-metrics.md)）。正 FONTHEIGHT/SIZE 是 GDI **字元格高**，不等于 em。`PR_FONTCHANGEABLED=TRUE` 时每个字用固定字格 H（包括 ASCII、全角空格）；FALSE 用 `A+B+max(C,0)`。字格宽高都加 `2×描边+阴影位移`；斜体另加宽 `H div 5`，有 Ruby 另加高 `max(1,H div 2)`。空 Return 行取消息框的默认字格高，和其它行一样再加行距，包括页首。原生日文位图 hinting、ABC 与现代矢量轮廓的像素差异须与这些布局语义区分。
+- **高可信**（手册 `interface.html`、[IDA](research/ida/text.md#字格与-gdi样例-exep6-text-metrics)、[三种原版图的证据](design/text-rendering.md#font-metrics)）：正 FONTHEIGHT/SIZE 是 GDI 字元格高。可改字体时每个字固定宽 H（含 ASCII、全角空格），否则 `A+B+max(C,0)`；宽高均加 `2×描边+阴影位移`，斜体加宽 `H div 5`，Ruby 加高 `max(1,H div 2)`。空 Return 取框默认格高，页首同样加行距。此规则不意味着矢量与原生 hinting 逐像素相同。
+
+<a id="comp-drill-text"></a>
+### COMP-DRILL-TEXT：TpWord 104+ 条件是目标消息框名单
+
+- **高可信**（手册 `text.html` 的 IF TARGET，RJ102113 `15750C/15EAA5`，RJ146346 `000059E2:43`、RJ102113 `00000020:88`）：名称以换行分隔，首 `!` 排除，空串无条件通过；`TRUE` 是框名，不是 Calc。空目标0的 glyph 也须保留。`終了待ち` 的 While 要等通知脚本 ONNOTIFY(MESEND) 设置 `__メッセージ終了`，不由 ONPLAYEND 或 idle 代替。
+
+<a id="comp-drill-mes"></a>
+### COMP-DRILL-MES：只有事件和翻页也可以有 PR_TEXT
+
+- **高可信**（RJ102113 `1869B8→135C98/15B7C8/15D420`、标题/PAUSE 脚本，隐藏 Player 等待与点击）：属性50按当页各行已显现文字拼接，Event 不贡献串、Return 可见度恒255，贡献 CRLF，不依赖游标是否已到达翻页。此页无正文像素，`PR_TEXT` 却为 `"\r\n"`；PAUSE 不应按空串提前退出。[三作启动检查点与待测边界](verification/README.md#drill-probes)。
 
 <a id="comp-text-01"></a>
 ### COMP-TEXT-01：稳定页、等待清空及已读提交
@@ -520,7 +542,7 @@
 <a id="comp-p6media-01"></a>
 ### COMP-P6MEDIA-01：视频单位、显示与完成事件
 
-- **单位静态确认、属性手册确认**（`media/script.html`、DLL `10008110/10008190/10006BB0/10006C30`）：Movie COUNT/INDEX 为 MEDIA_TIME/10000 ms。父坐标、缩放/裁剪、原始尺寸、音量/平衡、DELAY 淡入；非循环保持末帧；PAUSED 禁点击，ANIPAUSED 停媒体仍能交互。非 repeat/非 autoscrap 才有结束通知，重复频率见 COMP-P6MEDIA-04/05。OVERLAY 在最前、不 alpha/旋转/合成；Player 用场景尾不透明纹理、30fps CFR。全屏与点击跳过由脚本决定。
+- **单位静态确认、属性手册确认**（`media/script.html`、DLL `10008110/10008190/10006BB0/10006C30`）：Movie COUNT/INDEX 为 MEDIA_TIME/10000 ms。父坐标、缩放/裁剪、原始尺寸、音量/平衡、DELAY 淡入；非循环保持末帧；PAUSED 禁点击，ANIPAUSED 停媒体仍能交互。非 repeat/非 autoscrap 才有结束通知，频率见 COMP-P6MEDIA-04/05。OVERLAY 在最前、不 alpha/旋转/合成；Player 用场景尾不透明纹理，按源时间戳交帧。全屏与点击跳过由脚本决定。
 
 <a id="comp-p6media-02"></a>
 ### COMP-P6MEDIA-02：流式时钟与欠载的证据边界
@@ -540,7 +562,7 @@
 <a id="comp-p6media-05"></a><a id="comp-p6media-05wmp-子窗口点击边界与完成事件重复2026-11-17"></a>
 ### COMP-P6MEDIA-05：WMP 子窗口点击边界与完成事件重复
 
-- **确认本机完整页**（原版 `6a961eb` 的 `media-click-wmp`/DirectShow 对照）：WMP overlay 点击命中同进程 ActiveX 子窗口、出现播放条，无 Movie 点击回调；DirectShow 同点有回调。WMP 自然结束约每8ms重复 ONPLAYEND；Player 尚不模仿。完整槽47/截图/尾点/exit0、点击送达且无回调才记该 expected-limit，如发生回调记 complete。用户 WMP 对照双方不点击。
+- **本机原版确认**（`media-click-wmp` 与 DirectShow 同点对照）：WMP overlay 点击落 ActiveX 子窗口，出现播放条、无 Movie 回调；DS 有回调。WMP 自然结束约每8ms重复 ONPLAYEND，Player 只发一次。槽47与 `[expected-limit]` 的完整判据见[原生冒烟](verification/native-smoke.md)；用户 WMP 页双方不点击。
 
 ## 快照、读档与持久状态
 
@@ -582,7 +604,7 @@
 <a id="comp-saveflow-01"></a>
 ### COMP-SAVEFLOW-01：WhileInit / WhileLoop 的有效调度标志
 
-- **原版静态确认**（WhileInit/Loop VMT `188090/188124+4→18EFE4`，调度 `18B88B`）：两个内部循环辅助指令始终继续，磁盘 NotUpdate=0 不令每迭代等一帧。样例地图重建 7488→432ms 是 Player 虚拟时间，不是原版实测。
+- **原版静态确认**（WhileInit/Loop VMT `188090/188124+4→18EFE4`，调度 `18B88B`）：两个内部循环辅助指令始终继续，磁盘 NotUpdate=0 不令每迭代等一帧。
 
 <a id="comp-saveflow-02"></a>
 ### COMP-SAVEFLOW-02：AfterLoad、事件与临时画面
@@ -626,12 +648,12 @@
 <a id="comp-native-p6"></a><a id="comp-native-p6原版参考优先与套件输入修复2026-11-15"></a>
 ### COMP-NATIVE-P6：原版参考优先与套件输入修复
 
-- **样例/现代 PE、样例 LPM 与原版冒烟确认**：归档 LPB init/exit 均须链接到 `.lsb`；XML LPM 版本≥200，非二进制106（`10E180`）。样例 TTpWord 只读装饰表，现代支持条件104/链接105但条件 `-1` 非合法项。编译选最老无损102/103/104/105；104+ 补真条件、105+ 补空链接并重映射。原版流式接口 `198104→197268` 只给原始 range/file 或 TScramble 流，不解 zlib；原版包流媒体用 None(1)，MIDI 可压缩，不改通用 VF 规则。真实点击/提交等待与截图边界见验证指南。
+- **样例/现代 PE、样例 LPM 与原版冒烟确认**：归档 LPB init/exit 均须链接到 `.lsb`；XML LPM 版本≥200，非二进制106（`10E180`）。样例 TTpWord 只读装饰表，现代支持条件104/链接105但条件 `-1` 非合法项。编译选最老无损102/103/104/105；104+ 无条件用空目标名单（[COMP-DRILL-TEXT](#comp-drill-text)），105+ 补空链接并重映射。原版流式接口 `198104→197268` 只给原始 range/file 或 TScramble 流，不解 zlib；原版包流媒体用 None(1)，MIDI 可压缩，不改通用 VF 规则。
 
 <a id="comp-native-p6-r3"></a><a id="comp-native-p6-r3原版第2轮确认与剩余采集修复2026-11-15"></a>
 ### COMP-NATIVE-P6-R3：原版标题、流媒体与采样
 
-- **原版确认**（`eefdf96` 及手册 `option8/menu_scenario.html`）：归档 None 的 MPG/AVI/RGB-AVI 可见；WMP/overlay 的逻辑 GAL 可为黑，另看显示面。原版可选择归档影片，默认 DirectShow，可设 `[Video]UseWMP=1`；无 WMV 必须散放的手册依据。Player 以可定位的内存 AVIO 读取 VFS 解压字节，无此约束。标题须等选择/idle 至少3次、跨≥1200ms 后采；transient warm 要有预热分支，cold 禁有，黑底菜单显式设对比色。散文件 WMV 假设已被下一条对照否定。
+- **原版采集、`option8/menu_scenario.html` 确认**：None 归档 MPG/AVI/RGB-AVI 可见；WMP/overlay 的逻辑 GAL 可黑，应看显示面。原作默认 DirectShow，可设 `[Video]UseWMP=1`，WMV 不需散放（见下一条）。Player 用可 seek 的 VFS 内存 AVIO。标题等待≥3次选择/idle、跨度≥1200ms；warm 须有预热分支、cold 禁有，黑底菜单须显式设对比色。
 
 <a id="comp-native-p6-r4"></a><a id="comp-native-p6-r4wmv原版专用集成路径限制与wmp参考2026-11-16"></a>
 ### COMP-NATIVE-P6-R4：WMV 原版专用集成路径与 WMP 参考
@@ -651,17 +673,4 @@
 <a id="comp-play-01"></a><a id="comp-play-01通关永久状态与自动输入的证据边界2026-11-14"></a>
 ### COMP-PLAY-01：通关、永久状态与自动输入的证据边界
 
-- **脚本/六条 fresh 路线确认**：官方 `00000048.lsb` PC35 写 scope3 短结局解锁，第二周目公园才有长结局项。样例 `シーン回想A[50..53]` 四标记依次 10/10/1/10（堕落 ≥1）。以实际源页段、永久标志、回标题联合判定；存在资源诊断，不能据零异常认定原版画面相等。正式重放 `--fresh` 新目录，不导入附带 save.dat；仅合法输入，负选择表示放弃，未知不选首项。研究续跑、静态入口、原版反向互通各有不同证据。[路线与边界](research/playthrough.md)。
-
-<a id="comp-p6-vars-01"></a>
-### COMP-P6-VARS-01：变量锁（Player 调试功能）
-
-`lock` 为 Player 主动开启的调试功能，并非原版游戏语义。声明变量/数组元素的脚本写入会被拦截；换对象或读档后按同一地址恢复。可写系统项和表单元格每帧恢复，因此帧内仍可能被脚本修改、读到或保存。无锁按原 VM 路径执行。依据：[D-P6-VARS-01](decisions.md#d-p6-vars-01) 与样例 `変数初期化.lsb` 的 HP 初始化/真实槽读档回归。
-
-<a id="comp-drill-vf"></a>
-### COMP-DRILL-VF：VF101+ 的大分卷偏移
-
-- **原生代码与实包确认**：RJ102113 `paradise.exe`（地址见 [VF 地标](research/ida/vm.md)）每个 i64 偏移只取一次 32 位 key，`cdq` 后两个 DWORD 分别异或。RJ01230478 v1.11 `game.ext` 的 29,281 项使用此式后全目录单调，高位为 0…3；末偏移 `0x3_D8CB4C34` 恰等于 `.dat + .001…015` 的 16,522,103,860 字节。单个条目仍按需读取。旧版只取低字的规则不能用于本包。
-- **实包目录确认，历史记录解释较可信**：RJ102113 有 7 项以 `/` 起首（含 `/ゲームメイン.lsb`、`/シーン回想.lsb`、`/変数初期化.lsb`），另有正常名字的现用脚本。RJ01230478 有 1,724 个这样的记录，`/ゲームメイン.lsb` 出现 52 次；非 `/` 项没有重名。trace 的异常出自汇总阶段枚举这些路径，**不是脚本中的冒号**。保留原始目录，不给旧记录去斜杠、不将其视为绝对磁盘路径；原版是否允许脚本显式请求这种旧记录尚未实测。
-- <a id="comp-drill-text"></a>**COMP-DRILL-TEXT：TpWord 104+ 条件是显示目标名单，不是 Calc 布尔表达式。** 官方手册 `text.html` 的 `<IF TARGET>` 列出消息框名称，换行分隔，首 `!` 排除；`paradise.exe 15750C/15EAA5` 确认空字符串无条件通过。RJ146346 `000059E2:43`、RJ102113 `00000020:88` 的整段事件共用空目标 0；原错误实现丢弃了包括 `MESEND` 在内的所有 glyph。`終了待ち` 的 While 等 `__メッセージ終了`，该标志由 `メッセージボックス/イベント` 的 `ONNOTIFY(MESEND)` 设置，不由 `ONPLAYEND` 或 idle 本身设置。证据：手册、原生反汇编、实包脚本一致（高）。此结论修正 COMP-NATIVE-P6 对默认补 `TRUE` 的早期说法；`TRUE` 在这里是框名。
-- **COMP-DRILL-MES：只含事件的标题页也有 `PR_TEXT`。** RJ102113 标题的 `PAUSE` 通知以 `GetProp(メッセージボックス,50)==""` 提前退出。原生 getter 逐行取当前页中已显现的文字；Return 操作符的可见度恒为 255，贡献 CRLF，不取决于播放游标是否已达翻页。因而该页的属性是 `"\r\n"`，屏幕可见正文仍为空。改前标题电影立即被下一段影片替换；改后可停在 `Push Click` 等待输入。证据：`paradise.exe` getter/子类虚方法、标题与通知脚本，以及隐藏 Player 的无输入保持和实际点击（高）。
+- **脚本/六条 fresh 路线确认**：官方 `00000048.lsb` PC35 写 scope3 解锁，第二周目公园才有长结局项。样例 `シーン回想A[50..53]` 分别10/10/1/10（堕落门槛≥1）。以实际源页段、永久标志、回标题联合判定；`--fresh` 新目录、仅合法输入，负选择是放弃，未知不选首项。存在资源诊断；续档、静态入口、原版反向互通均非 fresh 证据。[分支与检查点](design/release.md#route-checkpoints)。

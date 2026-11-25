@@ -18,7 +18,7 @@ Encoding encoding = japanese.GameEncoding;
 - `ReadText / ReadTextFile / DecodeText`：TXT/TSV 有 UTF-8、UTF-16 或 UTF-32 BOM 时使用 BOM 指定编码，否则使用游戏编码。
 - `ReadXml / DecodeXml`：交给 XML 字节读取器按声明与 BOM 解码；未声明时使用 XML 标准的 UTF-8 默认值，不套用游戏编码。保留空白和行号，不展开外部实体。
 - 不做逐字符串 UTF-8 检测。测试中 `C2 A9` 同时是合法 UTF-8，但无 BOM 时按 CP932 得到半角 `ﾂｩ`。
-- 本层不定义扩展 LSB 魔数，也不改变 B 线的二进制字符串模型；合并后可直接把 `GameEncoding` 传入现有读取器。
+- 二进制读取器接收 `GameEncoding`；文件级 Unicode 魔数另见 [LMU8](lsb-extended.md)。
 
 ## 官方手册的字节规则
 

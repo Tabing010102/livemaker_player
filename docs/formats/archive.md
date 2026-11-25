@@ -2,7 +2,7 @@
 
 ## 范围与出处
 
-实现位于 `src/LiveMaker.Core/Archive/`。P1-A 完成目录、四种条目编码、按需随机读取、写入器、分卷、分层 VFS，以及 `info / list / extract`。
+实现位于 `src/LiveMaker.Core/Archive/`；CLI 入口为 `info/list/extract`。
 
 | 事实 | 出处 | 可信度 |
 | --- | --- | --- |
@@ -64,34 +64,9 @@ TScramble 头是 `i32 chunkSize`、`u32 seed`，有效种子为 `seed ^ 0xF8EA`�
 
 ## API 与生命周期
 
-```csharp
-using var archive = VfArchive.Open(gamePath, new LmEncoding("cp932").GameEncoding);
-var counts = archive.Entries.GroupBy(e => e.CompressionMethod)
-    .ToDictionary(g => g.Key, g => g.Count());
-byte[] bytes = archive.Read(archive.GetEntry("グラフィック\\名前\\名前.txt"));
-```
+`VfArchive.Open(path, encoding:null, volumeSize:1L<<30)` 默认 CP932。一次读目录，`RandomAccess.Read` 通过只读句柄按条目定位；同实例可并发读、各自解码，完成后再 Dispose。`Read` 返回单项 byte[]，不是把整个 EXE 读入内存，也不是任意大条目流式解码；存储长度限 `Array.MaxLength`。
 
-`VfArchive.Open(path, Encoding? encoding = null, long volumeSize = 1L << 30)` 默认 CP932。目录与元数据一次读取；条目通过 `RandomAccess.Read` 和只读文件句柄定位，**不会把整个 EXE 读入内存**。同一实例可多线程并发读取，每次解码使用自己的缓冲区。调用方应等所有读取完成再 `Dispose`，不支持与释放同时读取。
-
-当前条目 API 返回 `byte[]`，一次加载一个条目的存储与解码数据，内存规模取决于最大单条目；单条目存储大小不能超过 `Array.MaxLength`。没有宣称流式解码任意大小条目。
-
-`VfWriter` 用输出目录旁的临时文件暂存各条目，不累积整包到内存。调用 `Add` 编码新内容，`AddRaw` 保留旧条目的名字字节、未知字段、CRC、flag 和压缩流；最后显式 `Write()`，`Dispose()` 清除暂存文件。写入器为单线程，输出使用 `CreateNew`，不覆盖原文件。Phase 4 可先写新存档再由上层执行替换。选项包括版本、编码、分卷大小、是否带尾部，以及不含归档的 EXE 前缀路径。
-
-```csharp
-using var writer = new VfWriter(outputPath, new VfWriterOptions { Version = source.Version });
-foreach (var entry in source.Entries)
-    writer.AddRaw(entry, source.ReadRaw(entry));
-writer.Write();
-```
-
-官方 `save.dat` 无尾部，共 4700 字节，目录 89 字节：
-
-| 条目（原顺序） | 方法 | 存储大小 | 解压大小 |
-| --- | --- | --- | --- |
-| `GAMESAVEDATA0` | Zlib | 3624 | 18281 |
-| `STATUSSAVEDATA` | Zlib | 987 | 2783 |
-
-上面的重建流程逐字节相同。重新压缩的 zlib 流不承诺逐字节相同；一般归档的目录填充、非原版高字段写法也不保证保留。本阶段只处理 VF 外层，不采用 livenyan 的 `NySave103` 自定义内容格式。
+`VfWriter` 单线程，在输出目录旁暂存条目；`Add` 编码新内容，`AddRaw(entry,source.ReadRaw(entry))` 保名字字节、未知字段、CRC/flag 及压缩流。配置版本/编码/卷大小/尾标/EXE 前缀，显式 `Write()` 以 CreateNew 写出，Dispose 清暂存；上层可再原子替换。官方无尾标 save.dat 两条目可逐字节重建；重新压缩的 zlib、一般目录填充/异常高字段无此承诺。槽内结构见[原生存档](savedat.md)。
 
 ## GameFileSystem
 

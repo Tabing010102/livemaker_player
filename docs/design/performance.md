@@ -29,7 +29,7 @@ CPU/GPU/PCM 为 LRU，在完整帧提交后回收；原生 GPU 创建/销毁始�
 ### 字体与普通主循环
 
 - 系统索引冷扫只读 sfnt 目录、name 与 OS/2 标志，避免为查名字读取整份 TTC 字形数据。
-- `--font-cache DIR` 默认 `save-dir/cache`；`fonts-v1.json` 使用源生成 JSON，记录路径/长度/UTC 修改时间。
+- `--font-cache DIR` 默认 `save-dir/cache`；`fonts-v2.json` 使用源生成 JSON，记录路径/长度/UTC 修改时间。
   每次仍枚举字体目录以发现增删；元数据变化重读，损坏/不可写缓存退化为扫描，采用同目录临时文件原子替换。
 - 图集超过预算时在下个帧开始前 Reset，适配器显式销毁旧纹理。重建帧的实际字形量作为必要工作集，
   避免单页大于预算时每帧重新光栅化；布局不存旧纹理句柄，像素/度量不变。
@@ -65,19 +65,15 @@ F3 `perf record` 的限时 JSONL 以 `start` 建立基线，随后每秒 `sample
 
 `build/perf-startup.ps1` 比较同一空白存档初始状态，只复用字体索引和 bundle；20s 播放/40s 墙钟。`StartupMs` 到初始空帧，`title-first-frame-total` 到标题菜单稳定帧（含脚本等待），`ProcessMs` 还含 CLR、解包、退出和整个游戏循环。应用缓存冷不是重启后的磁盘冷。
 
-默认 ReadyToRun 自包含单文件；`build/publish.ps1 -NativeAot` 只作用于 Player，需 Windows C++ 工具链、同目录 raylib.dll，CLI 保持未裁剪。历史受控对照 AOT 负载比 R2R 小约56%，标题首帧优势约0.15–0.18s，不把该机旧包数字当保证。
-
-渐进播放取代阻塞主线程后，音频日志单列 `midi-open-prefix/audio-open-prefix` 和 `underrunFrames`，无长帧不证明无缺音。P6-MEDIA 三入口15分钟深层远 seek 曾缺72000帧；P6-MIDI 事件追溯后同槽短测系统库0/960帧、自选 SF2 153帧（48 kHz），只说明该样本。乐谱空隙不是欠载；SoundFont、压缩源不计 PCM。离线 `WaitForBufferAsync` 的 100ns→源帧需 Int128 **向上**换算，避免等待上一页的16383而非16384；实际输出仍用整数相位。
-
-仍待解释：样例标题空闲时托管分配约28 MiB/s；先分开看 allocatedBytes、活跃 pinnedBytes、privateBytes 斜率与 GC，别把分配率当泄漏。长时间真实设备/内存压力、驱动占用不可由隐藏窗口短跑关闭。
+区分默认 R2R 与可选 AOT 的[发布方式](release.md)。深层 seek 同看 `midi-open-prefix/audio-open-prefix`、`underrunFrames` 与录音：无长帧不等于有声，乐谱空隙不等于欠载。[音频计费](audio.md)单列声库/压缩源与 PCM。分配率不是泄漏；结合 allocatedBytes、pinnedBytes、privateBytes 斜率与 GC 判断。长期真实设备压力/驱动占用仍须实测。
 
 ### 交给统一实机包的最小实验
 
 | 编号 | 准备/步骤 | 记录与可区分结果 |
 | --- | --- | --- |
-| PERF-M1：8 GB 实际设备连续游玩 | 安装标准发布包，默认预算、开启音频；用户按正常路线玩 60–120 分钟，加载多个场景/CG/曲目；带 `--timeout-ms 7200000 --wall-timeout-ms 7260000 --perf-log` | 每 5s 的私有字节/工作集、缓存 pinnedBytes、设备音频断续、温度/降频环境；区分缓存稳定、活动场景确实超预算、驱动增长和外部内存压力 |
-| PERF-M2：声音切换与随机 seek | 用户实际音频设备上连续换 OGG/MIDI、暂停/恢复、循环、音量淡出，并打开重图场景；同设置原版副本作主观听感对照 | 录音与 Player clip 位置/长帧日志；区分媒体解码阻塞首音、输出设备欠载、原有 MIDI 循环尾音差异，不把本次 PCM 逐样本测试当原版听感证明 |
-| PERF-M3：真正存储冷启动 | 用户重启机器后首开发布包，再关闭重开两次，保持字体/驱动/分辨率/SoundFont 相同，统一工具截取首个标题帧 | OS 创建进程到首标题的端到端时间，分段 startup 日志与截图；区分 bundle 解包、磁盘冷页、字体索引重建、游戏脚本固有等待 |
-| PERF-M4：最小化、设备时钟与恢复 | 有声设备上使用可计时的音乐/场景，`--inactive continue`，选 60 FPS、`minimized on`、`perf record 30`。先只切到另一窗口 5 秒，再最小化 10 秒、恢复 5 秒；另用 `--inactive pause` 对照。 | 对齐 JSONL `timeMs`、呈现间隔/帧数、`audio.underrunFrames` 与录音。仅最小化段约 10 FPS；恢复立即回原上限。continue 计时/播放应连续，pause 应暂停且不追补；记录硬件、驱动、实际刷新率及听见的断音。 |
+| <a id="perf-m1"></a>PERF-M1：8 GB 连续游玩 | 默认预算和音频，正常玩60–120分钟，载入多个场景/CG/曲目；`--timeout-ms 7200000 --wall-timeout-ms 7260000 --perf-log FILE` | 每5s记私有字节、工作集、pinnedBytes、断音及温度/降频。区分稳定缓存、活动集超预算、驱动增长与外部压力。 |
+| <a id="perf-m2"></a>PERF-M2：切换/seek | 真设备连续切 OGG/MIDI、随机 seek、暂停/恢复/循环/淡出并开重图；原版副本同设置 | 对齐录音、clip 位置与长帧，区分首音解码阻塞、设备欠载与 MIDI 循环尾音。 |
+| <a id="perf-m3"></a>PERF-M3：存储冷启动 | 重启后首开发布包再重开两次，保持字体/驱动/分辨率/声库相同，截首个标题帧 | 从创建进程到标题的实际时间、各段 startup 日志与图；区分解包、冷页、字体重建、剧情等待。 |
+| <a id="perf-m4"></a>PERF-M4：最小化、时钟与恢复 | 可计时音乐/场景，`--inactive continue`、60 FPS、`minimized on`、`perf record 30`。只切窗口5s，再最小化10s、恢复5s，以 `--inactive pause` 对照 | 对齐 JSONL timeMs、呈现间隔/帧数、underrunFrames 与录音。仅最小化约10 FPS，恢复立即回原上限；continue 连续、pause 不追补。记录硬件、驱动、实际刷新率和断音。 |
 
 [原始证据与阶段记录](../archive/docs/design/performance.md)。

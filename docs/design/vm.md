@@ -25,7 +25,7 @@ vm.Update(16);
 - `GetProperty/SetProperty` 的参数是格式层 `PropertyType`；表达式的数字属性常量通过
   `PropertyDefaults.FromRuntimeId/ToRuntimeId` 转换，不能直接强转。
 - `FlipState` 保存效果编号、开始时间、时长、方向和目标，`Progress(now)` 为线性进度。
-  场景表/裏切换在指令执行时完成；渲染器需要在更新前保存上一幅合成图。
+  Player 在指令执行时改树，渲染器用更新前的合成图；原作挂起 Flip 完成才交换活动面，中途槽不能直接比树（[COMP-STEP4B](../compatibility.md#comp-step4b)）。
 - `Input` 保存鼠标、键盘电平和边沿；`Update` 结束清除边沿。窗口宿主完成命中测试后调用
   `QueueObjectEvent`、`SelectMenu`。`AutoInput` 是 trace 的策略入口。
 
@@ -113,7 +113,7 @@ Cabinet 按手册移动裏画面的指定/排除对象，加载回裏，空柜�
 MediaPlay 回到起点；MovieStop 的零延迟删除立即生效，延迟删除保持虚拟等待；无头淡出推进至结束后停止，暂停冻结淡出时钟。
 非循环声音的AUTOSCRAP结束即删除且不发ONPLAYEND，普通声音才保留并派发，见COMP-ACC-01。
 MIDI无头/混音宿主均默认从原生首事件重复，CC111只作为显式扩展，见 [`audio.md`](audio.md)。
-LCM/LMT已接入虚拟时钟、属性、完成事件和声音，详见 [`cinema.md`](cinema.md) §6；PropMotion独立更新、等待和保存见 [`effects.md`](effects.md)。
+LCM/LMT 的虚拟时钟、完成事件和声音见[时间轴](cinema.md#循环与声音)；PropMotion 独立更新、等待和保存见[属性动画](effects.md#1-propmotion)。
 声音属性单位与手册存在冲突，见 COMP-INT-01；不要仅因 Media 使用 TimeSpan 就把脚本值乘 10000。
 
 ## trace
@@ -136,9 +136,8 @@ P4-ACC新增：`--coverage FILE`写指令/两类函数/事件/脚本/源页段�
 `--save-on-exit`保存探索检查点，`--load-slot`可换策略分叉。`--stop-after-pages N`按本次新增布局页数停止，`--quiet-pages`只保留汇总。
 无头输入还会激活覆盖逻辑屏幕中心的新按钮；任意位置、拖动、编辑框/右键仍需场景自动化。
 
-覆盖分母是全 VFS：加载不计执行，静态/自然路线/直接重入冒烟/合成测试分别报告。`trace-smoke` 在启动基线独立进入各脚本/标签；缺调用参数、sender 或场景不能当作原路线故障。`trace-explore` 在菜单前保有界检查点，详见 [D-P4-ACC2-01](../decisions.md#d-p4-acc2-01)。路线重放与 `--fresh` 见[验收边界](../research/playthrough.md)。
+覆盖分母是全 VFS：加载不计执行，静态/自然路线/直接重入冒烟/合成测试分别报告。`trace-smoke` 在启动基线独立进脚本/标签；缺参数、sender 或场景不能当作原路线故障。`trace-explore` 在菜单前存有界检查点（[D-P4-ACC2-01](../decisions.md#d-p4-acc2-01)）；`--fresh` 正式路线与研究续档的区别见[重放合同](release.md#route-preparation)。
 
-- `evt3` 的两项普通结果变量在测试中显式声明：该原型夹具本身依赖其隐式变量扩展，不能据此
-  放宽原版 VarNew 规则。`render` 夹具使用 main 更新后的合法 GAL。
+- `evt3` 夹具的两项普通结果变量须显式声明，不能沿用原型的隐式变量扩展。
 
 [原始证据与阶段记录](../archive/docs/design/vm.md)。

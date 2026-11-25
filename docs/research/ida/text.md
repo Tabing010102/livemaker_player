@@ -87,7 +87,7 @@
 | `152D1C`, `153131..15313D`, `1531DE→15322C` | 写 LOGFONTA 首字段时直接取 Decorator 或 Word 的高度，随后 `153236 CreateFontIndirectA`；正高度不取负、无点数/DPI 换算。 |
 | `154FE1..154FF4→FD298`, `FCF7E..FCFCF`, `FCFFC/FD077` | 真正取字模的路径也直接把高度写到 `lfHeight`，正值创建 HFONT，取 `GetOutlineTextMetricsA` 和 `GetGlyphOutlineA`；不能用不相关的 VCL `CreateFontA(-11)` 证明 TpWord 要求负高度。`FCD98..FCDBE` 由 glyph origin 和基线算 ink 偏移，下限为 0。 |
 
-独立 native 图、Win32 正/负字高实测、替换策略和复核步骤见 [P6 字体度量](../p6-text-metrics.md)。
+原版图的判据和 Player 的换算见[字格与字体度量](../../design/text-rendering.md#font-metrics)。
 
 ## 命名历史与已读
 

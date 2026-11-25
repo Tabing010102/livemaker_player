@@ -62,6 +62,39 @@ pwsh -File verification/Run-Player.ps1 -Kit $kit -Output "$evidence/player"
 | 官方 CG / 场景回想、样例真结局 F4 | 官方曲目按脚本切 op2→op1，无新录音时不判听感；标题「シーン回想」第三项是13页后自然返回列表，不是正文履历（COMP-STEP4D）。角色显隐看 type8 Idle 与物理活动面，不按角色名硬判。 |
 | 其它设备/语料 | PERF-M1 的 60–120 分钟 soak 当前延期；PERF-M3 重启后同缓存测20s首开再复测两次。多 DPI/非默认设备可选；MEDIA-M3 先问有无真实 `.lft`，无则跳过。 |
 
+PLAY-M2 还应比同一剧情页的资源请求与实际图层：样例在 `00000537` PC301/306、`00000007` PC1044、`000000FD` PC95 有7类普通缺图，堕落另有两类指令图。同位置对照 PNG/原包资源，区分可选层和可见差异；指令零缺口不能证明画面相同。[分支、槽位与覆盖分母](../design/release.md#route-checkpoints)。
+
+完整设置：[转场遮罩/差分、0/1ms 与双运动](../design/effects.md)、[视觉与恢复 VIS-M1～4](../design/particles.md#6-统一实机包需要补测的最小实验)、[声库与 seek MIDI-M1～3](../design/audio.md#统一实机包最小实验)、[音视频/LFT MEDIA-M1～4](../design/video.md#交给统一实机包的最小实验)、[性能 PERF-M1～4](../design/performance.md#交给统一实机包的最小实验)。[MEDIA-M4](../design/video.md#media-m4) 单测 RJ102113 标题回卷（图像 EOS 或 ASF 声明末尾，须录屏）；[PERF-M4](../design/performance.md#perf-m4) 分开测失焦/最小化降帧/恢复与设备时钟。两者不是现有自动槽的通过条件。
+
+<a id="caption-probes"></a>
+**FIX-VIS-01/02/03、FIX-SAVE-01**：mes-control 640×480 进 CG/回想，静置 2 秒、翻页再返回，比缩略图双轴终态、边界和页码 1/2；样例 800×600 首图和 LOAD 确认/备注/密码框比 HP/MP 字片、三枚「幸」、边框/基线，记字体与 DPI。合成 Caption/CGCaption 用长短两行、空格、缺字/重复映射和尾空行，依次左中右对齐，比 WIDTH/HEIGHT、游标与 PNG。官方槽另比冷读与同进程先开菜单再读：分别截读入、清理、剧情三帧，区分需要原工作图与瞬态引用。
+
+<a id="function-probes"></a>
+**FUNC-1～5**：正向槽48→24、负向14见上表；两行 `[11,22]` 的 DB 删第0行后同时记返回值、行数、RecNo、值。三种 Select 用同一 Unicode 路径确认/取消，读 lvalue 与 LoadTextFile；比较 Edit 在焦点内外 Set/GetImeOpened 与实际输入，Alert 后是否继续、URL 是否打开、合成壁纸是否恢复。v113 `chara` 两实例修改 SOURCE/STARTX/NAME，记大小写、前驱端点、修改前后值及图；Flag3 两包比较 5s 离焦时文字、时钟、声音、运动与恢复是否补跑。
+
+### 待编入套件的实机对照
+
+<a id="prevmenu-probe"></a>
+**PrevMenu 光标与组选中**：用三个重叠项和背后按钮，各配不同光标。A 禁用、Dis 空但有 DisIn；B 禁用、有 Dis 且半幅 alpha <128；C 启用。从外逐像素移入两半，保持鼠标静止，以箭头进入 A、按 Enter 再移出。逐步记录 MAPIN/OUT/SELECT/PLAYEND 的 name/index、GetVisible/GetEnabled、子图 SOURCE、实际 HWND 光标/热点或录屏。区分禁用光标、落到下层以及键盘只换图直至鼠标移动。另将两项编为同一负组号，依次 SetSelected 对照 getter/次序，区别于单项 toggle。
+
+<a id="text-metrics-probe"></a>
+**TpWord / F8**：两个普通 Mes 并排，一可换字体、一不可换。以 H18/19 输出 `　ににＡjÅ漢`、空行、Ruby，轮换边/影 0/0、1/0、0/1、2/3；记录 CARETX/Y/HEIGHT、实际字体/版本、DPI 与客户区 PNG，比较墨距/空行节距。脚本原脸换 MS Gothic、Meiryo；作品支持时从原作字体设置和 Player F8 同换思源黑体，比原作是否按新脸重新实现正字高、Player 100%/125% 是否保脚本 em，检查重音/下伸部和 Ruby。F8 在 100%/150% 双屏拖动，微调字号并用真实 IME 搜索；候选框先收方向/Enter/Esc。核字体预览/最小尺寸/焦点、取消后的字体字号和文件、两种游戏语言各自确定后重启。未注册的可索引字体应以本脸或「无法预览」显示，关闭后系统不多安装字体。
+
+<a id="drill-probes"></a>
+**ドリル开场与原版边界**：`LM_DRILL_DIR` 指向三款游戏的父目录；[开场测试](../../tests/LiveMaker.Tests/Vm/DrillOpeningTests.cs)用实际输入从 EXE 起步，`VfArchiveTests` 核物理/活动项与跨 1/4 GiB 的 CRC。隐藏 Player 和实包脚本可复核以下停点，不作为原生画面/声音验收：
+
+| 游戏 | 可操作标题 → 正文检查点 |
+|---|---|
+| RJ146346 v1.10（bokuyome.exe 内附 VF102） | 空 Status 选画质、播 `movie\ロゴ音なし.wmv`、八页引子后到 TOP；有随包 Status 可直达。点「はじめから」、填姓名、OK → `00004994` PC199。 |
+| RJ102113 v1.10（paradise.exe → game.ext，2卷） | `00000020` PC121 的标题 WMV 须停留在 **Push Click**；点一次、填姓名、OK/「はい」→ `000016AC` PC288。 |
+| RJ01230478 v1.11（殻の王国.exe → game.ext，16卷） | 片后点 `NEW GAME` → `00007F7A` 玉座の間 PC220/224/228。 |
+
+- **DRILL-IMG**：隔离原版副本与 Player 同 Status，从标题到姓名输入/首句。两包分别缺 `ＭＢＯＸ完成.gal` 和 `文字列選択\なし.gal`；记录底板/输入框边缘、错误框。如需尺寸用合成缺源 Img 显示 WIDTH/HEIGHT 并截图，区分透明 8×8、报错、替图。
+- **DRILL-OLD**：无散文件，合成 VF 含 `old.txt`=A、`/old.txt`=B、第二个 `/old.txt`=C。分别 FileExists/LoadTextFile 显示两种名字与结果，区分 A、首/末历史项和失败。正常路径不得剥掉历史项前缀（[COMP-DRILL-VF](../compatibility.md#comp-drill-vf)）。
+
+<a id="desktop-probes"></a>
+**F3、修改器和路径对话框**：分别在 100%/150% 放控制台和修改器，移动再返回。中/日 IME 在命令/查找/多行值内组字，方向键/Tab/Esc/Enter 先归候选；第一次确认不执行命令或修改，Ctrl+Enter 后 `get` 只见一次写入。看菜单、字体、候选位置、选区、顶行/草稿和复制结果。发行版依次从启动器打开游戏、F6 加译包、F3 另存图；再开核三种用途的记忆目录、标题/owner、跨屏点击找回与 Esc。双项拖放只取第一项，换游戏拒绝应保进度、同意后仅一个后继进程。记录 DPI、输入法、地址、实际步骤/日志时间与截图。
+
 ## 比较、故障与扩展
 
 - 快照：记录两端运行时/脚本的 SHA，配对同一输入槽、剧情位置，保留 `imported-save.dat`。新槽能解析、图正确、能点、能执行至下一存档点是不同判据。用 `verify-compare <原版结果> <Player结果> --slot 24 --kit <游戏上下文> --all-variables --output <新目录>` 导出普通/持久变量、DB、执行位置和图片。比较器按名、深度、Local、同名次数、类型/维度/元素及原始 DB 字节；配对图用 `verify-compare <图1> <图2> --images --output <新目录>`。两个目录同时缺必需项不是相等；退出 0=完整相等，1=差异/缺失，2=用法错。

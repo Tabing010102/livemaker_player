@@ -1,208 +1,39 @@
-# 存读档接入（P4-SAVEINT）
+# 存档：状态分区、重建顺序与验收
 
-## 当前结论与验收边界
-
-**播放器自身的存档及官方 mes-control 原版槽位 → 新 VM 读档 → 继续运行已接通；任意原版槽位的完整互通仍有边界。**
-
-输出使用原生 VF `save.dat`，有 `GAMESAVEDATA<n>`（v200）、`STATUSSAVEDATA`（Status103）和
-独立 `save:` 资源。原生条目可以由 `SaveDatFile` 完整解析、再次逐字节写回。
-但原生消息字形布局状态、部分组件字段和原生帧标志尚未全部映射，播放器的精确续行还依赖
-同一 VF 内的 `LMPLAYER_VM_<n>` / `LMPLAYER_STATUS` 扩展条目。
-**格式可解析不等于原版运行时能够正确恢复本播放器生成的槽位。**
-
-官方 `mes-control/runimage/save.dat` 实测：18 个持久变量、已读信息、caption 和资源可导入；
-槽位 0 的执行位置是 `00000001.lsb [pc=7]`（TextIns），消息组件页号 28，
-`GlyphStateBytes` 为 4,049 字节。隐藏 Player 恢复29个原生布局页后从当前页28继续至 PC12，没有重发已消费事件；[半页校验与重排](text.md#原版-glyphstate)也须满足这一约束。原生 v138/v200/v202 的差异查[存档格式](../formats/savedat.md)；实际续行和 PushVar 原版自读限制见 [COMP-STEP4B](../compatibility.md#comp-step4b)。
-
-## 文件与职责
-
-| 文件 | 职责 |
-| --- | --- |
-| `Core/Formats/SaveDat/SaveDataCodec.cs`、`SaveSceneCodec.cs` | 同一字段 schema 读取和创建原生记录，创建时用空集合/零字段，支持已有 v138/v200 模板保留 |
-| `Core/Vm/NativeSaveMapper.cs` | 有序变量、维度/标量区别、Extended、定宽 DB、原生字段克隆及字符串映射 |
-| `Core/Vm/LmVm.Save.cs` | 请求提交、帧/等待/历史/已读、普通与持久状态分区、校验与恢复 |
-| `Core/Vm/LmVm.SaveScene.cs` | 两个 base、递归组件/Cabinet、非可视对象、属性、队列、宿主资源重建 |
-| `Core/Vm/LmVm.NativeControls.cs` | 原生 Control 输入/焦点事件与 PreviewMenu 回调、标志和分项状态 |
-| `Core/Vm/VmSaveStore.cs` | 槽位与资源索引、只读导入、同目录临时文件 + 原子替换 |
-| `Core/Vm/VmSaveSupplement.cs` | 源生成 JSON 的播放器续行补充信息，版本 1，与原生条目 SHA-256 绑定 |
-| `Core/Localization/RuntimeTranslation.cs` | 脚本替换与名字表内存覆盖共用宿主入口 |
-
-修改组件行为时，应同步扩展相应保存适配；不要把新的引擎状态只放在局部闭包/宿主缓存里。
-新组件可以先保留原生记录中的未命名字段，再逐项补充经过证据核对的属性映射。
-
-P6-VISUAL增加可选`SavedVisual`和`SavedCinema.Effects`：粒子出生/随机/发射时钟、火焰热量与冷却缓冲、
-Wave相位及普通图像残像历史随companion保存；Memo复用控件的caret/选区并增加纵向滚动。
-未使用这些状态时新增字段不序列化。原生type6/11/14/18/19映射属性和表达式，
-不把模拟缓冲自定义塞进原生流；详细映射与互通边界见 [particles.md](particles.md) §5。
-
-P4-FX增加可选PropertyMotion字段：初值、累计毫秒、目标身份、匿名标志随补充保存；已确认的原生type26字段同步写入。
-Flip的两个参数、Source和DifferenceOnly随现有FlipState保存。BrightnessModel=1标记0…255/255中性；
-旧无标记补充的加性值近似迁移为clamp(255+old,0,255)。详见 [`effects.md`](effects.md)。
+原生 `save.dat` 是 VF，含 `GAMESAVEDATA<n>`、`STATUSSAVEDATA` 与独立 `save:` 资源。[磁盘格式](../formats/savedat.md)描述 Status103、游戏槽 v138/200/202；新槽默认 v200。原生字段可读写、Player 精确续行、原作能读新槽并推进是三个独立判据。
 
 ## 时序与状态分区
 
-1. `AttachSaves` 在 `LoadProject` / `Start` 前加载 Status；已有 scope 3 项再次声明不执行初值。
-2. GameSave 指令先推进 PC 并登记请求，**本轮调度自然返回后**才提交；普通让出的命令从下一条恢复。
-   活动事件继续执行无等待尾部，返回或显式Wait才形成保存边界；诊断指令预算截断不提交请求。
-   REL-01曾因逐指令立即提交，把保存菜单事件的尾部写入slot；读档回调删菜单后尾部访问空数组而崩溃。
-   修复和IDA时序见COMP-ACC2-02；新槽位无需跳过或伪造UI数组内容。
-   `Page:标签` 通过现有 `Target` 解析为脚本路径和零基 PC 后写入槽位头，不把符号冒号塞给原生头。
-3. 槽位保存普通变量（含同名局部项、OwnerDepth、数组维度）、普通 DB、组件树、Cabinet、
-   历史、当前帧/调用栈、参数、sender、返回值、分支状态、暂停条件及事件队列。
-4. 读档先校验原生条目与扩展的配对及脚本位置，再重建状态、资源和等待条件；
-    AfterLoadScript 作为保存上下文之上的新 Call 帧执行，返回后继续保存的上下文。
-    “优先”指先于被保存的正文续行；待发事件仍遵循调度状态，不等于全局禁止输入/事件（见下方 P5-SAVEFLOW）。
-5. GameLoad 保留**当前** scope 3、持久 DB、已读标记；不重读 Status 来回滚这些内容。
-6. GameSave 和正常 `Dispose`/Terminate 保存 Status；宿主使用 `using LmVm`。
-   已完成文字页记入已读集合，ClrRead 清除集合及当前已读上下文。
-
-VM 时钟不倒退。等待、打字时钟、Timer 和媒体延迟保存为相对当前时刻的剩余时间；
-宿主音频按资源重新加载、设置循环/音量/位置/暂停。解码器、PCM、纹理和输入设备不进入快照。
-
-原生 Sound 模式不等于 bool，MuteOnLoad / RewindOnLoad 分别应用，串流淡变端点和设备状态另验。
-
-历史现在保存已求值的独立文本，HistChar 的人名仅进入历史，不混入可见正文。
-已有变量 glyph 的值、条件过滤结果、已显示 glyph 和页游标随扩展保存，恢复不再次求值或派发已消费事件。
-P4-TEXT 已补齐 FormatHist / CallHist 的核心富文本和像素范围；容量等边界见文本设计。
+1. `AttachSaves` 先于 `LoadProject/Start`；恢复 Status 后重声明 scope3 不执行初值。当前已读、scope3 和持久 DB 不随 GameLoad 回滚；GameSave、正常 Dispose/Terminate 写 Status，宿主应释放 VM。ClrRead 清集合与当前已读上下文。
+2. GameSave/GameLoad 登记请求、自然调度出口提交；非等待事件先执行尾部，显式 Wait 可存活动帧；诊断预算截断不是出口。让出的普通命令从下一 PC 恢复。回调 `Page:标签` 先转脚本路径+零基 PC，再写原生头（[COMP-ACC2-02](../compatibility.md#comp-acc2-02)）。宿主 `SaveGame/LoadGame` 立即取样。
+3. slot 包含普通变量（同名、维度、owner）、普通 DB 与活动表、两个物理面及非可视对象/Cabinet、命名历史、脚本/帧/参数/返回值/sender、等待和事件队列。校验 PC 与配对，再重建；在保存上下文上 Call AfterLoadScript，返回后继续。它优先于原正文，不意味着全程锁输入或先于全部待发事件。
+4. 等待/打字/Timer/媒体保存相对剩余量，VM 时钟不倒退。重载资源、音源位置/循环/音量/暂停；不存 PCM、解码器、纹理或输入设备。Sound 的 PlayState 不是 bool，MuteOnLoad 与 RewindOnLoad 各自应用；不能由书签反推设备状态或淡变包络。
 
 ## 原生映射与扩展内容
 
-原生树保存已映射的字段；导入记录的其它字段作为模板保留。未变化变量保留原始 CP932 拼写、
-Extended payload 和标志；未变化 DB 单元保留 NUL 后 padding、原列宽和非规范布尔字节。
-普通/持久 DB 分开写入，GameLoad 恢复活动表名。未实现的变量引用记录保留并报告 `unimpl:save variable-reference`。
+`SaveDataCodec/SaveSceneCodec` 共用有序 schema；以导入记录作模板，保未知字段。`NativeSaveMapper` 保未改变量 CP932 字节、Extended80/标志，DB 的列宽、NUL 后 padding 和非规范 bool；未实现引用保留并报 `unimpl:save variable-reference`。`LmVm.Save*` 管分区/时序、递归树与宿主重建，`LmVm.NativeControls` 管输入回调，`VmSaveStore` 管 VF 索引和原子替换。新增组件需同时定义保存适配。
 
-扩展包括：
+同 VF 的可选 `LMPLAYER_VM_<n>` / `LMPLAYER_STATUS` 是源生成 JSON v1，绑定**最终原生 entry 字节**的 SHA-256；JSON/版本/hash 错只丢补充、告警键和原因，原生数据坏/PC 错仍失败。原生 CP932 写不出的字用替代字符，Unicode/DB 原串由补充恢复。补充还保：
 
-- 原生条目对应的 Unicode 字符串和 DB 字符串，避免 CP932 无法表达的译文在播放器内丢失；
-  原生条目使用游戏编码的替代字符，而非未经定义的 UTF-8 原生流。
-- 尚未对齐原生字段的完整属性值、对象顺序/父节点、菜单项、文本 glyph/求值结果/进度。
-- 帧分支状态、返回目标变量、事件去重键/来源、相对等待，以及随机数状态、临时变量名和系统值。
-- 历史的脚本来源与跨组顺序；原生历史组本身也写入 slot。
-- P4-CMINT 增补可选 Cinema / PreviewSelection 字段：CinemaPlayback 的 tick 精度位置、当前帧、完成 latch、
-  已循环标志、捕获锚点和声音区间游标；预览菜单的选择索引、已播毫秒和完成标志。保持扩展版本1，旧条目缺少字段时采用既有源/Index。
-  读档重新解析源，随机求值到原位置、重建当下活动音轨；不重放历史 Start / ONPLAYEND。精确续行仍依赖播放器扩展，
-  未把这些新字段冒充已经确认的原生 Motion 内部存档布局。
+- 属性、对象身份/顺序、独立菜单项、事件去重与分支/返回目标、随机/临时名/系统值。原生控件恢复鼠标键盘/忽略模式、光标/单焦点、PrevMenu 回调及 Enabled/Visible/Selected；物理活动面由 Scene `+44h` 选，type8 Idle 在 `+180h`。普通 HandleKey getter 读 `+A1h`，Edit/Memo 恒真，序列化仍取原字段。
+- 文字已求值/过滤/已发事件、布局游标与冻结历史顺序；原生 MessageData/Formats 是脚本+glyph 范围、`GlyphStateBytes` 是原生树，不塞自定义数据。完成页依 Reported，半页以布局/opacity 匹配，见[文字恢复](text.md#原版-glyphstate)。v200 `Project.Frames` 存待弹 caller，非 BaseFrame；已派回调不重发。
+- Cinema tick/当前帧/完成与循环标志/锚点/根音轨游标，确认动画独立进度。重新解析、定位到当前帧，仅恢复活动音轨，不补往期 Start/ONPLAYEND。v202 原生逐轨属性需宿主素材轨数。PropMotion 保存首次捕获、匿名/目标身份、累计 ms；type26 已证字段入原生流。Flip 存两参数/源/DifferenceOnly。`BrightnessModel=1` 是 255 中性，旧未标记加性值近似 `clamp(255+old,0,255)`。
+- `SavedVisual/SavedCinema.Effects` 保粒子/LCG/发射、火焰缓冲、Wave 相位、历史 pose；空字段不写。原生 type6/11/14/18/19 只写已证属性/parser。Memo 原生冷读回顶部，不存 caret/选区/视口；匹配补充恢复 UTF-16 caret/anchor、像素 Scroll（含显式 0）。以无输入首帧判，不能用较晚截图代替（COMP-STEP4D）。
 
-附加项 hash 以原生条目最后序列化出的字节计算。版本/JSON/哈希不符时**仅舍弃附加项并告警**，随后继续原生恢复；原生损坏、不能解析的 PC 仍报错（COMP-KIT6-SAVE）。
+## Cabinet、目录与截图
 
-P4-TEXT 写入原生 `GlyphStateBytes`，不嵌入自定义数据；原生 MessageData/历史 Formats 保存脚本和 glyph 范围。
-已验证无 VM 补充条目恢复本播放器的半页文字。跨字体半页、冻结变量、Unicode、精确时钟及帧信息仍依赖补充条目。
-
-## Cabinet 与表/裏
-
-- 根据 COMP-LSC-03 的源/LSB 证据，统一 `BACKSURFACE="\x01"`；前景为空串。
-  旧播放器内部 `"\x02"` 仍可归一为后台别名。
-- SaveCabinet 只移动后台选中/反选的顶层对象，保留对象身份和孩子；复用同名柜，空选择不创建空柜。
-- 柜内暂停文本/Timer/媒体停止期限，不更新、不发送 idle、不接受自动菜单/文字输入。
-- LoadCabinet 移回后台，平移时间基准，最后一个孩子移出/删除时销毁空柜。
-- 原生场景以 type 27 递归保存 Cabinet；播放器的隔离父节点在扩展中恢复。
-
-## 存档目录、截图与宿主选项
-
-Player 和 CLI `trace` 均支持 `--save-dir DIR`。默认：
-
-```text
-%LOCALAPPDATA%/LiveMakerPlayer/saves/<游戏目录绝对路径 SHA-256 前 20 位>/save.dat
-```
-
-按游戏目录区分；显式路径或默认路径落在游戏目录树内会拒绝。原游戏目录已有 `save.dat` 只读导入，
-当播放器存档目录已有自己的存档时优先读后者。不会覆盖游戏目录中的原存档。
-旧开发版使用程序旁的 `saves`；关闭播放器后可复制对应子目录到新位置，或显式指定旧目录。
-写入先建立同目录唯一临时文件，成功后替换播放器自己的 `save.dat`。
-
-`save:` VFS 直接挂到 VF 条目，保留完整前缀；SaveScreen 和 CopyFile 后立即可读。
-SaveScreen 的 width/height 独立以 0 取对应屏幕尺寸，非正尺寸失败；输出无损 GAL。
-deleteMode=1 在正常退出删除资源；deleteMode=2 的卸载行为尚未实现并报告缺口。
-裸磁盘名字不写游戏目录；当前持久截图应使用 `save:`。`mem:` 不自动写入槽位。
-GetSaveCaption 返回脚本 caption，支持扩展中的 Unicode，不合成日期/章节。
-
-宿主接口例：
-
-```csharp
-using var files = GameFileSystem.Open(game, saveDirectory: saveDirectory);
-using var vm = LmVm.FromGame(files);
-vm.SaveGame(0, "chapter", "load.lsc:after");
-vm.LoadGame(0);
-```
-
-## `--lang` 名字表与 Q6
-
-RuntimeTranslation 在 DB 加载前调用 `CreateNameTableOverride`，从未套译文的原脚本验证名字锚点，
-将 UTF-8 BOM 字节挂为内存 Translation 层。已有 `files/` 名字表优先，离线脚本也不重复套运行时译文。
-
-`MemoryTable.LoadTsv` 仅对数据行做一次 `\n → CRLF`、`\\ → \`、`\" → "`，再按 TAB 分列；
-表头和其它未知转义保持字面值，按 Unicode 逻辑字符处理，避免 CP932 尾字节误判。
-DBDirectGetStr / HistChar 不进行第二次反转义；历史中的译名因此带实际换行。
-名字图片仍由语言资源覆盖，不把历史代替字符串擅自用于图片标签绘制。
-
-## 验证与复现
-
-CLI 新增 `--save-at N`、`--save-slot N`、`--load-slot N`、`--script PATH`、`--lang LANG`。
-到指定指令步数保存后，用新 VM / 新文件句柄加载，比较相对时间归一的续行指纹，失败返回 1。
-指纹覆盖原生树与扩展，不含独立的持久 Status、资源、设备状态及诊断计数。
-
-```powershell
-dotnet run --no-build --project src/LiveMaker.Cli -- trace <game> --steps 30000 --instant-text --save-at 20000 --save-dir <player-save-dir>
-dotnet run --no-build --project src/LiveMaker.Cli -- trace <mes-control/runimage> --load-slot 0 --save-dir <player-save-dir>
-```
+- 前景空串、裏 `\x01`（旧 Player `\x02` 别名）。SaveCabinet 从裏移选中/反选的根，保身份及子树，可复用同名柜，空选择不建空柜。柜内冻结文本/Timer/媒体期限，无更新、idle 或输入；LoadCabinet 移回裏并补偿时钟，移出/删除最后孩子即销毁。原生 type27 递归入 slot。
+- 默认 `%LOCALAPPDATA%/LiveMakerPlayer/saves/<游戏目录绝对路径 SHA-256 前20位>/save.dat`。Player/trace 的 `--save-dir` 不可指入游戏目录；优先读自己的档，否则只读导入游戏随附档，`--fresh` 例外。只用同目录唯一临时文件替换 Player 自己的档；旧目录可离线复制或显式指定。
+- `save:` 完整键挂原生 VF；SaveScreen/CopyFile 后立即可读。width/height 分别以 0 取对应屏幕尺寸，非正结果失败。deleteMode=1 正常退出删除，=2 卸载未实现并报告。GetSaveCaption 返回脚本原 caption（含补充 Unicode）。`mem:` 不自动持久化，普通资源不写游戏目录。
+- **P4-S01、P4-S02**：`calc.html` 与 `185D49..1860C0` 确认 SaveScreen 重绘逻辑表/裏，24bpp GaleX200、原始平面 CompType=1/Level=70，非 JPEG，滤核未知。Player 最近邻、zlib+独立 alpha。样例先拍正文再建菜单，全屏与双轴 0.25 缩略图先在 mem:，保存时显式复制到 save:。
+- Q6 的 UTF-8 BOM 名字表覆盖在 DB 加载前生成，物理 `files/` 优先。仅 TSV 数据行反转义一次（再按 TAB 分列），DBDirectGetStr/HistChar 不再解，名字图独立。见[译包](localization.md)。
 
 ## P5-SAVEFLOW：恢复时序与流程矩阵
 
-**第 8 槽空地图是 VM 调度缺陷，已修复。** `WhileInit / WhileLoop` 的磁盘 `NotUpdate=0`
-不代表原生让出：两个类的虚方法固定返回 true。旧 VM 每轮循环等待一帧，令地图重建多等数百帧。
-指定存档的无输入 trace 中，新地图菜单创建由 7488 ms 缩短至 432 ms；显式 Wait、Flip、预算与保存边界独立生效。
-IDA、脚本位置、输入边界、截图证据及真机实验见 [P5 存读档研究](../archive/docs/research/phase5-saveflow.md)。
+样例 WhileInit/WhileLoop 虚方法固定继续，磁盘 NotUpdate=0 **不**使每迭代等一帧。真实 LOAD 在 GameLoad 前 SaveScreen 建 `mem:screen.gal`，AfterLoad 以其做50ms Flip；重启后经标题 LOAD 也能捕获，`--load-slot` 直读则可能没有。仅恢复过程、回调及其子帧里缺失的 mem 透明占位并记 `restored-transient-missing`，后续普通请求仍报缺失。官方系统菜单取消后脚本先禁 SYSTEM，不能强启所有控件。
 
-强断言另发现官方原版槽位的工具栏事件未映射：可见却不能打开菜单。已补齐有 getter 依据的
-Control 输入事件与 PreviewMenu 回调/标志/分项状态，支持没有播放器补充条目的实际按钮操作。
-官方系统菜单返回后临时禁用 SYSTEM 是脚本 pc12 的明确行为，矩阵同时检查这一禁用和 SAVE/LOAD 可用。
+测试 `sample-save-matrix` / `official-save-matrix` 分别存→改变→恢复 1 半页（约40%）、2 完整页、3 选择等待、4 历史、5 地图/标题、6 系统菜单。同进程后各用新进程/同一隔离档经标题 LOAD。宿主检查点可精确捕获半页/历史，不证明游戏 UI 允许此时保存；`sample-story` 用真实 SAVE 回调。`official-continue` 从附带槽0（v138，29页，第28页「無論！」）恢复、操作控件到下一选择。
 
-`mem:screen.gal` 在样例 `システムメニュー/ロード.lsb pc1`、GameLoad 之前由 SaveScreen 创建，
-回调 `セーブ.lsb pc54/56` 用它做 50 ms 过渡。同进程或重启后**经过标题 LOAD 菜单**都会重新创建；
-只有 `--load-slot` / 宿主直接读档且没有此前捕获时可能缺失，因为 mem 不写入 slot。
-分类 `restored-transient-missing` 现在也覆盖回调及其 Call 子帧新请求的 mem 源，
-普通脚本之后再次请求仍报正常缺资源。画面沿用原生透明 8×8 占位，不伪造背景或添加等待。
+`targets` 要同一帧所有目标顶层命中；`inputAvailable` 要可见、前景、未暂停且能命中。`textState/textFraction` 判实际揭示；`savedState` 旁车只断言同源/页与前缀、历史逐项相等、已读为超集，不参与恢复。地图七项通常限1000ms、官方开场动画2000ms，每进程另有 watchdog。trace 的 `--save-at N --save-slot N` 以新 VM/句柄复读，比相对时钟归一后的 slot 指纹（不含 Status、资源、设备、诊断），失败退出1。
 
-### 矩阵入口
-
-`build/scenarios/sample-save-matrix.json`、`official-save-matrix.json` 各覆盖六个状态：
-
-| 零基槽 | 保存状态 | 恢复断言与后续操作 |
-| --- | --- | --- |
-| 1 | 对话约 40% | 相同来源/页/文本前缀，仍在揭示，之后正常完成 |
-| 2 | 完整页 | 文本、历史相同，已读不回滚；打开历史 |
-| 3 | 选择等待 | 选择项与 SAVE/LOAD 可命中；实际选择或进入存档菜单 |
-| 4 | 历史界面 | 历史文本及滚动条可用，关闭回到正文 |
-| 5 | 样例地图 / 官方标题菜单 | 地图物件及七个指令项 / 三个标题项同时可命中；进入菜单 |
-| 6 | 系统菜单 | 选项可命中；取消后回到正文 |
-
-每行先保存、改变状态、同进程恢复；`restarts` 六个阶段由套件启动**六个新的 Player 进程**，
-共享该次运行的隔离存档目录，并经过标题的 LOAD 界面恢复，不用启动 `--load-slot` 捷径。
-矩阵 `save/load` 是宿主检查点入口，能够精确捕获半页；历史界面没有可命中的游戏保存按钮，
-槽位 4 明确标记为额外诊断检查点，不宣称游戏允许在历史界面存档。
-游戏自身的 GameSave 回调链另由 `sample-story` 的真实 UI 往返及重启阶段覆盖。
-
-### 新断言
-
-- `targets`：同一帧所有目标可输入，且通过真实最上层像素命中测试。
-- `component + inputAvailable`：可见、前景、未暂停，至少一个输入区可命中。
-- `textState`、`textFraction`：完整/部分显示与最低进度，排除空白前缀。
-- `savedState`：保存时写测试 sidecar；恢复时检查相同来源/页、文本前缀不丢、历史逐项相等，
-  已读为保存时集合的超集。sidecar 不参与 VM 恢复；报告增加消息状态及历史/已读数量。
-- `timeoutMs`：恢复就绪通常限 1000 ms；官方选项开启动画使用 2000 ms。
-  每个进程另有墙钟 watchdog，超时终止进程树，失败不启动后续重启阶段。
-
-`sample-story` 现在要求地图物件和七个指令项在 1000 ms 内同时恢复，并实际打开系统菜单；
-`official-continue` 检查原版槽位第 28 页“無論”、控件、历史与已读，打开回想并返回，继续到选择并操作。
-
-## 原版重存与冷读
-
-- v200 的 caller 来自 Project.Frames 而非 BaseFrame，已派回调不重发；完成页依 Reported、部分页依布局/opacity。原版槽23 在官方预览菜单入口，57 在 Wait，54 为原版自写；按可输入且能重存续行判定，不拿处在 Flip 中段的树替代。
-- 原版自读非空 PushVar＋普通 DB 的槽14也会失败，不作为阳性。正向取嵌套调用中 Push 前槽48→原版重存24→Player 继续，回调再 Push/Pop。保留原始文件和错误窗，不能由一个通用报错定位字段。
-- Memo 原生 v200 槽36保存正文/属性，不写 caret、选区或视口；原版冷读在顶部，Player 匹配的补充恢复 UTF-16 caret/anchor 和像素 ScrollX/Y（含显式零偏移），是已知取舍。无输入看读档首帧，3秒以后可能已有人操作。依据两轮原版36/42、PE 与独立进程冷读（COMP-STEP4D）。
-- 普通 Control 的键盘 getter 读 `+A1h`，Edit/Memo 恒真，但保存都直接读原字段；type8 Idle 在 `+180h`，前景由 Scene `+44h` 选，不能强制始终 Base0。
-
-
-**P4-S01、P4-S02：SaveScreen 的原生字节与采样时刻。** `calc.html` 与 `185D49..1860C0` 确认强制重绘逻辑表/裏，24bpp、GaleX200 `CompType=1` 原始平面、CompLevel=70（不是 JPEG）；滤核未证。Player 的最近邻、zlib 加独立 alpha 是实现选择。样例先拍正文，再建菜单；全屏图与缩略图均先在 mem:，缩略宽高为屏幕各×0.25（200×150），保存时显式 CopyFile 到 save:。
-
-[原始证据与阶段记录](../archive/docs/design/save.md)。
+原版重存与冷读以[实验索引](../verification/README.md#实验索引)为准：官方标题23在入口、57等待、54原生自写；取可操作的槽而非 Flip 中段。非空 PushVar+普通 DB 的14原生自读也失败；正向为嵌套调用 Push 前48→原版重存24→Player 冷读/回调再 Push/Pop。保留两代输入，不由单一错误框推定字段。

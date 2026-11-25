@@ -1,6 +1,6 @@
 # LiveCinema（LCM）结构与模型
 
-日期：2026-11-14，P1-C / P4-CM。接口：`LcmReader.Read(ReadOnlyMemory<byte>, Encoding?)`。运行时求值见 [`design/cinema.md`](../design/cinema.md)。
+`LcmReader.Read(ReadOnlyMemory<byte>, Encoding?)`；运行时求值见[时间轴设计](../design/cinema.md)。
 
 ## 结论、来源及验证范围
 
@@ -50,10 +50,7 @@ v106 以上头总长 42 字节。AnchorEnabled/Anchor 控制动作相对宿主 X
 
 类型工厂 `14D9F0`：0 图像、1 文字、2 矩形、3 转场、4 声音、5 平铺、6 粒子、7 火焰。未知类型明确失败，不猜测下一个段头。
 
-P6-FUNC 增补：**v113 在这 28 字节之后追加 `i32 长度 + 编码字节` 的 `CinemaTrack.Name`**，
-之后才是各类型内容。来源是官方 2017-12-28 安装包中较新 LivePlayer 的公共 reader `14CD0C`，
-版本比较 `14CDCB`、字符串读取 `14CDD6`；该 PE 与上述旧样例 IDB 不同，身份见
-[`functions.md`](../design/functions.md) §6。v113 用合成命名轨与 Get/SetCinemaProp 验证，现有真实语料仍是表中旧版本。
+**v113 在这 28 字节后加长度前缀 `CinemaTrack.Name`**，再读类型内容。见[现代 PE 身份](../research/ida-landmarks.md#目标身份)的 `14CD0C/14CDCB/14CDD6`，非样例地址空间；合成命名轨用于验证 [Get/SetCinemaProp](../design/functions.md#命名-cinema-属性与-v113)。
 
 ### 图像/文字/平铺的共同变换（跟在共同头及可选名称后）
 
@@ -90,31 +87,15 @@ v113 在 163 的基础上增加 `4 + Name 的编码字节数`；名称属于片�
 
 解析器保留原始 Alpha（包括 0、负数、600）。求值器在端点插值前把 0 解释为 255；负插值值 v 转为 `256-v`；大于 255 的结果走加算，强度为结果减 256。600 即加算 344，不提前夹成 byte。证据 `148A15..148A9B`、`123614`。前驱终值继承、整数/浮点不同分母、半开段区间、循环和组件覆盖均已在 `Core/Cinema` 实现，见设计文档。逐像素加算超范围的后端差异仍待对照。
 
-## IDA 地标
+## 粒子与火焰字段
 
-| 地址 | 命名 |
-| --- | --- |
-| 14DAC8 | TFilmManager_LoadCinemaOrMotion |
-| 14D9F0 | TFilmManager_CreateTrackByKind |
-| 147820 | TCustomFrameList_LoadCommon |
-| 1472D4 | TCustomFrameList_GetStartFromPredecessor |
-| 148E30 | TCustomImageFrameList_LoadTransform |
-| 14968C | TImageFrameList_LoadSource |
-| 14C710 | TLabelFrameList_LoadTextAndFont |
-| 14B5E0 | TBoxFrameList_LoadFields |
-| 14D348 | TSoundFrameList_LoadFields |
-| 14CA78 | TWipeFrameList_LoadFields |
-| 14A57C | TTileFrameList_LoadFields |
-| 14F01C | TParticleFrameList_LoadFields |
-| 150314 | TFireFrameList_LoadFields |
-
-其中粒子读取函数有 Hex-Rays 栈警告，其字段边界虽可逐调用读出，但本次没有真实粒子轨验证，可信度中。其它真实出现的类型已到 EOF 无剩余字节验证，字段边界可信度高。
+[逐轨原生读取地址](../research/ida/media.md#格式读取)。粒子读取器有反编译栈警告；字段边界按汇编调用序与 getter 交叉，缺真实粒子轨，可信度中。
 
 P6-VISUAL追加getter/更新器交叉核对：粒子140=预运行毫秒、144=模式；148/152=发射延时起/终，
 156/160=延时随机范围起/终；164/168及172/176=XY起/终；180/184及188/192=XY随机范围起/终；
 196/197=位置曲线；200/216/232及208/224/240=三实参数起/终；248=图像重复位。
 火焰128/136/144/152为X缩放起/Y缩放起/X缩放终/Y缩放终，160/161为曲线，164为Power。
-字段边界仍保留前述无真实粒子语料的限制；求值/模拟和拖影毫秒语义见`design/particles.md`。
+求值、模拟和拖影单位见[特效组件](../design/particles.md)。
 
 ## Phase 3 使用
 

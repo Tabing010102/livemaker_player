@@ -12,7 +12,7 @@ LiveParser 三地址操作；与原编译格式共用 `ExpressionEvaluator`。�
 
 ## Q13：字符串规则（已确认）
 
-来源优先级：官方手册 `ref/livenyan/docs/livenovel/calc.html`；协调者提供的 IDA 研究 `tmp/notes/ida-q1-q13.md`，`0x1739F0`、`0x173A7D..0x173A8A`、CRLF 常量 `0x173AD8`。
+依据：官方手册 `calc.html`；[样例原生表达式路径](../research/ida/vm.md) `1739F0`、`173A7D..173A8A`、CRLF 常量 `173AD8`。
 
 | 源码 | Value |
 | --- | --- |
