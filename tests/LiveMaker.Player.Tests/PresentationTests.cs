@@ -1,5 +1,4 @@
 using System.Numerics;
-using System.Runtime.InteropServices;
 using LiveMaker.Core.Formats.Image;
 using LiveMaker.Core.Imaging;
 using LiveMaker.Media.Audio;
@@ -113,11 +112,11 @@ public sealed class PresentationTests
         if (OperatingSystem.IsWindows())
         {
             string expected = new string('中', 32) + "𠀀😀";
-            foreach (char ch in expected) SendMessageW(window.Handle, 0x102, ch, 0);
+            foreach (char ch in expected) WindowShellTests.PostInput(window.Handle, 0x102, ch, 0);
             Assert.Equal(expected, window.ReadInput().Text);
-            SendMessageW(window.Handle, 0x102, '\ud840', 0);
+            WindowShellTests.PostInput(window.Handle, 0x102, '\ud840', 0);
             Assert.Empty(window.ReadInput().Text);
-            SendMessageW(window.Handle, 0x102, '\udc00', 0);
+            WindowShellTests.PostInput(window.Handle, 0x102, '\udc00', 0);
             Assert.Equal("𠀀", window.ReadInput().Text);
             window.SetTextCaret(new(20, 20), 24);
         }
@@ -139,5 +138,4 @@ public sealed class PresentationTests
         Assert.InRange((int)image.Pixels[p + 2], b - 2, b + 2); Assert.Equal(255, image.Pixels[p + 3]);
     }
 
-    [DllImport("user32.dll")] private static extern nint SendMessageW(nint hwnd, uint message, nuint wParam, nint lParam);
 }

@@ -61,8 +61,8 @@ public sealed class UiSnapshotCacheSettingsTests
         Assert.Equal("512", Text(image)); Assert.Equal("64", Text(Control(Win32DebugWindows.CacheDialog.FirstEdit + 3)));
         SendMessageW(h, 0x111, Win32DebugWindows.CacheDialog.RestoreId, 0);
         // Actual common-control buddy increments, even for a non-multiple of 16.
-        SetWindowTextW(image, "190"); SendMessageW(image, 0x100, 0x26, 1); SendMessageW(image, 0x101, 0x26, 1); Assert.Equal("206", Text(image));
-        SendMessageW(idle, 0x100, 0x26, 1); SendMessageW(idle, 0x101, 0x26, 1); Assert.Equal("35", Text(idle));
+        SetWindowTextW(image, "190"); PostMessageW(image, 0x100, 0x26, 1); PostMessageW(image, 0x101, 0x26, 1); Until(() => Text(image) == "206");
+        PostMessageW(idle, 0x100, 0x26, 1); PostMessageW(idle, 0x101, 0x26, 1); Until(() => Text(idle) == "35");
         SetWindowTextW(idle, "30"); SetWindowTextW(image, "192");
         SendMessageW(never, 0xf1, 1, 0); SendMessageW(h, 0x111, Win32DebugWindows.CacheDialog.NeverId, never);
         Assert.Equal("自定义", Text(preset)); Assert.False(IsWindowEnabled(idle)); CaptureState("custom-zh");

@@ -1,5 +1,4 @@
 using System.Numerics;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using LiveMaker.Core.Archive;
 using LiveMaker.Core.Formats.Gal;
@@ -151,7 +150,7 @@ public sealed class ControlIntegrationTests
         var presenter = new ScenePresenter(vm, media, text, fonts); string copied = "";
         var input = new SceneInput(vm, presenter) { WriteClipboard = value => copied = value };
         string commit = new string('中', 32) + "𠀀😀";
-        foreach (char ch in commit) SendMessageW(window.Handle, 0x102, ch, 0);
+        foreach (char ch in commit) WindowShellTests.PostInput(window.Handle, 0x102, ch, 0);
         input.Apply(window.ReadInput()); vm.Update(0); Assert.Equal(commit, edit.Get(PropertyType.PR_TEXT).AsString());
         input.Apply(Mouse(new(20, 25)) with { Composition = "拼音", CompositionCursor = 1 });
         Assert.Equal(commit, edit.Get(PropertyType.PR_TEXT).AsString()); Assert.Equal("拼音", edit.Control.Edit.Composition);
@@ -186,8 +185,6 @@ public sealed class ControlIntegrationTests
         input.Apply(Mouse(end) with { Text = "中" });
         Assert.Equal("a中ef", edit.Get(PropertyType.PR_TEXT).AsString());
     }
-    [DllImport("user32.dll")] private static extern nint SendMessageW(nint hwnd, uint message, nuint wParam, nint lParam);
-
     [Fact]
     public void MemoBottomAndHitTestFollowTheFinalCaretAfterWrappedTextAndEmptyLines()
     {
