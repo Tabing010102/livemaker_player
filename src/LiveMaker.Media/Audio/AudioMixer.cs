@@ -18,6 +18,7 @@ public sealed class AudioMixer : IDisposable
         public bool Playing = clip.FrameCount > 0, Paused, Loop = options.Loop, StopAfterFade;
         public long LoopStart = clip.LoopStartFrame, LoopEnd = clip.LoopEndFrame;
         public float Gain = options.Volume, FadeFrom, FadeTarget, Pan = options.Pan;
+        public double Envelope, DecibelStep;
         public long FadeLength, FadeElapsed;
     }
 
@@ -102,15 +103,31 @@ public sealed class AudioMixer : IDisposable
         }
         return true;
     }
-    public void Stop(string name, TimeSpan fadeOut = default)
+    public void Stop(string name, TimeSpan fadeOut = default, bool decibelFade = false, string? retiringName = null)
     {
         long frames = FadeFrames(fadeOut);
+        Voice? previous = null;
         lock (gate)
             if (voices.TryGetValue(name, out var v))
             {
+                if (retiringName is not null && name != retiringName)
+                {
+                    voices.Remove(retiringName, out previous); voices.Remove(name); voices.Add(retiringName, v);
+                }
                 if (frames == 0) v.Playing = false;
-                else StartFade(v, 0, frames, true);
+                else
+                {
+                    StartFade(v, 0, frames, true);
+                    // Native PCM interpolates half the distance in hundredths of a dB towards -10000,
+                    // then stops. Compute the ratio once, outside Render's per-sample hot path.
+                    if (decibelFade && v.Gain > 0)
+                    {
+                        v.Envelope = v.Gain;
+                        v.DecibelStep = Math.Pow(Math.Min(1, 1e-5 / v.Gain), 0.5 / frames);
+                    }
+                }
             }
+        Retire(previous);
     }
 
     public void SetVolume(string name, float volume, TimeSpan fade = default)
@@ -190,8 +207,9 @@ public sealed class AudioMixer : IDisposable
                     if (v.FadeElapsed < v.FadeLength)
                     {
                         v.FadeElapsed++;
-                        v.Gain = v.FadeFrom + (v.FadeTarget - v.FadeFrom) * (float)((double)v.FadeElapsed / v.FadeLength);
-                        if (v.FadeElapsed == v.FadeLength && v.StopAfterFade) v.Playing = false;
+                        v.Gain = v.DecibelStep > 0 ? (float)(v.Envelope *= v.DecibelStep)
+                            : v.FadeFrom + (v.FadeTarget - v.FadeFrom) * (float)((double)v.FadeElapsed / v.FadeLength);
+                        if (v.FadeElapsed == v.FadeLength && v.StopAfterFade) { v.Gain = 0; v.Playing = false; }
                     }
                 }
                 if (v.Phase >= end)
@@ -214,6 +232,7 @@ public sealed class AudioMixer : IDisposable
     private static void StartFade(Voice v, float target, long frames, bool stop)
     {
         v.FadeFrom = v.Gain; v.FadeTarget = target; v.FadeLength = frames; v.FadeElapsed = 0; v.StopAfterFade = stop;
+        v.DecibelStep = 0;
         if (frames == 0) v.Gain = target;
     }
 

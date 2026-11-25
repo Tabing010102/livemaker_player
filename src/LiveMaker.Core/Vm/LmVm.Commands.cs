@@ -102,17 +102,24 @@ public sealed partial class LmVm
             case CommandType.MovieStop:
                 var stopTarget = Evaluate(command, "Target").AsString();
                 var stopTime = Math.Max(0, Evaluate(command, "Time").AsInt());
-                if (Scene.Find(stopTarget) is null) return;
+                if (Scene.Find(stopTarget) is not { } stopping) return;
                 if (stopTime == 0) Scene.Delete(stopTarget);
                 else
                 {
-                    mediaStops[stopTarget] = Now + stopTime;
-                    if (Scene.Find(stopTarget)?.Cinema is { } stoppingCinema)
+                    if (mediaStops.ContainsKey(stopTarget)) return;
+                    if (stopping.Cinema is { } stoppingCinema)
                     {
                         foreach (var sound in stoppingCinema.Sounds.Values) Audio.FadeOut(sound, stopTime);
                     }
-                    else if (!MediaHost(stopTarget).FadeOut(stopTarget, stopTime)) ReportUnimplemented("audio", "fade-out");
-                    if (Evaluate(command, "Wait").AsBool()) frame.Wait = new(() => Scene.Find(stopTarget) is not null, Now + stopTime, Evaluate(command, "StopEvent").AsBool(), CommandType.MovieStop, stopTarget);
+                    else
+                    {
+                        // TLiveSound releases its public name immediately; another BGM may start while this one fades.
+                        var retiringName = stopping.Kind == SceneObjectKind.Sound ? "\x01SCRAP_" + stopping.Name : null;
+                        if (retiringName is not null) Scene.Rename(stopping, retiringName);
+                        if (!MediaHost(stopping).FadeOut(stopTarget, stopTime, retiringName)) ReportUnimplemented("audio", "fade-out");
+                    }
+                    mediaStops[stopping.Name] = Now + stopTime;
+                    if (Evaluate(command, "Wait").AsBool()) frame.Wait = new(() => Scene.Find(stopping.Name) == stopping, Now + stopTime, Evaluate(command, "StopEvent").AsBool(), CommandType.MovieStop, stopping.Name);
                 }
                 return;
             case CommandType.MediaPlay:

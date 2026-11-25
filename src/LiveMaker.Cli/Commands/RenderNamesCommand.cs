@@ -42,7 +42,7 @@ public sealed class RenderNamesCommand : ICliCommand
             }
             using var source = GameSurveyFileSource.Open(game, encoding.GameEncoding);
             LocalizationCommandOptions.ValidateDestination(game, directory);
-            var package = TranslationPackage.Load(directory); var report = new LocalizationReport();
+            var package = TranslationPackage.Load(directory, source, encoding.GameEncoding); var report = new LocalizationReport();
             report.Diagnostics.AddRange(package.LoadReport.Diagnostics);
             if (!explicitFont && package.Manifest.Fonts.FirstOrDefault() is { } preferred) options = options with { Font = preferred };
             var tablePath = GamePath.GetContainedPath(directory, "files/" + package.Manifest.NameTablePath);

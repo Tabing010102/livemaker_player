@@ -3,7 +3,7 @@
 `LiveMaker.Media.Audio` 不依赖 VM/窗口/声卡。`AudioDecoder.Decode` 供离线导出和波形对照；Player 走渐进解码。`AudioMixer.Play(name,clip,options)` 创建或替换独立 voice，支持 Pause/Seek/SetVolume/SetLoop/Stop/Remove/GetState。回调 `Render(Span<float>)` 默认48 kHz、交错双声道 float32（帧数×2）。单声道无衰减复制，线性重采样，各路累加后才夹到 [−1,1]；设备适配器抵消 raylib 居中的 11/16，不能再衰减。
 
 - **时钟**：源相位以「源帧×输出采样率」的整数分子计，随实际消耗推进；GetState 给 `TimeSpan`（内部100ns），脚本 COUNT/INDEX/OGG-WAV REPEATPOS 为**毫秒**（P4-M01、P4-M03、P4-M04；[COMP-INT-01](../compatibility.md#comp-int-01)，与手册有差异）。暂停 Playing=false/Paused=true，位置及 fade 冻结；末帧精确保持时长。混音结束对象保留供查询，VM 按 AUTOSCRAP 决定删/通知（COMP-ACC-01）。
-- **增益**：PCM/Movie 的正音量 v → `h=min(0,5×(v−1000))` 百分之一 dB → `10^(h/2000)`，v≤0 静音；1000/800/500 为0/−10/−25 dB。混音接口振幅0–1、平衡−1…1。淡入/改音量/淡出按输出帧线性，seek/循环不重启。原 MIDI 缩放 CC7，Player 合成 MIDI 用 `clamp(v,0,1000)/1000`。[原生依据及配准录音](../compatibility.md#comp-step4c)。
+- **增益**：PCM/Movie 的正音量 v → `h=min(0,5×(v−1000))` 百分之一 dB → `10^(h/2000)`，v≤0 静音；1000/800/500 为0/−10/−25 dB。混音接口振幅0–1、平衡−1…1。MovieStop 由当前声轨增益起步，按输出帧在 dB 域走向 `(h−10000)/2`，到期停；MIDI 线性至零。Sound 退到原生 `\x01SCRAP_` 私名，后续对公开名的操作不打断它。PropMotion 则每次按脚本属性值插值后套上普通音量换算。普通淡入/混音 API 的改音量仍按振幅插值，seek/循环不重启。原 MIDI 缩放 CC7，Player 合成 MIDI 用 `clamp(v,0,1000)/1000`。[静态音量与配准录音](../compatibility.md#comp-step4c)、[渐停证据](../compatibility.md#comp-acc-01)。
 
 ## 长度、预取与欠载
 
@@ -47,6 +47,8 @@ MeltySynth CC1 固定50 cents，系统库45–49；负音量 LFO 取绝对值，
 正常合成沿 `MidiFileSequencer`，循环复用首次 PCM 段，暂停冻结窗口，不重现原设备 sustain/reverb。显式 seek 重设合成器，按时间/track 顺序追到目标帧前的 program、CC（bank、踏板、RPN 等）、pressure/bend，跳过 Note On/Off 与旧声音历史。部分页面从准确目标帧开始，此后按 block 推进；旧代号不能污染新输出。同输入定位确定；原版 `D7A78` 取毫秒前驱，CC123 可能留尾音，后退不必重置控制器。目标后等下个 Note On 的乐谱空隙不是欠载。
 
 ### 统一实机包最小实验
+
+- **RJ-AV**：同机关闭音效增强，固定游戏及 Windows 音量；原版与 Player 各播同一恒定幅度 WAV，PR_VOLUME=800，1s 后 MovieStop 4000ms/Wait=FALSE，次帧对旧名 SetProp(28,1000)，记 Exists 并作回环录音；再以同名新建不同频率的 Sound。以停播请求对齐，每 100ms 测旧频率 RMS，预期起点 −10dB、2s 约 −32.5dB、4s 后归零，新频率独立保留；若是从 0dB 起、振幅线性或有设备阶梯，记录时间/音量差分。
 
 - **MIDI-M1**：同机同输出固定 Windows/游戏音量，原版 mapper、Player `--midi-bank system`。比 DS-ba04 与深层 BGM 同10s及显式 CC91/93；记端口/映射设备、库、峰值/RMS与盲听（干湿、attack/release、鼓和声像）。
 - **MIDI-M2**：合成 program、CC7/11/64、RPN/bend、跨3s长音及后继新音；两端中点存/重启读、暂停/恢复/循环。对齐事件和录音，区分旧音重触发、CC123踏板、GM reset 与后继音色；对照 Player 欠载计数。

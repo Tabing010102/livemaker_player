@@ -39,7 +39,7 @@ public sealed class PropertyAndNameTests
         Assert.All(catalog.Entries, entry => { Assert.Null(entry.Name); Assert.Null(entry.Names); });
         Assert.Equal(1, report.PropertyKinds["component expression"]);
         Assert.Equal("pr-text-expression", Assert.Single(report.Diagnostics).Code);
-        for (var i = 0; i < catalog.Entries.Count; i++) catalog.Entries[i] = catalog.Entries[i] with { Message = "翻译\r\n新行" };
+        for (var i = 0; i < catalog.Entries.Count; i++) catalog.Entries[i] = catalog.Entries[i] with { Message = i == 0 ? "翻译\n新行" : "翻译\r\n新行" };
         var result = ScriptLocalization.Apply(script, "a.lsb", catalog);
         Assert.Equal((3, 3, 0), (result.Accepted, result.Changed, result.Rejected));
         Assert.Equal("shared", Assert.IsType<Operand.String>(expression.Operations[0].Operands[0]).Value.Text);

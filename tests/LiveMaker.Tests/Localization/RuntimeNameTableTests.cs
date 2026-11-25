@@ -21,8 +21,13 @@ public sealed class RuntimeNameTableTests
         var namePath = GamePath.GetContainedPath(game, NameTable.DefaultPath); Directory.CreateDirectory(Path.GetDirectoryName(namePath)!);
         var names = LocalizationFixtures.Encoding.GetBytes(LocalizationFixtures.Names().Translate(new Dictionary<string, string>()));
         File.WriteAllBytes(namePath, names);
-        LocalizationWorkspace.Export(new DirectorySurveyFileSource(game), LocalizationFixtures.Encoding, language,
-            new TranslationManifest { Language = "zh-Hans", DisplayName = "简体中文" });
+        var manifest = new TranslationManifest { Language = "zh-Hans", DisplayName = "简体中文" };
+        LocalizationWorkspace.Export(new DirectorySurveyFileSource(game), LocalizationFixtures.Encoding, language, manifest);
+        if (external)
+        {
+            manifest.NameTablePath = "bad-path";
+            LocalizationJson.Write(Path.Combine(language, "manifest.json"), manifest, LocalizationJson.Context.TranslationManifest);
+        }
         var catalog = TranslationPackage.Load(language).Catalogs["script.lsb"];
         catalog.Entries[0] = catalog.Entries[0] with { Name = "译名😀" }; TranslationPackage.WriteCatalog(language, catalog);
         if (explicitFile)
@@ -35,6 +40,7 @@ public sealed class RuntimeNameTableTests
         var scripts = new VfsScriptSource(files, encoding);
         var session = new TranslationSession(files, scripts, encoding); session.Discover();
         session.Select(external ? session.Sources.Add(language)!.First.Language : "zh-Hans"); Assert.Equal(0, session.Report.Rejected);
+        if (external) Assert.Contains(session.Report.Diagnostics, d => d.Code == "name-table-path" && d.Message.Contains(NameTable.DefaultPath, StringComparison.Ordinal));
         var vm = new LmVm(scripts) { Files = files };
         vm.Expressions.Database.Create("names", false);
         Assert.True(vm.Expressions.Evaluator.Evaluate("DBLoadTsvFile(\"グラフィック\\名前\\名前.txt\")").AsBool());

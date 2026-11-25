@@ -1,4 +1,6 @@
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using LiveMaker.Core.Archive;
 using LiveMaker.Core.Formats.Lcm;
 using LiveMaker.Core.Formats.Lsb;
@@ -30,15 +32,11 @@ public sealed class TranslationPackage
         return manifest;
     }
 
-    public static TranslationPackage Load(string languageDirectory)
+    public static TranslationPackage Load(string languageDirectory, ISurveyFileSource? source = null, Encoding? encoding = null)
     {
         var package = new TranslationPackage(ReadManifest(languageDirectory));
-        try { package.Literals = LiteralCatalog.Load(languageDirectory); }
-        catch (Exception ex) when (ex is IOException or JsonException or ArgumentException or InvalidDataException)
-        { package.LoadReport.Warn("catalog-load", LiteralCatalog.DataFile, null, ex.Message); }
-        try { package.Variables = VariableNameCatalog.Load(languageDirectory, package.LoadReport); }
-        catch (Exception ex) when (ex is IOException or JsonException or ArgumentException or InvalidDataException)
-        { package.LoadReport.Warn("catalog-load", VariableNameCatalog.DataFile, null, ex.Message); }
+        package.LoadRootCatalogs(languageDirectory, source, encoding);
+        if (source is not null) package.ResolveNameTablePath(languageDirectory, source);
         var scripts = GamePath.GetContainedPath(languageDirectory, "scripts");
         if (!Directory.Exists(scripts)) return package;
         var duplicates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -69,6 +67,60 @@ public sealed class TranslationPackage
             if (!files.Contains(jsonPath[..^5] + ".vntt.meta.json"))
                 package.LoadReport.Warn("catalog-load", Path.GetRelativePath(scripts, jsonPath), null, "Missing anchor metadata.");
         return package;
+    }
+
+    private void ResolveNameTablePath(string directory, ISurveyFileSource source)
+    {
+        var path = Manifest.NameTablePath;
+        if (ScriptLocalization.SamePath(path, NameTable.DefaultPath) || Exists(path)) return;
+        bool fallback = Exists(NameTable.DefaultPath);
+        LoadReport.Warn("name-table-path", path, null, fallback ? $"Name table not found; using {NameTable.DefaultPath}." : "Name table not found; no name-table replacement will be installed.");
+        if (fallback) Manifest.NameTablePath = NameTable.DefaultPath;
+
+        bool Exists(string name)
+        {
+            if (File.Exists(GamePath.GetContainedPath(directory, "files/" + name))) return true;
+            using var input = source.TryOpenResource(name);
+            return input is not null;
+        }
+    }
+
+    private void LoadRootCatalogs(string directory, ISurveyFileSource? source, Encoding? encoding)
+    {
+        // Only missing sidecars request a scan. Share one read of every script when both need recovery.
+        bool NeedsMetadata(string data, string meta) => File.Exists(Path.Combine(directory, data)) && !File.Exists(Path.Combine(directory, meta));
+        bool needLiterals = NeedsMetadata(LiteralCatalog.DataFile, LiteralCatalog.MetaFile), needVariables = NeedsMetadata(VariableNameCatalog.DataFile, VariableNameCatalog.MetaFile);
+        var rebuilt = source is null || encoding is null ? null : new Lazy<(LiteralCatalog? Literals, VariableNameCatalog? Variables)>(
+            () => LocalizationWorkspace.ScanCatalogs(source, encoding, new(), needLiterals, needVariables));
+        Literals = ReadRoot(LiteralCatalog.DataFile, LiteralCatalog.MetaFile, LocalizationJson.Context.LiteralMetadata,
+            () => rebuilt?.Value.Literals?.Metadata, m => m.Entries.Count, (m, entries) => new LiteralCatalog(m, entries));
+        Variables = ReadRoot(VariableNameCatalog.DataFile, VariableNameCatalog.MetaFile, LocalizationJson.Context.VariableNameMetadata,
+            () => rebuilt?.Value.Variables?.Metadata, m => m.Entries.Count, (m, entries) => new VariableNameCatalog(m, entries, LoadReport));
+
+        T? ReadRoot<T, TMeta>(string dataFile, string metaFile, JsonTypeInfo<TMeta> type, Func<TMeta?> rebuild,
+            Func<TMeta, int> count, Func<TMeta, List<VnttEntry>, T> bind) where T : class where TMeta : class
+        {
+            try
+            {
+                var data = GamePath.GetContainedPath(directory, dataFile);
+                var meta = GamePath.GetContainedPath(directory, metaFile);
+                if (!File.Exists(data) && (dataFile == VariableNameCatalog.DataFile || !File.Exists(meta))) return null;
+                var entries = LocalizationJson.Read(data, LocalizationJson.Context.ListVnttEntry);
+                if (File.Exists(meta)) return bind(LocalizationJson.Read(meta, type), entries);
+                var metadata = rebuild() ?? throw new InvalidDataException($"Missing {metaFile}; supply the original game to reconstruct its entries.");
+                int expected = count(metadata);
+                if (expected != entries.Count)
+                {
+                    LoadReport.Rejected += Math.Max(expected, entries.Count);
+                    throw new InvalidDataException($"Missing {metaFile}: the current game exports {expected} entries, but {dataFile} has {entries.Count}. Cannot align by order; catalog skipped.");
+                }
+                var catalog = bind(metadata, entries);
+                LoadReport.Warn("catalog-rebuilt", dataFile, null, $"Missing {metaFile}: reconstructed {entries.Count} anchors from the current game in export order.");
+                return catalog;
+            }
+            catch (Exception ex) when (ex is IOException or JsonException or ArgumentException or InvalidDataException or NotSupportedException)
+            { LoadReport.Warn("catalog-load", dataFile, null, ex.Message); return null; }
+        }
     }
 
     public LocalizationReport Apply(LsbScript script, string path, NameTranslationMap? names = null, LocalizationReport? report = null, LiteralResources? resources = null)

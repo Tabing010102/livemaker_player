@@ -34,10 +34,11 @@ public sealed class HeadlessAudioHost : IAudioHost
         if (tracks.TryGetValue(name, out var track)) { track.Position = Math.Clamp(positionMs, 0, track.Duration.Milliseconds); track.LastUpdate = now; }
     }
     public void SetVolume(string name, double volume, double balance) { }
-    public bool FadeOut(string name, double durationMs)
+    public bool FadeOut(string name, double durationMs, string? retiringName = null)
     {
         if (tracks.TryGetValue(name, out var track))
         {
+            if (retiringName is not null) { tracks.Remove(name); tracks[retiringName] = track; }
             track.FadeRemaining = Math.Max(0, durationMs);
             if (durationMs <= 0) track.Playing = false;
         }

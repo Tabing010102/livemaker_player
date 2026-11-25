@@ -72,7 +72,7 @@ internal sealed class VariableTranslationIndex
             ? GameFileSystem.Open(gamePath, Path.GetFileName(packageDirectory), encoding: encoding, translationsDirectory: Path.GetDirectoryName(packageDirectory)) : null;
         var originalScripts = new VfsScriptSource(source, codec);
         var physicalScripts = mounted is null ? null : new VfsScriptSource(mounted, codec);
-        var resources = literals is null ? null : new LiteralResources((mounted ?? source).EnumerateResourcePaths());
+        var resources = literals is null ? null : LiteralResources.FromGame(mounted ?? source, encoding);
         var paths = package.Catalogs.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
         // Apply finds literals by current source and use. A script need not have a page catalog or an old occurrence.
         if (literals is not null) paths.UnionWith(VfsScriptSource.EnumeratePaths(source).Select(p => p.Replace('\\', '/')));
@@ -111,7 +111,7 @@ internal sealed class VariableTranslationIndex
                 var a = catalog.Metadata.Entries[i];
                 if (rejected.Contains(i) || !originals.TryGetValue((a.CommandIndex, a.PageIndex, a.Slot, a.Kind), out var from)) continue;
                 var to = catalog.Entries[i].Message;
-                result.Pair(a.Kind == "page" ? VisiblePage(from) : from, a.Kind == "page" ? VisiblePage(to) : to);
+                result.Pair(a.Kind == "page" ? VisiblePage(from) : from, a.Kind == "page" ? VisiblePage(to) : VnttEntry.RestoreLineEndings(from, to));
             }
         }
         if (names is not null && activeNameTable is not null)

@@ -53,9 +53,10 @@ public static class CinemaLocalization
                 _ = LsbExtendedFormat.Utf8.GetByteCount(entry.Message);
                 var track = cinema.Tracks[anchor.PageIndex];
                 var text = (CinemaText)track.Content;
-                if (text.Text != entry.Message)
+                var translated = VnttEntry.RestoreLineEndings(text.Text, entry.Message);
+                if (text.Text != translated)
                 {
-                    track.Content = text with { Text = entry.Message };
+                    track.Content = text with { Text = translated };
                     report.Changed++;
                 }
                 report.Accepted++;

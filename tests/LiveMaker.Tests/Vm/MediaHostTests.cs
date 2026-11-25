@@ -31,6 +31,32 @@ public sealed class MediaHostTests
         Assert.All(frame, sample => Assert.Equal(expected, sample, 6));
     }
     [Fact]
+    public void FourSecondMovieStopReleasesSoundNameAndFadesTheOriginalVoiceFromItsCurrentGain()
+    {
+        using var audio = new MixerAudioHost(new AudioMixer(1000));
+        var scripts = new MemoryScriptSource();
+        scripts.Add("stop.lsb", Script(Command(CommandType.MovieStop, ("Target", ExpressionParser.Parse("\"BGM\"")), ("Time", ExpressionParser.Parse("4000"))),
+            Calc("SetProp(\"BGM\",28,1000)"), Wait("TRUE", 10000)));
+        using var vm = new LmVm(scripts, audio: audio);
+        var old = vm.Scene.Create("BGM", SceneObjectKind.Sound);
+        audio.LoadClip("BGM", new(1000, 1, [1f, 1f])); audio.Play("BGM", true, 0);
+        vm.SetProperty("BGM", PropertyType.PR_VOLUME, 800);
+        var before = new float[2]; audio.Mixer.Render(before);
+        vm.Start("stop.lsb"); vm.Update(0);
+        Assert.Null(vm.Scene.Find("BGM")); Assert.Same(old, vm.Scene.Find("\x01SCRAP_BGM"));
+        // A new, silent voice of the same name coexists with the original and survives its deadline.
+        var next = vm.Scene.Create("BGM", SceneObjectKind.Sound);
+        audio.LoadClip("BGM", AudioClip.Silence(1000, 2)); audio.Play("BGM", true, 0);
+        float[] samples = new float[8002]; audio.Mixer.Render(samples);
+        Assert.Equal(before[0], samples[0]);
+        for (int ms = 1; ms <= 4000; ms++) Assert.True(samples[2 * ms] < samples[2 * ms - 2]);
+        // -10 dB initially; the native PCM fade traverses half the distance to -100 dB then stops.
+        Assert.Equal(Math.Pow(10, -32.5 / 20), samples[4000], 6);
+        Assert.Equal(0, samples[8000]); vm.Update(4000);
+        Assert.Null(vm.Scene.Find(old.Name)); Assert.Same(next, vm.Scene.Find("BGM")); Assert.True(audio.GetPlayback("BGM").Playing);
+    }
+
+    [Fact]
     public void NativeInteropSoundResumesTheRecordedCursorBeforeAnyScriptUpdate()
     {
         string? kit = Environment.GetEnvironmentVariable("LM_STEP4B_NATIVE_KIT");
