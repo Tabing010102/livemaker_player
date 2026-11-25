@@ -13,7 +13,7 @@ using LiveMaker.Player.Shell;
 
 namespace LiveMaker.Player.Tests;
 
-public sealed class UiSnapshotVarsTests
+public sealed partial class UiSnapshotVarsTests
 {
     [Fact]
     public void OffscreenInspectorSearchesEditsNavigatesAndShowsAllLockStates()
