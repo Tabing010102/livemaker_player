@@ -210,7 +210,8 @@ public static class GameApplication
         Startup("vm-initialization-blank-frame");
         double startupMs = totalClock.Elapsed.TotalMilliseconds;
         GameFrame? lastFrame = null;
-        var perfTitle = PerformanceTitle.Create(options, window.Caption, () => new(vm.Project?.ProjectName.Text, vm.InstructionCount, vm.State, vm.Location));
+        var perfTitle = PerformanceTitle.Create(options, window.Caption, () => new(vm.Project?.ProjectName.Text, vm.InstructionCount, vm.State, vm.Location),
+            fontStorage: () => fonts.StorageStatistics);
         var recent = options.AllowsDeveloperWindows ? new RecentGames(s => log.Write(LogLevel.Warn, LogSource.Player, s)) : null;
         recent?.Started(options.Game, project?.ProjectName.Text, translations.Package?.Manifest.DisplayName, DateTimeOffset.Now);
         var screenshots = new GameScreenshots(saveDirectory, renderer.SavePng, name => localization.Notify(consoleLocale.Format(UiText.Shot, name)));

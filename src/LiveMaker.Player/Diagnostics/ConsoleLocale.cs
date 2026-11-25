@@ -48,7 +48,7 @@ internal enum UiText
     // P6-CACHE-PRESETS: cache tiers, idle eviction and the modeless cache editor.
     CacheLeast, CacheDefaultTier, CacheIdle, CacheSeconds, CacheOff, CacheIdleReply, CacheTen, CacheThirty, CacheMinute, CacheFiveMinutes, CacheNever,
     CacheEdit, CacheTitle, CacheOpened, CachePreset, CacheBudget, CacheImage, CacheTexture, CacheAudio, CacheGlyphs, CacheEvict, CacheUnit, CacheDisable,
-    CacheExplanation, CacheRestore, CacheBudgetError, CacheIdleError
+    CacheExplanation, CacheRestore, CacheBudgetError, CacheIdleError, PsFontStorage
 }
 
 /// <summary>One game/UI-thread language choice; no CultureInfo construction or satellite resources in invariant/AOT builds.</summary>
@@ -76,6 +76,7 @@ internal sealed class ConsoleLocale(bool chinese)
 
     private static readonly Dictionary<UiText, (string En, string Zh)> Entries = new()
     {
+        [UiText.PsFontStorage] = ("Font sources: {0} mapped ({1} resident), {2} managed", "字体源：映射 {0}（驻留 {1}），托管 {2}"),
         [UiText.ConsoleTitle] = ("LiveMaker · Debug Console", "LiveMaker · 调试控制台"),
         [UiText.InspectorTitle] = ("LiveMaker · Variable Inspector", "LiveMaker · 变量修改器"),
         [UiText.Run] = ("Run", "执行"), [UiText.Level] = ("Level", "级别"), [UiText.Search] = ("Search", "搜索"),

@@ -7,20 +7,27 @@
 同时索引 TTC 每个 face。匹配用 NFKC、去空格、序数忽略大小写；不调用 GDI 字体替换。
 OS/2 的 bold/italic 位用于同名字体的选择。可通过 `AddFile` 加入语言包字体。
 
-`TtcSplitter` 移植 Phase 0 算法：复制所选 face 的表、重写偏移、四字节对齐、去 DSIG，
-重算每表及整文件 checksum。目录和名称边界有校验；输出整文件和为 `0xB1B0AFBA`。
 Windows 实测 MS Gothic/MS UI Gothic/MS PGothic、Microsoft YaHei/YaHei UI 共五个 face；
 `ＭＳ ゴシック`/`MS Gothic`、`微软雅黑`/`Microsoft YaHei` 均匹配同一 face。
 
 `FontProvider` 为每个字体/粗体/斜体组合维护一个 FontStashSharp FontSystem；
-按主字体、显式 fallback 链的顺序加入独立 sfnt，缺字由 FontStashSharp 顺序查找。
+按主字体、显式 fallback 链的顺序注册源，缺字由 FontStashSharp 顺序查找。
 默认回退：Microsoft YaHei、MS Gothic、Noto Sans CJK SC、Segoe UI、Arial、DejaVu Sans。
-字体文件及解出的 face 按需缓存，不写回系统目录、不随包分发。
-P5-PERF 的系统索引只读 sfnt 目录、name/OS2 表，结果写入播放器可写存档区的缓存；
+系统索引只读 sfnt 目录、name、OS/2 与 cmap 表，结果写入播放器可写存档区的缓存；
 每次启动按字体路径/长度/UTC 修改时间校验，新增、移除、替换自动更新，损坏索引重建。
-字体系统保留当前帧使用者，闲置系统最多保留 16 个；图集默认 32 MiB，在帧边界 Reset 并由
+字体系统保留当前帧使用者，闲置系统最多保留 16 个；图集默认 16 MiB，在帧边界 Reset 并由
 Raylib 适配器显式释放 GPU 纹理。最近重建帧的必要字形集可超过预算并保留到下一次增长触发重建，避免同一画面反复重建。
 详见 [`performance.md`](performance.md)。
+
+<a id="font-storage"></a>
+### 字体数据与重载（P6-FONTMAP）
+
+- 一个 Player 的 `FontProvider` 按目录登记的绝对路径共享**一个只读文件视图**。第一次用某个 face 时，从该视图的 TTC 目录按索引取真实起点，表偏移仍相对于文件起点；普通 sfnt 起点为 0。`StbFontSource` 用 `stbtt_InitFont` 借用视图，保留原先的 stb 取整、采样和两种缩放。不同 FontSystem、粗斜体或 TTC face 不再持有整份托管/原生字体副本。此策略不改变 manifest 的字体族匹配或回退顺序。
+- 每个源持有独立租约；查设计度量时也须借用同一存储。FontSystem 在淘汰、更换 fallback、F9、`Dispose` 时释放源，最后一个用者同步关闭视图和文件。仅 Reset 图集不关闭源。布局只存样式/位置，绘制时重取字体；F8 的 STA 快照仅含名称、路径等元数据，没有借用的地址。FontStashSharp 1.6.2 的 `AddFont` 同步调用自定义 loader；本引擎禁用 TextShaper，因此没有 shaper 消费或保留其 `byte[]` 参数。若以后启用 shaping，须给 shaper 提供有生命周期的真实字体和 TTC face，不能沿用空参数。
+- 系统、用户、`AddFile` 私有/译包文件在 Windows 均以 `FileShare.Read | FileShare.Delete` 打开并持有：禁止原地覆写/截断，允许换名后发布完整新文件，已打开的视图仍然看到旧版本。F9 即使族名没变也释放本代系统和 GDI/布局度量；已登记的私有文件重新索引，系统文件按长度/修改时间刷新。下次使用才映射新版本。POSIX 不能对任意外部写入者强制 Windows 共享模式；在那里更新已映射字体须发布到新文件并 rename，不能原地改写。
+- 对没有路径的档案条目/内存字体，`SystemFontCatalog.AddMemory` 在登记时取得一份不可变的固定地址快照，供该目录内所有 face/系统共用，直到目录释放。调用方可立即复用原输入。既有 `.lft` 仍走独立的位图解析、字号/修饰匹配与缓存。
+- 索引缓存命中也不能替代打开后的边界检查：对原视图检查 TTC 目录与 face 签名、每个表的文件范围、字格/横向度量、stb 选中的 Unicode cmap 子表和字形索引范围（TT 的 `loca`/`glyf` 或 CFF 表头）。这些是结构校验，不是完整的轮廓解释器。原 `TtcSplitter.Extract` 验的是**自己重新生成**的表及整文件和，并未认证源文件。渲染已不生成独立 sfnt，因此不为校验和触碰所有轮廓页；显式单 face 导出仍去 DSIG、补齐/重写偏移，并在只读 span 上校验每表及 `0xB1B0AFBA` 整文件和，无整表临时拷贝。
+- `cache`、F4 第三页和 JSONL 分开报告映射逻辑字节、其中在本进程工作集的页（Windows 用 `QueryWorkingSetEx`，不可测记空）以及托管 payload（内存字体和 LFT）。最后的部分页按 OS 整页计；视图的长度不是常驻字节，驻留页也已经计入进程 WS。Atlas 仍独立计 GPU 纹理。
 
 <a id="font-metrics"></a>
 ### TpWord 字格、字模和替换字体
@@ -80,5 +87,14 @@ Pause/Event 保留片段语义，但不占视觉面积、不触发任何脚本�
 光标、链接、可选禁则、DIV 对齐和悬挂缩进。
 Player 的 `LM_GPU_TESTS=1` 门控测试在 2×输出直接绘制中日文、Ruby、描边/阴影，
 检查非空像素及全部目标 alpha=255，并保存 `hidden-text.png`。
+
+P6-FONTMAP 在同机以 `d33a1b6` 对照，使用相同的隐藏 Release/R2R Player、热字体索引和真实时钟。稳定画面停留 4 秒后读 WS，再强制压实两次取存活托管字节；`font-load` 为首次构建整条字体链的耗时：
+
+| 场景 | WS（MiB） | 压实存活（MiB） | 首次 font-load（ms） | 新版文件映射 / 驻留（MiB） |
+|---|---:|---:|---:|---:|
+| RJ102113 姓名输入框（两个 Edit、OK，PC130） | 381.2 → 225.5 | 65.86 → 29.48 | 67.56 → 3.08 | 28.44 / 0.38 |
+| RJ124341 样例标题 | 310.5 → 211.9 | 61.85 → 24.48 | 75.90 → 2.38 | 37.89 / 0.47 |
+
+姓名框达到采样点的累计托管分配少了 109.57 MiB；标题独立 4–14 秒稳态分配为 8.71 → 8.72 MiB/s。文件驻留数与外部逐页工作集核数相同。姓名框、标题及样例序章/对白（脚本字体、SimHei 替换、缺 CJK 的 Arial 译包推荐）共 8 对 800×600 截图逐像素全同。`FontStorageTests` 另将五个 TTC face、Arial 粗斜体及 Source Han CFF 的字形度量/覆盖率与原独立 sfnt loader 对照。数值是这两条路线的实测，不是映射长度等量减少工作集的通则。
 
 [原始证据与阶段记录](../archive/docs/design/text-rendering.md)。

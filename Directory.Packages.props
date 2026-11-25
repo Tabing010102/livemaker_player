@@ -6,6 +6,7 @@
     <PackageVersion Include="FFmpeg.AutoGen" Version="8.1.0" />
     <PackageVersion Include="Raylib-cs" Version="8.1.0" />
     <PackageVersion Include="FontStashSharp.PlatformAgnostic" Version="1.6.2" />
+    <PackageVersion Include="StbTrueTypeSharp" Version="1.26.13" />
     <PackageVersion Include="StbImageSharp" Version="2.30.16" />
     <PackageVersion Include="StbImageWriteSharp" Version="1.16.7" />
     <PackageVersion Include="NVorbis" Version="0.10.5" />

@@ -36,6 +36,7 @@
 | --- | --- | --- | --- |
 | Raylib-cs | 8.1.0 | Player | Zlib，NuGet nuspec |
 | FontStashSharp.PlatformAgnostic | 1.6.2 | Media | Zlib，NuGet nuspec |
+| StbTrueTypeSharp | 1.26.13 | Media | Unlicense 或 MIT，NuGet nuspec；共享字体源直接使用原有依赖的 stb API |
 | StbImageSharp | 2.30.16 | Core | Unlicense 或 MIT，NuGet nuspec |
 | StbImageWriteSharp | 1.16.7 | Core | Public Domain，上游 README 的 License 小节；nuspec 无许可字段 |
 | NVorbis | 0.10.5 | Media | MIT，包内 `LICENSE` |
@@ -44,7 +45,7 @@
 | xunit.v3 | 4.0.3 | Tests | Apache-2.0，NuGet nuspec |
 | Microsoft.Testing.Platform.MSBuild | 2.5.3 | Tests | MIT，NuGet nuspec |
 
-- 传递许可：FontStashSharp.Base/Rasterizers.StbTrueTypeSharp 1.2.9 Zlib；Cyotek.Drawing.BitmapFont 2.0.4 MIT、StbTrueTypeSharp 1.26.13 Unlicense 或 MIT；xUnit 4.0.3 runner/断言及 analyzers 2.3.0 Apache-2.0。MTP 2.5.3、扩展2.5.2、ApplicationInsights、Bcl.AsyncInterfaces、Win32.Registry、System.Security.AccessControl 均 MIT。测试依赖 PrivateAssets=all。[StbImageWriteSharp 许可](https://github.com/StbSharp/StbImageWriteSharp#license)。FFmpeg 和可选音色库分别见 [D-P6-MEDIA-04](#d-p6-media-04)、D011。
+- 传递许可：FontStashSharp.Base/Rasterizers.StbTrueTypeSharp 1.2.9 Zlib；Cyotek.Drawing.BitmapFont 2.0.4 MIT；xUnit 4.0.3 runner/断言及 analyzers 2.3.0 Apache-2.0。MTP 2.5.3、扩展2.5.2、ApplicationInsights、Bcl.AsyncInterfaces、Win32.Registry、System.Security.AccessControl 均 MIT。测试依赖 PrivateAssets=all。[StbImageWriteSharp 许可](https://github.com/StbSharp/StbImageWriteSharp#license)。FFmpeg 和可选音色库分别见 [D-P6-MEDIA-04](#d-p6-media-04)、D011。
 
 <a id="d004"></a><a id="d004cli-命令发现2026-11-14已采用"></a>
 ### D004：CLI 命令发现
@@ -74,7 +75,12 @@
 <a id="q5"></a><a id="q5ttc-字体-face-选择2026-11-14方案已解决"></a>
 ### Q5：TTC 字体 face 选择
 
-- 按本地化字体名索引 TTC 路径和 face，在内存拆成独立 sfnt 后 AddFont；只读系统原件，缓存选中 face。保留表、改相对偏移、4字节补齐、去 DSIG，重算表/`head.checkSumAdjustment`（整文件和 `0xB1B0AFBA`）。替代默认 loader 的 offset 0；[五 face 验证](archive/docs/research/phase0-spikes.md#ttc)，不外推其它 CFF/可变字体。
+- 按本地化字体名索引 TTC 路径和 face，而非总用 offset 0。[五 face 验证](archive/docs/research/phase0-spikes.md#ttc)。早期「先拆 sfnt」仅保留为导出/测试工具；渲染见 D-P6-FONTMAP-01。
+
+<a id="d-p6-fontmap-01"></a>
+### D-P6-FONTMAP-01：字体系统共享只读文件，按 TTC 原偏移借用
+
+- 独立 sfnt + 默认 stb loader 会保留每个 face 的托管数组，并为每个系统/源再次分配和复制完整字体；多个样式命中同一个字库仍然重复。改为按文件共享视图、按源租用，度量与光栅化共用字节；档案/内存输入仅保留一份固定快照。Windows 禁止原地写，F9 重新打开已替换文件，映射长度/实际驻留/托管 payload 分账。校验原视图的目录和度量/字形表边界，独立 sfnt 校验和留给导出。[存储、生命周期和平台约定](design/text-rendering.md#font-storage)。
 
 <a id="d008"></a><a id="d008指定帧截图与离屏-alpha2026-11-14已采用"></a>
 ### D008：指定帧截图与离屏 alpha

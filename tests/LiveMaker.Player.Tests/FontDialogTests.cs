@@ -123,6 +123,10 @@ public sealed class FontDialogTests
         Assert.Equal(115, overlay.FontScale);
         overlay.ApplyAction("font", "SimSun"); overlay.ApplyAction("language", "original"); Assert.Equal("SimHei", text.FontOverride);
         Assert.Equal(125, overlay.FontScale);
+        var style = new TextStyle { FontFamily = "SimHei" };
+        var old = fonts.GetFont(style, 1); overlay.OpenFontPicker();
+        overlay.Update(none with { PressedKeys = [(int)KeyboardKey.F9] }, 7);
+        Assert.Null(dialog.Model); Assert.NotSame(old, fonts.GetFont(style, 1)); Assert.Equal(("SimHei", 125), (text.FontOverride, overlay.FontScale));
         overlay.ApplyAction("font"); var restored = PlayerFontSettings.ForGame(new(dir), saves, Assert.Fail, Assert.Fail)!;
         Assert.Null(restored.Get("", _ => true)); Assert.Equal("SimSun", restored.Get("zh", _ => true));
         session.Select("zh");

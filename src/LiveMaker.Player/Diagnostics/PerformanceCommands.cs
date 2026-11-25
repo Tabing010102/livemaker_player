@@ -64,7 +64,10 @@ internal sealed class PerformanceCommands(PerformanceSettings settings, Performa
         List<string[]> rows = [[ui[UiText.PsCache], ui[UiText.PsCurrent], ui[UiText.PsPinned], ui[UiText.PsBudget], ui[UiText.PsDeltas]]];
         Add("images", UiText.PsImage); Add("textures", UiText.PsTexture); Add("audio", UiText.PsAudio); Add("fontAtlases", UiText.PsAtlas);
         int[] widths = [.. Enumerable.Range(0, 4).Select(i => rows.Max(r => Width(r[i])))];
+        string fonts = current.GetValueOrDefault("fontFaces")?.FontStorage is { } f ? "\n" + ui.Format(UiText.PsFontStorage,
+            Bytes(f.MappedBytes), f.ResidentMappedBytes is long ws ? Bytes(ws) : "—", Bytes(f.ManagedBytes)) : "";
         return string.Join('\n', rows.Select(r => string.Join("  ", r.Select(Align))))
+            + fonts
             + "\n" + ui.Format(UiText.PsPreset, CacheBudgets.Label(ui, budgets.Tier, annotations: budgets.Tier == CacheBudgets.DefaultTier))
             + " · " + ui.Format(UiText.CacheIdleReply, CacheBudgets.IdleLabel(ui, idleSeconds)) + "\n" + ui[UiText.PsCacheNote];
 
