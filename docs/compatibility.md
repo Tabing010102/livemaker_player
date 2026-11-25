@@ -461,6 +461,7 @@
 ### COMP-FX-03：共用转场与推测边界
 
 - **接口确认，光栅近似**（`graphic.html`、`1BA30C`、样例动态16种）：Flip/Cinema 共用39种编号、两个参数、Source/DifferenceOnly/Reverse 与 FADE 起始位移。条块默认大小、时序剪裁、随机/角度与波形是策略；同位置整屏差分、空遮罩回退相应普通淡入/白/黑均属推测。[参数与原版对照](design/effects.md)。
+- **静态确认**（现代版 [TComFlip 与 GameLoad 顺序](research/ida/save.md#请求提交循环与恢复队列)，官方 `graphic.html`）：有时长的 Flip 在交换/删除目标前取当刻表面；本批次创建的图即使从未单独上屏，也是表面的一部分。GameLoad 恢复场景和回调，但不回滚进程内 `mem:` 文件。RJ01017228 的读档回调先建 `mem:screen.gal` 顶层图，再将其淡出；应从此次读档菜单截图开始。
 
 <a id="comp-fx-05"></a>
 ### COMP-FX-05：可视组件同名创建/改名保留旧对象

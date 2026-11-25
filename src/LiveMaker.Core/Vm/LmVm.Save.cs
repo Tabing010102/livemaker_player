@@ -42,6 +42,8 @@ public sealed partial class LmVm
     public IReadOnlyList<VmHistoryEntry> History => historyEntries;
     public IReadOnlySet<VmReadMark> ReadMarks => readMarks;
     public VmSaveStore? Saves { get; private set; }
+    /// <summary>The native frame is drawn before the deferred GameLoad replaces the scene.</summary>
+    public event Action? BeforeDeferredLoad;
     private NativeSaveMapper Mapper => new(Expressions.Encoding.GameEncoding);
 
     /// <summary>Attach before Start/LoadProject so persistent declarations retain their saved values.</summary>
@@ -110,7 +112,7 @@ public sealed partial class LmVm
     {
         if (saveRequest is not { } request) return false;
         saveRequest = null;
-        if (request.Load) return LoadGame(request.Slot);
+        if (request.Load) { BeforeDeferredLoad?.Invoke(); return LoadGame(request.Slot); }
         SaveGame(request.Slot, request.Caption, request.Script, request.Label);
         return false;
     }

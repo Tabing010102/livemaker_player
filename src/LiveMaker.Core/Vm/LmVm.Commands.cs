@@ -15,6 +15,8 @@ public sealed record FlipState(int Wipe, long StartMs, long DurationMs, bool Rev
 public sealed partial class LmVm
 {
     public FlipState? Flip { get; private set; }
+    /// <summary>The renderer may freeze the logical front before Flip moves or deletes its objects.</summary>
+    public event Action? BeforeAnimatedFlip;
     private LmValue Evaluate(LsbCommand command, string field, LmValue? fallback = null) => command.Arguments.TryGetValue(field, out var value)
         && value is LiveParser { Operations.Count: > 0 } expression ? Expressions.Evaluator.Evaluate(expression) : fallback ?? LmValue.Zero;
     private void Execute(Frame frame, LsbCommand command)
@@ -165,6 +167,7 @@ public sealed partial class LmVm
         var wipe = Evaluate(command, "Wipe").AsInt(); var time = Math.Max(0, Evaluate(command, "Time").AsInt());
         var targets = command.Get<List<LiveParser>>("Targets").SelectMany(p => EventGlyph.SplitParameters(Expressions.Evaluator.Evaluate(p).AsString())).ToArray();
         var stay = Evaluate(command, "Act").AsInt() != 0;
+        if (wipe != 0 && time > 0) BeforeAnimatedFlip?.Invoke();
         foreach (var item in Scene.Objects.ToArray())
         {
             // TComFlip exchanges the two visual root lists; TLiveSound lives in the
