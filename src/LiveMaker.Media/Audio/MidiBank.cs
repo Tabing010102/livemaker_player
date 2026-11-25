@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using LiveMaker.Core.Archive;
 using MeltySynth;
 
 namespace LiveMaker.Media.Audio;
@@ -12,6 +13,19 @@ public static class MidiBank
 {
     public static string? SystemDlsPath => OperatingSystem.IsWindows()
         ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "drivers", "gm.dls") : null;
+
+    /// <summary>Overlap a likely bank load with window startup. A MIDI with an unexpected name can still request the bank once.</summary>
+    public static Lazy<SoundFont?> ForGame(MidiBankOptions options, GameFileSystem files, Action<string>? log = null, Action<string>? warning = null)
+        => Prepare(() => Load(options, log, warning).Font, ShouldPrewarm(options, files));
+
+    internal static bool ShouldPrewarm(MidiBankOptions options, GameFileSystem files)
+    {
+        // Preserve explicit SF2/selected bank startup and the immediate --midi-bank none diagnostic.
+        if (options.Mode is not ("auto" or "system") || options.Mode == "auto" && !string.IsNullOrWhiteSpace(options.SoundFont)) return true;
+        return files.AnyResourcePath(path => path.EndsWith(".mid", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".midi", StringComparison.OrdinalIgnoreCase));
+    }
+
+    internal static Lazy<SoundFont?> Prepare(Func<SoundFont?> load, bool prewarm) => prewarm ? new(Task.Run(load).GetAwaiter().GetResult) : new(load);
 
     public static IReadOnlyList<MidiBankCandidate> Candidates(MidiBankOptions options, string? systemPath = null)
     {

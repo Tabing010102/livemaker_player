@@ -7,9 +7,13 @@ using LiveMaker.Core.Host;
 namespace LiveMaker.Media.Audio;
 
 /// <summary>Millisecond VM properties over a PCM mixer; virtual runs consume PCM without opening a device.</summary>
-public sealed class MixerAudioHost(AudioMixer mixer, string? soundFont = null, bool virtualClock = false, long budgetBytes = MixerAudioHost.DefaultBudgetBytes, Video.FfmpegBackend? external = null, Task<SoundFont?>? bank = null, CacheLifetime? lifetime = null) : IAudioHost, IDisposable
+public sealed class MixerAudioHost(AudioMixer mixer, bool virtualClock, Lazy<SoundFont?> midiBank, long budgetBytes = MixerAudioHost.DefaultBudgetBytes, Video.FfmpegBackend? external = null, CacheLifetime? lifetime = null) : IAudioHost, IDisposable
 {
     public const long DefaultBudgetBytes = 64L * 1024 * 1024;
+    public MixerAudioHost(AudioMixer mixer, string? soundFont = null, bool virtualClock = false, long budgetBytes = DefaultBudgetBytes,
+        Video.FfmpegBackend? external = null, Task<SoundFont?>? bank = null, CacheLifetime? lifetime = null)
+        : this(mixer, virtualClock, bank is not null ? new(bank.GetAwaiter().GetResult) :
+            MidiBank.Prepare(() => !string.IsNullOrEmpty(soundFont) && File.Exists(soundFont) ? new SoundFont(soundFont) : null, !string.IsNullOrEmpty(soundFont)), budgetBytes, external, lifetime) { }
     private sealed class Track(AudioClip clip, bool midi, string key)
     {
         public string Key { get; } = key;
@@ -23,7 +27,6 @@ public sealed class MixerAudioHost(AudioMixer mixer, string? soundFont = null, b
     private readonly Dictionary<string, Track> tracks = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> pinned = new(StringComparer.Ordinal);
     private readonly BudgetCache<string, AudioClip> cache = new(budgetBytes, StringComparer.Ordinal, lifetime);
-    private readonly Task<SoundFont?> loadedSoundFont = bank ?? Task.Run(() => !string.IsNullOrEmpty(soundFont) && File.Exists(soundFont) ? new SoundFont(soundFont) : null);
     private readonly float[] scratch = new float[4096];
     private long lastTime, remainder;
     public AudioMixer Mixer { get; } = mixer;
@@ -67,9 +70,7 @@ public sealed class MixerAudioHost(AudioMixer mixer, string? soundFont = null, b
         {
             long started = Stopwatch.GetTimestamp();
             bool midi = data.Span.StartsWith("MThd"u8);
-            clip = midi ? loadedSoundFont.IsCompletedSuccessfully && loadedSoundFont.Result is null
-                ? MidiDecoder.DecodeWithSoundFont(data.ToArray(), null, out _)
-                : ProgressiveDecoders.Midi(data.ToArray(), () => loadedSoundFont.GetAwaiter().GetResult(), loadedSoundFont.IsCompletedSuccessfully)
+            clip = midi ? OpenMidi(data.ToArray())
                 : data.Span.StartsWith("OggS"u8) ? ProgressiveDecoders.Ogg(data.ToArray())
                 : data.Span.StartsWith("RIFF"u8) && data.Length >= 12 && data.Span.Slice(8, 4).SequenceEqual("WAVE"u8) ? WaveDecoder.Open(data.ToArray())
                 : external?.Prepare(data) is { } asset ? external.Audio(asset) : AudioClip.Silence(48000, 0);
@@ -78,6 +79,10 @@ public sealed class MixerAudioHost(AudioMixer mixer, string? soundFont = null, b
         }
         Mixer.Remove(Key(name)); tracks[name] = new(clip, data.Span.StartsWith("MThd"u8), key); Trim();
     }
+    // Load runs before the voice is published, outside the mixer lock. Even an unpredicted
+    // MIDI has its bank and first PCM block before the device can advance its clock.
+    private AudioClip OpenMidi(byte[] data) => midiBank.Value is { } font ? ProgressiveDecoders.Midi(data, () => font)
+        : MidiDecoder.DecodeWithSoundFont(data, null, out _);
     public void LoadClip(string name, AudioClip clip)
     {
         string key = "external:" + name;

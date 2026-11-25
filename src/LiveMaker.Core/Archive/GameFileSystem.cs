@@ -92,15 +92,19 @@ public sealed partial class GameFileSystem : IDisposable
         selectedFiles[full] = full; return full;
     }
 
-    public IReadOnlyList<string> EnumerateResourcePaths()
+    public IReadOnlyList<string> EnumerateResourcePaths() => ResourcePathNames().Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+
+    /// <summary>Test the mounted directory without opening payloads or sorting the whole catalog.</summary>
+    public bool AnyResourcePath(Func<string, bool> matches) => ResourcePathNames().Any(matches);
+
+    private IEnumerable<string> ResourcePathNames()
     {
-        var result = new HashSet<string>(translations.Keys, StringComparer.OrdinalIgnoreCase);
-        if (Archive is not null) foreach (var entry in Archive.ActiveEntries) result.Add(entry.Name);
+        foreach (string path in translations.Keys) yield return path;
+        if (Archive is not null) foreach (var entry in Archive.ActiveEntries) yield return entry.Name;
         foreach (var root in new[] { GameDirectory, TranslationFilesDirectory })
             if (root is not null && Directory.Exists(root))
                 foreach (var path in Directory.EnumerateFiles(root, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }))
-                    result.Add(System.IO.Path.GetRelativePath(root, path).Replace('/', '\\'));
-        return result.Order(StringComparer.OrdinalIgnoreCase).ToArray();
+                    yield return System.IO.Path.GetRelativePath(root, path).Replace('/', '\\');
     }
 
     public string LanguageDirectory(string language) => TranslationSources.ResolveDirectory(language);

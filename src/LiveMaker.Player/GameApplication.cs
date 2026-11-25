@@ -112,12 +112,12 @@ public static class GameApplication
         long wallTimeout = options.WallTimeoutMs > 0 ? options.WallTimeoutMs : scenario is not null ? 120000 : 0;
         var encoding = new LmEncoding(options.Encoding);
         using var files = GameFileSystem.Open(options.Game, saveDirectory: saveDirectory, encoding: encoding.GameEncoding, translationsDirectory: options.TranslationsDirectory);
-        var midiBank = Task.Run(() => MidiBank.Load(new(options.MidiBank, options.SoundFont, AppContext.BaseDirectory, files.GameDirectory),
-            line => log.Write(LogLevel.Info, LogSource.Audio, line), warning => log.Write(LogLevel.Warn, LogSource.Audio, warning)).Font);
         var scripts = new VfsScriptSource(files, encoding);
         var translations = new TranslationSession(files, scripts, encoding);
         string? language = fontSettings is null ? options.Language : fontSettings.Restore(translations, options.Language);
         translations.Select(language == "original" ? null : language);
+        var midiBank = MidiBank.ForGame(new(options.MidiBank, options.SoundFont, AppContext.BaseDirectory, files.GameDirectory), files,
+            line => log.Write(LogLevel.Info, LogSource.Audio, line), warning => log.Write(LogLevel.Warn, LogSource.Audio, warning));
         var project = VmProjectLoader.Load(files, encoding);
         Startup("vfs-project-translations");
         var warnings = new List<string>();
@@ -145,7 +145,7 @@ public static class GameApplication
         media.ImageInvalidated = renderer.Invalidate;
         var text = new VmTextMeasurer(fonts, media, options.Font ?? translations.Package?.Manifest.Fonts.FirstOrDefault()) { OutputScale = renderer.Viewport.Scale };
         var backend = new LiveMaker.Media.Video.FfmpegBackend(diagnostic: message => log.Write(LogLevel.Warn, LogSource.Media, message));
-        using var audio = new MixerAudioHost(new AudioMixer(), options.SoundFont, options.VirtualTime || options.NoAudio, settings.Audio.Value, backend, midiBank, cacheLifetime);
+        using var audio = new MixerAudioHost(new AudioMixer(), options.VirtualTime || options.NoAudio, midiBank, settings.Audio.Value, backend, cacheLifetime);
         using var video = new LiveMaker.Media.Video.FfmpegVideoHost(backend, audio)
         {
             ImageInvalidated = renderer.Invalidate, DebugDiagnostic = message => log.Write(LogLevel.Debug, LogSource.Media, message)
