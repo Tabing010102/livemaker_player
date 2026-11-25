@@ -12,6 +12,32 @@ namespace LiveMaker.Tests.Fonts;
 public sealed class MessageMetricsTests
 {
     [Fact]
+    public void ControlRunsUseTheFullStyleOptionsAndFontMountGeneration()
+    {
+        using var files = GameFileSystem.Open(TestArtifacts.DirectoryFor("control-layout-generation"));
+        using var fonts = new FontProvider(SystemFontCatalog.ScanSystem()); var text = new VmTextMeasurer(fonts, new(files, LmEncoding.Cp932));
+        var style = new TextStyle { FontFamily = "MS Gothic", Size = 18 }; var options = new TextLayoutOptions(24);
+        var original = text.ControlLayout("abc", style, options);
+        Assert.Same(original, text.ControlLayout("abc", style with { }, options with { }));
+        foreach (var changed in new[] { style with { FontFamily = "Arial" }, style with { ScriptFont = "Arial" }, style with { FixedPitch = true },
+            style with { Size = 19 }, style with { UserScale = 1.1f }, style with { Bold = true }, style with { Italic = true },
+            style with { Strikeout = true }, style with { Underline = true }, style with { Color = new(1, 2, 3) }, style with { LetterSpacing = 2 },
+            style with { OutlineWidth = 1 }, style with { OutlineColor = new(1, 2, 3) }, style with { ShadowOffset = new(3) }, style with { ShadowColor = new(1, 2, 3) } })
+            Assert.Equal(changed, text.ControlLayout("abc", changed, options).Elements[0].Style);
+        foreach (var changed in new[] { options with { Width = 25 }, options with { Wrap = false }, options with { OutputScale = 2 },
+            options with { EmptyLineHeight = 25 }, options with { LineSpacing = 2 } }) Assert.NotSame(original, text.ControlLayout("abc", style, changed));
+        Assert.NotSame(original, text.ControlLayout("abcd", style, options));
+        foreach (Action change in new Action[] { () => text.FontOverride = "Arial", () => text.SetFontScale(150), () => fonts.SetFallbacks(["Arial"]),
+            () => fonts.AddPixelFont(new(LftFixture.Create(), LmEncoding.Cp932)), () => fonts.LoadPixelFonts(files, LmEncoding.Cp932),
+            () => files.SetLanguage("en"), () => files.SetLanguage("en") }) // same language reload
+        {
+            change(); var next = text.ControlLayout("abc", style, options); Assert.NotSame(original, next); original = next;
+        }
+        for (int i = 0; i < 512; i++) text.ControlLayout(i.ToString(System.Globalization.CultureInfo.InvariantCulture), style, options);
+        Assert.NotSame(original, text.ControlLayout("abc", style, options));
+    }
+
+    [Fact]
     public void EmptyRowsBelongToTheirTokensAcrossAutomaticAndExplicitPages()
     {
         using var files = GameFileSystem.Open(TestArtifacts.DirectoryFor("blank-row-geometry"));

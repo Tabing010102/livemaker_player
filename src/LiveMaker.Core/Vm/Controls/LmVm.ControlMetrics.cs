@@ -11,18 +11,21 @@ public sealed partial class LmVm
         int N(PropertyType p) => item.Get(p).AsInt();
         if (item.Kind == SceneObjectKind.Menu)
         {
-            int rows = N(PropertyType.PR_ROWCOUNT), width = 0, height = 0;
-            var visible = item.MenuItems.Where(m => m.Visible).ToArray();
-            foreach (var option in visible)
+            int rows = N(PropertyType.PR_ROWCOUNT), width = 0, height = 0, visible = 0;
+            int fixedWidth = N(PropertyType.PR_WIDTH), fixedHeight = N(PropertyType.PR_HEIGHT);
+            foreach (var option in item.MenuItems)
             {
+                if (!option.Visible) continue;
+                visible++;
+                if (fixedWidth > 0 && fixedHeight > 0) continue;
                 var metrics = TextMeasurer.Measure(new(option.Name, item.Get(PropertyType.PR_FONTNAME).AsString(), N(PropertyType.PR_FONTHEIGHT), int.MaxValue, 0) { StyleOwner = item });
                 width = Math.Max(width, metrics.CaretX); height = Math.Max(height, metrics.LineHeight);
             }
             var check = ControlImageSize(item.Get(PropertyType.PR_CHECKSOURCE).AsString());
-            int scroll = rows > 0 && rows < visible.Length ? Math.Max(12, ControlImageSize(item.Get(PropertyType.PR_SCROLLSOURCE).AsString()).Width / 7) : 0;
-            var border = GetMenuInsets(item); int count = rows > 0 ? Math.Min(rows, visible.Length) : visible.Length;
-            return (N(PropertyType.PR_WIDTH) > 0 ? N(PropertyType.PR_WIDTH) : width + Math.Max(0, N(PropertyType.PR_MARGINX)) * 2 + check.Width / 2 + scroll + border.Left + border.Right,
-                N(PropertyType.PR_HEIGHT) > 0 ? N(PropertyType.PR_HEIGHT) : height * count + (int)MathF.Ceiling(Math.Max(0, TextMeasurer.LineSpace(item)) * Math.Max(0, count - 1)) + Math.Max(0, N(PropertyType.PR_MARGINY)) * 2 + border.Top + border.Bottom);
+            int scroll = rows > 0 && rows < visible ? Math.Max(12, ControlImageSize(item.Get(PropertyType.PR_SCROLLSOURCE).AsString()).Width / 7) : 0;
+            var border = GetMenuInsets(item); int count = rows > 0 ? Math.Min(rows, visible) : visible;
+            return (fixedWidth > 0 ? fixedWidth : width + Math.Max(0, N(PropertyType.PR_MARGINX)) * 2 + check.Width / 2 + scroll + border.Left + border.Right,
+                fixedHeight > 0 ? fixedHeight : height * count + (int)MathF.Ceiling(Math.Max(0, TextMeasurer.LineSpace(item)) * Math.Max(0, count - 1)) + Math.Max(0, N(PropertyType.PR_MARGINY)) * 2 + border.Top + border.Bottom);
         }
         bool vertical = N(PropertyType.PR_ORIENTATION) == 1;
         var bar = ControlImageSize(item.Get(PropertyType.PR_SOURCE).AsString());

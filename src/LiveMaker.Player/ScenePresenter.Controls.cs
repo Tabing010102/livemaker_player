@@ -12,10 +12,7 @@ public sealed partial class ScenePresenter
 {
     public (Vector2 Position, float Height)? EditCaret { get; private set; }
     private TextLayoutResult SingleLine(string value, TextStyle style)
-    {
-        var layout = new TextLayout(fonts).Layout([new TextRun(value, style)], new(float.MaxValue, OutputScale: text.OutputScale) { Wrap = false });
-        return new(layout.Elements, layout.Lines, layout.Carets, layout.OutputScale, new(layout.Lines.Select(l => l.Width).DefaultIfEmpty(0).Max(), layout.Size.Y));
-    }
+        => text.ControlLayout(value, style, new(float.MaxValue, OutputScale: text.OutputScale) { Wrap = false }, intrinsicWidth: true);
     private static bool HasMouseEvents(SceneObject obj) => MouseEvents.Any(p => obj.Get(p).AsString().Length > 0);
     private static readonly PropertyType[] MouseEvents = [PropertyType.PR_ONMOUSEMOVE, PropertyType.PR_ONMOUSEIN, PropertyType.PR_ONMOUSEOUT,
         PropertyType.PR_ONLBTNDOWN, PropertyType.PR_ONLBTNUP, PropertyType.PR_ONRBTNDOWN, PropertyType.PR_ONRBTNUP, PropertyType.PR_ONWHEELDOWN, PropertyType.PR_ONWHEELUP];
@@ -56,8 +53,9 @@ public sealed partial class ScenePresenter
         rows = rows > 0 ? Math.Min(rows, visible.Length) : visible.Length;
         bool scrolling = rows < visible.Length;
         float checkWidth = check?.Width ?? 0, scrollWidth = scrolling ? scroll?.Width ?? 12 : 0;
-        var layouts = obj.MenuItems.Select(m => new TextLayout(fonts).Layout([new TextRun(m.Name, style)],
-            new(initial.Width > 0 ? Math.Max(1, initial.Width - 2 * mx - checkWidth - scrollWidth) : vm.Width, OutputScale: text.OutputScale) { Wrap = initial.Width > 0 })).ToArray();
+        var options = new TextLayoutOptions(initial.Width > 0 ? Math.Max(1, initial.Width - 2 * mx - checkWidth - scrollWidth) : vm.Width,
+            OutputScale: text.OutputScale) { Wrap = initial.Width > 0 };
+        var layouts = obj.MenuItems.Select(m => text.ControlLayout(m.Name, style, options)).ToArray();
         float rowHeight = layouts.Select(l => l.Size.Y).DefaultIfEmpty(fonts.EmptyRowHeight(style)).Max() + Math.Max(0, text.LineSpace(obj));
         var size = vm.GetControlSize(obj);
         var bounds = initial with { Width = size.Width, Height = size.Height };
@@ -82,7 +80,7 @@ public sealed partial class ScenePresenter
                     Underline = (flags & 4) != 0, Strikeout = (flags & 8) != 0, OutlineWidth = style.UserScale * Math.Max(0, N(PropertyType.PR_FONTHOVERBORDER)),
                     OutlineColor = VmTextMeasurer.Color(N(PropertyType.PR_FONTHOVERBORDERCOLOR)), ShadowOffset = new(style.UserScale * Math.Max(0, N(PropertyType.PR_FONTHOVERSHADOW))),
                     ShadowColor = VmTextMeasurer.Color(N(PropertyType.PR_FONTHOVERSHADOWCOLOR)) };
-                line = new TextLayout(fonts).Layout([new TextRun(state.Name, hoverStyle)], new(Math.Max(1, rect.Width - mx * 2 - checkWidth), OutputScale: text.OutputScale));
+                line = text.ControlLayout(state.Name, hoverStyle, new(Math.Max(1, rect.Width - mx * 2 - checkWidth), OutputScale: text.OutputScale));
             }
             float available = rect.Width - 2 * mx - checkWidth;
             float lineWidth = line.Lines.Select(l => l.Width).DefaultIfEmpty(0).Max();

@@ -113,6 +113,27 @@ public sealed class ControlIntegrationTests
     }
 
     [Fact]
+    public void ReusedMenuRowsKeepOffscreenGeometryButFollowHighlightVisibilityAndTopIndex()
+    {
+        using var files = GameFileSystem.Open(TestArtifacts.DirectoryFor("menu-row-reuse"));
+        using var fonts = new FontProvider(SystemFontCatalog.ScanSystem()); var media = new GameMediaCache(files, LmEncoding.Cp932); var text = new VmTextMeasurer(fonts, media);
+        using var vm = new LmVm(new MemoryScriptSource(), textMeasurer: text) { Files = files };
+        var menu = vm.Scene.Create("menu", SceneObjectKind.Menu); var presenter = new ScenePresenter(vm, media, text, fonts);
+        menu.MenuItems.AddRange([new("A"), new("B"), new("a much wider last option")]); menu.Set(PropertyType.PR_ROWCOUNT, 1);
+        TextItem Row() => Assert.Single(presenter.Build().Items.OfType<TextItem>());
+        var first = Row(); float width = presenter.Hits[0].Bounds.Width;
+        Assert.Same(first.Layout, Row().Layout); Assert.Equal(0, presenter.Hits[0].MenuIndex);
+        menu.MenuItems[2].Visible = false; Row(); Assert.True(presenter.Hits[0].Bounds.Width < width);
+        menu.Set(PropertyType.PR_LEFT, 60); menu.Set(PropertyType.PR_TOPINDEX, 1); menu.Set(PropertyType.PR_FONTHOVERCOLOR, 0xff);
+        vm.SetActiveMenuItem(menu, 1); var hovered = Row(); var hit = presenter.Hits[0]; Assert.Equal(1, hit.MenuIndex); Assert.Equal(60, hit.Bounds.X);
+        Assert.Equal(new TextColor(255, 0, 0), hovered.Layout.Elements[0].Style!.Color);
+        menu.Set(PropertyType.PR_WIDTH, 55); menu.MenuItems[2] = new("off-screen wraps enough to determine row height"); Row();
+        Assert.True(presenter.Hits[0].Bounds.Height > hit.Bounds.Height);
+        menu.MenuItems.RemoveAt(2); vm.SetProperty(menu.Name, PropertyType.PR_TEXT, "new"); var renamed = Row();
+        Assert.Equal("new", string.Concat(renamed.Layout.Elements.Select(e => e.Text))); Assert.Equal(0, presenter.Hits[0].MenuIndex);
+    }
+
+    [Fact]
     public void HiddenEditReceivesLongWin32CommitKeepsCompositionSeparateAndCopiesReadOnlySelection()
     {
         if (Environment.GetEnvironmentVariable("LM_GPU_TESTS") != "1" || !OperatingSystem.IsWindows()) Assert.Skip("Set LM_GPU_TESTS=1 on Windows.");

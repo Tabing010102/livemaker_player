@@ -7,19 +7,19 @@ using LiveMaker.Core.Vm;
 namespace LiveMaker.Media.Text;
 
 /// <summary>One layout serves rendering and VM caret properties, without replaying expressions or notifications.</summary>
-public sealed class VmTextMeasurer(FontProvider fonts, GameMediaCache media, string? fontOverride = null) : ITextMeasurer
+public sealed partial class VmTextMeasurer(FontProvider fonts, GameMediaCache media, string? fontOverride = null) : ITextMeasurer
 {
     private sealed record Cached(long ObjectRevision, TextPlayback? Playback, long TextRevision, float Scale, TextLayoutResult Layout);
     private readonly ConditionalWeakTable<SceneObject, Cached> cache = new();
     public string? FontOverride
     {
         get => fontOverride;
-        set { if (fontOverride == value) return; fontOverride = value; cache.Clear(); }
+        set { if (fontOverride == value) return; fontOverride = value; ClearLayouts(); }
     }
     public float OutputScale { get; set; } = 1;
     public int FontScale
     {
-        get; private set { if (field == value) return; field = value; cache.Clear(); }
+        get; private set { if (field == value) return; field = value; ClearLayouts(); }
     } = 100;
     public void SetFontScale(int percent) => FontScale = percent is >= 50 and <= 200 ? percent : throw new ArgumentOutOfRangeException(nameof(percent));
     private TextStyle Resolve(TextStyle raw)
@@ -35,8 +35,9 @@ public sealed class VmTextMeasurer(FontProvider fonts, GameMediaCache media, str
         { EmptyLineHeight = fonts.EmptyRowHeight(style), Wrap = owner.Kind != SceneObjectKind.Caption };
     public TextMetrics Measure(TextMeasureRequest request)
     {
-        var result = request.Owner is { } owner ? Layout(owner) : MeasureRun(request);
-        var playback = request.Owner?.TextPlayback;
+        if (request.Owner is not { } owner) return MeasureRun(request);
+        var result = Layout(owner);
+        var playback = owner.TextPlayback;
         int visible = playback is null ? result.RevealCount : result.VisibleCount(playback.GlyphIndex);
         var caret = result.GetCursor(visible);
         var line = result.Lines.LastOrDefault(l => l.StartIndex <= visible);
@@ -51,14 +52,16 @@ public sealed class VmTextMeasurer(FontProvider fonts, GameMediaCache media, str
             (int)MathF.Ceiling(line?.Height ?? Math.Max(1, Math.Abs(request.FontHeight))), (int)MathF.Ceiling(result.Size.Y))
         { Width = (int)MathF.Ceiling(result.Lines.Select(l => l.Width).DefaultIfEmpty(0).Max()) };
     }
-    private TextLayoutResult MeasureRun(TextMeasureRequest request)
+    private TextMetrics MeasureRun(TextMeasureRequest request)
     {
         var style = request.StyleOwner is { } owner ? Style(owner) : Resolve(new() { FontFamily = string.IsNullOrEmpty(request.FontName) ? "MS Gothic" : request.FontName, Size = Math.Max(1, Math.Abs(request.FontHeight)) });
-        return new TextLayout(fonts).Layout([new TextRun(request.Text, style)], new(Math.Max(1, request.Width), LineSpacing: request.LineSpace * LineScale(style), OutputScale: OutputScale)
-            { EmptyLineHeight = fonts.EmptyRowHeight(style) });
+        var run = GetRun(new(request.Text, style, new(Math.Max(1, request.Width), LineSpacing: request.LineSpace * LineScale(style), OutputScale: OutputScale)
+            { EmptyLineHeight = fonts.EmptyRowHeight(style) }));
+        return run.Layout.Lines.Count == 0 ? run.Metrics with { LineHeight = Math.Max(1, Math.Abs(request.FontHeight)) } : run.Metrics;
     }
     public TextLayoutResult Layout(SceneObject owner)
     {
+        CheckLayoutGeneration();
         var playback = owner.TextPlayback;
         if (cache.TryGetValue(owner, out var old) && old.ObjectRevision == owner.Revision && old.Playback == playback && old.TextRevision == (playback?.LayoutRevision ?? 0) && old.Scale == OutputScale) return old.Layout;
         var style = Style(owner);

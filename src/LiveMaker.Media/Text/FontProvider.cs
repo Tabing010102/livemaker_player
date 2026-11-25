@@ -39,10 +39,15 @@ public sealed class FontProvider(SystemFontCatalog catalog, IEnumerable<string>?
     private readonly Dictionary<(string, bool, bool, int, int), int[]?> abcWidths = [];
     private readonly Dictionary<SystemFontFace, byte[]> data = [];
     private readonly Dictionary<(string, int, bool, bool), LftFont> pixelFonts = [];
-    public void AddPixelFont(LftFont font) => pixelFonts[(font.Name.ToUpperInvariant(), font.Height, font.Bold, font.Italic)] = font;
+    internal long MetricsRevision { get; private set; }
+    public void AddPixelFont(LftFont font)
+    {
+        pixelFonts[(font.Name.ToUpperInvariant(), font.Height, font.Bold, font.Italic)] = font;
+        MetricsRevision++;
+    }
     public void LoadPixelFonts(LiveMaker.Core.Archive.GameFileSystem files, System.Text.Encoding encoding, Action<string>? diagnostic = null)
     {
-        pixelFonts.Clear();
+        pixelFonts.Clear(); MetricsRevision++;
         IEnumerable<string> names = files.Archive?.ActiveEntries.Select(e => e.Name) ?? [];
         foreach (string root in new[] { files.GameDirectory, files.TranslationFilesDirectory }.OfType<string>())
             if (Directory.Exists(root)) names = names.Concat(Directory.EnumerateFiles(root, "*.lft", SearchOption.AllDirectories).Select(p => Path.GetRelativePath(root, p))
@@ -90,7 +95,7 @@ public sealed class FontProvider(SystemFontCatalog catalog, IEnumerable<string>?
         var next = names.Concat(Defaults).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         if (fallbacks.SequenceEqual(next, StringComparer.OrdinalIgnoreCase)) return;
         foreach (var entry in systems.Values) entry.System.Dispose();
-        systems.Clear(); data.Clear(); fallbacks = next;
+        systems.Clear(); data.Clear(); fallbacks = next; MetricsRevision++;
     }
 
     private SystemEntry GetSystem(TextStyle style)

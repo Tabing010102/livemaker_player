@@ -29,6 +29,7 @@ public sealed class GameMediaCache
     private readonly HashSet<string> missing = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> revisions = new(StringComparer.OrdinalIgnoreCase);
     private long translationRevision;
+    internal long TranslationRevision => files.TranslationRevision;
     public GameMediaCache(GameFileSystem files, Encoding encoding, long budgetBytes = DefaultBudgetBytes)
     {
         this.files = files; this.encoding = encoding; translationRevision = files.TranslationRevision;
