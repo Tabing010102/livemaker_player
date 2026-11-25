@@ -1,6 +1,6 @@
 # GAL / GaleX200 与通用图像接口
 
-日期：2026-11-14，P1-C。代码位于 `Formats/Gal/`、`Formats/Image/`、`Imaging/`。
+代码：`Formats/Gal/`、`Formats/Image/`、`Imaging/`。
 
 ## 接口与范围
 
@@ -22,12 +22,7 @@
 | livenyan `gal.rs` / 合成夹具，`7b898829e69c9ab5e03df41d65057b57085738d5` | 参考、多帧和调色板测试线索 | 中；未采用扫描帧头/失败退回首帧的策略 |
 | `Game_runtime.exe` 的 IDA，ImageBase `0x10000` | 二进制帧尾矩形表、旧版本头、压缩和属性语义 | 高（字段边界）；合成舍入仍需原版画面对照 |
 
-IDA 地标：
-
-- `D3FA4 TGaleFrameList_LoadBinary`；`D4388 TGale_ReadHeaderXmlOrBinary`。
-- `D2750 TGaleFrame_LoadBinaryAndRectangles`；`D2B38 TGaleFrame_LoadXml`。
-- `D1D48 TGaleLayer_LoadBinary`；`D1F28 TGaleLayer_LoadXml`。
-- `D155C TGaleLayer_DecodeLegacyPlane`；`D17B8 TGaleLayer_DecodePlaneAndBlockReferences`。
+头、帧/矩形、图层与块解码各自的 VA 见[媒体地标](../research/ida/media.md#格式读取)。
 
 ## Gale100–107 二进制布局
 
@@ -84,41 +79,9 @@ XML 树是 `Frames / Frame / Layers / Layer`；调色板在 `Layers/RGB` 中，�
 
 Randomized 的 Pro 图像块加密尚不支持；与 VF 归档 TScramble 是不同机制。本次全部文件均未使用它。
 
-## 合成夹具
+## 像素证据与复核
 
-livenyan 生成器已按 `D2750` 修正 v104+ 帧尾两组矩形数量，移除人为 junk。引用的 GAL 和合成归档一起再生成；解析器不扫描帧头/不容忍坏记录。来源见[夹具说明](../../tests/fixtures/README.md)。
-
-## 真实文件与逐像素对照
-
-全量解码：样例 2,319 GAL、24 JPEG；官方 362 GAL。实际 GAL 分布：
-
-| 来源 | Gale105 | Gale106 | GaleX200 |
-| --- | ---: | ---: | ---: |
-| 样例 | 26 | 62 | 2,231 |
-| 官方 | 230 | 132 | 0 |
-
-样例 GaleX 中：zlib 1,805、原始 34、JPEG 392。官方涵盖 4bpp、8bpp、24bpp、多层和最长 11 帧的动画。
-
-对照工具：pylivemaker **1.2.1** + Pillow **13.0.0**。220 个分层抽样（样例+官方、全部版本/压缩/色深/帧数组合），每个实际导出 PNG 后比较 RGBA：
-
-| 结果 | 数量 | 证据 |
-| --- | ---: | --- |
-| 默认合成图完全相同 | 124 | 所有 RGBA 字节相同 |
-| 原始第一层完全相同，合成图有意不同 | 51 | pylivemaker 不应用帧透明色/多层合成 |
-| pylivemaker 已确认缺项，独立修正第一层后完全相同 | 24 | 用其自己的块解包器 + Pillow raw decoder 重建，补未压缩 Alpha、层透明色和 PA 调色板；不是忽略差异 |
-| JPEG 解码差异 | 20 | Alpha 完全相同；RGB 最大绝对差 3/255，符合 stb 与 libjpeg 的 IDCT/重采样舍入差异 |
-| pylivemaker 对空 Alpha 平面报错，修正后第一层完全相同 | 1 | 官方 `回想モード背景.gal`：AlphaOn=1，但 Alpha 长度=0；它对空字节调用 zlib 解压而报“流未结束”。颜色平面完整 921,600 字节（640×480×3）；按原版 `D1D48` 跳过不存在的 Alpha 后，Pillow 第一层与本实现完全相同 |
-
-GaleX 编码互操作：17×9 随机 RGBA（含 Alpha=0/255）由本编码器输出，pylivemaker 读回的所有 RGBA 字节与源 PNG 完全相同。C# 单元测试还覆盖 7×3 行补齐及透明像素的 RGB。
-
-重现命令（工作目录为工程根，已设置资源环境变量及代理）：
-
-```powershell
-dotnet build
-uv run --with pylivemaker tests/LiveMaker.Tests/Media/compare_pylivemaker.py
-```
-
-脚本把真实资源副本、双方 PNG 和逐文件报告放在忽略的 `tmp/pylivemaker-comparison/`。全量耗时由 `GalTests` 单独输出 GAL 的读取+全部帧解码+合成时间。
+样例 2,319 GAL、官方362 GAL 全量解码；220个分层抽样与 pylivemaker 1.2.1/Pillow 13 对照。比较时区分首层与全帧：参考实现不应用部分帧透明色/多层合成，未压缩 alpha、层透明色及 PA 调色板也需补正。`回想モード背景.gal` 即使 AlphaOn=1 也可有零长度 alpha，按 `D1D48` 跳过，不解压空流。JPEG 两端 alpha 一致、RGB 可差≤3/255；GaleX 写后读回验证含全透明像素的 RGBA。复核：[对照脚本](../../tests/LiveMaker.Tests/Media/compare_pylivemaker.py)（用 `uv run --with pylivemaker`），[合成夹具来源](../../tests/fixtures/README.md)。
 
 ## gal2png
 

@@ -22,11 +22,14 @@ P5-PERF 的系统索引只读 sfnt 目录、name/OS2 表，结果写入播放器
 Raylib 适配器显式释放 GPU 纹理。最近重建帧的必要字形集可超过预算并保留到下一次增长触发重建，避免同一画面反复重建。
 详见 [`performance.md`](performance.md)。
 
-游戏矢量字形先把脚本指定的正字高按原字体换算为 em，再乘用户字号比例、最终输出 scale。替换字体沿用原字体的 em/基线。TpWord 的行高仍取逻辑字格及边/影/Ruby，不读取替换字体的行高。详见 [字格度量与实验](../research/p6-text-metrics.md)。排版的度量再除以输出 scale 返回逻辑坐标，
-绘制时直接落在最终像素分辨率的场景目标上。窗口缩放后必须重排；
-`TextLayoutResult.OutputScale` 与 renderer 不一致会明确报错。
-不先在低分辨率场景纹理画字再放大。atlas 使用直通 alpha（NonPremultiplied），
-与 GAL/JPEG/PNG 纹理共用明确的 source-over 混合，避免默认预乘 atlas 被二次乘 alpha。
+<a id="font-metrics"></a>
+### TpWord 字格、字模和替换字体
+
+正 `PR_FONTHEIGHT` 是原字体的 GDI 字元格高度，不是点数或 em。可换字体时每个字（包括 ASCII）按 H 前进；否则取 GDI `A+B+max(C,0)`。宽高均加 `2×描边+阴影位移`，斜体加宽 `H div 5`，Ruby 加高 `max(1,H div 2)`；空 Return 行用默认格高，再加行距。手册 `interface.html`、[两条原生调用链](../research/ida/text.md#字格与-gdi样例-exep6-text-metrics)及三种原版图相互印证（[COMP-INT-02](../compatibility.md#comp-int-02)）：样例序章 H18/B1/S0/L6 的页首六个空行节距 26；合成 H24 的 ASCII `.` 间隔 24；官方固有字宽 H19/B0/S1/L4 行距 24，重复「に」每格 21（ABC=20 加影1）。
+
+Windows 用内存 DC 核实脚本族，在 1× 取 `em=tmHeight−tmInternalLeading`、基线 `tmAscent`；原脸 ABC 按 Unicode 块缓存，不常驻 HFONT。无法用 GDI 实现的字体按 sfnt `unitsPerEm/(usWinAscent+usWinDescent)` 估计，脚本族缺失用经典 MS Gothic 比例。替换脸/缺字取该 em 的矢量度量，各 FontStash 源按 em 光栅化、将实际供字脸的 ascent 对齐脚本基线。这是 Player 的替换策略。重音/下伸部优先最小位移入格；组合字高过整格可溢出，只按容器裁切。
+
+游戏矢量字形、行距与效果乘用户字号比例（50–200%），再乘输出 scale；布局除以输出 scale 回到逻辑坐标，直接按最终分辨率绘制。换 scale 必须重排，`TextLayoutResult.OutputScale` 不合时报错。CGCaption、LCM 和工具 UI 独立度量；LFT 按原字号匹配。atlas 用直通 alpha 与图像共用 source-over。字体替换与正字高的原版边界见[实机实验](../verification/README.md#text-metrics-probe)。
 
 字体与 FontSystem 为渲染线程所有；`Dispose` 释放字体源，Player 的 atlas handle 可重复释放。
 不支持 HarfBuzz shaping、双向文本或彩色 emoji；当前以中日文和拉丁横排为目标。

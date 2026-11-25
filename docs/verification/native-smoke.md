@@ -14,7 +14,7 @@ pwsh -File "$pack/Run-NativeSmoke.ps1" -Sweep
 pwsh -File "$pack/Run-NativeSmoke.ps1" -Only video-wmv-loose,video-wmv,video-wmp
 ```
 
-`$pack` 默认是工作区 `tmp/native-smoke/<提交短 SHA>/`，须为空；可显式传 `-Output`、`-ScratchDirectory` 和输入路径，原版输入取自 `tmp` 副本。生成器核身份、随包提供构建源码/命令地图、生成素材及归档审计。`-Only` 接逗号列表并递归带入依赖；`-Sweep` 选另一组，`onlyExplicit` 项须点名。DryRun 只检查清单、附件、截止时间与端点，不启动任何引擎。
+`$pack` 由生成器在工作区临时根下按 `native-smoke/<提交短 SHA>/` 新建，须为空；可显式传 `-Output`、`-ScratchDirectory` 和输入路径，原版输入取自临时副本。生成器核身份、提供构建源码/命令地图、素材及归档审计。`-Only` 接逗号列表并递归带入依赖；`-Sweep` 选另一组，`onlyExplicit` 项须点名。DryRun 只检查清单、附件、截止时间与端点，不启动引擎。
 
 默认覆盖 automatic、输入/地图/Wave、标题、离焦、冷暖恢复与完整 DirectShow/WMP 页面；Sweep 和显式专项用于短视频、循环等待、地图边界、载入/重存/角色显隐等判别。恢复使用本轮依赖的槽，路线种子另存来源 SHA。`complete` 的控件标签、稳定菜单、视频表面和实际点击反馈还须看 PNG；检查点能显示不等于读后可点。具体选项见[构建器](../../src/LiveMaker.Core/Verification/NativeSmokeBuilder.cs)和[运行器](../../verification/Run-NativeSmoke.ps1)。
 

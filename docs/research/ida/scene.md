@@ -71,7 +71,7 @@
 | `13EB34` / `13DB08` | Menu_HandleKeys / Navigate | click 确认/取消；repeat 上下/翻页；端点不循环 |
 | `139FEC` | PrevMenu_HandleRepeatKeys | 可见项文件顺序、四箭头循环；另检查 enabled 才确认 |
 | `16C740` / `1374A8` / `13756C` | Control_GetVisible / PrevMenu_GetEnabled / GetVisible | 项 `+30`；菜单 `+EC/+F0` 标志数组；键盘筛选交叉 |
-| `1385E8`，尤其 `138CE7` | PrevMenu_SetActiveItem | 切出旧项，再写活动 index 并切入新项；[逐组合回退表](../p6-prevmenu.md#状态图) |
+| `1385E8`，尤其 `138CE7` | PrevMenu_SetActiveItem | 切出旧项，再写活动 index 并切入新项；[逐组合回退表](../../design/controls.md#prevmenu-images) |
 | `12D460` / `12CF10` | Button_HandleRepeatKeys / Activate | Enter/Space 的 repeat 触发，再派通用键盘事件 |
 | `141C90` / `14274C` | Slider_HandleRepeatKeys / Scrollbar_HandleRepeatKeys | 垂直增方向相反，均 SmallChange、夹到范围 |
 | `140D8C` | Slider_SetUserValueAndNotify | 比较旧值，setter 后通知 ParamStr[0] 新值 |

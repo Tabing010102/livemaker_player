@@ -1,172 +1,36 @@
-# 完整函数库与非图形指令（P6-FUNC）
+# 函数库与非图形指令
 
-## 1. 范围、清单与测试口径
+[CalcFunction 编号表](../../src/LiveMaker.Core/Formats/Lsb/LsbEnums.cs)和[逐项语义用例](../../tests/LiveMaker.Tests/Expressions/FunctionSemanticsTests.cs)覆盖0–170；64类指令另有分派检查。这些不是实游戏的覆盖率，样例只使用其中81个已编译函数。手册 `calc.html` 与目标 PE 证据见 [COMP-FUNC-01](../compatibility.md#comp-func-01) 起。
 
-`CalcFunction` 共 **171 项，编号 0–170**。下面分别列出分派覆盖、语义用例与真实脚本普查的口径：
+## 变量值栈与调用栈
 
-- 已实现且有语义测试：171；已实现但无语义测试：0；未实现函数分派：0。
-- `FunctionSemanticsTests.Cases` 按枚举顺序提供每项的手册例子、返回值或可观察的副作用；
-  清单测试逐项比较枚举，防止新增函数漏列。实际执行也断言不出现 `unimpl:func`。
-- P6-VISUAL合并补充后，64项指令都有执行分派检查，已移除五种图形指令例外。
-  图形语义、确定性和呈现证据见[particles.md](particles.md)。
-- 附录 A 的 81 项历史清单保留，继续核对真实游戏普查；没有以扩展后的总数替换历史统计。
+PushVar 将实参转**变量名**，查当前可见项，深拷贝名、类型、维度、元素到一组，无地址/深度。缺名跳过，无匹配也压空组。PopVar 按弹出时作用域重查，同类型保声明身份、异型替换，缺项建普通全局；空栈成功。即使当时保存局部，返回后也可能弹给同名全局。Call 返回、DeleteStack 不弹值栈。DeleteStack(n) 按压入顺序删待返回的帧，不含当前帧；同时清理所属自动/局部项并下移深层 owner（`187225..1872DE`）。
 
-下表列出全部函数；**各行内的每一个函数均为“已实现且有语义测试”**。
-测试名称是 `FunctionSemanticsTests.ManualContractAndConcreteDispatch(函数名, …)`；
-复杂状态边界另见 `ExtendedFunctionTests`、原有 VM/DB/表达式测试。
+值栈随 GameLoad 回滚，不回滚当前 scope3 值，除非显式 Pop。v200 用原生 `VariableStack/PushedVariables/PushedVariable`，类型 i32，组串接无自造长度，Unicode 另存 hash companion；v138 无此字段，用 `LegacyVariableStack` 补充。原生 v200 自读非空值栈＋普通 DB 也有局限（[COMP-STEP4B](../compatibility.md#comp-step4b)）。
 
-| 编号 | 函数 |
+## 内存 DB
+
+`FunctionLibrary.Database` 和 `MemoryTable.Operations` 处理表；没有独立 `.ddb` 格式依据。
+
+| 操作 | 行为 |
 |---|---|
-| 0–7 | IntToStr、IntToHex、GetProp、SetProp、GetArraySize、Length、JLength、Copy |
-| 8–15 | JCopy、Delete、JDelete、Insert、JInsert、CompareStr、CompareText、Pos |
-| 16–23 | JPos、Trim、JTrim、Exists、Not、SetArray、FillMem、CopyMem |
-| 24–31 | GetCheck、SetCheck、Random、GetSaveCaption、ArrayToString、StringToArray、IndexOfStr、SortStr |
-| 32–39 | ListCompo、ToClientX、ToClientY、ToScreenX、ToScreenY、Int、Float、Sin |
-| 40–47 | Cos、Tan、ArcSin、ArcCos、ArcTan、ArcTan2、Hypot、IndexOfMenu |
-| 48–55 | Abs、Fabs、VarExists、EncodeDate、EncodeTime、DecodeDate、DecodeTime、GetYear |
-| 56–63 | GetMonth、GetDay、GetHour、GetMin、GetSec、GetWeek、GetWeekStr、GetWeekJStr |
-| 64–71 | FixStr、GetDisplayMode、AddArray、InsertArray、DeleteArray、InPrimary、CopyArray、FileExists |
-| 72–79 | LoadTextFile、LowerCase、UpperCase、ExtractFilePath、ExtractFileName、ExtractFileExt、IsPathDelimiter、AddBackSlash |
-| 80–87 | ChangeFileExt、IsDelimiter、StringOfChar、StringReplace、AssignTemp、HanToZen、ZenToHan、DBCreateTable |
-| 88–95 | DBSetActive、DBAddField、DBSetRecNo、DBInsert、DBDelete、DBGetInt、DBSetInt、DBGetFloat |
-| 96–103 | DBSetFloat、DBGetBool、DBSetBool、DBGetStr、DBSetStr、DBRecordCount、DBFindFirst、DBFindLast |
-| 104–111 | DBFindNext、DBFindPrior、DBLocate、DBLoadTsvFile、DBDirectGetInt、DBDirectSetInt、DBDirectGetFloat、DBDirectSetFloat |
-| 112–119 | DBDirectGetBool、DBDirectSetBool、DBDirectGetStr、DBDirectSetStr、DBCopyTable、DBDeleteTable、DBInsertTable、DBCopy |
-| 120–127 | DBClearTable、DBSort、DBGetActive、DBGetRecNo、DBClearRecord、SetWallPaper、Min、Max |
-| 128–135 | Fmin、Fmax、GetVarType、GetEnabled、SetEnabled、AddDelimiter、ListSaveCaption、OpenUrl |
-| 136–143 | Calc、SaveScreen、StrToIntDef、StrToFloatDef、GetVisible、SetVisible、GetHistoryCount、GetHistoryMaxCount |
-| 144–151 | SetHistoryMaxCount、GetGroupIndex、GetSelected、SetSelected、SelectOpenFile、SelectSaveFile、SelectDirectory、ExtractFile |
-| 152–159 | Chr、Ord、InCabinet、PushVar、PopVar、DeleteStack、CopyFile、DBGetTableCount |
-| 160–167 | DBGetTable、CreateObject、DeleteObject、GetItem、UniqueArray、TrimArray、GetImeOpened、SetImeOpened |
-| 168–170 | Alert、GetCinemaProp、SetCinemaProp |
+| 创建与字段 | 创建即激活；重建普通表清结构与行，status=true 保留。PT_INT/FLOAT/BOOL/STR，字符串以游戏编码逻辑字节计，原生宽度=容量+1（含 NUL）。 |
+| 插入、删除 | Insert 先追加并选中；缺值用类型默认，多余实参忽略。Delete 后选下一行、删末则选新末、空表 -1。样例 `10A76C` 真删后仍返回零，与手册成功 TRUE 冲突；Player 取手册。 |
+| 游标与查询 | RecNo 零基，负数取消，越上界不移。FindFirst/Last/Next/Prior 是移动，到边失败不移；Locate 按条件找，支持多字段/忽略大小写/部分匹配，按查询值类型比较。Direct 取首行、不动活动表/游标，Get 失败给指定默认。 |
+| 拷贝、排序 | CopyTable 覆盖已存在且不同目标的结构与选中行；InsertTable/Copy 追加需字段名/类型/容量相同。多字段和各自反向，序数比串、数值比数；游标保**序号**。等键稳定是 Player 策略。 |
+| 清理、持久 | ClearRecord 只清行；ClearTable 清全部表。Reset 清普通表和当前选择；普通表进 slot，status 表进 Status。TSV 首行字段，默认 char 80；仅数据行按 Q6 反转义再按 TAB 分列，走 VFS 的 BOM/游戏编码。 |
 
-基线缺失的 54 项为：EncodeDate、EncodeTime、DecodeDate、DecodeTime、GetYear、GetMonth、GetDay、
-GetHour、GetMin、GetSec、GetWeek、GetWeekStr、GetWeekJStr、HanToZen、ZenToHan、DBAddField、
-DBSetRecNo、DBInsert、DBDelete、DBGetInt、DBSetInt、DBGetFloat、DBSetFloat、DBGetBool、DBSetBool、
-DBGetStr、DBSetStr、DBFindFirst、DBFindLast、DBFindNext、DBFindPrior、DBLocate、DBDirectSetInt、
-DBDirectSetFloat、DBDirectSetBool、DBDirectSetStr、DBCopyTable、DBInsertTable、DBCopy、DBClearTable、
-DBSort、DBGetRecNo、DBClearRecord、ListSaveCaption、SelectOpenFile、SelectSaveFile、SelectDirectory、
-PushVar、PopVar、GetImeOpened、SetImeOpened、Alert、GetCinemaProp、SetCinemaProp。
+## 日期、字符串与文件
 
-## 2. 变量值栈与调用栈
+- Delphi/OLE 以 1899-12-30 为零、一天为1，EncodeTime 取天的小数，Decode 写回3个 lvalue；周日=1，英文全名、日文单字。CalendarEpoch 与虚拟时钟可注入，解析/排序不用宿主区域设置。
+- `HanToZen/ZenToHan` 用 CP932 表（`6F028/6F9E0..6FC08`），不是 NFKC。引号/反斜线/反引号对应 `” ’ ￥ ‘`；カ/サ/タ/ハ行吸收浊/半浊，`ｳﾞ` 得 `ウ゛` 非 `ヴ`。HanToZen 丢 ASCII 控制符，非 CP932 Unicode 保留。字节函数与 J 系列分开，见[编码](../formats/encoding.md)。
+- 三种 Select 用 Unicode 对话框；成功写回完整路径，目录加尾 `\`，取消不改 lvalue。LoadTextFile/FileExists 经 VFS，显式选中文件只读挂载。CopyFile/ExtractFile 只写 mem:/save: 或 Player 存档根内相对/完整路径（不写 Desktop/MyDocuments）；Extract 支持数组、单目录通配、覆盖确认。Core 无头不导出，隐藏 Player 仅导出到自己的根；不能确认则拒需确认的覆盖。
+- 可见宿主支持 Alert、OpenUrl(http/https/mailto)、SetWallPaper（VFS 图或屏幕转自有目录 BMP）、Get/SetImeOpened（仅存在 Edit，活动时走 IMM，否则暂存至聚焦）。隐藏/无头不弹框、不启动外部程序，返回 FALSE。ListSaveCaption 按槽号升序列非空标题，无30槽硬限，无宿主为空。
 
-`PushVar("a", "b", …)` 的参数是**变量名称字符串**。原版将每个实参转换为字符串，
-在当前作用域查找变量，把类型、名称、全部维度与元素写入一个组。缺失名称跳过；
-即使没有找到变量，也压入空组。没有对象地址、作用域或调用深度字段。
+## 命名 Cinema 属性与 v113
 
-`PopVar()` 弹出最后一组，按名称重新查找**弹出时可见的变量**；同类型时替换完整值并保持声明身份，
-缺失时创建普通全局变量，异类型时替换该声明。数组维度和字符串均深拷贝。
-空栈的 Pop 也是成功操作。Call 返回、DeleteStack 均不自动弹出这套值栈。
-因此在子例程保存局部 `a`，返回后 Pop 到调用者的全局 `a`，会恢复所保存的值。
+样例分派仅0–168；[官方现代 PE](../research/ida-landmarks.md#目标身份) `189CBF→18A831/18A893` 对应169/170 Get/SetCinemaProp。`14CD0C` 在 v113 的28字节公共头后读轨名；`1C2D54` 的101个 COP 中 SOURCE=65、NAME=100。`COP_LEADTIME` 是粒子预运行而非 AuthoredStart。`CinemaClipProperties` 映射源/文字/变换端点/音轨/转场/效果；每实例写时复制，换源刷新元数据/音轨。companion 保修改，原生 v202 要素材轨数才可读写覆盖。命名大小写/前驱端点的实际呈现仍有差异。
 
-`DeleteStack(n)` 的 n 是按压入次序排列的**返回帧**，不包含当前执行帧；同时清理该层自动变量、
-局部变量，较深声明的 owner depth 下移。原有实现与 `187225..1872DE` 相符。
+## 非图形指令与离焦设置
 
-原生 v200 slot 使用已有 `VariableStack / PushedVariables / PushedVariable` 树；
-类型为 i32，组直接串接，没有人为添加长度前缀。映射集中在 `LmVm.VariableStackSave.cs`。
-v138 没有这个字段；从 v138 导入后新建立的栈写到哈希绑定的 `LegacyVariableStack` companion，
-避免在保留旧版本结构的重存中丢失状态。v200 的 Unicode 字符串继续利用通用字符串 companion。
-普通变量栈随 GameLoad 回滚；scope 3 值自身仍遵循 Q2，只有显式 Pop 才会覆盖当前值。
-
-v200 的非空值栈＋普通 DB 在实机原版自读也会失败；Player 保留可读两者的结构。见 [COMP-STEP4B](../compatibility.md#comp-step4b)。
-
-## 3. 内存 DB
-
-实现分在 `FunctionLibrary.Database.cs` 与 `MemoryTable.Operations.cs`。
-
-| 项目 | 行为与出处 |
-|---|---|
-| 创建 | 激活指定表；重复创建普通表会清空列与行，重复以 status=true 创建则保留内容。IDA `10BCCC` |
-| 字段 | 支持 PT_INT/FLOAT/BOOL/STR；字符串长度为 CP932 逻辑字节容量，原生保存宽度另加一个 NUL 字节。`109E54` |
-| 插入 | 追加并选中新行；省略字段用类型默认值。多余实参忽略。`184639..18475D` 先插入，再按序号逐项设置 |
-| 删除 | 删除当前行并选择下一行；删除末行则选新末行，空表选 -1。返回值按手册成功为 TRUE |
-| 游标 | 从 0 开始；SetRecNo(负数) 取消选择。越过上界、FindNext/FindPrior 到边界失败且不移动。`10A52C/10A6A4/10A6E4` |
-| 查找 | FindFirst/Last/Next/Prior 是游标移动；Locate 才按条件查找。支持多字段、忽略大小写、部分一致。比较按查询值类型取字段值 |
-| Direct | 指定表、条件和列；取首个匹配项。读写不改变活动表或游标；Get 失败返回调用者默认值。`10BE5C/10BF98` |
-| 拷贝 | CopyTable 覆盖已存在目标的结构与选中行，拒绝自身；InsertTable/Copy 追加，要求字段名称、类型、容量一致 |
-| 排序 | 多字段及对应反向数组；字符串按序数比较，数字按值比较。排序后游标保留**序号**。相同键稳定排序是本实现的确定性选择 |
-| 清理 | ClearRecord 只清行；ClearTable 清全部表；Reset 只清普通表，并取消活动表选择 |
-| 持久性 | 普通表进 slot；status 表进 STATUSSAVEDATA，GameLoad 不回滚，沿用 Q2 |
-| TSV | 首行定义字段，缺省字符串长度 80；数据先按 Q6 反转义再 TAB 分列，读 VFS，BOM/游戏编码规则不变 |
-
-样例运行时 `DBDelete` 的底层函数 `10A76C` 在真正删除后仍返回零，疑似原版缺陷。
-当前采用手册的成功 TRUE；若实际游戏依赖该缺陷，需由实机结果决定是否加兼容选项。
-
-## 4. 日期、字符串与数组
-
-- 日时值采用 Delphi/OLE Automation 的 1899-12-30 零点与一天为 1 的单位；
-  EncodeTime 为天的小数部分，Decode 写回三个 lvalue；星期日为 1，英文名完整、日文名单字。
-  数学、格式化与排序不读宿主区域设置。VM 的当前日期仍来自注入的 CalendarEpoch 与虚拟时钟。
-- HanToZen/ZenToHan 使用原版 CP932 映射表，不对整个字符串做 Unicode NFKC。
-  半角引号转 `” / ’`，反斜线转 `￥`，反引号转 `‘`；处理カ/サ/タ/ハ行的浊音与半浊音组合。
-  原版 `ｳﾞ` 为 `ウ゛`，不是额外合成为 `ヴ`。HanToZen 丢弃 ASCII 控制符；
-  CP932 之外的 Unicode 文本保留。证据为 `6F028` 的分支和 `6F9E0..6FC08` 常量。
-- SortStr、UniqueArray、TrimArray 已有实现，本轮增加每项的明确顺序/结果断言。
-  字节字符串函数仍使用 LegacyByteView；J 系列以 Unicode 逻辑字符处理。
-
-## 5. 文件与宿主交互
-
-`Core/Host/SystemInteractions.cs` 是独立的 partial 接口扩展，避免占用媒体接口的实现位置。
-
-| 函数 | Player | 无头/隐藏自动运行 |
-|---|---|---|
-| SelectOpenFile / SelectSaveFile / SelectDirectory | Unicode 原生文件/目录对话框；成功写回 lvalue，目录加尾 `\`；取消不改原值 | FALSE，不弹窗 |
-| LoadTextFile / FileExists | VFS；显式选中的外部文件通过只读挂载读取 | 相同 VFS |
-| CopyFile / ExtractFile | mem:/save:，或播放器存档根内的相对/完整路径；Extract 支持文件数组、单目录通配、覆盖确认参数 | Core 桩不导出；隐藏 Player 可导出到自己的根目录，无覆盖确认能力时拒绝需要确认的覆盖 |
-| Alert | Unicode MessageBox | FALSE |
-| OpenUrl | 系统浏览器，http/https/mailto | FALSE |
-| SetWallPaper | VFS 图片或当前画面转换为播放器目录中的 BMP，调用 Windows 壁纸设置 | FALSE |
-| GetImeOpened / SetImeOpened | 只接受存在的 Edit；活动控件读写 IMM 状态，未激活控件记住待应用的状态 | FALSE |
-| ListSaveCaption | 列出现存非空标题及槽号；编号升序，无 30 槽硬限制 | 相同存档库；无存档库时宿主空列表 |
-
-写入不允许越出播放器自己的目录。原版 ExtractFile 的 `{Desktop}` / `{MyDocuments}` 目标
-因此返回 FALSE；文件选择本身仍返回用户选择的完整路径，后续写入另按这个边界执行。
-这是计划的只读游戏目录约束，不是原版路径语义。外部服务失败或被取消均有明确失败返回值。
-
-真实文件对话框、壁纸、浏览器、IME 的设备行为没有在本轮自动测试中触发。
-
-## 6. 命名 Cinema 属性与 v113
-
-旧样例运行时分派表只有 0–168，无法研究最后两项。为补齐这两项，使用 innoextract **仅解包**
-官方 `setup03171228f.exe` 到工作区 `tmp/p6-func/installer/`，再用 Capstone 只读分析其中的
-`LivePlayer.exe`，未启动任何原版程序，也未打开新的 IDA 会话。
-
-- 新运行时 SHA-256：`7df9585a4ce06e5e311354fea20b8aec54bdba3a8654b5906e69c459691a183f`。
-- `189CBF` 分派表的 169/170 分别到 `18A831 / 18A893`，委托组件的 Cinema 属性访问器。
-- `14CD0C` 的公共轨道读取器在 version ≥ 113 时，在原有 28 字节公共头后读取名称字符串。
-  因而扩展 LCM/LMT 读取上限至 113，没有重新解释旧版本字节。
-- `1C2D54` 的 101 项 `COP_*` 表确定数值：`COP_SOURCE=65`、`COP_NAME=100`。
-- `CinemaClipProperties` 对接轨道源、文本、变换端点、声音、转场及效果参数；
-  `COP_LEADTIME` 是粒子预运行参数，不是轨道 AuthoredStart。
-- Set 采用每组件写时复制时间轴，避免共享缓存中的两个 Cinema 相互污染；
-  修改记录随玩家 companion 保存，恢复后重建时间轴。源变动会重新获取图像元数据/声音资源。
-
-新版 v202 的原生逐轨覆盖另有读写布局，读取须配套素材轨数（COMP-STEP4-SAVE）。原版命名轨值/视觉并非完全一致。
-
-## 7. 非图形指令与离焦设置
-
-- Comment、IFDEF、IFNDEF、ENDIF 在编译后的 LSB 中只推进 PC：注释执行入口 `18F0FC`，
-  三个条件编译类的 VMT+24h 都指向 `18A958`。编译条件在 LSC 读取阶段处理，运行时不重新求值。
-- Reset 清全部组件、普通变量、普通 DB、历史与调用栈，转到指定页面/标签；保留 status、已读和 PushVar 值栈。
-  `195024 → 16F818 / 17EA8C / 10C694 / 10EF58 / 18BF8C`；最后一个入口会清 Project+1Ch 的调用栈。
-  继承自 PCReset 的 AllClear 字节在该 Execute 中不参与分支。两种值分别测试。
-- ClrRead 清已读记录及当前已读上下文，不删除历史；清理后 STATUSSAVEDATA 不再含旧 marks。
-  入口 `194AA4 → 135CAC`。
-- `--inactive project`：LPB 优先读取已确认的 Flag3/StopOnDeactive；无 LPB 时沿用 LPR 字段。
-  pause/continue 显式覆盖及隐藏/虚拟时钟规则仍由 FocusPolicy 处理。
-
-## 8. 统一实机验证的补充实验
-
-1. **PushVar/DB**：正向链用嵌套调用、Push 前写槽48→原版写24→Player 冷读，再在回调内 Push/改/Pop。保留 before=99/after=41、DB=73、Timer、音乐两代书签及调用深度；非空原版槽14作负对照。
-
-2. **DBDelete 返回值**：两行普通表，删除第 0 行；保存返回值、RecordCount、RecNo、当前行数据。
-   备选结果：手册 TRUE，或该运行时实际 FALSE 但行已删除。
-3. **宿主接口**：可见 Player 调用三个 Select，对同一个 Unicode 路径分别确认和取消；
-   比较 lvalue、LoadTextFile；Edit 在焦点内外各 SetImeOpened，再聚焦并记录 GetImeOpened，真人输入中文。
-   Alert 关闭后观察继续执行；按脚本请求打开测试 URL、设置合成图壁纸并人工恢复原壁纸。
-4. **命名 Cinema**：用生成器建立 v113、名为 chara 的图片片段；分别 Get/Set SOURCE、STARTX、NAME，
-   两个 Cinema 使用同一个文件；保存修改前后值和截图。观察是否只改变目标实例、名称匹配大小写及前驱链端点。
-5. **离焦**：直接复用 P6-KIT focus-continue/focus-pause，project/pause/continue 三种策略；
-   失焦五秒后恢复，检查时间、音频、文字、运动是否冻结且无补跑。
-
-[原始证据与阶段记录](../archive/docs/design/functions.md)。
+LSB Comment/IFDEF/IFNDEF/ENDIF 只增 PC（`18F0FC/18A958`），条件编译在 LSC。Reset 转目标页/标签，清场景、普通变量/DB、历史和调用栈，保 status、已读与值栈；继承的 AllClear 不参与此分支（`195024→18BF8C`）。ClrRead 清 marks 和当前已读上下文，不删历史（`194AA4→135CAC`）。`--inactive project` 取 LPB Flag3，无 LPB 用 LPR StopOnDeactive；pause/continue 与隐藏/虚拟由 FocusPolicy 处理。[FUNC-1～5 实机设置、步骤和判据](../verification/README.md#function-probes)。

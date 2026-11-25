@@ -7,10 +7,10 @@
 | 启动、配置、打包或使用播放器 | [仓库 README](../README.md)、[随包中文说明](../build/dist/readme.zh-CN.txt)；快捷键、日志、F3 命令与变量修改、F4 指标查[调试控制台](debug-console.md)。 |
 | 解析或回写资源 | [formats/](formats/) 按下面扩展名查磁盘布局、版本、编码和无损边界。 |
 | 改运行时或宿主 | [design/](design/) 按下面子系统查 API、算法、适用范围和验证方法。 |
-| 找原生函数/检查某条玩家路线 | [二进制地标地图](research/ida-landmarks.md)、[合法路线与检查点](research/playthrough.md)、[神殿与世界地图的状态图/命中](research/p6-prevmenu.md)。 |
-| 复核ドリル三作的启动、标题和开场 | [归档、消息条件、隐藏运行与实机实验](research/p6-drill.md)。 |
+| 找原生函数/检查玩家路线 | [二进制地标地图](research/ida-landmarks.md)；[合法路线与准备缓存](design/release.md#route-preparation)、[结局与章节检查点](design/release.md#route-checkpoints)、[神殿/世界地图的状态图与命中](design/controls.md#prevmenu-images)。 |
+| 复核ドリル三作的启动、标题和开场 | [VF 大分卷](compatibility.md#comp-drill-vf)、[消息框条件](compatibility.md#comp-drill-text)、[各版可操作标题及实验](verification/README.md#drill-probes)。 |
 | 构建用户验证包、查实验 ID、判读用户结果 | [验证指南](verification/README.md)是入口；[guide](verification/guide.md)讲步骤 JSON、录音、进度与反馈 ZIP；[native-smoke](verification/native-smoke.md)讲原版独立冒烟与判停；[结果模板](verification/results-template.json)由运行器读取。 |
-| 追溯某次验收、旧数字、原始调查或被推翻的判断 | [archive/](archive/README.md) 是冻结的历史证据，**日常开发不读**。查旧资料时再按原编号/文件名进入；发现新结论写入现行文档。 |
+| 追溯已完成调查或旧验收 | **日常开发不读归档**。复查时用[早期归档索引](archive/README.md)、[007efcb 的路线、ドリル、菜单、字体原稿](archive/007efcb/research/)或[影片与帧率的历史测量](archive/007efcb/measurement-excerpts.md)。历史路径/链接按当时工作树解释，临时采集不保证留存；新结论写在现行文档。 |
 
 ## 格式（formats）
 
@@ -30,7 +30,7 @@
 |---|---|
 | 脚本运行 | [vm](design/vm.md)：IR、作用域、调度、无头宿主与 trace；[functions](design/functions.md)：171 个函数、值栈、DB 与外部交互。 |
 | 文字与翻译 | [text](design/text.md)：分页、历史、已读与 GlyphState；[text-rendering](design/text-rendering.md)：字体链、Ruby、行布局和字形呈现；[localization](design/localization.md)：VNTT/锚点、热切换、名字牌与资源覆盖。 |
-| 复核字体/字号与空行 | [字体度量实证](research/p6-text-metrics.md)：GDI 正字高、固定/固有字距、边与影、替换字体和原版 PNG 测量。 |
+| 复核字体/字号与空行 | [字格、GDI 与原版图的判据](design/text-rendering.md#font-metrics)、[字体和双屏对照](verification/README.md#text-metrics-probe)。 |
 | 控件、图片字体 | [controls](design/controls.md)：分组/选中/原始索引、命中/捕获、输入与属性速查；[captions](design/captions.md)：Caption 自然尺寸、CGCaption 图集及模板图片诊断。 |
 | 场景和画面 | [player](design/player.md)：VFS/宿主接线、覆盖层和截图；[presentation](design/presentation.md)：显示列表、离屏面与 alpha；[cinema](design/cinema.md)：时间轴、插值公式与动作属性所有权。 |
 | 动效 | [effects](design/effects.md)：PropMotion、39 种 Flip、亮度与缺图；[particles](design/particles.md)：粒子、火焰、残像以及 MapImg/Memo/Wave。 |

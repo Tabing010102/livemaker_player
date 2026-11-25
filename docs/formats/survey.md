@@ -5,7 +5,7 @@ dotnet run --project src/LiveMaker.Cli -- dump-lsb <脚本.lsb> --encoding 932
 dotnet run --project src/LiveMaker.Cli -- survey <EXE或游戏目录或解包目录> --encoding cp932 --official-dir <官方目录> --json
 ```
 
-`dump-lsb` 默认隐藏正文和字符串值，显示长度、三地址码和 TpWord 摘要；`--show-text` 才显示 glyph、偏移与样式。`survey` 输出可读摘要或 UTF-8 JSON。**计数是静态语料，不是可执行路线覆盖率**，后者另查[路线与检查点](../research/playthrough.md)。
+`dump-lsb` 默认隐藏正文和字符串值，显示长度、三地址码和 TpWord 摘要；`--show-text` 才显示 glyph、偏移与样式。`survey` 输出可读摘要或 UTF-8 JSON。**计数是静态语料，不是可执行路线覆盖率**，后者另查[路线与检查点](../design/release.md#route-checkpoints)。
 
 - 从归档进入时，对 `VfArchive.Entries` 计数，不计宿主 EXE/DLL；`GameSurveyFileSource` 负责释放 VFS。zlib 的未知解压长度在读取时测量，不算成零。纯目录没有 Archive/StorageMethods。引用的名字表仍经 VFS 查找，散文件覆盖、大小写折叠及 BOM 生效。
 - 样例 VF102 起点 1,977,856、目录 188,965 字节；2,875 项 TScramble（Encrypted 2,484，EncryptedZlib 391，EncryptionFlag 0/1 为 2,873/2）。存储、去头和解码后各为 349,000,135 / 348,977,135 / 363,905,531 字节。来源：[VF 格式](archive.md)及对原包/解包树的独立比较。

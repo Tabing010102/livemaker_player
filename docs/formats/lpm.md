@@ -46,7 +46,7 @@
 | DownOnPrevPath / DownOffPrevPath | ON/OFF 预览 |
 | DownOnPrevRepeat / DownOffPrevRepeat | ON/OFF 预览循环标志 |
 
-注意：磁盘上空的 `DisImagePath` 是有意义的值，不应在加载时替换为 `Path`。最佳例子是手册 `selimg.html` 的「有効条件」和样例神殿地图。运行时记录（`136E25..136F92`）按 Path、In/Out、Settle、Dis/DisIn/DisOut 分别存于 `+00/+04/+08/+0C/+10/+14/+18`；Down/DownIn/DownOut 位于 `+30/+34/+38`，与文件表的顺序不同。各状态的实际选择及空源例外见 [P6-PREVMENU](../research/p6-prevmenu.md#状态图)。
+空 `DisImagePath` 有意义，不用 `Path` 补齐。运行时记录 `136E25..136F92` 的 Path、In/Out、Settle、Dis/DisIn/DisOut 在 `+00/+04/+08/+0C/+10/+14/+18`，Down/DownIn/DownOut 在 `+30/+34/+38`，不同于文件顺序。见[状态图与命中](../design/controls.md#prevmenu-images)。
 
 本阶段保留引用原文。预览路径是否执行脚本、如何解析标签后缀由后续 VM/VFS 负责；可通过 `Fields` 访问原始字段。完整 XML 保留额外元素，方便语言覆盖层整文件替换。
 

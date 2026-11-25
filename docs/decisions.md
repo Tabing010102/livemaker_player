@@ -1,6 +1,6 @@
 # 工程决策
 
-本文保留已采用的选择、依据与取代关系；原版行为及可信度见[兼容性登记](compatibility.md)。按编号可在[完整决策记录](archive/docs/decisions.md)找回当时的方案、测量、许可来源及变更条件。
+本文记录现行选择、理由和取代关系；原版行为及可信度查[兼容性登记](compatibility.md)。早期备选与历史测量按编号查[冻结决策记录](archive/docs/decisions.md)。
 
 [平台、依赖与开发接口](#平台依赖与开发接口) · [运行时、存档与翻译](#运行时存档与翻译) · [呈现、设备与宿主](#呈现设备与宿主) · [窗口、性能与发布](#窗口性能与发布) · [验证与原版证据](#验证与原版证据)
 
@@ -9,14 +9,13 @@
 <a id="d-p6-vars-01"></a>
 ### D-P6-VARS-01：会话锁按地址迁移，变量窗口只消费分离的可见区间
 
-- 普通变量的锁在 `LmVariable` 的四条写路径生效：标量或多维坐标映射到当前偏移；重新定形、整体替换和 PopVar 复制后重新绑定仍有效的坐标。无锁写路径只多一个空判断，克隆和存档只复制值。调试会话每帧在游戏线程重新解析完整地址，释放旧对象并迁移到兼容的新对象；不存在或类型不符时保留登记。系统项和表单元格走帧间恢复，同一帧可短暂看到脚本写入。修改器特权写入沿用类型、字段字节上限、身份/上下文及审计校验。
-- 分类、搜索和排序生成地址/逻辑下标计划。无条件自然顺序元素视图不物化一百万个下标；owner-data ListView 只请求可见区间。导航栈保存完整查询、顶行、地址/Identity、网格列。返回与隐藏不丢位置；快照间草稿不随游戏值覆盖。变化采样仅在可见时进行，超预算的整个容器跳过，不把变化追踪当作脚本写入日志。
-- 原译对照只使用当前语言的只读 catalog、独立打开的原始游戏资源及有效名字表。后台用正文、PR_TEXT、LCM 的导出锚点和导入校验配对，跳过无效锚点；按图片键配对名字。正文去掉控制记号与 Ruby 注音，保留基字和换行。规范化后双向索引；歧义值保留所有候选供搜索，显示/填入采用稳定的第一个。切换或重载译包以新包身份重建，不读取活动 VM 脚本。
+- `LmVariable` 在四条写路径拦截；锁存坐标，重定形/整体替换/PopVar 后重绑，不进入克隆或存档。每帧游戏线程重解完整地址，迁移兼容身份，缺项/异型保登记。系统/表单元仅帧间恢复。特权写仍核类型、字段字节上限、身份/上下文并审计。
+- owner-data 列表按查询计划只取可见区，不物化自然顺序全数组；导航保查询/顶行/Identity/网格列，草稿不被快照覆盖，可见时才按完整容器采样。后台以当前包、独立源文件、有效锚点/图片键作原译双向索引；正文留基字/换行，去控制/Ruby。歧义全供搜索、显示取稳定首项，换包重建，不读活动 VM 脚本。[操作](debug-console.md#找到并修改一个值)。
 
 <a id="d-platform-01"></a><a id="d-platform-01linux--macos-预留支持路径暂不实现2026-11-21"></a>
 ### D-PLATFORM-01：Linux / macOS 预留支持路径，暂不实现
 
-- 按用户决定只交付 Windows x64。Core/Media 不依赖 Windows 专属 API；IME、对话框/壁纸、WASAPI、原版采集等在 Player 平台层/验证宿主。音色库的系统来源可替换，非 Windows 可供 SF2；将来移植须新增 RID 和平台实现，当前未实现/测试 Linux/macOS。
+- 只交付 Windows x64。IME、对话框/壁纸、WASAPI、原版采集留在 Player/验证宿主；Media 在 Windows 用 GDI 核脚本字体度量，其它平台有 sfnt 回退。系统音色库可换 SF2。移植须新增 RID/平台实现，Linux/macOS 未交付或测试。
 
 <a id="d001"></a><a id="d001工程基线2026-11-14已采用"></a>
 ### D001：工程基线
@@ -114,7 +113,7 @@
 <a id="d-p2-vm-01"></a><a id="d-p2-vm-01统一-ir确定性宿主和可观察的缺口2026-11-14"></a>
 ### D-P2-VM-01：统一 IR、确定性宿主和可观察的缺口
 
-- 文本表达式生成既有 LiveParser IR，求值共享、左值与值分开；函数分纯/DB 与 VM/宿主。VM 仅 `Update(now)` 接时钟，显式随机种子、日历默认2000-01-01加虚拟时间；同步帧/队列/计时器。ITextMeasurer/IAudioHost/IScreenCapture/ISystemHost 可注入，缺设备仍有确定性时间线；声音单位 ms。`unimpl:*` 计数/首位置，未知函数默认/未知指令跳过，非法表达式/越界/缺脚本保留 Faulted。trace 自动选择可用项，不触常驻工具栏，区分每帧预算和总步数。[VM 设计](design/vm.md)。
+- 文本编既有 LiveParser IR，保左值。VM 只收 `Update(now)`、显式随机种子和日历（默认2000-01-01＋虚拟时间）；注入测量/媒体/截图/系统宿主，脚本声音用 ms。`unimpl:*` 留次数/首位置，未知函数给默认、未知指令跳过；非法表达式、越界、缺脚本保持 Faulted。trace 只选可用剧情项，区别每帧与总预算。[接口](design/vm.md)。
 
 <a id="d-p6-lsc-01"></a><a id="d-p6-lsc-01提前支持直接工程加载2026-11-14"></a>
 ### D-P6-LSC-01：提前支持直接工程加载
@@ -136,6 +135,12 @@
 
 - Player/trace 共用可配置 translations 根/会话修订，语言、字体、图像、名字表不改原游戏。切换从原脚本重验锚点、只重绑定同结构活动帧；以不变控制 glyph 保持求值、等待与已消费集合（随可选补充字段保存），不重放事件/不改冻结历史。浮层独占 F6–F10、不泄露捕获、repeat 或 IME。名字牌用 CPU FontStashSharp 二倍采样保留原图尺寸/边框，长名缩小输出 PNG。[协议](design/localization.md)。
 
+<a id="d-p6-l10n-02"></a>
+### D-P6-L10N-02：共享表达式字面量与启动语言的呈现
+
+- 动态菜单、比较与赋值共享序数原文，单独导出 VNTT。按实际消费者保护对象/资源/静态文字；位置只供审计或显式保留旧补丁的未译处。依据：样例旧汉化中同字既作菜单又作名字键。
+- 活动 manifest 只覆盖基础标题。开场图用共用实时/虚拟渐变，不插游戏脚本或存档；开场结束才启动 VM 与游戏时钟，无图时照常启动。[译文协议](design/localization.md)。
+
 <a id="p4-save"></a><a id="p4-save原生存档与-vm-的边界2026-11-14"></a>
 ### P4-SAVE：原生存档与 VM 的边界
 
@@ -144,7 +149,7 @@
 <a id="d-p4-saveint-01"></a><a id="d-p4-saveint-01原生条目与播放器续行补充2026-11-14待完整互通验收"></a>
 ### D-P4-SAVEINT-01：原生条目与播放器续行补充
 
-- 同 VF 的 `LMPLAYER_VM_<n>`/`LMPLAYER_STATUS`（源生成 JSON）保存 Unicode、精确时钟/未对齐状态，绑定最终原生 entry 字节的 SHA-256。取代早期遇到错配即拒绝整槽：无效/版本或 hash 错忽略补充并告警，原生错误不忽略（COMP-KIT6-SAVE）。只读导入原档，对 Player 文件同目录临时原子替换；Status 启动/保存/退出接线，`--save-dir` 可覆盖。符号回调存数值 PC；TSV 名字表在 DB 前注入、显式覆盖优先。自身往返、原版解析、原版继续执行须分证。[恢复矩阵](design/save.md)。
+- 原生 VF 加 hash 绑定的可选 `LMPLAYER_VM_<n>`/`LMPLAYER_STATUS`，为 Unicode 与精确续行提供原生未承载的状态。坏补充告警降回原生，坏原生仍失败（COMP-KIT6-SAVE）。只读导入、原子写独立档，符号回调存 PC；名字表在 DB 前注入。自身往返、原作解析和原作继续执行分证。[状态分区与恢复矩阵](design/save.md)。
 
 <a id="d-p4-text-01"></a><a id="d-p4-text-01完整布局与源身份分离2026-11-14"></a>
 ### D-P4-TEXT-01：完整布局与源身份分离
@@ -166,7 +171,7 @@
 
 - 本页完成按源尾，半页恢复行列/opacity/待发事件；布局失配仅相应消息框退至重排页显示全文，报告对象/页/位置，不重发未知事件。呈现、命中都与祖先几何相交，仅绘制再叠显式 clip。`when.waitPc` 指实际挂起 Wait，勿取已删除旧面的中途 Flip。
 
-- **P6-STEP4B 标题/互通**：发行槽23 在官方预览菜单入口 PC0，另存等待57 对原生54；不以看得见代替可点。14 留同次原生自读负对照；嵌套 Push 前写48→原版重存24→Player 读24；保留暂停音乐两代书签、调用深度、回调 Push/Pop、DB/Timer。**P6-STEP4B F4**：type8 保存 Idle，按物理活动面读写树；保留作者脚本显隐决定，用原回传阴性＋单字段/真实路线双阳性。[实验](archive/docs/research/p6-step4b.md)。
+- 标题选取可输入/可重存状态；空栈正向链与原生14自读负向分测。type8 存 Idle，按物理活动面读写树，显隐由作者脚本决定；用单字段槽与真实路线区分。见[互通与标题实验](verification/README.md#实验索引)。
 
 <a id="d-p6-rj035854"></a><a id="d-p6-rj035854交互脚本故障须在关闭窗口前说明原因2026-11-23"></a>
 ### D-P6-RJ035854：交互脚本故障须在关闭窗口前说明原因
@@ -175,14 +180,15 @@
 
 ## 呈现、设备与宿主
 
+<a id="d-p6-prev"></a>
 ### D-P6-PREV：复用菜单项投影其内部图像名
 
-- LPM 项在 VM 已有独立标志、图片和动画，原生构建器又给其分配可查的内部名。为这些名字建立到「菜单实例、原始索引」的查找表，复用同一取图/几何，避免二份对象重复绘制、命中和序列化。名称与赋源阶段随 Player 补充条目恢复；原生存档仍取 LPM 和三个逻辑标志数组。实现边界是已见的查询/可见性操作，不推断未用到的全部内部图像 setter。依据 [COMP-PREV-IMAGE](compatibility.md#comp-prev-image)。
+- 内部名索引到「菜单实例、原始索引」，复用现有图/几何，不另造对象重复绘制/命中/存档。补充项保名字与赋源阶段；原生用 LPM 和三标志数组。仅实现已见查询/显隐，不推断所有 setter。[状态与来源](design/controls.md#prevmenu-images)。
 
 <a id="p2-m"></a><a id="p2-m媒体与呈现基础设施2026-11-14"></a>
 ### P2-M：媒体与呈现基础设施
 
-- Media 的 AudioClip/AudioMixer、TextFragment/TextLayoutResult 不引用 VM；Player 接后→前 PresentationList。混音整数相位按消费帧推进，解码/合成在回调外；长曲整 PCM 已由 D-P6-MEDIA-01 的窗口取代。TTC 按 face、系统字体名/fallback，atlas NonPremultiplied，字形按输出分辨率画。Win32 输入隔离在 Player，GPU 测试以 `LM_GPU_TESTS=1` 门控。GAL 夹具的两组帧尾矩形已补，生成器保来源；NVorbis 单样本短2048帧用 PaddedFrames 显示。[媒体接口](design/audio.md)。
+- Media 的音频与布局不引用 VM，Player 消费后→前列表。混音以消费帧/整数相位推进，解码/合成在回调外；长曲按 D-P6-MEDIA-01 预取。[字形](design/text-rendering.md)按最终分辨率、直通 alpha 和 TTC face 绘制。Win32 输入在 Player，GPU 测试用 `LM_GPU_TESTS=1` 门控。
 
 <a id="d-p2-int-01"></a><a id="d-p2-int-01player-适配层与验收2026-11-14"></a>
 ### D-P2-INT-01：Player 适配层与验收
@@ -232,11 +238,7 @@
 <a id="d-p6-media-02"></a>
 ### D-P6-MEDIA-02：可选外部进程媒体组件
 
-**历史决定**：2026-11-24 起，[D-P6-MEDIA-04](#d-p6-media-04) 取代子进程、9.1 锁、PATH 发现、固定 30fps 和临时文件；保留随包可替换的 LGPL 后端、音频主钟和缺后端降级。
-
-- FFprobe 取时间线/原始尺寸；FFmpeg 子进程音频入混音器，30fps RGBA 最多3帧，以音频消费为主钟。2026-11-23 用户决定 Windows dist **自带**（取代默认不带）；显式环境→程序旁 media→PATH，配套 ffprobe 优先，无后端降为零时长/停止/继续。首次启动/远 seek 的欠载如实记录；VFR/流偏移/设备唇同步待 MEDIA-M2。
-
-- 当时锁定 FFmpeg 9.1 / n9.1 与工具链：官方签名验证，固定 w64devkit/NASM 自建 LGPL-2.1-or-later，共享六 DLL，仅系统依赖，保软件解码/管道/PCM/RGBA，不开外部库自动检测、硬件加速、网络、GPL/nonfree。校验下载物、两 EXE/六 DLL、许可/构建记录；哈希错、缺/多件即停。配套源码 ZIP 含 FFmpeg/GCC/MinGW 源码、w64devkit 配方/补丁/构建脚本；升级重新审核，不追 latest，二进制不入 git。
+**已由 [D-P6-MEDIA-04](#d-p6-media-04) 取代。** 原方案用 ffprobe/FFmpeg 子进程、临时文件、PATH 和30fps输出；保留的是可替换的 LGPL 随包后端、音频主钟、无后端降级和同址源码发行。旧锁不用于现行发布。
 
 <a id="d-p6-media-03"></a>
 ### D-P6-MEDIA-03：`.lft` 静态证据实现
@@ -246,9 +248,8 @@
 <a id="d-p6-media-04"></a>
 ### D-P6-MEDIA-04：进程内媒体解码与 FFmpeg 8.1 系列（2026-11-24）
 
-- 用户决定：老引擎不要求最新 FFmpeg。选 MIT 绑定 **FFmpeg.AutoGen 8.1.0** 和 ABI 兼容的 **FFmpeg 8.1.3** 五个可替换 LGPL 共享库。签名、工具链、源码与二进制 SHA-256 见[构建锁](../build/dist/ffmpeg/lock.psd1)。只按 `LM_FFMPEG_DIR` 或程序旁 `media/` 载入，验证每库大版本相同、小版本不低于绑定。
-- 取代 D-P6-MEDIA-02 的写临时文件、ffprobe/ffmpeg 管道、超时、重开进程追帧及 30fps 重采样。每个工作线程用独立 AVIO/解码上下文，关键帧定位后按真实帧时间戳追到消费时钟；音频仍走原渐进混音器。用户接受原生解码器崩溃可终止 Player。保留无后端/ABI 不符时记录原因、零时长、停止、脚本继续，以及同址对应源码发行。[同步与边界](design/video.md)。
-- Movie 每实例复用一张显示图和一张纹理：只在交付完整的新帧时递增修订，回卷/seek 期间保留上次已呈现的图；输出窗口尺寸不参与源帧分配。[帧交接、截图所有权与循环点实验](design/video.md#movie-如何交付一帧)。
+- 为精确 PTS、可 seek 的 VFS 与可替换后端，锁 MIT AutoGen 8.1.0＋五个 LGPL FFmpeg 8.1.3 DLL（[版本、签名及哈希](../build/dist/ffmpeg/lock.psd1)）。仅显式 `LM_FFMPEG_DIR` 或程序旁 media/，每库核 ABI；不符合则记原因、零时长停止、脚本继续。进程内原生故障可终止 Player。
+- 每 worker 独立 AVIO 与解码器，关键帧定位后跟随消费主钟。每 Movie 一张显示图/纹理，完整新帧才增修订，回卷/seek 保上次已呈现帧，不按窗口大小分配。[交接与截图所有权](design/video.md#movie-如何交付一帧)。
 
 ## 窗口、性能与发布
 
@@ -267,45 +268,58 @@
 <a id="d-p6-ux-01"></a><a id="d-p6-ux-01交互控制显示比例与播放时基2026-11-23"></a>
 ### D-P6-UX-01：交互控制、显示比例与播放时基
 
-- F8 游戏内字体列表只排可见页，确认与 Shift+F8 共用应用/重排，Esc 取消。标题取 Viewport.Fit 的物理 framebuffer 比例，不计信箱或重复 DPI；仅变化时合成游戏标题、非100%比例（0.1百分点，极近用 </>100%）、非1倍速、F4 页。双语帮助和短命令同源；UI LANGID 可在 invariant AOT 选择语言。`shot` 读最后呈现帧至游戏存档，F12 沿原行为。
-
-- fps/vsync 仅请求目标；speed 以1/4ms整数余数累计 0.25/0.5/1/2/4 倍，换速不追溯、失焦不积债。只变给 VM/渲染的游戏时刻；设备音频/外部影片保持节拍，无设备随游戏时钟消费。视图/文件/raylib 阈值独立 info/trace/info，屏幕回看512行，改文件阈值仅对后续生效。自动化不用交互适配器。[操作说明](debug-console.md)。
+- 物理 framebuffer 的 Viewport.Fit 比例不计信箱/重复 DPI，标题仅变化时合成。双语命令/帮助同源，UI LANGID 兼容 invariant AOT。游戏内字体列表只排可见页；Windows F8 与 F12 的现行入口分别见 D-P6-UX-02、D-P6-PATHS-01。
+- fps/vsync 是请求；speed 以1/4ms整数余数累积，换速不追溯、失焦不积债。仅游戏时钟变速，设备 PCM/外部视频保持节拍，无设备按游戏时钟消费。日志三阈值独立，自动化不接交互适配器。[时钟与操作](debug-console.md#帧率与运行速度)。
 
 <a id="d-p6-ux-02"></a>
 ### D-P6-UX-02：交互字体窗口与按游戏语言记忆
 
 - Windows 交互运行用独立 STA 的 Win32 字体对话框替代 D-P6-UX-01 的游戏内列表；不依赖 F3，不与游戏窗口共享 owner/输入队列。游戏在线程内生成字体、当前页与语言快照，在帧间消费带本次打开编号的预览/确定/取消。预览不落盘；切换语言或重载前先还原。非 Windows 或窗口创建失败仍可在游戏画面选择。
 - 每个传统族一行，以本地化名和英文名展示；按 cmap 的实际探测字形筛选，GDI 核对映射到的族，必要时仅在本进程私有注册，不能预览时标注。`fonts-v2.json` 跳过旧缓存。同族多个非粗非斜字面优先取最接近 400 的字重。确定或显式改字体才原子更新本游戏的 `player-settings.json`；原文以空串为键，自动化不受用户设置影响。详见 [F8 操作](debug-console.md)。
-- 实机核验：在 100%/150% 两屏间拖动窗口，观察行高、边界、最小尺寸和焦点；有未注册但位于索引目录的字体时，确认列表用自身字形或标注“无法预览”，关闭后无系统安装。用真实 IME 在搜索框组字，Enter/Esc/方向键应先作用于候选框，结束组字后才作用于窗口。分别在两种游戏语言确定不同字体，重启验证恢复；取消预览应不改设置文件。
+- [F8 双屏、私有字体、IME 与语言偏好实验](verification/README.md#text-metrics-probe)。
 
+<a id="d-p6-text-metrics"></a>
 ### D-P6-TEXT-METRICS：保留脚本字格，字号独立于字体选择
 
-- 原字体按 GDI 正字高还原 em 和基线，替换字体沿用这两项；布局在逻辑空间按字格、边、影、行距计算。页按源 token 选行，保留只有 Return 没有可画元素的行。见 [原版证据与边界](research/p6-text-metrics.md)。
+- 替换字体保脚本原脸 GDI 正字高换得的 em 和基线，逻辑布局仍按字格/边/影/行距。按源 token 选行才保页首无可画元素的 Return。[原生图判据与换算](design/text-rendering.md#font-metrics)。
 - 用户字号是按游戏和游戏文字语言保存的 50–200 整数百分比。F8 分离快照同时携带字体与字号，预览仅重排，取消恢复二者；确定一次原子写。沿用 v2 偏好文件/兼读 v1，可选 `fontScales` 的 100% 不落盘，CLI 覆盖不会因只换字体而落盘。缩放游戏矢量字号及其行距/效果，LFT 按作者原字号匹配，CGCaption、LiveCinema 文字和工具 UI 有独立度量。
 
 <a id="d-p6-ux-03"></a>
 ### D-P6-UX-03：F3 菜单、回显与状态快照
 
-- 菜单中的游戏操作与一条已注册命令一一对应，键盘加速键进入同一入口；菜单不直接改变游戏，用户可以从 `> 命令` 学会对应写法。查找、清屏、换行、复制、显隐、打开目录等窗口操作留在 STA。退出游戏菜单先确认，控制台的 Alt+F4 只隐藏窗口。
-- 命令回显和回复都用 `Console` 来源，始终穿过窗口级别和来源过滤；文件阈值独立。紧凑时间、对齐续行、清屏序号仅属于显示层，不截断文件或共享历史。
-- 游戏线程在帧间消费 `Status()` 请求，返回不可变 `DebugStatus`（窗口、播放、本地化、VM 位置、日志和语言），不把 VM、字体或窗口对象交给工具线程。F3 可见时约每 500 ms 刷新四栏状态；展开菜单使用最近快照，过期时异步请求而不等待。无交互宿主时玩家字段为空，相应菜单禁用。动态补全也走队列，同前缀共用请求并短时缓存。[操作说明](debug-console.md#f3调试控制台)。
+- 菜单/加速键共用游戏命令入口，回显/回复来自 Console、始终过**窗口**过滤；纯窗口操作、清屏序号只在 STA，不截文件/共享历史。游戏线程在帧间返回不可变 DebugStatus，不泄露 VM/字体/HWND。F3 可见时约500ms刷新；菜单用最近快照、过期异步更新，没有相应宿主则禁用。动态补全同前缀合并请求/短时缓存。[操作](debug-console.md#f3调试控制台)。
 
 <a id="d-p5-perf-01"></a><a id="d-p5-perf-01按字节回收与确定性边界2026-11-14"></a>
 ### D-P5-PERF-01：按字节回收与确定性边界
 
-- CPU 图/GPU 纹理/PCM/atlas 默认 256/256/128/32 MiB。包含动画帧/派生裁片；场景、隐藏/裏/Cabinet、Cinema、行内图、预览和活动声音 pin，帧边界只淘汰闲置，可超预算并报告 pinnedBytes。PCM 计动态驻留，已取代整曲方案。字体 Reset 后显式毁纹理，最近重建帧所需字集可超额；系统索引以路径/长度/时间校验。无截图请求不逐页回读，选择保最近1024项及总数。JSONL 含 GC/进程/缓存/启动/阶段，帧长含帧率等待。[统计口径](design/performance.md)。
+- CPU/GPU/PCM/atlas 按字节给预算，帧边界回收闲置，所有活动引用（含隐藏/裏/柜内）优先于预算。PCM 计动态驻留；atlas 重建工作集可超额、显式释纹理。无截图请求不逐页回读，选择只留最近1024项及总数。[默认值、保护集合与 JSONL 口径](design/performance.md)。
 
 <a id="d-p5-rel-01"></a><a id="d-p5-rel-01单文件外壳与可重放验收2026-11-14"></a>
 ### D-P5-REL-01：单文件、外壳与可重放验收
 
-- win-x64 自包含 R2R 单文件、原生自解包，Player 裁剪，CLI 反射发现不裁剪（实测裁剪后 help 丢失）。Native AOT 仅 Player，需旁放 raylib.dll。WinExe 写 UTF-8 日志/report；交互 VM fault 按 D-P6-RJ035854。无边框全屏与 `@FullScr` 同步，PerMonitorV2、逻辑尺寸不变；CUR 从 VFS 内存钩客户区。LPB/LPR 的离焦暂停冻结时钟及 PCM，隐藏/虚拟继续。PlayerCommandLine 集中别名/本地化定义，动作 JSON 源生成；场景输入每帧一次过滤，按下/释放分帧，步骤/总/墙钟/watchdog 均有界，failed 与 blocked 分报。[场景规范](design/release.md)。
+- 默认 win-x64 自包含 R2R 单文件，Player 裁剪、反射发现命令的 CLI 不裁剪；AOT 仅 Player、旁置 raylib.dll。窗口与 `@FullScr` 同步，DPI 不改逻辑尺寸，CUR 仅客户区、离焦按工程。集中选项和源生成场景 JSON：每帧一次过滤、按放分帧、步骤/总/墙钟有界，failed 与 blocked 分报。[发布与场景规范](design/release.md)。
 
 <a id="d-p6-dist-01"></a><a id="d-p6-dist-01windows-用户发行与桌面启动2026-11-22"></a>
 ### D-P6-DIST-01：Windows 用户发行与桌面启动
 
 - `build/package-dist.ps1` 从干净提交取版本和 RID，EXE/build-info/manifest 绑定完整 SHA；项目源码用同提交 git archive，构建时间为 UTC，非逐字节可复现 ZIP 承诺。用户 ZIP 顶层同名目录，Player EXE 在根，未裁剪 CLI 在 tools，另含中文 UTF-8 BOM/CRLF 说明、GPL/第三方声明与 media 中 LGPL FFmpeg。解包白名单、三个 ZIP（用户/项目源/FFmpeg 源）和清单 SHA 同址；复用同提交完好发行，加入新版前验旧 SHA256SUMS，拒覆盖同版本不同提交/改动产物。
 
-- `PrepareForBundle`→`GenerateSingleFileBundle` 间从 FilesToBundle 和即将嵌入的 deps 双向核 DLL/R2R composite、PE/upstream/runtime pack 许可。无参数显示双语拖放提示，免弹窗帮助/自动化；交互默认不限时。Player/trace 写 `%LOCALAPPDATA%/LiveMakerPlayer`，按游戏目录摘要分槽、`--save-dir` 可覆盖。依据[用户与打包入口](../README.md#run-and-publish)。
+- 在 PrepareForBundle→GenerateSingleFileBundle 间从 FilesToBundle 与 deps 双向核 DLL/R2R composite、PE/upstream/runtime pack 许可。无参数进入启动器（D-P6-PATHS-01），帮助/自动化不弹窗。Player/trace 按游戏目录摘要分槽，可 `--save-dir` 覆盖。[打包入口](../README.md#run-and-publish)。
+
+<a id="d-p6-paths-01"></a>
+### D-P6-PATHS-01：游戏与译文的路径选择
+
+- 来源先内置再按添加顺序，完整路径忽略大小写去重；包目录名冲突用 `#2` 等作会话 ID。v2 设置兼读 v1，用「来源路径（内置 null）＋目录名」持久化选择；`sourcePackages` 缓存显示名，离线也可识别/移除。名字表、资源、脚本和热重载同源。
+- Common Item Dialog 用手写 COM vtable、独立用途 ClientGuid。启动器/控制台各自 STA 与 owner；游戏复用延迟 STA、窗口中心1×1隐藏 owner，字体/路径共占用位，帧间消费结果。Esc 在 `Show` 内用 `IOleWindow::GetWindow` 给框发 WM_COMMAND/IDCANCEL；无 HWND 先 Close 并在本次 Show 内重试，返回即撤销。仅 Close 可回 S_OK 而不退出。提示条只画交互窗口并记 Info/Warn。
+- [raylib 6.0](https://github.com/raysan5/raylib/blob/6.0/src/rcore.c) 的 EndDrawing 内置 F12 截图无运行时开关。Windows 在 GLFW 前拦按下/重复/释放，只传首按，其余后端保存回调丢内置导出；F12/shot 共用上一呈现帧、存档文件名，不改工作目录。
+- 启动器选好在同一进程运行一次；游戏内换游戏先试读，再启后继并正常退出，后继等默认日志释放。菜单/拖放确认，显式 open 不确认。v1 场景 F6 保原游戏语言四行面板；交互/专用 GPU 检查用六行。[操作](debug-console.md#游戏窗口快捷键)。
+
+<a id="d-p6-perf-settings-01"></a>
+### D-P6-PERF-SETTINGS-01：F3 性能设置与限时记录
+
+- F3「游戏」「日志」与命令共用入口；降帧减少单位时间更新次数，优先于缩缓存。低内存预设不是进程硬上限。菜单取快照，帧间按原 LRU、声音 pin、图集工作集规则调整。
+- 全局 settings.json 与每游戏 v2 的 windowScale 分存。显式 CLI（含默认值）优先，只持久化主动调整项；原子写保未知字段，reset 不清其它用途。自动化忽略偏好；仅给 `--perf-log` 不改变分类。
+- 限时 JSONL 用单调墙钟、累计值差，整段呈现间隔取 nearest-rank p95，不平均各秒分位数、不强 GC。CreateNew 同名加序号。最小化只暂改目标 FPS，与焦点、游戏和设备时钟独立。[设置与指标](debug-console.md#帧率与运行速度)。
 
 ## 验证与原版证据
 
@@ -327,7 +341,7 @@
 <a id="d-p6-play-01"></a><a id="d-p6-play-01合法输入路线空白-status-与生成式检查点2026-11-14"></a>
 ### D-P6-PLAY-01：合法输入路线、空白 Status 与生成式检查点
 
-- PlayRoute 只调玩家输入、只读观察不执行表达式，未知项失败列出候选。正式 `trace --fresh` 以新存档目录禁止旁载已有 Status。`prepareRoute/prepareUntil/prepareVariant` 重放，`restarts` 另进程；样例四路线共享合法前缀。`--route-after` 是研究续跑不可冒充 fresh。剧情页、永久标志和回标题共同证明结局，反向互通要原版新槽。见[路线与准备缓存](research/playthrough.md)。
+- 只读观察＋玩家输入，未知菜单失败；正式 `--fresh` 不旁载 Status。重放可缓存合法前缀，但每次仍跑 Player；恢复 `restarts` 另进程，研究续跑不计 fresh。以剧情页、永久标志、回标题共同证明结局，反向互通另用原版新槽。[路线、缓存与检查点](design/release.md#route-preparation)。
 
 <a id="d-p6-kit-01"></a><a id="d-p6-kit-01统一原版验证程序与显式证据通道2026-11-14"></a>
 ### D-P6-KIT-01：统一原版验证程序与显式证据通道
@@ -355,26 +369,3 @@
 ### D-P6-KIT5-01：原生兄弟排序与显式套件层级
 
 - 以样例静态＋用户 probe v3 确认普通同父 CP932 字节排序；场景绘制/逆命中/键盘用同表，缓存编码键，改名延后至追加/换父/不同优先级重排。原生键前置0、Unicode-only 前置1再 UTF-8（不能单用 FF）。内部拖影/菜单另有规则，不改查名或动画创建序。合成 kit 显式优先级、stage=−100000；默认探针保空值，Edit/Memo 不发不存在的构造项。仅合成生成器/审计按观察到的构造字段并集；通用 LSC 保手写扩展。Menu 自动宽度独立开放（COMP-MENU-AUTO-01）。
-
-<a id="d-p6-l10n-02"></a>
-### D-P6-L10N-02：共享表达式字面量与启动语言的呈现
-
-- 动态菜单、比较、赋值跨脚本共享同一序数原文，单独导出 VNTT，不改变旧页段/属性目录。运行时和离线从实际操作数的消费者判定能否替换；按名字查询、对象、资源和静态文字属性不能由全局字典改写。可移植匹配不依赖命令位置；精确位置仅供审计或显式保留旧补丁未译处。依据：样例 2,498 处文本改动、40 处同名字键及同一菜单在旧汉化中部分未译的逐操作数对照。
-- 窗口基础标题取活动 manifest，F4/缩放/速度仍由窗口维护。开场图是启动时的呈现阶段，不把署名图插进游戏脚本或存档。虚拟与实时输入共用渐变状态机，开场结束后才启动 VM 和游戏时钟；无开场时沿用原有时序。格式、范围与译者说明见[译文设计](design/localization.md)。
-
-<a id="d-p6-paths-01"></a>
-### D-P6-PATHS-01：游戏与译文的路径选择
-
-- 内置译文来源在前，其后按添加顺序注册外部包。ID 取包目录名，忽略大小写去重完整路径；不同目录重名追加 `#2`、`#3`。VFS 只读资源、名字表、脚本和热重载都解析到同一包目录。每个游戏的 v2 设置继续读取 v1 字体；最后主动选择记为「来源路径（内置为 null）＋包目录名」，不依赖会话 ID。可选的 `sourcePackages` 缓存已见过的包名/显示名，使拔掉外置盘、重启后仍可识别和移除离线包。
-- 系统选择框用 Common Item Dialog 的手写 COM vtable，无 RCW；每种用途独立 ClientGuid。启动器/控制台使用自己的 STA 和 owner。游戏请求复用延迟启动的 STA，1×1 隐藏 owner 对齐游戏窗口中心，取消、提到前台只投递消息，结果在帧间消费；字体与路径窗口共用一个占用位。toast 仅交互游玩绘制，信息/错误同时记录 Info/Warn，自动化可重复生成相同的游戏画面。
-- 服务 STA 在 `Show` 的模态循环里收到 Esc 时，`IFileDialog::Close(ERROR_CANCELLED)` 实测可返回 `S_OK` 却不让 `Show` 返回。通过 `IOleWindow::GetWindow` 向对话框本身投递 `WM_COMMAND/IDCANCEL`；若 HWND 尚未就绪，先尝试 `Close`，在本次 `Show` 内重试投递，返回时撤销重试。
-- raylib 6.0 的 [`EndDrawing`](https://github.com/raysan5/raylib/blob/6.0/src/rcore.c) 在轮询输入后用编译开关 `SUPPORT_SCREEN_CAPTURE` 检测 F12，`TakeScreenshot` 自行拼接 `screenshotNNN.png`；没有运行时按键开关。Windows 窗口过程在 GLFW 前截住 F12 按下、重复和释放，只将首个按下交给 Player。其他后端在 `EndDrawing` 期间用 raylib 的保存回调丢弃内置帧导出。Player 的 F12 与 `shot` 共用上一呈现帧、PNG 写出和存档下的命名规则，无需更改工作目录。
-- 无参数启动器只负责选择、试读与最近记录；选好后同进程启动一次，游戏结束即退出。游戏内切换先试读目标，再以独立参数启动后继 Player 并正常退出；后继等前一进程释放默认日志。菜单/拖放会确认，直接输入 `open` 与 `quit` 一样不确认。[操作说明](debug-console.md)
-- v1 场景支持显式回放 F6 并捕获已打开的面板。它没有系统路径选择器，继续提供四项可回放操作，保留按游戏语言显示的原布局；不能让 Windows 界面语言或新增的交互入口改变既有场景证据。交互游玩及隐藏 GPU 的路径 UI 验收使用六行面板。
-
-<a id="d-p6-perf-settings-01"></a>
-### D-P6-PERF-SETTINGS-01：F3 性能设置与限时记录
-
-- 用户选定 F3「游戏」「日志」和等价命令，不增加独立窗口或 F4 页。帧率是省电首选：样例地图 60→30 FPS 每秒分配约 27→14 MiB，每次更新并未减半。保留标准预算，低内存预设不是进程硬上限。菜单只消费分离快照；缓存改动在帧间交给原 LRU、声音 pin 和图集工作集规则。
-- `settings.json` 全局共用；`windowScale` 复用游戏自己的 v2 字体/译文设置。持久值与显式启动覆盖分离，即使显式参数等于默认也有优先权，保存另一项不会抄回命令行。原子替换、保留未知字段；恢复默认不清除其他用途。自动化无用户偏好，单给诊断输出 `--perf-log` 不改变运行分类。
-- F3 短录使用独立 JSONL、单调墙钟和现有性能样本格式，启动/结束读取累计值之差，整段呈现间隔计算 nearest-rank p95，不平均各秒的 p95，不强制 GC。文件通过 CreateNew 新建，极短时间内停止又开始导致同名时追加序号。最小化只临时修改目标帧率，焦点策略、游戏时基与音频设备时基独立。[操作与设置路径](debug-console.md#帧率与运行速度)。

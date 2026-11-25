@@ -50,23 +50,19 @@ P4-FX统一原生亮度0…255到乘数0…1，255中性。文字的稳定布局
 Windows 桥接移植 Phase 0 WndProc/IMM：WM_CHAR、WM_UNICHAR 保留全量提交，跨帧代理对不截断；
 WM_IME_COMPOSITION 的 GCS_RESULTSTR 只提交一次，不再转发为重复 WM_CHAR；组字单独保留。
 `SetTextCaret` 用实际 framebuffer/client 比例处理 DPI、缩放和黑边，设置 CFS_RECT/CFS_EXCLUDE。
-Dispose 恢复原 WndProc 后关闭窗口。真实微软拼音候选条仅移动 caret 后延迟刷新仍沿用 Q4 已知边界，
-本轮只做自有 HWND 的消息注入验证，没有全局 SendInput 或桌面控制。
+Dispose 恢复原 WndProc 后关闭窗口。微软拼音仅移动 caret 可能延迟刷新候选框，设备边界见 [Q4](../decisions.md#q4)。
 
 `RaylibAudioOutput(mixer)` 持有进程唯一设备/AudioStream，48 kHz float32 stereo（或 mixer 明确指定的 rate）。
 静态 Cdecl UnmanagedCallersOnly 回调把 frames×2 的 Span 交给 mixer；异常转换为静音并计数，
 不越过原生 ABI。Dispose 停流、卸载、关闭设备后释放 mixer 引用。不要同时创建第二个输出。
-Player 是唯一启用 unsafe 的产品项目，限原生图像/音频边界；Media 保持安全托管代码。
+unsafe 限于原生调用边界（包括 Media 的 FFmpeg 解码）。
 
 ## 演示与截图
 
 ```powershell
 dotnet run --project src/LiveMaker.Player -- --demo --hidden --frames 90 `
   --image '<sample1.gal>' --image '<sample2.gal>' --audio '<bgm.ogg>' `
-  --font 'MS Gothic' --effect Fade --screenshot tmp/demo-ogg.png
-dotnet run --project src/LiveMaker.Player -- --demo --hidden --frames 90 `
-  --audio '<bgm.mid>' --soundfont '<GeneralUser-GS-1.471.sf2>' `
-  --font '微软雅黑' --effect White --screenshot tmp/demo-midi.png
+  --font 'MS Gothic' --effect Fade --screenshot '<输出目录>/demo.png'
 ```
 
 `--demo` 默认180帧、最多36000帧；可重复指定图像/声音。正式游戏无参数启动会显示启动器（D-P6-PATHS-01）。真实图形断言需 `LM_GPU_TESTS=1` 与可用桌面/OpenGL；设备音频测试需声卡。

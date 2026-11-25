@@ -12,7 +12,7 @@ Core 的实现集中在 `Vm/Controls/`，Player 的控件绘制在 `ScenePresent
   旧 `SelectMenu(name, availableOrdinal)` 仅保留给 trace 自动选择。
 - `Control.ActiveIndex` 是当前鼠标/键盘活动项；`MenuItem.Selected` 是 PrevMenu 开关状态；
   `MenuItem.Checked` 是普通 Menu 的勾选。三者互相独立。
-  PrevMenu 的正组号互斥、负组号独立 toggle、零组号普通确认。
+  PrevMenu 正组互斥、组0普通确认。Player 的负组作独立 toggle；手册举单项 −1，多项共一负组的原作顺序待实测。
 - `SetProperty(name, PR_VALUE, value)` 只改值和呈现状态，**不派发 ONNOTIFY**。
   `ChangeControlValue(owner, value)` 是用户改值入口：夹到闭区间，只有实际变化才派发
   `ONNOTIFY([变化后的十进制整数])`。历史回调可据此调用 CallHist，再程序设置 VALUE，避免反馈递归。
@@ -23,7 +23,7 @@ Core 的实现集中在 `Vm/Controls/`，Player 的控件绘制在 `ScenePresent
   `SavedControl` 在播放器补充条目中保存活动项、clicked、开合阶段、动画进度、Edit 选择区/滚动位置及
   Gauge 当前条/尾条；原生 FocusedComponent 保存单焦点。读档清除设备捕获、按键和未提交组字，
   其余状态按剩余时间恢复；旧的版本 1 补充条目缺少这些可选字段时采用初始状态。
-- 合入 P4-TEXT 后，历史界面直接执行游戏的 `FormatHist/CallHist` 脚本。
+- 历史界面直接执行游戏的 `FormatHist/CallHist` 脚本。
   样例的 LOG 与 mes-control 的 SYSTEM →「シナリオ回想」均把默认格式的像素总高度减去视口高度作为 MAX，
   初始 VALUE 指向最新内容。ONNOTIFY 的首参数原样交给 `CallHist(Index,Count)`；方向键走同一通知链，
   滚轮则由历史条的 ONIDLE 修改 VALUE 并显式 CallHist。
@@ -36,10 +36,6 @@ Core 的实现集中在 `Vm/Controls/`，Player 的控件绘制在 `ScenePresent
 
 - Button 区分普通、hover、pressed、clicked；组内 selected 采用 pressed 外观。
   ONNOTIFY 在确认时，ONPLAYEND 在 clicked 图播放结束时；无 clicked 图时下一轮完成。
-- PrevMenu 的 `ControlVisual.ItemImage` 按最近一次赋源操作（启停、切换组、进入、离开、确认、播放完成）选图。普通禁用空 Dis 不画、不建命中；不改逻辑 Visible。Down 是选中，不是按住。规则和出处见 [COMP-PREV-IMAGE](../compatibility.md#comp-prev-image)。
-- `PreviewSelection` 分别计时确认按钮图与前景预览图；空确认图不重启原状态动画，两者都空时不用等普通图结束。普通/悬停/选中/禁用等状态的 LMT 复用 `SceneCinema`，与 GAL 状态时钟一起保存恢复。
-  Player 复用 Cinema 呈现及逆仿射命中，不重新实现 Cinema 时间轴。
-- 原生 `#1+菜单创建名+#1+n` 子图名投影到现有菜单项，支持 Exists/InPrimary/InCabinet、图片名/本地几何读取和子图 VISIBLE。保留创建时的名字，直到换源或销毁；不同菜单可同时占用同一前缀。Player 补充存档保留名字、赋源阶段及子图可见覆盖。不会向显示列表和原生存档树重复插入按钮图。
 - Menu 的 ROWCOUNT/TOPINDEX 形成可见行窗口，键盘导航使活动项进入窗口。
   九宫格的边和中心平铺；CHECKSOURCE 预留勾图宽度；SCROLLSOURCE 绘制滚动按钮、轨道、滑块。
 - Menu 的 WIDTH/HEIGHT/ORIGWIDTH/ORIGHEIGHT 根据当前字体、内容、余白和行窗口计算。
@@ -52,6 +48,24 @@ Core 的实现集中在 `Vm/Controls/`，Player 的控件绘制在 `ScenePresent
 - BARSIZE 是轨道轴向长度，端按钮另计；样例历史脚本显式以框高减去两端按钮高赋值。
   Gauge 分目标值、当前条、损失尾条；DELAY 是全区间移动时间，DURATION 是尾条等待毫秒数。
 - Tile 的宽高是填充范围，不随加载源改变；distance 是步距而非额外空隙，scroll 正值向左/上。
+
+<a id="prevmenu-images"></a>
+### PrevMenu 状态图与命中
+
+`ControlVisual.ItemImage` 取决于**最近一次赋源操作**。下表箭头表示取第一个非空源；最终的源允许为空，表示清图。Down 表示已选中，不是鼠标按住。依据：手册 `selimg.html`「有効条件」、[样例 EXE 地标](../research/ida/scene.md)与 [COMP-PREV-IMAGE](../compatibility.md#comp-prev-image)。
+
+| 操作 | 选图规则 |
+|---|---|
+| 创建、改变 Enabled、重新显示 | 创建先赋 Path；启用直接赋 Path，禁用直接赋 Dis；隐藏清源并关闭子图 Visible。同值不重赋，非零组初始化还执行组操作。 |
+| 未选中，进入 / 离开 | 启用：In / Out → Path；禁用：DisIn / DisOut → Dis。进入图及基础图循环，显式离开图只播一次。 |
+| 已选中，进入 / 离开 | DownIn / DownOut → Down → **仅禁用时** DisIn / DisOut → Path。此分支不试 Dis 或普通 In/Out。 |
+| SetSelected、非零组点击 | 组值变化取「ON 且有 Down → 禁用且有 Dis → Path」。不用 Settle；已选正组项再点不开始确认。 |
+| 组 0 确认 | 有 Settle 先清再装、播一次；空 Settle **保持源和时钟**。前景 SettlePrev 是独立子图，分别等非空动作完成；都空则不等。 |
+| 非循环离开/确认图结束 | 隐藏清源，禁用直接 Dis；启用取「ON 且活动的 DownIn → ON 的 Down → 活动的 In → Path」。 |
+
+空源是 0×0，无鼠标区；有图的禁用项可拦下层并发 MAPIN，但不能确认。同一菜单按文件序取第一个通过几何/遮罩的项；箭头只看子图 Visible，空图禁用项也可由键盘进入。LMT 用 `SceneCinema` 及逆仿射命中，GAL 用帧时钟。逻辑 GetVisible、GetEnabled 与子图可见/有图独立。
+
+`#1+菜单创建名+#1+十进制空闲号` 投影到实例和原始索引，供 Exists/InPrimary/InCabinet、SOURCE/本地几何/子图 VISIBLE 使用；同前缀可属于不同菜单，名字直到换源或销毁才释放。Player 补充存名字、赋源阶段、动画与子图可见覆盖，不另插一份可绘制/可存档的对象。样例 `000000FD` 用子图 LEFT+ORIGWIDTH/2、TOP+ORIGHEIGHT 放主人公；`00000B17` 禁用 03/12/13/14，`00000F69` 初开仅地点 00 启用，不能让同图的 13 抢命中。[地图指针场景](../../build/scenarios/sample-prevmenu-maps.json)要求从神殿出门、命中世界 00 后返回门口；[光标与同负组实验](../verification/README.md#prevmenu-probe)另验。
 
 ## 输入与编辑
 
@@ -77,16 +91,7 @@ Core 的实现集中在 `Vm/Controls/`，Player 的控件绘制在 `ScenePresent
 
 **父几何与显式 clip**：普通祖先几何同时限输入和绘制；显式 PR_CLIP* 正宽高只再裁绘制，不裁命中。按逆序先查孩子，不用父的透明像素遮掉孩子。PrevMenu 鼠标的再次按下结束旧动画，匹配释放确认；按下要消费 `@LClick`。依据 COMP-STEP4B / STEP4-INPUT。Button 默认不抢 Memo 的键盘焦点；Edit/Memo getter 恒真与已保存 `+A1h` 分开。
 
-## 实际流程揭示的前置修复
-
-样例 `ノベルシステム/■関数.lsb:16` 的“セーブキャプションを返す”先 `SetArray(@Result,50)`，
-逐项填充标题，再由 Call 返回整张数组。只把 @Result 存成标量会使ロード界面在创建前崩溃。
-调用帧现在保存可变类型标量/数组，返回时复制完整维度和值；该返回数组也接入帧存档补充字段。
-菜单居中、mem/save 缓存键和此数组返回修复均由真实界面路径触发，不改变游戏脚本或资源。
-
-原 P2 页完成瞬间截图中的空白工具栏格有禁用图来源：样例用 `小ボタン無効.gal` 表示不可用。
-在首句等待状态，AUTO/LOAD/CLOSE 恢复显示；SKIP 在未读状态继续禁用，这是脚本的已读判定。
-验收需使用稳定等待状态的截图，不能把页完成回调里的过渡快照当作最终控件状态。
+样例 LOAD 通过 `SetArray(@Result,50)` 返回整张标题数组（含维度；见 COMP-UI-04）。工具栏就绪看稳定等待帧，页完成回调里临时禁用与未读 SKIP 的持续禁用分开判（COMP-REL-02）。
 
 ## 自动化
 
