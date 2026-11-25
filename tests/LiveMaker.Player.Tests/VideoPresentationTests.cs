@@ -24,9 +24,9 @@ public sealed class VideoPresentationTests
         var layout = new TextLayout(fonts).Layout([new TextRun("Aあ", new() { FontFamily = "Pixel Test", Size = 8, Color = new(255, 255, 255) })], new(100));
         renderer.SetScene(new([new TextItem(layout, new(10, 10))])); renderer.Render(TimeSpan.Zero);
         var image = renderer.Capture();
-        Assert.Equal(255, image.Pixels[(10 * 100 + 11) * 4]);
+        Assert.Equal(255, image.Pixels[(10 * 100 + 9) * 4]);
         Assert.InRange(image.Pixels[(10 * 100 + 10) * 4], 127, 129);
-        Assert.Equal(255, image.Pixels[(11 * 100 + 14) * 4]);
+        Assert.Equal(255, image.Pixels[(11 * 100 + 16) * 4]);
         renderer.SavePng(Path.Combine(evidence, "pixel-font.png"));
     }
 

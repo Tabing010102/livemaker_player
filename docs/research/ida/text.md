@@ -108,6 +108,7 @@
 | --- | --- |
 | EXE `FA4A4` | LivePixelFont 读取器：14 字节 magic，随后读 308 字节；头 +4 为压缩目录长度，zlib 展开，按头 +88 的字形数读 u16 code + 16 字节 record |
 | EXE `FA708` | CP932 u16 key 的 65536 项索引；glyph record 的 width/height/bearingX/bearingY/advanceX/advanceY/offset；限定切片读入 8-bit DIB |
+| EXE `FA80A..FA848` | 以字形宽高和 8 bpp 建目标、取 bitmap 指针，按行宽×绝对高度直接读入；结合 RJ01017228 `font0.lft` 的 `/` 确认实际行序为 bottom-up。 |
 | EXE `FA944` | 从字体头内部名（头 +12）、字号（头 +76）、样式（头 +80）构造注册 key |
 | EXE `FAAE4` | 汇编确定格式串 `%s_%d_%d_%d`，第三/四项为 style bit0 和 bit1；反编译漏掉 register 参数，不能只看伪代码 |
 | EXE `1B6B54` | 项目/VFS 与 loose `.lft` 枚举，调用 FA944 注册 |

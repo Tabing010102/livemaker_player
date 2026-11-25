@@ -563,7 +563,7 @@
 <a id="comp-p6media-03"></a>
 ### COMP-P6MEDIA-03：LivePixelFont 注册键与格式
 
-- **原生静态确认结构/注册键，视觉未证**（`FA4A4/FA708/FA944/FAAE4/1B6B54`）：LivePixelFont v100 14字节 magic、308字节头、zlib 目录、对齐8位 bitmap，glyph key 为 CP932 u16。内部名、height、style bit0/1 合做注册键。尚无真实 `.lft`；[格式](formats/lft.md)与合成渲染不能关闭灰阶、原点/行方向验证。
+- **原生静态确认结构/注册键；实包确认行序**（`FA4A4/FA708/FA944/FAAE4/1B6B54`）：LivePixelFont v100 14字节 magic、308字节头、zlib 目录、对齐8位 bitmap，glyph key 为 CP932 u16。内部名、height、style bit0/1 合做注册键。RJ01017228 的 `font0.lft`、20px `/` 字形与存读档截图确认 DIB 从底行开始；同一行及文字排列方向不变。`CHECKSOURCE` 与系统字体回退不经过此解码。[格式与剩余灰阶/基线验证](formats/lft.md)。
 
 <a id="comp-p6media-04"></a>
 ### COMP-P6MEDIA-04：MovieStop Wait 的对象销毁条件与原版停滞

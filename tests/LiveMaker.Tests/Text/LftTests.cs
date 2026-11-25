@@ -14,7 +14,7 @@ public sealed class LftTests
         Assert.Equal("Pixel Test", font.Name); Assert.Equal(8, font.Height); Assert.Equal(6, font.Ascent);
         Assert.Equal(2, font.GlyphCount); Assert.True(font.TryGlyph(new Rune('あ'), out var glyph));
         Assert.Equal(5, glyph.Advance); Assert.Equal(-1, glyph.BearingX); Assert.Equal(6, glyph.BearingY);
-        Assert.Equal(new byte[] { 0, 128, 255, 255, 128, 0 }, glyph.Image!.Pixels.Where((_, i) => i % 4 == 3).ToArray());
+        Assert.Equal(new byte[] { 255, 128, 0, 0, 128, 255 }, glyph.Image!.Pixels.Where((_, i) => i % 4 == 3).ToArray());
         Assert.False(font.TryGlyph(new Rune('汉'), out _));
         using var fonts = new FontProvider(new()); fonts.AddPixelFont(font);
         Assert.Equal(10, fonts.Measure("ああ", new() { FontFamily = "Pixel Test", Size = 8 }, 2).Advance);
