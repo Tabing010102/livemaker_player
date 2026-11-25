@@ -66,7 +66,7 @@ public sealed partial class UiSnapshotVarsTests
         table.Set("得点", 60, f.Vm.Expressions.Bytes, 0); BatchCmd(1); f.Wait(() => f.Windows.BatchHandle == 0 && table.Records[0][1].AsInt() == 70);
         f.Key(8); f.Wait(() => f.Label(213) == ""); f.Search("global:World"); f.Wait(() => f.Label(218).StartsWith("global:World ·", StringComparison.Ordinal));
         f.Key(13); f.Wait(() => f.Label(216).Contains("1,000,000", StringComparison.Ordinal)); f.State(-1, 2, 2);
-        f.Wait(() => f.Label(218).StartsWith("已选 1000000 项", StringComparison.Ordinal)); Batch(); Assert.Equal("一次最多修改 200,000 项", Read(B(609))); Assert.False(IsWindowEnabled(B(1))); Shot("batch-limit", true); Cancel();
+        f.Wait(() => f.Label(218).StartsWith("已选 1,000,000 项", StringComparison.Ordinal)); Batch(); Assert.Equal("一次最多修改 200,000 项", Read(B(609))); Assert.False(IsWindowEnabled(B(1))); Shot("batch-limit", true); Cancel();
         f.Key(8); f.Wait(() => f.Label(213) == ""); f.Search("frame:0:@ParamStr"); f.Wait(() => f.Label(218).StartsWith("frame:0:@ParamStr ·", StringComparison.Ordinal));
         f.Key(13); f.Wait(() => f.Label(213).Contains("@ParamStr", StringComparison.Ordinal)); f.Row(1); f.Wait(() => f.Label(218).StartsWith("frame:0:@ParamStr[1]", StringComparison.Ordinal));
         f.Toggle(235); f.Vm.Update(0); f.Wait(() => f.Label(234).Contains("frame:0:@ParamStr 当前不存在", StringComparison.Ordinal)); Shot("parent-missing");

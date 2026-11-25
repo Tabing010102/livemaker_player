@@ -116,10 +116,10 @@ public sealed class VariableBatchTests
         a.Resize(1_000_000); var s = Select(v, new(Parent: "global:a")); Assert.Null(s.Rows.Order); Assert.Single(s.Chosen.Intervals(s.Rows.Total));
         Assert.True(v.Batch(s, new(BatchOperation.Add, "1"), true).Limited); Assert.Equal(0, a.Get().AsInt());
         a.Resize(200_000); var op = new BatchInput(BatchOperation.Add, "10"); var preview = v.Batch(s, op);
-        Assert.Equal(200_000, preview.Total); Assert.Equal("…and 199801 more", preview.Lines[^1].Address); Assert.Equal(200, preview.Lines.Length);
+        Assert.Equal(200_000, preview.Total); Assert.Equal("…and 199,801 more", preview.Lines[^1].Address); Assert.Equal(200, preview.Lines.Length);
         List<string> log = []; var time = Stopwatch.StartNew(); var batch = v.Batch(s, op, true, log.Add); time.Stop();
         File.WriteAllText(Path.Combine(TestArtifacts.DirectoryFor("vars2-perf"), "batch.txt"), FormattableString.Invariant($"200,000 Integer array elements, Add 10, commit including history and audit: {time.Elapsed.TotalMilliseconds:F1} ms"));
-        Assert.Equal(22, log.Count); Assert.Equal("…and 199980 more", log[^1]); Assert.Equal(200_000, batch.Changed); Assert.All(a.Values, value => Assert.Equal(10, value.AsInt()));
-        Assert.Equal("Undo: restored 200000", v.Replay(false)); Assert.Equal(0, a.Get(199_999).AsInt()); Assert.Equal("Nothing to undo", v.Replay(false));
+        Assert.Equal(22, log.Count); Assert.Equal("…and 199,980 more", log[^1]); Assert.Equal(200_000, batch.Changed); Assert.All(a.Values, value => Assert.Equal(10, value.AsInt()));
+        Assert.Equal("Undo: restored 200,000", v.Replay(false)); Assert.Equal(0, a.Get(199_999).AsInt()); Assert.Equal("Nothing to undo", v.Replay(false));
     }
 }

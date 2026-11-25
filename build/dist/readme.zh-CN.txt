@@ -11,7 +11,7 @@ LiveMaker 3 Player @VERSION@ — Windows x64 使用说明
   4. 也可在播放器目录打开 PowerShell，执行（把示例路径换成自己的）：
        .\LiveMaker.Player.exe 'D:\我的游戏\My Game\Game.exe'
        .\LiveMaker.Player.exe 'D:\我的游戏\My Game' --fullscreen
-     正常游玩没有时间限制。--scale 1.5 设置初始缩放；--no-audio 关闭声音输出。
+     --scale 1.5 设置初始缩放；--no-audio 关闭声音输出。
      要查看全部参数：.\LiveMaker.Player.exe --help --log "$env:TEMP\lm-help.txt"
      然后用记事本打开 %TEMP%\lm-help.txt。
 
@@ -19,23 +19,20 @@ LiveMaker 3 Player @VERSION@ — Windows x64 使用说明
   把下面的路径粘贴到资源管理器地址栏：
     %LOCALAPPDATA%\LiveMakerPlayer\saves\  每个游戏一个子文件夹，里面是 save.dat
     %LOCALAPPDATA%\LiveMakerPlayer\logs\player.log  最近一次运行的 UTF-8 日志
-  游戏按所在目录的绝对路径区分；移动游戏后可能看到空槽位。更换播放器版本
-  不用移动游戏存档。旧开发版若在播放器旁留下 saves，可在关闭播放器后备份，
-  将旧 saves 下对应的子文件夹复制到上述 saves 中，请勿覆盖需要保留的进度。
-  也可启动时加 --save-dir 'D:\我的存档\游戏A'。每款游戏选一个独立目录，
-  须与游戏资源目录分开。首次可只读导入游戏目录的 save.dat；原版存档兼容性
-  仍在验证，建议备份。字体索引及外部媒体缓存位于存档子目录的 cache 中。
+  游戏按所在目录的绝对路径区分；移动游戏后可能看到空槽位。也可启动时加
+  --save-dir 'D:\我的存档\游戏A'，每款游戏选一个独立目录，须与游戏资源目录
+  分开。首次可只读导入游戏目录的 save.dat。字体索引及外部媒体缓存位于存档
+  子目录的 cache 中。
   日志每次启动游戏会覆盖；可用 --log 'D:\日志\game.log' 指定其他文件。
 
 游戏窗口快捷键
   F11 或 Alt+Enter：切换无边框全屏。Ctrl 加主键盘的 =/+ 或 - 键：逐档调整
     窗口大小（50%、75%、100%、150%、200%）。Alt+F4 关闭游戏。
-  F4：标题轮换「帧率 / 1% low → VM → .NET 进程 → 关闭」。游戏标题之后
-    依次显示非 100% 的实际画面缩放率、非 1 倍的游戏速度和性能页。比例按
-    物理像素、不计黑边；关闭 F4 也保留缩放和速度。全屏时按 F11 返回查看。
+  F4：标题轮换「帧率 / 1% low → VM → .NET 进程 → 关闭」。游戏标题后还会
+    显示非 100% 的画面缩放率和非 1 倍的游戏速度。
   F6：开关翻译面板；F7：切换游戏语言；F8：打开字体选择窗口（✓ 是当前项）。
-    单击预览，双击或 Enter 确认，Esc 取消。选择按游戏语言记住；Shift+F8 仍可
-    循环切换。F9：重载译文；F10：开关布局边框。平时 Esc 由游戏处理。
+    单击预览，双击或 Enter 确认，Esc 取消。选择按游戏语言记住；Shift+F8
+    循环切换字体。F9：重载译文；F10：开关布局边框。
   F12 或 F3 控制台的 shot：截图保存到当前游戏存档目录的 screenshots 子目录。
     F3 → 文件 → 截图另存为… 可选其他 PNG 路径；「打开截图文件夹」可直接查看。
 
@@ -47,19 +44,22 @@ F3 调试控制台（交互游玩）
     用法和示例。界面默认跟随系统语言；lang zh 或 lang en 切换控制台语言。
     language 切换的是游戏译文，font pick 打开字体选择窗口。
   要换游戏，用「文件 → 打开游戏…」、最近列表，或把游戏 EXE、游戏目录拖进
-    游戏窗口。确认后关闭当前游戏，未保存的进度会丢失。
+    游戏窗口，确认后切换。
   变量修改器（Ctrl+E 或 vars）：左侧按全局、永久、局部、系统、数据表等分类；
     可按名称或按值搜索（数字按数值精确匹配，也会搜数组元素），有译文时可按
-    原文或译文搜索字符串。数组和数据表以网格显示，返回上一级时保留位置。
-    锁定后脚本对该值的修改无效，读档后仍生效，只在本次运行中有效。
+    原文或译文搜索字符串；译包带变量译名时另有「译名」列。数组和数据表以网格
+    显示。Ctrl/Shift 点选或 Ctrl+A 多选后，可用「批量修改」设值、加减乘、布尔
+    取反，也可批量锁定；Ctrl+Z / Ctrl+Y 撤销、重做。值约每 0.35 秒刷新一次，
+    取消勾选「自动刷新」可暂停。锁定后脚本对该值的修改无效，读档后仍生效，
+    只在本次运行中有效。
   试试 fps 30、vsync on、speed 2，然后 perf 2 看 VM 页读数。默认 60 FPS、
     VSync 关、1 倍速；fps unlimited 解除帧率上限。游戏计时、文字和转场
     随倍率推进，音频设备、BGM 和外部视频仍按原速播放。
   「游戏 → 缓存」有 32 / 64 / 128 / 256 / 512 MiB 五档。默认 128 档：
     图片 128、纹理 128、音频 64、字形图集 16 MiB。闲置 30 秒后释放未用项；
-    正在使用的资源保持固定，可以超过上限。选「缓存设置…」或输入 cache edit
+    正在使用的资源不会被淘汰，可以超过上限。选「缓存设置…」或输入 cache edit
     可查看用量、改各项上限和闲置时间；cache default 恢复默认，cache idle off
-    关闭闲置淘汰。这些选择会全局记住，预算之和不是进程内存上限。
+    关闭闲置淘汰。这些选择全局记住。
   下拉框或 level 调整控制台级别，filelevel 调整之后写入 player.log 的下限，
     raylevel 调整 raylib 日志。均接受 trace、debug、info、warn、error。
     启动时可用 --log-level、--file-log-level、--raylib-log-level 分别指定，
@@ -77,14 +77,15 @@ F3 调试控制台（交互游玩）
   制作译文：tools\lmplayer.exe 是翻译、归档检查、脚本导出等命令行工具。例如：
     .\tools\lmplayer.exe export-vntt 'D:\我的游戏\My Game' 'D:\译文\zh-Hans' --lang zh-Hans --display-name 简体中文
   编辑 scripts\*.lsb.json 等 UTF-8 JSON 条目的 message、人名 name 或 names；
-  保留条目顺序、{{LV:…}} 标记和 .vntt.meta.json 旁车。用上面的 --translations
+  保留条目顺序、{{LV:…}} 标记和 .vntt.meta.json 旁车。variables.json 的 message
+  填变量译名，显示在变量修改器的「译名」列。用上面的 --translations
   命令读入，改好可按 F9 重载，无需改写游戏。运行 .\tools\lmplayer.exe help
   或 .\tools\lmplayer.exe help export-vntt 查看工具帮助。
 
 声音与视频
   WAV、Ogg Vorbis 和 MIDI 不需要安装 ffmpeg。MIDI 默认可用 Windows 自带的
   %WINDIR%\System32\drivers\gm.dls。想换音色，可在播放器 EXE 旁新建
-  soundfonts 文件夹，把自己的 General MIDI .sf2 放进去（不是直接放在 EXE 旁），
+  soundfonts 文件夹，把自己的 General MIDI .sf2 放进去，
   或加 --soundfont 'D:\音色\bank.sf2'。自动模式优先显式 SF2 / LM_SOUNDFONT，
   接着查播放器 soundfonts、游戏 soundfonts、游戏目录，再试系统 gm.dls。
   --midi-bank system 强制系统音色；--midi-bank none 仅静音 MIDI。
@@ -94,18 +95,15 @@ F3 调试控制台（交互游玩）
   若想换成自己的 Windows x64 构建，在启动播放器的同一 PowerShell 窗口执行：
     $env:LM_FFMPEG_DIR = 'D:\媒体工具\media'
   指向 FFmpeg 8.1 系列兼容的 DLL 目录。清除变量并重启即可恢复随包组件。
-  也可整套替换 media；播放器不从 PATH 查找 FFmpeg。
-  显式路径无效时请更正或清除变量；没有可用后端时这些媒体不播放，脚本继续运行。
+  也可整套替换 media 文件夹。
   FFmpeg 许可为 LGPL 2.1 或更高版本；全文、构建配置和内含组件声明在 licenses\ffmpeg。
   对应源码和构建脚本见同一下载位置的 @FFMPEG_SOURCE@。
 
 遇到问题
-  当前仅发布 Windows x64；Linux 和 macOS 尚未支持。不同作品的脚本、转场、
-  视频时序和原版存档互通仍在完善。遇到方框字，可安装对应的系统 CJK 字体。
+  遇到方框字，可安装对应的系统 CJK 字体。
   若启动失败或出现兼容问题，请在下次启动前复制 player.log。向发行方反馈时
   附上 build-info.json 中的版本和提交、Windows 版本、游戏名称和版本、归档或
-  散装目录、启动参数、重现步骤、预期和实际结果，必要时附截图。请先检查日志
-  中的本机路径和个人数据；无需上传整部游戏。
+  散装目录、启动参数、重现步骤、预期和实际结果，必要时附截图。
 
 源码、许可与校验
   本播放器为开源项目，许可 GPL-3.0-or-later（GPL 第 3 版或任何后续版本）。
