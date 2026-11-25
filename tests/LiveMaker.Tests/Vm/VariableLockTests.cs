@@ -7,6 +7,14 @@ namespace LiveMaker.Tests.Vm;
 public sealed class VariableLockTests
 {
     [Fact]
+    public void ReleasingADormantCoordinateDoesNotReleaseItsFormerOffset()
+    {
+        var a = new LmVariable(OperandType.Integer); a.Resize(2, 3); var dormant = a.Hold([1, 2], 91);
+        a.Resize(3, 2); var survivor = a.Hold([2, 1], 72); // same flat offset, different coordinate
+        a.Release(dormant); a.Set(10, 5); Assert.Equal(72, a.Get(5).AsInt()); Assert.Equal(1, survivor.BlockedWrites);
+        a.Release(survivor); a.Set(10, 5); Assert.Equal(10, a.Get(5).AsInt());
+    }
+    [Fact]
     public void LogicalCoordinatesSurviveShapeAndBulkWritesWithoutLockingAdjacentValues()
     {
         var store = new VariableStore();
