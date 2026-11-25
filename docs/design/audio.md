@@ -14,7 +14,7 @@
 | MIDI | SMF0/1、PPQN tempo-map、running status；只计事件时间，不延长 release/reverb。无音色库仍有静音时间线。 |
 | WMA/MP3、影片音轨 | [内存 FFmpeg](video.md)：容器/流声明时长最大值。解封/解码/swr/尾部补零均在 worker，同步首块为空。 |
 
-COUNT 自建立即确定。同步至多4096源帧；短声可直接保不可变 clip，长声共享压缩源/首块，每 voice 独立 worker、游标与 **24×4096 帧窗口**，另有4096帧 seek 缓冲。音色库未就绪不阻塞主线程。PCM LRU 按首块＋已发布块＋seek 缓冲动态计费；FFmpeg 声音另计压缩源，其余格式源、合成器/解码器和临时块另计。Trim 前重新计费，预算0也保活动声音。[预算](performance.md)。
+COUNT 自建立即确定。同步至多4096源帧；短声可直接保不可变 clip，长声共享压缩源/首块，每 voice 独立 worker、游标与 **24×4096 帧窗口**，另有4096帧 seek 缓冲。PCM LRU 按首块＋已发布块＋seek 缓冲动态计费；FFmpeg 声音另计压缩源，其余格式源、合成器/解码器和临时块另计。Trim 前重新计费，预算0也保活动声音。[预算](performance.md)。
 
 回调只在短锁内混已发布 PCM，不分配/读文件/调用委托/等待 worker。跨块、seek、改循环范围才唤醒，满窗口等事件；取消唤醒、连发请求合为最新代。替换/删除在回调外，关设备后限时等清理。欠载的插值帧输出零，计 `audio.underrunFrames`，**时钟与 fade 继续**，不补播过期 PCM。这是 Player 策略，不代表原设备欠载行为。
 
@@ -24,7 +24,11 @@ COUNT 自建立即确定。同步至多4096源帧；短声可直接保不可变 
 <a id="p6-midi"></a>
 ## 默认音色库与 MIDI 定位
 
-宿主开 VFS 后后台读一次库，曲目共只读库，各 voice 独立合成/缓冲。`MidiBank.Candidates` 的[发现顺序](release.md#3-集中的命令行注册表)不搜工作目录；记来源/耗时/效果策略/DLS计数和失败原因，最终静音只提示一次；低层 `DecodeWithSoundFont(null)` 不自动查系统。Windows `gm.dls` 只读内存转 SF2，不分发；自选 SF2 须附许可（D011）。
+宿主选定译包后，auto（未指定 SF2）和 system 只查 VFS 文件名：归档活动项、散文件或翻译覆盖含 `.mid` / `.midi`（不分大小写）即在窗口初始化期间后台准备音色库；否则不发现、不读、不转换。显式 `--soundfont` / `LM_SOUNDFONT`（auto）或 `--midi-bank FILE` 仍在启动时准备。`none` 仍在启动时报告禁用。
+
+文件名只是预热提示。实际 `Load` 按 `MThd` 识别，包括 `mem:`、运行中换译包及异名文件。首个 MIDI 若需现场准备或等待尚未完成的预热，只阻塞该次游戏线程的加载；在混音锁外完成音色库和首块 PCM（最多4096帧），然后才允许 Play 发布 voice，时钟从首帧推进。设备回调不等库，不用推进中的静音填补准备时间。后续曲目复用同一只读库，各 voice 独立合成/缓冲。[实测和取舍](../decisions.md#d-p6-midi-prep)。
+
+`MidiBank.Candidates` 的[发现顺序](release.md#3-集中的命令行注册表)不搜工作目录；记来源/耗时/效果策略/DLS计数和失败原因，最终静音只提示一次并保时钟；低层 `DecodeWithSoundFont(null)` 不自动查系统。Windows `gm.dls` 只读内存转 SF2，不分发；自选 SF2 须附许可（D011）。
 
 **DLS→MeltySynth**（本机 GM128、9鼓组；Wine `dls1.h/dls2.h` 与 DLS/SF2 单位，非通用 DLS2 支持）：
 

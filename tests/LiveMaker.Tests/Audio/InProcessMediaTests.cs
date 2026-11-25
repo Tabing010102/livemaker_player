@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
@@ -116,22 +117,78 @@ public sealed class InProcessMediaTests
     }
 
     [Fact]
-    public void VideoEofHoldsTheSameImageWithoutReadingUntilSeek()
+    public async Task DrainedPictureReleasesItsWorkerWhileTheAudioTailPlaysAndCanSeekAgain()
     {
         var backend = ExternalMediaTests.RequireBackend();
         using var audio = new MixerAudioHost(new(), virtualClock: true);
         using var video = new FfmpegVideoHost(backend, audio);
-        video.Load("v", "short-video.avi", Fixture("short-video.avi"), 0); video.Play("v", false, 0);
+        // The fixture has 1 s of pictures and 5 s of PCM, but AVI declares only the video
+        // duration (no audio duration). Declare the full timeline while leaving all packets intact.
+        var bytes = Fixture("short-video.avi"); int strh = bytes.AsSpan().IndexOf("vids"u8);
+        Assert.True(strh >= 0); BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(strh + 32), 5 * 24); // dwLength at 24 fps
+        video.Load("v", "short-video.avi", bytes, 0); video.Play("v", false, 0);
         WaitFrame(video, 0, 0); audio.Update(2000); WaitFrame(video, 1500, 650);
         var image = video.GetFrame("v", out long revision)!; var lastPixels = (byte[])image.Pixels.Clone();
         double pts = video.GetFramePositionMs("v"); var eof = video.Statistics("v");
+        var worker = video.PictureWorker("v");
+        await worker.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.True(video.GetPlayback("v").Playing);
         for (int time = 2010; time <= 4950; time += 10) { audio.Update(time); Assert.Same(image, video.GetFrame("v")); }
         Assert.Equal(eof, video.Statistics("v")); Assert.Equal(pts, video.GetFramePositionMs("v"));
+        Assert.Same(worker, video.PictureWorker("v")); Assert.Equal(4950, video.GetPlayback("v").PositionMs);
+        Assert.True(await audio.Mixer.WaitForBufferAsync("\x04VIDEO:V", TimeSpan.FromMilliseconds(4950), TimeSpan.FromSeconds(5)));
+        var tail = new float[96]; audio.Mixer.Render(tail); Assert.Contains(tail, s => Math.Abs(s) > .01f);
         File.WriteAllText(Path.Combine(TestArtifacts.DirectoryFor("media-timeline"), "eof.txt"), $"last_pts={pts:R} decoded={eof.Decoded} reads={eof.Reads} seeks={eof.Seeks}\n");
         video.Seek("v", 4000, 4950); Assert.Equal(pts, video.GetFramePositionMs("v")); Assert.Same(image, video.GetFrame("v"));
         Assert.True(SpinWait.SpinUntil(() => video.Statistics("v").Seeks > eof.Seeks, 5000));
         Assert.Same(image, video.GetFrame("v", out long sought)); Assert.True(sought > revision);
         Assert.Equal(pts, video.GetFramePositionMs("v")); Assert.Equal(lastPixels, image.Pixels);
+        Assert.NotSame(worker, video.PictureWorker("v"));
+    }
+
+    [Fact]
+    public async Task ReplayAndRepeatWrapResumeTheSameDisplayWithIncreasingRevisions()
+    {
+        using var audio = new MixerAudioHost(new(), virtualClock: true);
+        using var video = new FfmpegVideoHost(ExternalMediaTests.RequireBackend(), audio);
+        video.Load("v", "vfr.mkv", Fixture("vfr.mkv"), 0); video.Play("v", false, 0);
+        WaitFrame(video, 0, 0); var display = video.GetFrame("v", out long first)!; var firstPixels = (byte[])display.Pixels.Clone();
+        audio.Update(2000); WaitFrame(video, 1960, 0);
+        Assert.Same(display, video.GetFrame("v", out long end)); Assert.True(end > first);
+        var worker = video.PictureWorker("v"); await worker.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        var stopped = video.GetPlayback("v"); Assert.False(stopped.Playing); Assert.Equal(stopped.DurationMs, stopped.PositionMs);
+        video.SetRepeat("v", true); Assert.Equal(stopped, video.GetPlayback("v"));
+        Assert.Same(display, video.GetFrame("v", out long held)); Assert.Equal(end, held); Assert.Same(worker, video.PictureWorker("v"));
+
+        video.Play("v", true, 2000); WaitFrame(video, 0, 0);
+        Assert.Same(display, video.GetFrame("v", out long replay)); Assert.True(replay > end); Assert.Equal(firstPixels, display.Pixels);
+        audio.Update(3970); WaitFrame(video, 1960, 0); // still 30 ms before the looping clock wraps
+        var loopWorker = video.PictureWorker("v"); Assert.NotSame(worker, loopWorker); Assert.False(loopWorker.IsCompleted);
+        video.SetRepeat("v", false); await loopWorker.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        video.SetRepeat("v", true); audio.Update(4100); WaitFrame(video, 100, 40);
+        Assert.True(video.GetPlayback("v").Playing); Assert.NotSame(loopWorker, video.PictureWorker("v"));
+        Assert.Same(display, video.GetFrame("v", out long wrapped)); Assert.True(wrapped > replay);
+    }
+
+    [Fact]
+    public async Task ReplacementInvalidatesTheHeldDisplayAndDisposeWithdrawsAnUnreadFinalFrame()
+    {
+        var invalidated = new List<Core.Imaging.RgbaImage>();
+        using var audio = new MixerAudioHost(new(), virtualClock: true);
+        using var video = new FfmpegVideoHost(ExternalMediaTests.RequireBackend(), audio) { ImageInvalidated = invalidated.Add };
+        video.Load("v", "one.avi", Fixture("one.avi"), 0); video.Play("v", false, 0);
+        WaitFrame(video, 0, 0); audio.Update(2000); WaitFrame(video, 1500, 650);
+        var held = video.GetFrame("v")!; await video.PictureWorker("v").WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.Empty(invalidated);
+        video.Load("v", "vfr.mkv", Fixture("vfr.mkv"), 2000); video.Play("v", false, 2000);
+        Assert.Same(held, Assert.Single(invalidated)); WaitFrame(video, 0, 0);
+        var replacement = video.GetFrame("v", out long first)!; Assert.NotSame(held, replacement);
+        long reads = video.Statistics("v").Reads; var pixels = (byte[])replacement.Pixels.Clone();
+        audio.Update(4000); Assert.Same(replacement, video.GetFrame("v", out long pending)); Assert.Equal(first, pending);
+        Assert.True(SpinWait.SpinUntil(() => video.Statistics("v").Reads > reads, 5000)); // final slot published, never copied
+        var worker = video.PictureWorker("v"); Assert.False(worker.IsCompleted);
+        video.Dispose(); Assert.True(worker.IsCompletedSuccessfully); Assert.Null(video.GetFrame("v"));
+        Assert.Equal([held, replacement], invalidated); Assert.Equal(pixels, replacement.Pixels);
     }
 
     [Fact]

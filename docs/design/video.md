@@ -9,13 +9,15 @@ VFS 给归档/散覆盖/mem 的只读压缩字节，无临时文件。probe、�
 ## 时间与音视频同步
 
 - 时间线取容器/所有流声明时长最大值（须正、有限且≤24h），首视频流尺寸有效且≤16,777,216像素。音轨进同一 48kHz 双声道 float 混音器，无声视频也有静音时钟；单声道无衰减复制，短轨补零。设备实际消费帧是主钟，欠载补零继续；无设备用离线时钟。COUNT/INDEX 为 ms（DLL 两后端 MEDIA_TIME/10000）。
-- 按流 time_base 换算 best_effort_timestamp，各流首个时间戳归零，缺 PTS 由前帧时长外推。保一张原生前瞻帧，取时钟之前最近的画面，只转最后到期帧；GetFramePositionMs 返回该帧的相对 PTS。显式 seek/重播/回卷用 `av_seek_frame(BACKWARD)` 后 flush，从前关键帧解到目标；工作量依 GOP/容器索引。暂停冻结，短视频 EOF 条件等待，长音轨继续。刻意错开 A/V 首 PTS、设备唇同步未与原作对齐。
+- 按流 time_base 换算 best_effort_timestamp，各流首个时间戳归零，缺 PTS 由前帧时长外推。保一张原生前瞻帧，取时钟之前最近的画面，只转最后到期帧；GetFramePositionMs 返回该帧的相对 PTS。显式 seek/重播/回卷用 `av_seek_frame(BACKWARD)` 后 flush，从前关键帧解到目标；工作量依 GOP/容器索引。暂停冻结；图像先结束时音轨和主钟继续。刻意错开 A/V 首 PTS、设备唇同步未与原作对齐。
 
 ## Movie 如何交付一帧
 
 每实例复用一张 swscale 对齐原生 RGBA 与一张紧排托管显示图。worker 只写原生面，完成后在锁内发布，取走或 seek 作废前不能改。呈现线程 `GetFrame(name,out revision)` 仅对新帧复制（同 stride 整块，否则逐行）、同时交 PTS/修订。普通与 OVERLAY 的同一显示图只建一次纹理；修订变则先提交待绘批次再 UpdateTexture。活动表 pin 图，换 SOURCE/Stop/删除在渲染线程注销。图只借到下次取帧；Flip 用已绘 GPU 前景，跨构建保留截图需 `Build(retainMovieFrames:true)` 固定像素。
 
 首帧至多等100ms，超时暂不画、记 Media/Debug，随后每 tick 非阻塞。追帧、回卷、seek 保留同一源最后已交图直到新图就绪；换源不得留旧图。EOF 不递增修订、不上传。分配取决于**影片尺寸**，与窗口缩放无关。RJ102113 标题 ASF 声明7.366s、图像约6.90s结束，Player 保末帧至声明末；原作回卷点见 MEDIA-M4。
+
+非循环图像流到达 EOF 后，worker 等最后一个已发布的原生帧被复制，随即在自己的线程释放 RGBA、解码器和 AVIO 并退出。Movie 保留源、同一显示图/纹理、PTS 和修订；显示末帧不再开 worker。重播、显式 seek 或主钟实际回卷时才重开；关闭循环也能释放已排空的 worker。单改 REPEAT 不会启动已经停下的主钟。换源/Stop/删除先撤回未读帧，再注销旧显示图；普通 EOF 不注销。图像生命周期不参与音轨、ONPLAYEND 或 MovieStop Wait 的完成判定。
 
 ## Movie / MediaPlay 的语义
 
