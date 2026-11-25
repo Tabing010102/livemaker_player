@@ -65,7 +65,7 @@
 
 F3 的「游戏 → 缓存」可选五档，闲置淘汰子菜单可选 10 秒、30 秒、1 分钟、5 分钟或不淘汰；其余值显示带勾的自定义项。也可选「显示缓存统计」或「缓存设置…」。窗口里选择预设会填好四项上限；各项可输入或用箭头步进 16 MiB。闲置时间步进 5 秒，勾选「不淘汰」暂时禁用输入并保留原数值。「当前 / 固定」约每秒刷新，未连接游戏宿主时显示 `—`。恢复默认只改草稿，**确定/Enter** 才提交并回显等价命令；空值、越界会标明错误。取消、Esc 或 × 放弃。
 
-固定量计入上限；正在使用的资源不会淘汰，可能超过上限。预算之和不是进程内存上限；省电先试 30 FPS。命令行 `--cache-preset` 可选同样五档，`--image-cache-mb`、`--texture-cache-mb`、`--audio-cache-mb`、`--font-atlas-mb` 始终优先于预设而与顺序无关；`--cache-idle-seconds` 取 0 或 5–3600。全局文件的 `cache` 对象分别使用 `imageMb`、`textureMb`、`audioMb`、`atlasMb`、`idleSeconds`；默认值可省略，旧文件显式指定的值仍有效。窗体不在隐藏、虚拟、场景或自动化运行中提供。
+固定量计入上限；正在使用的资源不会淘汰，可能超过上限。省电先试 30 FPS。命令行 `--cache-preset` 可选同样五档，`--image-cache-mb`、`--texture-cache-mb`、`--audio-cache-mb`、`--font-atlas-mb` 始终优先于预设而与顺序无关；`--cache-idle-seconds` 取 0 或 5–3600。全局文件的 `cache` 对象分别使用 `imageMb`、`textureMb`、`audioMb`、`atlasMb`、`idleSeconds`；默认值可省略，旧文件显式指定的值仍有效。窗体不在隐藏、虚拟、场景或自动化运行中提供。
 
 ## 看日志
 

@@ -65,9 +65,9 @@ internal sealed unsafe partial class Win32DebugWindows
         });
         if (item is { Category: VarCategory.Local or VarCategory.Frame or VarCategory.Auto, Row.Context.Length: > 0 }) info += " · " + item.Row.Context;
         if (item?.Missing == true) info += " · " + Ui[UiText.VarMissing];
-        else if (item is { Row.Expandable: true }) info += " · " + Ui[UiText.VarReadOnly] + " · " + Ui[item.Row.Type == "Table" ? UiText.VarTableReadOnly : UiText.VarArrayReadOnly] + " · " + Ui[UiText.VarExpandHint];
-        else if (item is { Row.Writable: false }) info += " · " + Ui[UiText.VarReadOnly] + " · " + Ui[item.Category == VarCategory.Frame ? UiText.VarFrame : UiText.VarSystemReadOnly];
-        if (item?.FrameRestore == true) info += " · " + Ui[UiText.VarFrameRestore] + " · " + Ui[UiText.VarRestoreHint];
+        else if (item is { Row.Expandable: true }) info += " · " + Ui[UiText.VarExpandHint];
+        else if (item is { Row.Writable: false }) info += " · " + Ui[UiText.VarReadOnly];
+        if (item?.FrameRestore == true) info += " · " + Ui[UiText.VarFrameRestore];
         Caption(detail, many ? Ui.Format(UiText.VarSelected, multi!.Total, multi.Description(Ui)) : info);
         Caption(gameValue, !many && dirty && value != editBase ? Ui.Format(UiText.VarGameValue, VariableLabels.SingleLine(value)) : "", true);
         filling = wasFilling;
