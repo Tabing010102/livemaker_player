@@ -119,6 +119,13 @@ public sealed class ValueReference(Func<LmValue> get, Action<LmValue>? set = nul
     public bool CanWrite => set is not null;
     public LmValue Value => get();
     public void Set(LmValue value) { if (set is null) throw new ExpressionEvaluationException("Value is read-only."); set(value); }
+    internal ValueReference ElementFromOperands(ReadOnlySpan<FunctionArgument> operands)
+    {
+        // A custom element reference may capture the indices after returning.
+        var indices = new int[operands.Length];
+        for (int i = 0; i < operands.Length; i++) indices[i] = operands[i].Value.AsInt();
+        return Element(indices);
+    }
     public ValueReference Element(IReadOnlyList<int> indices)
     {
         if (element is not null) return element(indices);

@@ -86,7 +86,7 @@ public sealed partial class LmVm
         if (source.Length > 0 && Files?.Exists(source) == true)
         {
             var bytes = Files.ReadAllBytes(source);
-            if (bytes.AsSpan().StartsWith("Gale"u8)) durations = LiveMaker.Core.Formats.Gal.GalDecoder.Decode(bytes, Expressions.Encoding.GameEncoding)
+            if (bytes.AsSpan().StartsWith("Gale"u8)) durations = LiveMaker.Core.Formats.Gal.GalDecoder.ReadMetadata(bytes, Expressions.Encoding.GameEncoding)
                 .Frames.Select(f => Math.Max(1, f.DelayMilliseconds)).ToArray();
         }
         controlFrameDurations[source] = durations; return durations;

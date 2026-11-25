@@ -46,6 +46,7 @@ public sealed class GameMediaCache
     public int DecodedImages { get; private set; }
     public Action<MediaOperation>? Operation { get; set; }
     public CacheStatistics Statistics => images.Statistics;
+    public bool NeedsTrim(bool recheckPins) => images.NeedsTrim(recheckPins);
     public long BudgetBytes { get => images.BudgetBytes; set => images.BudgetBytes = value; }
     public RgbaImage? TransitionMask(string source)
     {

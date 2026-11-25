@@ -2,6 +2,10 @@ using LiveMaker.Core.Imaging;
 
 namespace LiveMaker.Core.Formats.Gal;
 
+/// <summary>Canvas and frame geometry/timing for consumers that do not display or validate pixels.</summary>
+public sealed record GalMetadata(int Width, int Height, int BitsPerPixel, IReadOnlyList<GalFrameMetadata> Frames);
+public readonly record struct GalFrameMetadata(int Width, int Height, int BitsPerPixel, int DelayMilliseconds);
+
 public sealed class GalDocument
 {
     public int Version { get; internal set; }

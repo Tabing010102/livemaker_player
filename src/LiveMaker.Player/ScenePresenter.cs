@@ -165,11 +165,10 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                         float dy = N(PropertyType.PR_DISTANCEY) > 0 ? N(PropertyType.PR_DISTANCEY) * zoom.Y : th;
                         if (dx < 1 || dy < 1) break;
                         float sx = ((N(PropertyType.PR_SCROLLX) % dx) + dx) % dx, sy = ((N(PropertyType.PR_SCROLLY) % dy) + dy) % dy;
-                        var tileClip = Intersect(clip, bounds);
-                        int tiles = 0;
-                        for (float ty = position.Y - sy; ty < position.Y + height && tiles < 100000; ty += dy)
-                            for (float tx = position.X - sx; tx < position.X + width && tiles < 100000; tx += dx, tiles++)
-                                Add(new SpriteItem(tile, new(tx, ty, tw, th)) { Clip = tileClip });
+                        var first = new RectF(position.X - sx, position.Y - sy, tw, th);
+                        var end = new Vector2(position.X + width, position.Y + height);
+                        if (first.X < end.X && first.Y < end.Y)
+                            Add(new TileRunItem(tile, first, new(dx, dy), end) { Clip = Intersect(clip, bounds) });
                         break;
                     case SceneObjectKind.Image: case SceneObjectKind.Button:
                     case SceneObjectKind.Cinema:

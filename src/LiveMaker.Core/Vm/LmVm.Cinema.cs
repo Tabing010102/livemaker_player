@@ -48,7 +48,7 @@ public sealed partial class LmVm
         var bytes = Files.ReadAllBytes(source);
         if (bytes.AsSpan().StartsWith("Gale"u8))
         {
-            var gal = GalDecoder.Decode(bytes, Expressions.Encoding.GameEncoding);
+            var gal = GalDecoder.ReadMetadata(bytes, Expressions.Encoding.GameEncoding);
             info = new(gal.Frames.Select(f => new CinemaImageFrameInfo(f.Width, f.Height, f.DelayMilliseconds)).ToArray());
         }
         else

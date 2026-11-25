@@ -44,6 +44,7 @@ public sealed partial class PresentationRenderer : IDisposable
         }
     }
     public long TextureBudgetBytes { get => textures.BudgetBytes; set => textures.BudgetBytes = value; }
+    internal bool TexturesNeedTrim(bool recheckPins) => textures.NeedsTrim(recheckPins);
     public void TrimTextures(HashSet<RgbaImage> retained)
     {
         SceneResources.Images(scene, retained);
@@ -163,6 +164,7 @@ public sealed partial class PresentationRenderer : IDisposable
         switch (item)
         {
             case SolidItem solid: Raylib.DrawRectangleRec(OutputRect(solid.Destination), ColorOf(solid.Color)); break;
+            case TileRunItem run: DrawTiles(run); break;
             case SpriteItem sprite:
                 var source = sprite.Source ?? new(0, 0, sprite.Image.Width, sprite.Image.Height);
                 var destination = sprite.Destination with { X = sprite.Destination.X + sprite.RotationOrigin.X, Y = sprite.Destination.Y + sprite.RotationOrigin.Y };
@@ -177,6 +179,19 @@ public sealed partial class PresentationRenderer : IDisposable
             case CinemaTransitionItem cinema: DrawCinemaTransition(cinema); break;
         }
         Raylib.EndBlendMode(); Raylib.EndShaderMode(); Raylib.EndScissorMode();
+    }
+
+    private void DrawTiles(TileRunItem run)
+    {
+        var first = run.First;
+        if (!(run.Step.X > 0 && run.Step.Y > 0 && first.X < run.End.X && first.Y < run.End.Y)) return;
+        var texture = textures.Get(run.Image);
+        var source = new Rectangle(0, 0, run.Image.Width, run.Image.Height);
+        // Keep the original per-quad filtering, floating-point increments, overlap order and cap.
+        int count = 0;
+        for (float y = first.Y; y < run.End.Y && count < 100_000; y += run.Step.Y)
+            for (float x = first.X; x < run.End.X && count < 100_000; x += run.Step.X, count++)
+                Raylib.DrawTexturePro(texture, source, OutputRect(first with { X = x, Y = y }), Vector2.Zero, 0, Color.White);
     }
 
     private void DrawTarget(RenderTexture2D target, float opacity)

@@ -13,6 +13,8 @@ public abstract record PresentationItem
     public float Brightness { get; init; } = 1;
 }
 public sealed record SolidItem(RectF Destination, TextColor Color) : PresentationItem;
+/// <summary>Whole-image quads in row-major order; End is the exclusive limit on tile origins.</summary>
+public sealed record TileRunItem(RgbaImage Image, RectF First, Vector2 Step, Vector2 End) : PresentationItem;
 public sealed record SpriteItem(RgbaImage Image, RectF Destination, RectF? Source = null) : PresentationItem
 {
     public float Rotation { get; init; }

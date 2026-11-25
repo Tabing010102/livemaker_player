@@ -21,6 +21,7 @@ public sealed class MixerAudioHost(AudioMixer mixer, string? soundFont = null, b
         public bool Repeat;
     }
     private readonly Dictionary<string, Track> tracks = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> pinned = new(StringComparer.Ordinal);
     private readonly BudgetCache<string, AudioClip> cache = new(budgetBytes, StringComparer.Ordinal);
     private readonly Task<SoundFont?> loadedSoundFont = bank ?? Task.Run(() => !string.IsNullOrEmpty(soundFont) && File.Exists(soundFont) ? new SoundFont(soundFont) : null);
     private readonly float[] scratch = new float[4096];
@@ -28,11 +29,27 @@ public sealed class MixerAudioHost(AudioMixer mixer, string? soundFont = null, b
     public AudioMixer Mixer { get; } = mixer;
     public bool VirtualClock { get; } = virtualClock;
     public Action<MediaOperation>? Operation { get; set; }
-    public CacheStatistics Statistics => cache.Statistics with { UnderrunFrames = Mixer.UnderrunFrames };
+    public CacheStatistics Statistics
+    {
+        get
+        {
+            // Worker PCM windows can grow or shrink since the last track change. Read each clip's
+            // current charge once so a shared/paused track contributes the same bytes to both totals.
+            long bytes = 0, pinnedBytes = 0;
+            foreach (var (key, clip) in cache.Entries)
+            {
+                long size = clip.BudgetBytes;
+                bytes += size;
+                if (pinned.Contains(key)) pinnedBytes += size;
+            }
+            return cache.Statistics with { Bytes = bytes, PinnedBytes = pinnedBytes, UnderrunFrames = Mixer.UnderrunFrames };
+        }
+    }
     public void Trim()
     {
         foreach (var entry in cache.Entries) cache.UpdateSize(entry.Key, entry.Value.BudgetBytes);
-        var pinned = tracks.Values.Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
+        pinned.Clear();
+        foreach (var track in tracks.Values) pinned.Add(track.Key);
         cache.Trim((key, _) => pinned.Contains(key));
     }
     public void Load(string name, string source, ReadOnlyMemory<byte> data, long now)
@@ -119,5 +136,5 @@ public sealed class MixerAudioHost(AudioMixer mixer, string? soundFont = null, b
         }
         lastTime = now;
     }
-    public void Dispose() { Mixer.Dispose(); tracks.Clear(); cache.Clear(); }
+    public void Dispose() { Mixer.Dispose(); tracks.Clear(); pinned.Clear(); cache.Clear(); }
 }

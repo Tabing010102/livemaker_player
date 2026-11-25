@@ -7,6 +7,26 @@ namespace LiveMaker.Tests.Audio;
 public sealed class ProgressiveAudioTests
 {
     [Fact]
+    public async Task AudioStatisticsChargeLiveWorkerPagesEvenAfterPausingWithoutATrim()
+    {
+        const int block = ProgressiveAudio.BlockFrames, retained = 317;
+        var source = new ProgressiveAudio(48000, 1, 4 * block, () => new ConstantDecoder(), retainedSourceBytes: retained);
+        var clip = source.ToClip();
+        using var host = new MixerAudioHost(new AudioMixer(), budgetBytes: 0);
+        host.LoadClip("voice", clip);
+        Assert.Equal(block * sizeof(float) + retained, host.Statistics.Bytes);
+        host.Play("voice", false, 0);
+        host.SetPaused("voice", true, 0);
+        Assert.True(await host.Mixer.WaitForBufferAsync("VOICE", TimeSpan.FromMilliseconds(260), TimeSpan.FromSeconds(10)));
+        // Four resident blocks (one is the shared prefix), plus one worker scratch block.
+        long size = 5L * block * sizeof(float) + retained;
+        Assert.True(SpinWait.SpinUntil(() => clip.BudgetBytes == size, TimeSpan.FromSeconds(10)));
+        var stats = host.Statistics;
+        Assert.Equal(size, stats.Bytes); Assert.Equal(size, stats.PinnedBytes); Assert.Equal(0, stats.Evictions);
+        host.Stop("voice"); Assert.Equal(0, host.Statistics.Bytes); Assert.Equal(0, host.Statistics.PinnedBytes);
+    }
+
+    [Fact]
     public async Task PublicClockRoundTripNeverWaitsForAnEvictedPreviousPage()
     {
         var source = new ProgressiveAudio(48000, 2, 60L * ProgressiveAudio.BlockFrames, () => new ConstantDecoder());

@@ -18,22 +18,41 @@ public static partial class GalDecoder
 {
     public static GalDocument Decode(ReadOnlyMemory<byte> data, Encoding? encoding = null)
     {
+        var document = ReadDocument(data, encoding, decodePixels: true);
+        foreach (var frame in document.Frames) frame.Composite = Composite(frame);
+        return document;
+    }
+
+    /// <summary>Reads every frame header, palette, layer envelope and rectangle table. Pixel payloads are
+    /// bounds-checked but not decompressed: use Decode for validation, export, or display.</summary>
+    public static GalMetadata ReadMetadata(ReadOnlyMemory<byte> data, Encoding? encoding = null)
+    {
+        var document = ReadDocument(data, encoding, decodePixels: false);
+        var frames = new GalFrameMetadata[document.Frames.Count];
+        for (int i = 0; i < frames.Length; i++)
+        {
+            var frame = document.Frames[i];
+            frames[i] = new(frame.Width, frame.Height, frame.BitsPerPixel, frame.DelayMilliseconds);
+        }
+        return new(document.Width, document.Height, document.BitsPerPixel, frames);
+    }
+
+    private static GalDocument ReadDocument(ReadOnlyMemory<byte> data, Encoding? encoding, bool decodePixels)
+    {
         var reader = new MediaReader(data, encoding);
         if (!reader.Take(4).SequenceEqual("Gale"u8)) throw new InvalidDataException("Not a GAL image.");
         var document = new GalDocument();
         var frames = new List<GalFrame>();
         document.Frames = frames;
         if (reader.Remaining == 0) throw new InvalidDataException("Truncated GAL signature.");
-        if (data.Span[4] == (byte)'X') ReadXml(reader, document, frames);
-        else ReadBinary(reader, document, frames);
+        if (data.Span[4] == (byte)'X') ReadXml(reader, document, frames, decodePixels);
+        else ReadBinary(reader, document, frames, decodePixels);
         reader.End();
         if (frames.Count == 0) throw new InvalidDataException("GAL has no frames.");
-        foreach (var frame in frames)
-            frame.Composite = Composite(frame);
         return document;
     }
 
-    private static void ReadBinary(MediaReader r, GalDocument doc, List<GalFrame> frames)
+    private static void ReadBinary(MediaReader r, GalDocument doc, List<GalFrame> frames, bool decodePixels)
     {
         doc.Version = MediaReader.Number(Encoding.ASCII.GetString(r.Take(3)));
         if (doc.Version is < 100 or > 107) throw new NotSupportedException($"Gale{doc.Version} is not supported.");
@@ -84,7 +103,7 @@ public static partial class GalDecoder
                     Opacity = r.Int(), AlphaEnabled = doc.Version >= 101 && r.Flag(), Name = r.String(),
                 };
                 if (doc.Version >= 107) layer.Locked = r.Flag();
-                ReadPixels(r, doc, frame, layer, frames);
+                ReadLayerPlanes(r, doc, frame, layer, frames, decodePixels);
                 list.Add(layer);
             }
             // These rectangle tables are why scanning for a plausible next frame loses metadata.
@@ -107,7 +126,7 @@ public static partial class GalDecoder
         return rectangles;
     }
 
-    private static void ReadXml(MediaReader r, GalDocument doc, List<GalFrame> frames)
+    private static void ReadXml(MediaReader r, GalDocument doc, List<GalFrame> frames, bool decodePixels)
     {
         if (!r.Take(4).SequenceEqual("X200"u8)) throw new NotSupportedException("Only GaleX200 is supported.");
         doc.Version = 200;
@@ -162,13 +181,23 @@ public static partial class GalDecoder
                     TransparentColor = N(l, "TransColor", -1), Opacity = N(l, "Alpha", 255),
                     AlphaEnabled = N(l, "AlphaOn") != 0, Locked = N(l, "Lock") != 0,
                 };
-                ReadPixels(r, doc, frame, layer, frames);
+                ReadLayerPlanes(r, doc, frame, layer, frames, decodePixels);
                 list.Add(layer);
             }
             if (N(group, "Count", list.Count) != list.Count) throw new InvalidDataException("GAL layer count mismatch.");
             frames.Add(frame);
         }
         if (N(root, "Count", frames.Count) != frames.Count) throw new InvalidDataException("GAL frame count mismatch.");
+    }
+
+    private static void ReadLayerPlanes(MediaReader r, GalDocument doc, GalFrame frame, GalLayer layer, List<GalFrame> previous, bool decodePixels)
+    {
+        if (decodePixels) { ReadPixels(r, doc, frame, layer, previous); return; }
+        int colorLength = r.Int();
+        r.Take(colorLength);
+        r.Take(r.Int()); // Even when AlphaOn is false, an alpha length follows the color plane.
+        if (colorLength != 0 && doc.Compression is not (0 or 1 or 2))
+            throw new NotSupportedException($"GAL compression {doc.Compression} is not supported.");
     }
 
     private static void ReadPixels(MediaReader r, GalDocument doc, GalFrame frame, GalLayer layer, List<GalFrame> previous)

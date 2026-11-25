@@ -13,6 +13,36 @@ namespace LiveMaker.Player.Tests;
 public sealed class PresentationTests
 {
     [Fact]
+    public void TileRunMatchesIndividualFilteredQuadsIncludingOverlapsAndNestedSurfaces()
+    {
+        if (Environment.GetEnvironmentVariable("LM_GPU_TESTS") != "1") Assert.Skip("Set LM_GPU_TESTS=1 for real window/GPU tests.");
+        using var window = new PlayerWindow(40, 24, 65, 41, hidden: true);
+        using var fonts = new FontProvider(SystemFontCatalog.ScanSystem());
+        using var renderer = new PresentationRenderer(40, 24, 65, 41, fonts);
+        var image = new RgbaImage(2, 2, [210, 15, 60, 255, 10, 210, 30, 190, 0, 55, 220, 140, 120, 100, 60, 40]);
+        var run = new TileRunItem(image, new(-2.5f, .25f, 6, 3), new(4.25f, 4), new(36, 21))
+        { Clip = new(1.5f, 3, 31, 13), Alpha = 141, Brightness = .62f, Transform = Matrix3x2.CreateTranslation(.75f, 1) };
+        foreach (var batch in new[] { run, run with { Alpha = 388 } })
+        {
+            var sprites = new List<PresentationItem>();
+            for (float y = .25f; y < 21; y += 4)
+                for (float x = -2.5f; x < 36; x += 4.25f)
+                    sprites.Add(new SpriteItem(image, new(x, y, 6, 3)) { Clip = batch.Clip, Alpha = batch.Alpha, Brightness = batch.Brightness, Transform = batch.Transform });
+            PresentationList Nested(List<PresentationItem> tiles) => new([
+                new SolidItem(new(0, 0, 40, 24), new(25, 31, 48)),
+                new WaveItem(new(tiles), new(0, 0, 40, 24), 1.25f, 12, .2f),
+                new SolidItem(new(7, 5, 9, 4), new(68, 55, 26)) { Alpha = 170 }]);
+            var expected = renderer.CaptureScene(Nested(sprites));
+            var scene = Nested([batch]);
+            var pinned = new HashSet<RgbaImage>(ReferenceEqualityComparer.Instance);
+            SceneResources.Images(scene, pinned); Assert.Same(image, Assert.Single(pinned));
+            var actual = renderer.CaptureScene(scene);
+            Assert.Equal(expected.Pixels, actual.Pixels);
+            Assert.False(actual.Pixels.AsSpan().SequenceEqual(renderer.CaptureScene(Nested([])).Pixels));
+        }
+    }
+
+    [Fact]
     public void LetterboxingMapsInputWithoutClampingBlackBars()
     {
         var viewport = Viewport.Fit(320, 180, 640, 480);

@@ -89,7 +89,7 @@ public sealed class SceneObject
         PropertyType.PR_NAME => Name, PropertyType.PR_PARENT => Parent,
         // TLiveEdit/TLiveMemo override the key getter; their serialized base flag can still be zero.
         PropertyType.PR_HANDLEKEY when Kind is SceneObjectKind.Edit or SceneObjectKind.Memo => true,
-        _ => properties.GetValueOrDefault(property, PropertyDefaults.Value(property))
+        _ => properties.TryGetValue(property, out var value) ? value : PropertyDefaults.Value(property)
     };
     public void Set(PropertyType property, LmValue value)
     {
@@ -108,12 +108,28 @@ public sealed class SceneObject
 
 public static class PropertyDefaults
 {
+    private static readonly LmValue[] Defaults = BuildDefaults();
+
     // The serialized masks include PR_NONE; expression numeric property constants do not.
     public static PropertyType FromRuntimeId(int id) => (PropertyType)(id + 1);
     public static int ToRuntimeId(PropertyType property) => (int)property - 1;
-    public static LmValue Value(PropertyType property) => property.ToString().StartsWith("PR_ON", StringComparison.Ordinal) || property.ToString().Contains("SOURCE", StringComparison.Ordinal)
-        || property is PropertyType.PR_NAME or PropertyType.PR_PARENT or PropertyType.PR_SOURCE or PropertyType.PR_TEXT
-         or PropertyType.PR_FONTNAME or PropertyType.PR_TAG or PropertyType.PR_CURSOR or PropertyType.PR_MAPTEXT ? LmValue.Empty : LmValue.Zero;
+    public static LmValue Value(PropertyType property) => (uint)property < Defaults.Length ? Defaults[(int)property] : LmValue.Zero;
+
+    private static LmValue[] BuildDefaults()
+    {
+        var properties = Enum.GetValues<PropertyType>();
+        var table = new LmValue[(int)properties.Max() + 1];
+        Array.Fill(table, LmValue.Zero);
+        foreach (var property in properties)
+        {
+            string name = property.ToString();
+            if (name.StartsWith("PR_ON", StringComparison.Ordinal) || name.Contains("SOURCE", StringComparison.Ordinal)
+                || property is PropertyType.PR_NAME or PropertyType.PR_PARENT or PropertyType.PR_TEXT or PropertyType.PR_FONTNAME
+                    or PropertyType.PR_TAG or PropertyType.PR_CURSOR or PropertyType.PR_MAPTEXT)
+                table[(int)property] = LmValue.Empty;
+        }
+        return table;
+    }
 }
 
 public sealed class SceneGraph

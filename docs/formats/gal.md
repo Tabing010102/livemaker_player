@@ -5,6 +5,7 @@
 ## 接口与范围
 
 - `GalDecoder.Decode(ReadOnlyMemory<byte>, Encoding?)`：一次读取所有帧和所有层，返回 `GalDocument`。
+- `GalDecoder.ReadMetadata` 供 VM 取得画布及每帧的尺寸、色深、延迟。与 `Decode` 共用文件头、帧头、调色板、图层和矩形表的读取；两段平面按带界限的长度跳过。结构损坏（如负长度、越界、帧数不符、尾部残留）照常报错，不猜测首帧或替换为零尺寸。若仅平面内容损坏，不可见资源仍可报告其声明的几何与时间；首次绘制、导出和验证均走严格的完整解码，届时报告像素错误。
 - `GalFrame.Composite`、`GalLayer.Image`、`StandardImageCodec.Decode(byte[])` 共用 `RgbaImage`：逐行自上而下、无行间填充、非预乘 RGBA8。
 - 图层图像已经处理启用的 Alpha 平面及图层透明色；图层整体透明度、可见性、偏移在帧合成时应用。帧透明色在合成后处理。
 - 元数据包含版本、压缩、块尺寸、背景色、SyncPal、NotFillBG，帧名称/尺寸/色深/延迟/Disposal/两组矩形，层名称/可见性/偏移/透明色/整体 Alpha/AlphaOn/Lock。

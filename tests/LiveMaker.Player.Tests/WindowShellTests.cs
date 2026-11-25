@@ -8,6 +8,29 @@ namespace LiveMaker.Player.Tests;
 public sealed class WindowShellTests
 {
     [Fact]
+    public void KeySnapshotsKeepPolledEdgeOrderAndSurviveTheNextRead()
+    {
+        if (!OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable("LM_GPU_TESTS") != "1") Assert.Skip("Set LM_GPU_TESTS=1 on Windows.");
+        using var window = new PlayerWindow(64, 64, 100, 100, hidden: true);
+        // Only this hidden HWND receives the messages; the edge order follows the key table, then intercepted F12.
+        Raylib.PollInputEvents();
+        SendMessageW(window.Handle, 0x100, 'Z', 0x002c0001);
+        SendMessageW(window.Handle, 0x100, 'A', 0x001e0001);
+        SendMessageW(window.Handle, 0x100, 0x7b, 0x00580001);
+        SendMessageW(window.Handle, 0x102, '\ud840', 1);
+        var first = window.ReadInput();
+        Raylib.PollInputEvents();
+        SendMessageW(window.Handle, 0x101, 'Z', unchecked((int)0xc02c0001));
+        SendMessageW(window.Handle, 0x101, 'A', unchecked((int)0xc01e0001));
+        SendMessageW(window.Handle, 0x102, '\udc00', 1);
+        var second = window.ReadInput();
+        Assert.Equal([(int)KeyboardKey.A, (int)KeyboardKey.Z, (int)KeyboardKey.F12], first.PressedKeys);
+        Assert.Equal([(int)KeyboardKey.A, (int)KeyboardKey.Z], first.DownKeys); Assert.Empty(first.ReleasedKeys); Assert.Empty(first.Text);
+        Assert.Equal(first.DownKeys, second.ReleasedKeys); Assert.Empty(second.PressedKeys); Assert.Empty(second.DownKeys); Assert.Equal("𠀀", second.Text);
+    }
+    [DllImport("user32.dll")] private static extern nint SendMessageW(nint hwnd, uint message, nuint wParam, nint lParam);
+
+    [Fact]
     public void HiddenWindowKeepsUnicodeTitleLoadsArchiveCursorAndRestoresFullscreenSize()
     {
         if (!OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable("LM_GPU_TESTS") != "1") Assert.Skip("Set LM_GPU_TESTS=1 on Windows.");

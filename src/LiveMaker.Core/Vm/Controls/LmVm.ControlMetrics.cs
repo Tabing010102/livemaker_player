@@ -51,7 +51,7 @@ public sealed partial class LmVm
             var bytes = Files.ReadAllBytes(source);
             if (bytes.AsSpan().StartsWith("Gale"u8))
             {
-                var gal = GalDecoder.Decode(bytes, Expressions.Encoding.GameEncoding); size = (gal.Width, gal.Height, gal.Frames.Count);
+                var gal = GalDecoder.ReadMetadata(bytes, Expressions.Encoding.GameEncoding); size = (gal.Width, gal.Height, gal.Frames.Count);
                 controlFrameDurations[source] = gal.Frames.Select(f => Math.Max(1, f.DelayMilliseconds)).ToArray();
             }
             else if (bytes.AsSpan().StartsWith("Live"u8)) return (0, 0);

@@ -12,6 +12,7 @@ public interface IExpressionContext
 public sealed class ExpressionEvaluator(IExpressionContext context)
 {
     private readonly Dictionary<string, LiveParser> textCache = new(StringComparer.Ordinal);
+    private readonly Func<string, string, string> concatenate = context.Concat;
     private int recursionDepth;
     public Action<CalcFunction, bool>? FunctionInvoked { get; set; }
     public long TextCacheHits { get; private set; }
@@ -44,21 +45,33 @@ public sealed class ExpressionEvaluator(IExpressionContext context)
         var value = LmValue.Zero;
         foreach (var operation in parser.Operations)
         {
-            var arguments = operation.Operands.Select(Argument).ToArray();
+            // Resolve all lvalues first. A host call can retain the arguments or reenter this evaluator.
+            int count = operation.Operands.Count;
+            FunctionArgument[] arguments = count == 0 ? [] : new FunctionArgument[count];
+            for (int i = 0; i < count; i++) arguments[i] = Argument(operation.Operands[i]);
             var name = operation.Result.Text;
             if (operation.Operator == OperatorType.ArrayAccess)
             {
                 if (arguments.Length < 2 || arguments[0].Reference is not { } reference) throw new ExpressionEvaluationException("Invalid array access.");
-                var element = reference.Element(arguments.Skip(1).Select(a => a.Value.AsInt()).ToArray());
+                var element = reference.ElementFromOperands(arguments.AsSpan(1));
                 temporaries[name] = element;
                 value = element.Value;
                 continue;
             }
             var destination = Resolve(name);
-            if (operation.Operator == OperatorType.Function) FunctionInvoked?.Invoke(operation.Function ?? (CalcFunction)255, source);
-            value = operation.Operator == OperatorType.Function
-                ? context.Invoke(operation.Function ?? (CalcFunction)255, arguments)
-                : Calculate(operation.Operator, arguments.Select(a => a.Value).ToArray(), destination?.Value.Type, context.Concat);
+            if (operation.Operator == OperatorType.Function)
+            {
+                FunctionInvoked?.Invoke(operation.Function ?? (CalcFunction)255, source);
+                value = context.Invoke(operation.Function ?? (CalcFunction)255, arguments);
+            }
+            else
+            {
+                var a = count > 0 ? arguments[0].Value : LmValue.Zero;
+                var b = count > 1 ? arguments[1].Value : LmValue.Zero;
+                // Extra operands also ran their getters, including exceptions, before the destination read.
+                for (int i = 2; i < count; i++) _ = arguments[i].Value;
+                value = Calculate(operation.Operator, a, b, destination?.Value.Type, concatenate);
+            }
             if (destination is not null) destination.Set(value);
             else if (name.Length == 0 || name.StartsWith("____", StringComparison.Ordinal))
             {
@@ -71,9 +84,10 @@ public sealed class ExpressionEvaluator(IExpressionContext context)
         return value;
     }
     public static LmValue Calculate(OperatorType op, IReadOnlyList<LmValue> arguments, OperandType? destination = null, Func<string, string, string>? concatenate = null)
+        => Calculate(op, arguments.Count > 0 ? arguments[0] : LmValue.Zero, arguments.Count > 1 ? arguments[1] : LmValue.Zero, destination, concatenate);
+
+    private static LmValue Calculate(OperatorType op, LmValue a, LmValue b, OperandType? destination, Func<string, string, string>? concatenate)
     {
-        var a = arguments.Count > 0 ? arguments[0] : LmValue.Zero;
-        var b = arguments.Count > 1 ? arguments[1] : LmValue.Zero;
         if (op is OperatorType.None or OperatorType.Assign) return a;
         if (op == OperatorType.Concat || op == OperatorType.Plus && (destination ?? a.Type) == OperandType.String)
             return concatenate?.Invoke(a.AsString(), b.AsString()) ?? a.AsString() + b.AsString();

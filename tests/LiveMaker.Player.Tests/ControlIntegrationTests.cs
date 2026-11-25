@@ -100,10 +100,16 @@ public sealed class ControlIntegrationTests
         menu.Set(PropertyType.PR_BORDERSOURCECC, "mem:tile.gal");
         var presenter = new ScenePresenter(vm, media, text, fonts); var list = presenter.Build();
         Assert.Equal([2, 3], presenter.Hits.Where(h => h.MenuIndex >= 0).Select(h => h.MenuIndex));
-        var tiles = list.Items.OfType<SpriteItem>().Where(s => s.Image.Width == 2).ToArray();
-        Assert.True(tiles.Length > 2); Assert.All(tiles, t => Assert.Equal(2, t.Destination.Width));
+        var border = Assert.Single(list.Items.OfType<TileRunItem>());
+        Assert.Equal(2, border.First.Width); Assert.Equal(new Vector2(2, 1), border.Step);
+        Assert.Equal(80, border.End.X); Assert.Equal(80, border.Clip!.Value.Width);
         var tile = vm.Scene.Create("tile", SceneObjectKind.Tile); tile.Set(PropertyType.PR_WIDTH, 80); tile.Set(PropertyType.PR_HEIGHT, 20);
         vm.SetProperty(tile.Name, PropertyType.PR_SOURCE, "mem:tile.gal"); Assert.Equal(80, tile.Get(PropertyType.PR_WIDTH).AsInt());
+        tile.Set(PropertyType.PR_DISTANCEX, 3); tile.Set(PropertyType.PR_FLOATZOOMX, 1.5);
+        tile.Set(PropertyType.PR_SCROLLX, -1); tile.Set(PropertyType.PR_SCROLLY, 2);
+        var run = presenter.Build().Items.OfType<TileRunItem>().Last();
+        Assert.Equal(new RectF(-3.5f, 0, 3, 1), run.First); Assert.Equal(new Vector2(4.5f, 1), run.Step);
+        Assert.Equal(new Vector2(80, 20), run.End);
     }
 
     [Fact]

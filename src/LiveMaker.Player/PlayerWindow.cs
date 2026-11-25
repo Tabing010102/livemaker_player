@@ -14,6 +14,7 @@ public sealed record PlayerInput(Vector2 Mouse, bool MouseInside, bool LeftPress
 
 public sealed class PlayerWindow : IDisposable
 {
+    private static readonly KeyboardKey[] PolledKeys = Enum.GetValues<KeyboardKey>().Distinct().ToArray();
     private readonly Win32TextInput? textInput;
     private readonly Win32Cursor? cursor;
     private readonly HashSet<string> failedCursors = new(StringComparer.OrdinalIgnoreCase);
@@ -90,23 +91,27 @@ public sealed class PlayerWindow : IDisposable
     {
         Vector2 screen = Raylib.GetMousePosition();
         Vector2 output = screen * new Vector2((float)FramebufferWidth / Raylib.GetScreenWidth(), (float)FramebufferHeight / Raylib.GetScreenHeight());
-        var pressed = new List<int>(); var released = new List<int>(); var down = new List<int>();
-        foreach (var key in Enum.GetValues<KeyboardKey>().Distinct())
+        Span<int> pressed = stackalloc int[PolledKeys.Length + 1]; // Win32's intercepted F12 is appended last.
+        Span<int> released = stackalloc int[PolledKeys.Length];
+        Span<int> down = stackalloc int[PolledKeys.Length];
+        int pressedCount = 0, releasedCount = 0, downCount = 0;
+        foreach (var key in PolledKeys)
         {
-            if (Raylib.IsKeyPressed(key)) pressed.Add((int)key);
-            if (Raylib.IsKeyReleased(key)) released.Add((int)key);
-            if (Raylib.IsKeyDown(key)) down.Add((int)key);
+            if (Raylib.IsKeyPressed(key)) pressed[pressedCount++] = (int)key;
+            if (Raylib.IsKeyReleased(key)) released[releasedCount++] = (int)key;
+            if (Raylib.IsKeyDown(key)) down[downCount++] = (int)key;
         }
         string committed = "", composition = ""; int cursor = 0;
         if (OperatingSystem.IsWindows() && textInput is not null)
-        { if (textInput.TakeScreenshotPress()) pressed.Add((int)KeyboardKey.F12); committed = textInput.DrainCommittedText(); composition = textInput.Composition; cursor = textInput.CompositionCursor; }
+        { if (textInput.TakeScreenshotPress()) pressed[pressedCount++] = (int)KeyboardKey.F12; committed = textInput.DrainCommittedText(); composition = textInput.Composition; cursor = textInput.CompositionCursor; }
         else
         {
-            var builder = new StringBuilder(); int codepoint;
-            while ((codepoint = Raylib.GetCharPressed()) != 0) if (Rune.IsValid(codepoint)) builder.Append(new Rune(codepoint).ToString());
-            committed = builder.ToString();
+            StringBuilder? builder = null; int codepoint;
+            while ((codepoint = Raylib.GetCharPressed()) != 0) if (Rune.IsValid(codepoint)) (builder ??= new()).Append(new Rune(codepoint).ToString());
+            committed = builder?.ToString() ?? "";
         }
-        return new(Viewport.ToLogical(output), Viewport.Contains(output), Raylib.IsMouseButtonPressed(MouseButton.Left), Raylib.IsMouseButtonReleased(MouseButton.Left), Raylib.IsMouseButtonPressed(MouseButton.Right), Raylib.GetMouseWheelMove(), pressed, released, down, committed, composition, cursor,
+        return new(Viewport.ToLogical(output), Viewport.Contains(output), Raylib.IsMouseButtonPressed(MouseButton.Left), Raylib.IsMouseButtonReleased(MouseButton.Left), Raylib.IsMouseButtonPressed(MouseButton.Right), Raylib.GetMouseWheelMove(),
+            pressed[..pressedCount].ToArray(), released[..releasedCount].ToArray(), down[..downCount].ToArray(), committed, composition, cursor,
             Raylib.IsMouseButtonDown(MouseButton.Right), Raylib.IsMouseButtonReleased(MouseButton.Right));
     }
 

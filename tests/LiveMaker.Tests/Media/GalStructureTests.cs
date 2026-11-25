@@ -26,7 +26,8 @@ public sealed class GalStructureTests
             _ => [0, 0, 255, 255, 255, 0, 0, 23],
         };
         byte[] bytes = Binary(106, bpp, plane, bpp <= 8 ? 0 : -1);
-        var frame = Assert.Single(GalDecoder.Decode(bytes).Frames);
+        var gal = GalDecoder.Decode(bytes); GalTests.AssertMetadata(bytes, gal);
+        var frame = Assert.Single(gal.Frames);
         Assert.Equal(new byte[] { 255, 0, 0, 255 }, frame.Composite.Pixels[..4]);
         if (bpp <= 8) Assert.Equal(0, frame.Composite.Pixels[7]);
         if (bpp == 32) Assert.Equal(23, frame.Composite.Pixels[7]);
@@ -45,7 +46,9 @@ public sealed class GalStructureTests
     public void ReadsVersionedHeadersAndLegacyCompression(int version)
     {
         byte[] pixels = [0, 0, 255, 255, 0, 0, 0, 0];
-        var frame = Assert.Single(GalDecoder.Decode(Binary(version, 24, pixels, -1)).Frames);
+        var bytes = Binary(version, 24, pixels, -1);
+        var gal = GalDecoder.Decode(bytes); GalTests.AssertMetadata(bytes, gal);
+        var frame = Assert.Single(gal.Frames);
         Assert.Equal("frame", frame.Name); Assert.Equal(123, frame.DelayMilliseconds);
         Assert.Equal(new byte[] { 255, 0, 0, 255, 0, 0, 255, 255 }, frame.Composite.Pixels);
     }
@@ -89,12 +92,36 @@ public sealed class GalStructureTests
     }
 
     [Fact]
+    public void MetadataPreservesXmlFrameSizesDelaysAndInheritedPalette()
+    {
+        const string xml = """
+            <Frames Width="8" Height="4" Bpp="4" Count="2" CompType="0">
+            <Frame Delay="0" Count="0" Count="0"><Layers Width="2" Height="1" Count="1"><RGB>000000 ff0000</RGB><Layer/></Layers></Frame>
+            <Frame Delay="97"><Layers Width="1" Height="2" Count="1"><Layer AlphaOn="1"/></Layers></Frame>
+            </Frames>
+            """;
+        var bytes = Xml(xml, [0x10], [], [0x10, 0], [255, 0, 0, 0, 127, 0, 0, 0]);
+        var gal = GalDecoder.Decode(bytes); GalTests.AssertMetadata(bytes, gal);
+        var meta = GalDecoder.ReadMetadata(bytes);
+        Assert.Equal(8, meta.Width); Assert.Equal(4, meta.Height);
+        Assert.Equal([new(2, 1, 4, 0), new(1, 2, 4, 97)], meta.Frames);
+    }
+
+    [Fact]
     public void RejectsTruncatedPixelsAndForwardReferences()
     {
         const string xml = "<Frames Width=\"2\" Height=\"1\" Bpp=\"24\" Count=\"1\" CompType=\"0\" BlockWidth=\"2\" BlockHeight=\"1\"><Frame><Layers><Layer/></Layers></Frame></Frames>";
-        Assert.Throws<InvalidDataException>(() => GalDecoder.Decode(Xml(xml, [1, 0, 0, 0, 0, 0, 0, 0], [])));
+        byte[] forwardReference = Xml(xml, [1, 0, 0, 0, 0, 0, 0, 0], []);
+        Assert.Throws<InvalidDataException>(() => GalDecoder.Decode(forwardReference));
+        // The plane envelope is complete. Hidden objects can read headers; pixel consumers still fail.
+        Assert.Equal(new GalFrameMetadata(2, 1, 24, 0), Assert.Single(GalDecoder.ReadMetadata(forwardReference).Frames));
         byte[] binary = Binary(106, 24, [0, 0, 255, 255, 0, 0, 0, 0], -1);
         Assert.Throws<InvalidDataException>(() => GalDecoder.Decode(binary[..^1]));
+        Assert.Throws<InvalidDataException>(() => GalDecoder.ReadMetadata(binary[..^1])); // rectangle table
+        Assert.Throws<InvalidDataException>(() => GalDecoder.ReadMetadata(forwardReference[..^1])); // alpha length
+        Assert.Throws<InvalidDataException>(() => GalDecoder.ReadMetadata(forwardReference.Concat(new byte[1]).ToArray())); // trailing data
+        Array.Fill(forwardReference, (byte)0xff, forwardReference.Length - 4, 4); // negative plane size
+        Assert.Throws<InvalidDataException>(() => GalDecoder.ReadMetadata(forwardReference));
     }
 
     [Fact]

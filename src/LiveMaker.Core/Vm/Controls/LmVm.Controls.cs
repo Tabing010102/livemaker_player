@@ -311,7 +311,7 @@ public sealed partial class LmVm
             if (source.Length > 0 && Files?.Exists(source) == true)
             {
                 var bytes = Files.ReadAllBytes(source);
-                if (bytes.AsSpan().StartsWith("Gale"u8)) durations = GalDecoder.Decode(bytes, Expressions.Encoding.GameEncoding).Frames.Select(f => Math.Max(1, f.DelayMilliseconds)).ToArray();
+                if (bytes.AsSpan().StartsWith("Gale"u8)) durations = GalDecoder.ReadMetadata(bytes, Expressions.Encoding.GameEncoding).Frames.Select(f => Math.Max(1, f.DelayMilliseconds)).ToArray();
             }
             controlFrameDurations[source] = durations;
         }
