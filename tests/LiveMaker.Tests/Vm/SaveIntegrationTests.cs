@@ -120,6 +120,23 @@ public sealed class SaveIntegrationTests
         Assert.Equal(bytes, SaveDataCodec.Write(SaveDataCodec.ReadGame(bytes, new() { ResolveCommand = (_, _) => SaveCommandKind.Wait })));
     }
     [Fact]
+    public void SlotListReadsOnlyTheBoundUnicodeCaptionAndRejectsAnInvalidCompanion()
+    {
+        var store = new VmSaveStore(new());
+        byte[] native = [200, 0, 0, 0, 4, 0, 0, 0, .. "base"u8];
+        var hash = Convert.ToHexStringLower(SHA256.HashData(native));
+        store.File.Entries.Add(new() { Name = "GAMESAVEDATA1", Data = native });
+        var extra = new SaveDatEntry { Name = "LMPLAYER_VM_1" }; store.File.Entries.Add(extra);
+        string json = $$"""{"History":[{"Strings":["not the caption"]}],"Strings":["中文😀","other"],"NativeHash":"{{hash}}","Version":1}""";
+        void Set(string s) => extra.Data = System.Text.Encoding.UTF8.GetBytes(s);
+        Set(json); Assert.Equal("中文😀", store.GetCaption(1));
+        Set(json[..^1]); Assert.Equal("base", store.GetCaption(1));
+        Set(json.Replace("中文😀", @"\uD800", StringComparison.Ordinal)); Assert.Equal("base", store.GetCaption(1));
+        Set(json.Replace(hash, "stale", StringComparison.Ordinal)); Assert.Equal("base", store.GetCaption(1));
+        Set(json.Replace("\"Version\":1", "\"Version\":2", StringComparison.Ordinal)); Assert.Equal("base", store.GetCaption(1));
+    }
+
+    [Fact]
     public void HashMismatchIgnoresStaleCompanionAndLoadsTheNativeSlot()
     {
         var source = new MemoryScriptSource(); source.Add("main.lsb", Script(Wait("TRUE", 100)));

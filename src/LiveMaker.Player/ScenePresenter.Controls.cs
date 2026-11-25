@@ -53,8 +53,8 @@ public sealed partial class ScenePresenter
         rows = rows > 0 ? Math.Min(rows, visible.Length) : visible.Length;
         bool scrolling = rows < visible.Length;
         float checkWidth = check?.Width ?? 0, scrollWidth = scrolling ? scroll?.Width ?? 12 : 0;
-        var options = new TextLayoutOptions(initial.Width > 0 ? Math.Max(1, initial.Width - 2 * mx - checkWidth - scrollWidth) : vm.Width,
-            OutputScale: text.OutputScale) { Wrap = initial.Width > 0 };
+        var options = initial.Width > 0 ? new TextLayoutOptions(Math.Max(1, initial.Width - 2 * mx - checkWidth - scrollWidth),
+            OutputScale: text.OutputScale) : text.NaturalMenuOptions(style);
         var layouts = obj.MenuItems.Select(m => text.ControlLayout(m.Name, style, options)).ToArray();
         float rowHeight = layouts.Select(l => l.Size.Y).DefaultIfEmpty(fonts.EmptyRowHeight(style)).Max() + Math.Max(0, text.LineSpace(obj));
         var size = vm.GetControlSize(obj, measurements, out var border);

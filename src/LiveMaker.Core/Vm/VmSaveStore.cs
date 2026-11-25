@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
+using System.Text.Json;
 using LiveMaker.Core.Archive;
 using LiveMaker.Core.Formats.SaveDat;
 using LiveMaker.Core.Text;
@@ -52,18 +53,44 @@ public sealed class VmSaveStore
         if (entry is null) return "";
         if (Find(ExtraKey(slot)) is { } companion)
         {
-            try
+            // Listing slots needs only Strings[0]. Do not construct the saved scene, DB and history.
+            var json = companion.Record is null ? companion.Payload.View.Span : companion.GetBytes();
+            if (ReadCaptionHeader(json) is { } header)
             {
-                var extra = System.Text.Json.JsonSerializer.Deserialize(companion.GetBytes(), VmSaveJson.Default.VmSaveSupplement);
-                if (extra is { Version: 1, Strings.Length: > 0 } && extra.NativeHash == Convert.ToHexStringLower(SHA256.HashData(entry.GetBytes()))) return extra.Strings[0];
+                var native = entry.Record is null ? entry.Payload.View.Span : entry.GetBytes();
+                if (header.Hash == Convert.ToHexStringLower(SHA256.HashData(native))) return header.Caption;
             }
-            catch (System.Text.Json.JsonException) { }
         }
         if (entry.Record is not null) return entry.Record.Text("Caption");
         using var reader = new BinaryReader(entry.Payload.OpenRead());
         reader.ReadInt32(); var length = reader.ReadInt32();
         if (length < 0 || length > reader.BaseStream.Length - 8) throw new InvalidDataException("Invalid save caption length.");
         return options.Encoding.GetString(reader.ReadBytes(length));
+    }
+    private static (string Hash, string Caption)? ReadCaptionHeader(ReadOnlySpan<byte> utf8)
+    {
+        try
+        {
+            var reader = new Utf8JsonReader(utf8);
+            if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject) return null;
+            int version = 1; string? hash = null, caption = null;
+            while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+            {
+                bool isVersion = reader.ValueTextEquals("Version"u8), isHash = reader.ValueTextEquals("NativeHash"u8), isStrings = reader.ValueTextEquals("Strings"u8);
+                if (!reader.Read()) return null;
+                if (isVersion && (reader.TokenType != JsonTokenType.Number || !reader.TryGetInt32(out version))) return null;
+                if (isHash) hash = reader.TokenType == JsonTokenType.String ? reader.GetString() : null;
+                if (isStrings)
+                {
+                    var first = reader;
+                    caption = first.TokenType == JsonTokenType.StartArray && first.Read() && first.TokenType == JsonTokenType.String ? first.GetString() : null;
+                }
+                reader.Skip();
+            }
+            return reader.TokenType == JsonTokenType.EndObject && !reader.Read() && version == 1 && hash is not null && caption is not null ? (hash, caption) : null;
+        }
+        // The reader reports malformed JSON as JsonException, but invalid Unicode strings as InvalidOperationException.
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException) { return null; }
     }
     internal void Put(string key, SaveRecord record) { var entry = GetOrAdd(key); entry.Record = record; entry.Payload = GameFileData.Empty; }
     internal void Put(string key, byte[] data) { var entry = GetOrAdd(key); entry.Record = null; entry.Payload = new(data.ToArray()); }
