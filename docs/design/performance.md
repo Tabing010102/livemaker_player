@@ -24,7 +24,7 @@ CPU/GPU/PCM 为 LRU，在完整帧提交后回收；原生 GPU 创建/销毁始�
 **预算不是进程硬上限。** 必需场景或已加载声音超过预算时保留它们，采样的 `pinnedBytes` 给出超额原因；
 分配/解码中的临时缓冲、VM/脚本/历史、SoundFont、字体源、驱动私有开销另计。
 `renderTargets` 单列三个主场景面及实际 Cinema 面，估算每像素 4 字节颜色＋4 字节深度；空闲 Cinema 面及时释放。
-字体来源缓存 `fontFaces` 计 sfnt 数组字节，FontStashSharp 内部结构不假装包含在 atlas 字节中。
+字体来源缓存 `fontFaces.bytes` 只计内存字体和 LFT 托管 payload；`fontStorage` 另列 `mappedFiles/mappedBytes/residentMappedBytes/managedBytes`。映射长度不是进程工作集；测不到驻留页时为 null。[字体存储口径](text-rendering.md#font-storage)。
 
 音频按驻留 PCM 字节 LRU，已加载声音（含暂停/可重播）持有必要工作集。默认每 voice 24×4096 帧窗口，另共享首块和 seek 缓冲，取代整曲同步合成/解码；后台加载一次音色库，每曲独立合成器。计费/欠载见[音频](audio.md)。
 音频统计在采样时读各缓存条目的实际字节数（含渐进窗口）；同一内容只计一次。取样不触发淘汰，回收前也重新计费。
@@ -37,7 +37,7 @@ CPU/GPU/PCM 为 LRU，在完整帧提交后回收；原生 GPU 创建/销毁始�
 - 图集超过预算时在下个帧开始前 Reset，适配器显式销毁旧纹理。重建帧的实际字形量作为必要工作集，
   避免单页大于预算时每帧重新光栅化；布局不存旧纹理句柄，像素/度量不变。
   此下限保留到下次增长重建或闲置释放。FontStashSharp 的字形坐标归各 FontSystem 管理，不能只销毁其中一页；因此按**整个图集**的最近绘字时间，在既有修剪时机同时清字形映射、卸载所有页、重置工作集下限。下一次绘制可重新生成相同像素；LFT 图像仍走普通纹理路径。
-- 闲置 FontSystem 使用 LRU 清到 16 个（当前帧使用者不删除），同步删除不再需要的 sfnt 缓存。
+- 闲置 FontSystem 使用 LRU 清到 16 个（当前帧使用者不删除），同步释放无人使用的字体映射。
 - 普通运行没有 `--captures` 或页数上限时，不再每页做两次 GPU 回读和文字像素差分。
   显式截图、场景页截图保持原行为。报告选择列表只留最近 1024 项，`selectionCount` 为累计总数。
 
