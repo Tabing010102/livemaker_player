@@ -37,25 +37,6 @@ internal sealed class VariableTranslationIndex
         return mode switch { VarText.Current => Contains(current), VarText.Original => Side(reverse), VarText.Translation => Side(forward), _ => Contains(key) || Side(reverse) || Side(forward) };
     }
 
-    // Only called for validated page entries. PR_TEXT and Cinema are literal, including any braces.
-    internal static string VisiblePage(string message)
-    {
-        var plain = new StringBuilder(); bool ruby = false;
-        for (int i = 0; i < message.Length; i++)
-        {
-            if (message[i] == '\\' && i + 1 < message.Length) { if (!ruby) plain.Append(message[i + 1]); i++; }
-            else if (message.AsSpan(i).StartsWith("{{LV:", StringComparison.Ordinal) && message.IndexOf("}}", i + 5, StringComparison.Ordinal) is var end && end >= 0)
-            {
-                var token = message.AsSpan(i + 5, end - i - 5);
-                if (token.StartsWith("Ruby:", StringComparison.Ordinal)) ruby = true;
-                else if (token.StartsWith("EndRuby:", StringComparison.Ordinal)) ruby = false;
-                i = end + 1;
-            }
-            else if (!ruby) plain.Append(message[i]);
-        }
-        return plain.ToString();
-    }
-
     internal static VariableTranslationIndex Build(string gamePath, Encoding encoding, TranslationPackage package, byte[]? activeNameTable,
         Action<int> progress, CancellationToken cancel, string? packageDirectory = null)
     {
@@ -111,7 +92,8 @@ internal sealed class VariableTranslationIndex
                 var a = catalog.Metadata.Entries[i];
                 if (rejected.Contains(i) || !originals.TryGetValue((a.CommandIndex, a.PageIndex, a.Slot, a.Kind), out var from)) continue;
                 var to = catalog.Entries[i].Message;
-                result.Pair(a.Kind == "page" ? VisiblePage(from) : from, a.Kind == "page" ? VisiblePage(to) : VnttEntry.RestoreLineEndings(from, to));
+                result.Pair(a.Kind == "page" ? ScriptLocalization.VisiblePageText(from) : from,
+                    a.Kind == "page" ? ScriptLocalization.VisiblePageText(to) : VnttEntry.RestoreLineEndings(from, to));
             }
         }
         if (names is not null && activeNameTable is not null)
@@ -135,7 +117,8 @@ internal sealed partial class VariableInspector
         public IndexJob(string game, Encoding encoding, TranslationPackage package, byte[]? names, string? packageDirectory)
         {
             var token = stop.Token;
-            Work = Task.Run(() => VariableTranslationIndex.Build(game, encoding, package, names, p => Volatile.Write(ref Progress, p), token, packageDirectory), token);
+            // A browser slice reports 100 only after UpdateIndex publishes the result on the game thread.
+            Work = Task.Run(() => VariableTranslationIndex.Build(game, encoding, package, names, p => Volatile.Write(ref Progress, Math.Min(p, 99)), token, packageDirectory), token);
         }
         public void Cancel() { stop.Cancel(); stop.Dispose(); }
     }

@@ -1,3 +1,4 @@
+using System.Text;
 using LiveMaker.Core.Archive;
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Formats.Lsb.Survey;
@@ -9,6 +10,19 @@ public static class ScriptLocalization
 {
     private sealed record Unit(TranslationAnchor Anchor, string Message, Func<string, Action?> Prepare,
         TpWord? Word = null, TextPageSegment? Page = null, PageTextCodec? Codec = null);
+
+    /// <summary>Visible body of a validated VNTT page, for searching/display without control markers or Ruby readings.</summary>
+    public static string VisiblePageText(string message)
+    {
+        var text = new StringBuilder(); bool ruby = false;
+        foreach (var (plain, token) in PageTextCodec.Parse(message))
+        {
+            if (token is null) { if (!ruby) text.Append(plain); }
+            else if (token.StartsWith("{{LV:Ruby:", StringComparison.Ordinal)) ruby = true;
+            else if (token.StartsWith("{{LV:EndRuby:", StringComparison.Ordinal)) ruby = false;
+        }
+        return text.ToString();
+    }
 
     public static TranslationCatalog Export(LsbScript script, string path, NameTable? names = null, LocalizationReport? report = null)
     {

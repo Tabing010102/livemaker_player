@@ -70,6 +70,6 @@ public sealed class VariableTranslationTests
             value.Set(to); Assert.Equal(from, Assert.Single(Read(from, VarText.Original).Lines).Cells[0]!.Original);
         }
         fixture.Translations.Select(null); v.Package = null; Assert.False(Read("剧终", VarText.Current).HasTranslations); Assert.Empty(Read("The end", VarText.Both).Lines);
-        Assert.Equal("{x}abc\\", VariableTranslationIndex.VisiblePage("\\{x}{{LV:Style:0}}{{LV:Ruby:0}}reading{{LV:EndRuby:0}}abc{{LV:EndStyle:0}}\\\\")); v.Close();
+        Assert.Equal("{x}\nabc\\n", ScriptLocalization.VisiblePageText(@"\{x}\n{{LV:Style:0}}{{LV:Ruby:0}}reading{{LV:EndRuby:0}}abc{{LV:EndStyle:0}}\\n")); v.Close();
     }
 }

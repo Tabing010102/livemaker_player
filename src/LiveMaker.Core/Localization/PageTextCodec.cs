@@ -199,7 +199,7 @@ internal sealed class PageTextCodec
 
     internal static string Escape(string text) => text.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("{", "\\{", StringComparison.Ordinal);
 
-    private static IEnumerable<(string? Text, string? Token)> Parse(string text)
+    internal static IEnumerable<(string? Text, string? Token)> Parse(string text)
     {
         var plain = new StringBuilder();
         for (var i = 0; i < text.Length; i++)
