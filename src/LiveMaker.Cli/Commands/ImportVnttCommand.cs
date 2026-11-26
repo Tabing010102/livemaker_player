@@ -6,7 +6,7 @@ namespace LiveMaker.Cli.Commands;
 public sealed class ImportVnttCommand : ICliCommand
 {
     public string Name => "import-vntt";
-    public string Description => "Apply a split or legacy package, or a folder of just VNTT arrays. Missing anchors are rebuilt from the game and checked by file. / 可直接选翻译软件的输出文件夹；按文件核对重建的锚点，用 --output 将 Unicode 脚本和名字表写到另一包的 files/。";
+    public string Description => "Apply VNTT translations (a language directory or a translator's output folder) to Unicode LSB and name-table files; missing anchors are rebuilt from the game. / 把译文（语言目录或翻译软件的输出文件夹）回填到 Unicode 脚本和名字表；缺少的锚点从游戏重建。";
     public string Usage => "lmplayer import-vntt <game.exe|game-dir|extracted-dir> <language-dir|message-folder> [--output translations/lang] [--encoding name|codepage] [--overwrite] [--json]";
 
     public int Execute(CommandContext context, string[] arguments)
