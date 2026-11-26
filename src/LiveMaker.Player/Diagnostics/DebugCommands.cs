@@ -24,7 +24,7 @@ public sealed class DebugCommandQueue
     public Task<VariablePage> Inspect(VariableQuery query) => Post(s => s.Variables.Inspect(query));
     public Task<DebugReply> Set(VariableRow selected, string value) => Post(s => s.Reply(() => s.Variables.Set(selected.Address, value, selected)));
 
-    private Task<T> Post<T>(Func<DebugSession, T> work)
+    internal Task<T> Post<T>(Func<DebugSession, T> work)
     {
         var reply = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (gate)

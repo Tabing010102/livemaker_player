@@ -15,7 +15,7 @@ compatibility finding, or the instructions for your subsystem.
 
 ### macOS
 
-With the .NET 10 SDK selected by `global.json`, run from the repository root:
+Build from the repository root with the .NET 10 SDK selected by `global.json` and Apple's Command Line Tools.
 
 ```sh
 dotnet run --project src/LiveMaker.Player -- "/path/to/Game.exe"
@@ -42,8 +42,10 @@ MP3 and WMA, install a compatible FFmpeg 8.1 shared build. The player checks its
 `media/` directory, then the standard Homebrew `opt/ffmpeg/lib` location if there
 is no bundled directory. Set `LM_FFMPEG_DIR` to select another library directory.
 Saves and logs live under `~/Library/Application Support/LiveMakerPlayer/`.
-F8 opens the in-game font picker. The F3 debug windows, Win32 IME controls and
-custom Windows cursors are Windows-specific.
+Press **F3** for the debug console. Open the variable inspector with `vars` or
+**Tools → Variable inspector**, and cache settings with `cache edit`. **F8** opens
+the font and text size window with live game preview. On Mac keyboards configured
+for media keys, hold **Fn** with the function key.
 
 ### Windows
 
@@ -88,7 +90,7 @@ are also included in the FFmpeg source ZIP.
 No .NET runtime installation is required. The Player is a
 Windows GUI executable; application output/errors go to
 `%LOCALAPPDATA%/LiveMakerPlayer/logs/player.log`, or `--log FILE`.
-For a live Windows debug console, press **F3** or pass `--debug-console`.
+For a live Windows or macOS debug console, press **F3** or pass `--debug-console`.
 Its menu bar runs the common actions as console commands; the command line has history, Tab completion and live usage hints.
 Type `help` for commands and shortcuts, `help font` for examples, or `vars` (Ctrl+E) to open the variable inspector:
 it browses by category, searches names or values (including array elements and, with a translation, original or translated text),

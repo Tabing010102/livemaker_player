@@ -20,7 +20,7 @@ internal sealed unsafe partial class Win32DebugWindows : IDebugWindows
     private readonly DialogSlot dialogs;
     private nint modalReceiver;
     private volatile bool shuttingDown;
-    internal bool ConsoleVisible => IsWindowVisible(console);
+    public bool ConsoleVisible => IsWindowVisible(console);
     private readonly Thread thread;
     private readonly ManualResetEventSlim ready = new();
     private readonly string className = "LiveMaker.Debug." + Guid.NewGuid().ToString("N");

@@ -179,10 +179,15 @@ public static class GameApplication
         vm.BeforeAnimatedFlip += () => beforeFlip = vm.InAfterLoadCallback ? presenter.Build(updateHits: false, retainMovieFrames: true) : null;
         vm.BeforeDeferredLoad += () => beforeLoad = presenter.Build(updateHits: false, retainMovieFrames: true);
         var input = new SceneInput(vm, presenter) { ReadClipboard = Raylib.GetClipboardText_, WriteClipboard = Raylib.SetClipboardText };
+        GameDebugger? debugHost = null;
         var dialogs = new DialogSlot();
         using var paths = OperatingSystem.IsWindows() && options.AllowsDeveloperWindows ? new Win32PathDialogs(window.Handle, dialogs) : null;
         using var localization = new LocalizationOverlay(translations, files, vm, fonts, text, fontCatalog, options.Font, options.LocalizationActions,
-            FontWarning, fontSettings, OperatingSystem.IsWindows() && options.AllowsDeveloperWindows ? Win32FontDialog.ForWindow(window.Handle) : null, options.FontScale)
+            FontWarning, fontSettings, OperatingSystem.IsWindows() && options.AllowsDeveloperWindows ? Win32FontDialog.ForWindow(window.Handle) :
+#if MAC_TOOLS
+                OperatingSystem.IsMacOS() && options.AllowsDeveloperWindows ? events => new MacFontDialog(events, () => debugHost?.Toggle()) :
+#endif
+                null, options.FontScale)
             { PickerLocale = consoleLocale, Dialogs = dialogs, PathDialogs = paths,
                 ChooseTranslation = OperatingSystem.IsMacOS() && options.AllowsDeveloperWindows ? MacDialogs.ChooseTranslation : null,
                 ShowToasts = options.AllowsDeveloperWindows || options.ForceToasts, FeedbackTime = options.FeedbackTime,
@@ -223,7 +228,6 @@ public static class GameApplication
         var recent = options.AllowsDeveloperWindows ? new RecentGames(s => log.Write(LogLevel.Warn, LogSource.Player, s)) : null;
         recent?.Started(options.Game, project?.ProjectName.Text, translations.Package?.Manifest.DisplayName, DateTimeOffset.Now);
         var screenshots = new GameScreenshots(saveDirectory, renderer.SavePng, name => localization.Notify(consoleLocale.Format(UiText.Shot, name)));
-        GameDebugger? debugHost = null;
         void OpenGame(string path)
         {
             try { GameOpening.Open(path, debugHost?.ConsoleVisible == true, info => (Process.Start(info) ?? throw new IOException("Could not start Player.")).Dispose(), window.RequestClose); }
@@ -275,6 +279,13 @@ public static class GameApplication
             if (tuning is not null) tuning.WindowMinimized(tuning.MinimizedCap && Raylib.IsWindowMinimized());
             renderer.BeginFrame();
             var actual = window.ReadInput();
+#if MAC_TOOLS
+            if (options.AllowsDeveloperWindows && (actual.PressedKeys.Contains((int)KeyboardKey.F3) || actual.DownKeys.Contains((int)KeyboardKey.F3) || actual.ReleasedKeys.Contains((int)KeyboardKey.F3)))
+            {
+                if (actual.PressedKeys.Contains((int)KeyboardKey.F3)) debugger.Toggle();
+                actual = actual with { PressedKeys = Without(actual.PressedKeys, KeyboardKey.F3), DownKeys = Without(actual.DownKeys, KeyboardKey.F3), ReleasedKeys = Without(actual.ReleasedKeys, KeyboardKey.F3) };
+            }
+#endif
             if (options.AllowsDeveloperWindows && (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()) && Raylib.IsFileDropped())
                 HandleDrop(Raylib.GetDroppedFiles(), localization, path => GameOpening.Confirm(window.Handle, Path.GetFileName(path), consoleLocale), OpenGame);
             if (actual.PressedKeys.Contains((int)KeyboardKey.F12) && !localization.DialogOpen)
@@ -282,7 +293,7 @@ public static class GameApplication
                 try { screenshots.Save(null); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { localization.Notify(consoleLocale.Format(UiText.Failure, e.Message), true); }
             }
             if (actual.PressedKeys.Contains((int)KeyboardKey.F12) || actual.DownKeys.Contains((int)KeyboardKey.F12) || actual.ReleasedKeys.Contains((int)KeyboardKey.F12))
-                actual = actual with { PressedKeys = WithoutShot(actual.PressedKeys), DownKeys = WithoutShot(actual.DownKeys), ReleasedKeys = WithoutShot(actual.ReleasedKeys) };
+                actual = actual with { PressedKeys = Without(actual.PressedKeys, KeyboardKey.F12), DownKeys = Without(actual.DownKeys, KeyboardKey.F12), ReleasedKeys = Without(actual.ReleasedKeys, KeyboardKey.F12) };
             if (perfTitle is not null) actual = perfTitle.FilterInput(actual);
             bool wasFullscreen = window.Fullscreen;
             if (!localization.ChoosingPath) actual = window.ApplyShortcuts(actual);
@@ -425,7 +436,7 @@ public static class GameApplication
         }
         return result;
 
-        static int[] WithoutShot(IReadOnlyList<int> keys) => keys.Where(k => k != (int)KeyboardKey.F12).ToArray();
+        static int[] Without(IReadOnlyList<int> keys, KeyboardKey key) => keys.Where(k => k != (int)key).ToArray();
     }
 
     internal static void HandleDrop(string[] paths, LocalizationOverlay overlay, Func<string, bool> confirm, Action<string> open)

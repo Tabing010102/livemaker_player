@@ -3,4 +3,5 @@
   <PropertyGroup Condition="'$(MSBuildProjectName)' == 'LiveMaker.Player' or '$(MSBuildProjectName)' == 'LiveMaker.Cli'">
     <InvariantGlobalization Condition="!$(RuntimeIdentifier.StartsWith('osx-')) and ('$(RuntimeIdentifier)' != '' or !$([MSBuild]::IsOSPlatform('OSX')))">true</InvariantGlobalization>
   </PropertyGroup>
+  <Import Project="$(MSBuildProjectDirectory)/Shell/MacTools/MacTools.targets" Condition="'$(MSBuildProjectName)' == 'LiveMaker.Player'" />
 </Project>
