@@ -85,6 +85,24 @@ public sealed class RuntimeSessionTests
     }
 
     [Fact]
+    public void SlotRestoreUsesTheInstalledMessageOnlyPackageUntilAnExplicitReload()
+    {
+        using var tmp = new LocalizationTemporaryDirectory();
+        string game = Directory.CreateDirectory(Path.Combine(tmp.Path, "game")).FullName, language = Path.Combine(tmp.Path, "messages");
+        string messages = Path.Combine(language, "scripts/main.lsb.json");
+        File.WriteAllBytes(Path.Combine(game, "main.lsb"), Fixture("Original").Write());
+        void WritePage(string text) => LocalizationJson.Write(messages, [new() { Message = text }], LocalizationJson.Context.ListVnttEntry);
+        WritePage("已载入");
+        using var files = GameFileSystem.Open(game, translationsDirectory: language);
+        var scripts = new VfsScriptSource(files, new(), deferText: true); var session = new TranslationSession(files, scripts, new()); session.Select("messages");
+        using var vm = new LmVm(scripts, new() { InstantText = true }) { Files = files };
+        vm.Scene.Create("message", SceneObjectKind.Message); vm.Start("main.lsb"); vm.Update(0); vm.Update(1);
+        vm.SaveGame(0, "test"); WritePage("手动重载"); Assert.True(vm.LoadGame(0)); session.RefreshAfterLoad(vm);
+        string Visible() => vm.Scene.Find("message")!.TextPlayback!.VisibleText;
+        Assert.Equal("已载入", Visible()); session.Reload(vm); Assert.Equal("手动重载", Visible());
+    }
+
+    [Fact]
     public void SwitchAndReloadUpdateCurrentAndFuturePagesWithoutRepeatingEventsOrVariables()
     {
         using var tmp = new LocalizationTemporaryDirectory(); string game = Path.Combine(tmp.Path, "game"), root = Path.Combine(tmp.Path, "translations"), lang = Path.Combine(root, "zh");

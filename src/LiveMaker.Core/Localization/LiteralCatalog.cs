@@ -86,10 +86,10 @@ public sealed class LiteralCatalog
         }
     }
 
-    internal void Write(string root)
+    internal void Write(TranslationLayout layout)
     {
-        LocalizationJson.Write(GamePath.GetContainedPath(root, DataFile), Entries, LocalizationJson.Context.ListVnttEntry);
-        LocalizationJson.Write(GamePath.GetContainedPath(root, MetaFile), Metadata, LocalizationJson.Context.LiteralMetadata);
+        LocalizationJson.Write(layout.Data(DataFile), Entries, LocalizationJson.Context.ListVnttEntry);
+        LocalizationJson.Write(layout.Meta(MetaFile), Metadata, LocalizationJson.Context.LiteralMetadata);
     }
 
     internal void InitializeReport(LocalizationReport report)
@@ -126,7 +126,7 @@ public sealed class LiteralCatalog
         if (report?.LiteralHits.Count == 0) InitializeReport(report);
         bool audit = report?.AuditedLiteralScripts.Add(path) == true;
         var localNames = LiteralScanner.ObjectNames(script).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var localEvents = LiteralScanner.EventSymbols(script).ToHashSet(StringComparer.Ordinal);
+        HashSet<string>? localEvents = null;
         var (externalSelectors, tagComparisons) = LiteralScanner.ExternalComparisons(script);
         externalSelectors.RemoveWhere(s => !localComparisons.TryGetValue(s, out var owner) || !ScriptLocalization.SamePath(owner, path));
         var previewKeys = resources.PreviewSelectionKeys(script);
@@ -140,7 +140,7 @@ public sealed class LiteralCatalog
             if (role.Allowed() && !ExplicitText(site.Position.Role))
             {
                 if (objectNames.Contains(original) || localNames.Contains(original)) role = LiteralRole.ObjectName;
-                else if (eventSymbols.Contains(original) || localEvents.Contains(original)) role = LiteralRole.EventName;
+                else if (eventSymbols.Contains(original) || (localEvents ??= LiteralScanner.EventSymbols(script).ToHashSet(StringComparer.Ordinal)).Contains(original)) role = LiteralRole.EventName;
                 else if (tagComparisons.Contains(site.Value)) role = LiteralRole.PropertyTag;
                 else if (externalSelectors.Contains(original)) role = LiteralRole.ParameterSelector;
                 else if (previewKeys.GetValueOrDefault(site.Position.CommandIndex)?.Contains(original) == true) role = LiteralRole.PreviewName;

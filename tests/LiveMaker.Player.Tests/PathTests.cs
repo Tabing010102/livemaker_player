@@ -75,9 +75,12 @@ public sealed class PathTests
         using var next = GameFileSystem.Open(game); var restart = new TranslationSession(next, new(next, new()), new());
         Assert.Equal("zh", Prefs().Restore(restart, null)); Assert.Equal("第二版", restart.Sources.Find("zh")!.DisplayName);
         Assert.Equal("zh#2", Prefs().Restore(restart, "zh#2"));
-        File.Move(Path.Combine(first, "manifest.json"), Path.Combine(first, "manifest.bak")); Directory.Move(second, second + "-away");
+        File.Delete(Path.Combine(first, "manifest.json")); Directory.Delete(Path.Combine(first, "meta"), true); Directory.Move(second, second + "-away");
         using var absent = GameFileSystem.Open(game); var offline = new TranslationSession(absent, new(absent, new()), new());
-        Assert.Null(Prefs().Restore(offline, null)); Assert.Equal(2, offline.Sources.External.Count); Assert.All(offline.Discover(), l => Assert.True(l.Missing));
+        Assert.Null(Prefs().Restore(offline, null)); Assert.Equal(2, offline.Sources.External.Count);
+        Assert.True(offline.Discover().Single(l => l.Source == second).Missing); Assert.False(offline.Discover().Single(l => l.Source == first).Missing);
+        offline.Select(offline.Sources.Find(first, "zh")!.Language); Prefs().Remember(offline, true);
+        Assert.Equal("zh", offline.Package!.Manifest.DisplayName); Assert.Equal(offline.Language, Prefs().Restore(offline, null));
         Assert.Contains(info, s => s.Contains(second, StringComparison.Ordinal));
         var before = File.ReadAllBytes(file); Assert.Null(PlayerFontSettings.ForGame(options with { Hidden = true }, settingsDir, Assert.Fail, Assert.Fail)); Assert.Equal(before, File.ReadAllBytes(file));
     }
@@ -136,7 +139,8 @@ public sealed class PathTests
         Assert.False(Run("language add").Success); Assert.False(Run("language next extra").Success); Assert.False(Run("open missing").Success); Assert.False(closed); Assert.Null(launched);
         Assert.True(Run("open " + CompletionWord.Quote(game, true)).Success); Assert.True(closed); Assert.Equal([game, "--debug-console"], launched!.ArgumentList);
         bool confirmed = false;
-        GameApplication.HandleDrop([external, game], overlay, _ => throw new InvalidOperationException(), _ => Assert.Fail("translation folder treated as game")); Assert.Equal("en", overlay.Language);
+        File.Delete(Path.Combine(external, "manifest.json")); Directory.Delete(Path.Combine(external, "meta"), true);
+        GameApplication.HandleDrop([external, game], overlay, _ => throw new InvalidOperationException(), _ => Assert.Fail("message folder treated as game")); Assert.Equal("en", overlay.Language);
         GameApplication.HandleDrop([game], overlay, _ => { confirmed = true; return false; }, _ => Assert.Fail("declined game was opened")); Assert.True(confirmed);
     }
 

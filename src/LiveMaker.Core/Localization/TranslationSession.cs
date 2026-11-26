@@ -1,4 +1,5 @@
 using LiveMaker.Core.Archive;
+using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Formats.Lsb.Survey;
 using LiveMaker.Core.Text;
 using LiveMaker.Core.Vm;
@@ -33,16 +34,27 @@ public sealed class TranslationSession(GameFileSystem files, VfsScriptSource scr
         var package = language is null ? null : TranslationPackage.Load(files.LanguageDirectory(language), source, encoding.GameEncoding);
         if (package is not null) Sources.RefreshDisplayName(language!, package.Manifest.DisplayName);
         var previousNamePath = Package?.Manifest.NameTablePath ?? NameTable.DefaultPath;
-        var previousScripts = scripts.CachedScripts.ToDictionary(p => p.Key, p => p.Value, StringComparer.OrdinalIgnoreCase);
-        files.SetLanguage(language); Package = package; scripts.ClearCache(); scripts.Transform = null;
+        files.SetLanguage(language); Package = package;
+        var previousScripts = ClearScripts(); scripts.Transform = null;
         Report = package is null ? new() : RuntimeTranslation.Install(package, files, scripts, encoding, source);
-        if (package is not null) Report.Diagnostics.AddRange(package.LoadReport.Diagnostics);
+        if (package is not null) { Report.Rejected += package.LoadReport.Rejected; Report.Diagnostics.AddRange(package.LoadReport.Diagnostics); }
         if (vm is null) return;
         var names = RefreshNames(vm, package?.Manifest.NameTablePath ?? previousNamePath);
         vm.RefreshLocalization(previousScripts, names);
     }
 
     public void Reload(LmVm? vm = null) => Select(Language, vm);
+
+    // --load-slot restores a snapshot after selection. Rebind its frames and names to the already
+    // installed package; this is not an F9/hot reload and must not reconstruct its metadata again.
+    public void RefreshAfterLoad(LmVm vm) => vm.RefreshLocalization(ClearScripts(), RefreshNames(vm, Package?.Manifest.NameTablePath ?? NameTable.DefaultPath));
+
+    private Dictionary<string, LsbScript> ClearScripts()
+    {
+        var previous = scripts.CachedScripts.ToDictionary(p => p.Key, p => p.Value, StringComparer.OrdinalIgnoreCase);
+        scripts.ClearCache();
+        return previous;
+    }
 
     private Dictionary<string, string> RefreshNames(LmVm vm, string path)
     {

@@ -81,7 +81,7 @@ public sealed class TranslationPackageTests
         using var directory = new LocalizationTemporaryDirectory();
         var catalog = ScriptLocalization.Export(LocalizationFixtures.Script(), "good.lsb");
         TranslationPackage.WriteCatalog(directory.Path, catalog);
-        File.WriteAllText(Path.Combine(directory.Path, "scripts", "bad.vntt.meta.json"), "invalid", Encoding.UTF8);
+        File.WriteAllText(Path.Combine(directory.Path, "meta", "scripts", "bad.vntt.meta.json"), "invalid", Encoding.UTF8);
         var manifestPath = Path.Combine(directory.Path, "manifest.json");
         LocalizationJson.Write(manifestPath, new TranslationManifest { Language = "en", DisplayName = "English" }, LocalizationJson.Context.TranslationManifest);
         var package = TranslationPackage.Load(directory.Path);

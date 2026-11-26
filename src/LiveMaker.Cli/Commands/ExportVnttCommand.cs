@@ -6,7 +6,7 @@ namespace LiveMaker.Cli.Commands;
 public sealed class ExportVnttCommand : ICliCommand
 {
     public string Name => "export-vntt";
-    public string Description => "Export pages, names, properties, cinema text, shared expression literals and variable names. --no-literals and --no-variables skip those catalogs. / 导出正文、人名、属性、动画文字、全游戏字面量和变量名；--no-literals、--no-variables 分别跳过字面量和变量名。";
+    public string Description => "Export VNTT arrays to translate/ and anchors/reports to meta/. Give only translate/ to the translator. / 只把 translate/ 交给翻译软件；译好后按原路径放回，保留 meta/ 和 manifest.json。--no-literals、--no-variables 分别跳过字面量和变量名。";
     public string Usage => "lmplayer export-vntt <game.exe|game-dir|extracted-dir> <translations/lang> [--lang code] [--display-name text] [--font name] [--name-table path] [--encoding name|codepage] [--no-literals] [--no-variables] [--overwrite] [--json]";
 
     public int Execute(CommandContext context, string[] arguments)

@@ -87,7 +87,9 @@ internal sealed class LocalizationCommandOptions
                 context.Output.WriteLine($"Cinema text segments: {report.CinemaSegments}; whole-file text resources: {report.Resources.Count}");
                 foreach (var pair in report.PropertyKinds.OrderBy(p => p.Key, StringComparer.Ordinal)) context.Output.WriteLine($"PR_TEXT {pair.Key}: {pair.Value}");
             }
-            foreach (var group in report.Diagnostics.GroupBy(d => d.Code).OrderBy(g => g.Key, StringComparer.Ordinal))
+            var recovery = report.Diagnostics.FirstOrDefault(d => d is { Script: "", Code: "catalog-rebuilt" or "catalog-load" });
+            if (recovery is not null) context.Output.WriteLine(recovery.Message);
+            foreach (var group in report.Diagnostics.Where(d => d != recovery).GroupBy(d => d.Code).OrderBy(g => g.Key, StringComparer.Ordinal))
                 context.Output.WriteLine($"Report {group.Key}: {group.Count()}");
             if (report.LiteralRoles.Count > 0) context.Output.WriteLine($"Literal occurrences: {report.LiteralRoles.Values.Sum()}");
             if (report.LiteralHits.Count > 0) context.Output.WriteLine($"Literals: {report.LiteralHits.Count}; hits: {report.LiteralHits.Values.Sum()}; protected: {report.LiteralRejections.Count}");

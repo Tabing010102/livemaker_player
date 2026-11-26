@@ -177,7 +177,7 @@ public sealed class LsbScript
                 // 102+ stores variable-glyph expressions as text: there are no embedded LiveParsers
                 // for command/literal scanners to visit before the TextIns actually executes.
                 if (deferText && block.Length >= 9 && block.Span[..8].SequenceEqual("TpWord10"u8) && block.Span[8] is >= (byte)'2' and <= (byte)'5')
-                    return DeferredWord(block, r.Encoding, r.UnicodeCharacters);
+                    return new DeferredWord(block, r.Encoding, r.UnicodeCharacters);
                 return TpWord.Read(block, r.Encoding, r.UnicodeCharacters);
             case FieldKind.Expressions:
             case FieldKind.Pair:
@@ -188,9 +188,6 @@ public sealed class LsbScript
             default: throw new InvalidDataException($"Unsupported field {field}.");
         }
     }
-
-    private static Lazy<TpWord> DeferredWord(ReadOnlyMemory<byte> block, Encoding encoding, bool unicodeCharacters) =>
-        new(() => TpWord.Read(block, encoding, unicodeCharacters));
 
     private static void WriteField(BinaryWriter w, CommandField field, object value)
     {

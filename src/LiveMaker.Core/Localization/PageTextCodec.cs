@@ -102,6 +102,8 @@ internal sealed class PageTextCodec
     public Action? Prepare(string translated)
     {
         if (string.Equals(Message, translated, StringComparison.Ordinal)) return null;
+        // Alternate spelling of an existing line break is an identity edit (keep native glyph bytes).
+        if (translated.Contains(@"\n", StringComparison.Ordinal) && Parse(translated).SequenceEqual(Parse(Message))) return null;
         // Validate Unicode before splitting it into individual TWdChar code units.
         _ = LsbExtendedFormat.Utf8.GetByteCount(translated);
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -197,15 +199,15 @@ internal sealed class PageTextCodec
 
     internal static string Escape(string text) => text.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("{", "\\{", StringComparison.Ordinal);
 
-    private static IEnumerable<(string? Text, string? Token)> Parse(string text)
+    internal static IEnumerable<(string? Text, string? Token)> Parse(string text)
     {
         var plain = new StringBuilder();
         for (var i = 0; i < text.Length; i++)
         {
             if (text[i] == '\\')
             {
-                if (++i == text.Length || text[i] is not ('\\' or '{')) throw new InvalidDataException("Only \\\\ and \\{ are valid message escapes.");
-                plain.Append(text[i]);
+                if (++i == text.Length || text[i] is not ('\\' or '{' or 'n')) throw new InvalidDataException(@"Only \\, \{ and \n are valid page escapes.");
+                plain.Append(text[i] == 'n' ? '\n' : text[i]);
             }
             else if (text.AsSpan(i).StartsWith("{{LV:", StringComparison.Ordinal))
             {

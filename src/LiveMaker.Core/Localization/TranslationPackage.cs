@@ -5,6 +5,7 @@ using LiveMaker.Core.Archive;
 using LiveMaker.Core.Formats.Lcm;
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Formats.Lsb.Survey;
+using LiveMaker.Core.Text;
 
 namespace LiveMaker.Core.Localization;
 
@@ -21,7 +22,13 @@ public sealed class TranslationPackage
 
     internal static TranslationManifest ReadManifest(string languageDirectory)
     {
-        var manifest = LocalizationJson.Read(GamePath.GetContainedPath(languageDirectory, "manifest.json"), LocalizationJson.Context.TranslationManifest);
+        string path = GamePath.GetContainedPath(languageDirectory, "manifest.json");
+        if (!File.Exists(path) && TranslationLayout.Read(languageDirectory).HasMessages())
+        {
+            string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(languageDirectory)));
+            return new() { Language = name, DisplayName = name };
+        }
+        var manifest = LocalizationJson.Read(path, LocalizationJson.Context.TranslationManifest);
         if (manifest.FormatVersion != 1 || string.IsNullOrWhiteSpace(manifest.Language) || string.IsNullOrWhiteSpace(manifest.DisplayName)
             || manifest.Fonts is null || manifest.Fonts.Any(string.IsNullOrWhiteSpace) || string.IsNullOrWhiteSpace(manifest.NameTablePath))
             throw new InvalidDataException("Unsupported or incomplete translation manifest.");
@@ -35,37 +42,8 @@ public sealed class TranslationPackage
     public static TranslationPackage Load(string languageDirectory, ISurveyFileSource? source = null, Encoding? encoding = null)
     {
         var package = new TranslationPackage(ReadManifest(languageDirectory));
-        package.LoadRootCatalogs(languageDirectory, source, encoding);
         if (source is not null) package.ResolveNameTablePath(languageDirectory, source);
-        var scripts = GamePath.GetContainedPath(languageDirectory, "scripts");
-        if (!Directory.Exists(scripts)) return package;
-        var duplicates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var files = EnumerateFiles(scripts).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var metaPath in files.Where(p => p.EndsWith(".vntt.meta.json", StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal))
-        {
-            try
-            {
-                var meta = LocalizationJson.Read(metaPath, LocalizationJson.Context.TranslationMetadata);
-                var jsonPath = metaPath[..^".vntt.meta.json".Length] + ".json";
-                jsonPath = GamePath.GetContainedPath(scripts, Path.GetRelativePath(scripts, jsonPath));
-                var entries = LocalizationJson.Read(jsonPath, LocalizationJson.Context.ListVnttEntry);
-                ValidateCatalog(meta, entries);
-                var key = ScriptLocalization.NormalizePath(meta.Script);
-                if (duplicates.Contains(key) || !package.catalogs.TryAdd(key, new(entries, meta)))
-                {
-                    duplicates.Add(key);
-                    package.catalogs.Remove(key);
-                    package.LoadReport.Warn("duplicate-catalog", key, null, "Multiple catalogs identify this resource; all were skipped.");
-                }
-            }
-            catch (Exception ex) when (ex is IOException or JsonException or ArgumentException or InvalidDataException)
-            {
-                package.LoadReport.Warn("catalog-load", Path.GetRelativePath(scripts, metaPath), null, ex.Message);
-            }
-        }
-        foreach (var jsonPath in files.Where(p => p.EndsWith(".json", StringComparison.OrdinalIgnoreCase) && !p.EndsWith(".vntt.meta.json", StringComparison.OrdinalIgnoreCase)))
-            if (!files.Contains(jsonPath[..^5] + ".vntt.meta.json"))
-                package.LoadReport.Warn("catalog-load", Path.GetRelativePath(scripts, jsonPath), null, "Missing anchor metadata.");
+        package.LoadCatalogs(TranslationLayout.Read(languageDirectory), source, encoding ?? LmEncoding.Cp932);
         return package;
     }
 
@@ -85,43 +63,87 @@ public sealed class TranslationPackage
         }
     }
 
-    private void LoadRootCatalogs(string directory, ISurveyFileSource? source, Encoding? encoding)
+    private void LoadCatalogs(TranslationLayout layout, ISurveyFileSource? source, Encoding encoding)
     {
-        // Only missing sidecars request a scan. Share one read of every script when both need recovery.
-        bool NeedsMetadata(string data, string meta) => File.Exists(Path.Combine(directory, data)) && !File.Exists(Path.Combine(directory, meta));
+        bool NeedsMetadata(string data, string meta) => layout.HasData(data) && !layout.HasMeta(meta);
         bool needLiterals = NeedsMetadata(LiteralCatalog.DataFile, LiteralCatalog.MetaFile), needVariables = NeedsMetadata(VariableNameCatalog.DataFile, VariableNameCatalog.MetaFile);
-        var rebuilt = source is null || encoding is null ? null : new Lazy<(LiteralCatalog? Literals, VariableNameCatalog? Variables)>(
-            () => LocalizationWorkspace.ScanCatalogs(source, encoding, new(), needLiterals, needVariables));
-        Literals = ReadRoot(LiteralCatalog.DataFile, LiteralCatalog.MetaFile, LocalizationJson.Context.LiteralMetadata,
-            () => rebuilt?.Value.Literals?.Metadata, m => m.Entries.Count, (m, entries) => new LiteralCatalog(m, entries));
-        Variables = ReadRoot(VariableNameCatalog.DataFile, VariableNameCatalog.MetaFile, LocalizationJson.Context.VariableNameMetadata,
-            () => rebuilt?.Value.Variables?.Metadata, m => m.Entries.Count, (m, entries) => new VariableNameCatalog(m, entries, LoadReport));
-
-        T? ReadRoot<T, TMeta>(string dataFile, string metaFile, JsonTypeInfo<TMeta> type, Func<TMeta?> rebuild,
-            Func<TMeta, int> count, Func<TMeta, List<VnttEntry>, T> bind) where T : class where TMeta : class
+        var stems = layout.ScriptStems().ToArray();
+        var missing = stems.Where(s => NeedsMetadata("scripts/" + s + ".json", "scripts/" + s + TranslationLayout.Sidecar)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var anchors = new Dictionary<string, TranslationMetadata>(StringComparer.OrdinalIgnoreCase);
+        (LiteralCatalog? Literals, VariableNameCatalog? Variables) roots = default;
+        string? scanError = null;
+        if ((needLiterals || needVariables || missing.Count != 0) && source is not null)
         {
             try
             {
-                var data = GamePath.GetContainedPath(directory, dataFile);
-                var meta = GamePath.GetContainedPath(directory, metaFile);
-                if (!File.Exists(data) && (dataFile == VariableNameCatalog.DataFile || !File.Exists(meta))) return null;
-                var entries = LocalizationJson.Read(data, LocalizationJson.Context.ListVnttEntry);
-                if (File.Exists(meta)) return bind(LocalizationJson.Read(meta, type), entries);
-                var metadata = rebuild() ?? throw new InvalidDataException($"Missing {metaFile}; supply the original game to reconstruct its entries.");
-                int expected = count(metadata);
+                roots = LocalizationWorkspace.ScanCatalogs(source, encoding, new(), Manifest, needLiterals, needVariables,
+                    c => anchors.Add(c.Metadata.Script, c.Metadata), missing);
+            }
+            catch (Exception ex) when (CatalogError(ex)) { scanError = ex.Message; }
+        }
+
+        int recovered = 0;
+        var skipped = new List<string>();
+        if (layout.HasData(LiteralCatalog.DataFile) || layout.HasMeta(LiteralCatalog.MetaFile))
+            Literals = Read(LiteralCatalog.DataFile, LiteralCatalog.MetaFile, LocalizationJson.Context.LiteralMetadata,
+                roots.Literals?.Metadata, m => m.Entries.Count, (m, entries) => new LiteralCatalog(m, entries));
+        if (layout.HasData(VariableNameCatalog.DataFile))
+            Variables = Read(VariableNameCatalog.DataFile, VariableNameCatalog.MetaFile, LocalizationJson.Context.VariableNameMetadata,
+                roots.Variables?.Metadata, m => m.Entries.Count, (m, entries) => new VariableNameCatalog(m, entries, LoadReport));
+        var duplicates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string stem in stems)
+        {
+            var catalog = Read("scripts/" + stem + ".json", "scripts/" + stem + TranslationLayout.Sidecar, LocalizationJson.Context.TranslationMetadata,
+                anchors.GetValueOrDefault(stem), m => m.Entries.Count, (m, entries) =>
+                {
+                    ValidateCatalog(m, entries);
+                    return new TranslationCatalog(entries, m);
+                });
+            if (catalog is null) continue;
+            var key = ScriptLocalization.NormalizePath(catalog.Metadata.Script);
+            if (duplicates.Contains(key) || !catalogs.TryAdd(key, catalog))
+            {
+                duplicates.Add(key); catalogs.Remove(key);
+                LoadReport.Warn("duplicate-catalog", key, null, "Multiple catalogs identify this resource; all were skipped.");
+            }
+        }
+        if (recovered != 0 || skipped.Count != 0)
+            LoadReport.Warn(skipped.Count == 0 ? "catalog-rebuilt" : "catalog-load", "", null,
+                $"Rebuilt {recovered} missing sidecar(s) in game export order; skipped {skipped.Count}." +
+                (skipped.Count == 0 ? "" : " " + string.Join("; ", skipped)));
+
+        T? Read<T, TMeta>(string dataFile, string metaFile, JsonTypeInfo<TMeta> type, TMeta? rebuilt,
+            Func<TMeta, int> count, Func<TMeta, List<VnttEntry>, T> bind) where T : class where TMeta : class
+        {
+            bool recovering = false;
+            try
+            {
+                string meta = layout.Meta(metaFile);
+                recovering = !Path.Exists(meta);
+                var entries = LocalizationJson.Read(layout.Data(dataFile), LocalizationJson.Context.ListVnttEntry);
+                if (!recovering) return bind(LocalizationJson.Read(meta, type), entries);
+                if (rebuilt is null) throw new InvalidDataException(scanError ?? (source is null
+                    ? "Missing metadata; supply the original game to reconstruct it." : "Resource not found in the current game export."));
+                int expected = count(rebuilt);
                 if (expected != entries.Count)
                 {
                     LoadReport.Rejected += Math.Max(expected, entries.Count);
-                    throw new InvalidDataException($"Missing {metaFile}: the current game exports {expected} entries, but {dataFile} has {entries.Count}. Cannot align by order; catalog skipped.");
+                    throw new InvalidDataException($"The current game exports {expected} entries, translation has {entries.Count}; cannot align by order.");
                 }
-                var catalog = bind(metadata, entries);
-                LoadReport.Warn("catalog-rebuilt", dataFile, null, $"Missing {metaFile}: reconstructed {entries.Count} anchors from the current game in export order.");
+                var catalog = bind(rebuilt, entries);
+                recovered++;
                 return catalog;
             }
-            catch (Exception ex) when (ex is IOException or JsonException or ArgumentException or InvalidDataException or NotSupportedException)
-            { LoadReport.Warn("catalog-load", dataFile, null, ex.Message); return null; }
+            catch (Exception ex) when (CatalogError(ex))
+            {
+                if (recovering) skipped.Add($"{dataFile}: {ex.Message.ReplaceLineEndings(" ")}");
+                else LoadReport.Warn("catalog-load", dataFile, null, ex.Message);
+                return null;
+            }
         }
     }
+
+    private static bool CatalogError(Exception ex) => ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidDataException or NotSupportedException;
 
     public LocalizationReport Apply(LsbScript script, string path, NameTranslationMap? names = null, LocalizationReport? report = null, LiteralResources? resources = null)
     {
@@ -152,20 +174,32 @@ public sealed class TranslationPackage
         var names = new NameTranslationMap();
         foreach (var (path, catalog) in catalogs.Where(c => c.Key.EndsWith(".lsb", StringComparison.OrdinalIgnoreCase)))
         {
+            // Packages with no name fields have nothing to validate here. Leave their text to the VM.
+            if (!catalog.Entries.Any(e => e.Name is not null || e.Names is { Count: > 0 })) continue;
             using var input = source.TryOpenResource(path);
             if (input is null) { report.Warn("source-missing", path, null, "Cannot validate name translations."); continue; }
             using var buffer = new MemoryStream();
             input.CopyTo(buffer);
-            ScriptLocalization.Apply(LsbScript.Read(buffer.ToArray(), encoding), path, catalog, names, report);
+            var script = LsbScript.Read(buffer.ToArray(), encoding, deferText: true);
+            ScriptLocalization.Apply(script, path, catalog, names, report);
+            foreach (var a in catalog.Metadata.Entries.Where(a => a.OriginalNames.Count > 0))
+                if ((uint)a.CommandIndex < script.Commands.Count) _ = script.Commands[a.CommandIndex].Text;
         }
         return [0xef, 0xbb, 0xbf, .. LsbExtendedFormat.Utf8.GetBytes(table.Translate(names.Resolve(report)))];
     }
 
     public static void WriteCatalog(string languageDirectory, TranslationCatalog catalog)
     {
+        var layout = TranslationLayout.Read(languageDirectory);
+        // Editing an existing flat catalog must not hide its siblings by creating translate/.
+        WriteCatalog(layout.Split || layout.HasMessages() ? layout : new(languageDirectory), catalog);
+    }
+
+    internal static void WriteCatalog(TranslationLayout layout, TranslationCatalog catalog)
+    {
         var stem = "scripts/" + ScriptLocalization.NormalizePath(catalog.Metadata.Script);
-        LocalizationJson.Write(GamePath.GetContainedPath(languageDirectory, stem + ".json"), catalog.Entries, LocalizationJson.Context.ListVnttEntry);
-        LocalizationJson.Write(GamePath.GetContainedPath(languageDirectory, stem + ".vntt.meta.json"), catalog.Metadata, LocalizationJson.Context.TranslationMetadata);
+        LocalizationJson.Write(layout.Data(stem + ".json"), catalog.Entries, LocalizationJson.Context.ListVnttEntry);
+        LocalizationJson.Write(layout.Meta(stem + TranslationLayout.Sidecar), catalog.Metadata, LocalizationJson.Context.TranslationMetadata);
     }
 
     private static void ValidateCatalog(TranslationMetadata meta, List<VnttEntry> entries)
@@ -175,19 +209,6 @@ public sealed class TranslationPackage
                 || a.NameKeys is null || a.OriginalNames is null || a.NameKeys.Any(n => n is null) || a.OriginalNames.Any(n => n is null))
             || entries.Any(e => e is null || e.Message is null || e.Names?.Any(n => n is null) == true))
             throw new InvalidDataException("Incomplete catalog metadata or entries.");
-    }
-
-    private static IEnumerable<string> EnumerateFiles(string directory)
-    {
-        foreach (var file in Directory.EnumerateFiles(directory))
-        {
-            if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0) continue;
-            yield return file;
-        }
-        foreach (var child in Directory.EnumerateDirectories(directory))
-        {
-            if ((File.GetAttributes(child) & FileAttributes.ReparsePoint) != 0) continue;
-            foreach (var file in EnumerateFiles(child)) yield return file;
-        }
+        _ = ScriptLocalization.NormalizePath(meta.Script);
     }
 }

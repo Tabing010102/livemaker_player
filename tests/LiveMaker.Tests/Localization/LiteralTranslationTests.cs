@@ -37,11 +37,12 @@ public sealed class LiteralTranslationTests
         var catalog = TranslationPackage.Load(lang).Literals!;
         Assert.Equal(new[] { "Fruit", "Herb" }, catalog.Entries.Select(e => e.Message));
         Assert.Equal(new[] { "menu", "compare" }, catalog.Metadata.Entries[1].Occurrences.Select(o => o.Role));
-        var dataPath = Path.Combine(lang, "literals.json");
+        var dataPath = Path.Combine(lang, "translate", "literals.json");
         string explicitTable = Path.Combine(lang, "files", NameTable.DefaultPath); Directory.CreateDirectory(Path.GetDirectoryName(explicitTable)!);
         File.WriteAllText(explicitTable, "画像\t文字列\nherb.gal\tMedicine\n", new System.Text.UTF8Encoding(true));
         LocalizationJson.Write(dataPath, [new() { Message = "" }, new() { Message = "Fruit\t" }], LocalizationJson.Context.ListVnttEntry);
-        Directory.Delete(Path.Combine(lang, "scripts"), true); // a literal-only package still imports all scripts
+        Directory.Delete(Path.Combine(lang, "translate", "scripts"), true); // a literal-only package still imports all scripts
+        Directory.Delete(Path.Combine(lang, "meta", "scripts"), true);
         var report = LocalizationWorkspace.Import(source, LocalizationFixtures.Encoding, lang, Path.Combine(dir.Path, "offline"));
         Assert.Equal(0, report.Rejected);
         Assert.Equal(2, report.LiteralHits["Herb"]);
@@ -55,7 +56,7 @@ public sealed class LiteralTranslationTests
         Assert.Equal(new[] { "Fruit\t", "Herb", "" }, texts.Select(t => t.Value.Text));
         var occurrence = catalog.Metadata.Entries[1].Occurrences[1];
         catalog.Metadata.Entries[1].Occurrences[1] = occurrence with { KeepOriginal = true };
-        LocalizationJson.Write(Path.Combine(lang, "literals.vntt.meta.json"), catalog.Metadata, LocalizationJson.Context.LiteralMetadata);
+        LocalizationJson.Write(Path.Combine(lang, "meta", "literals.vntt.meta.json"), catalog.Metadata, LocalizationJson.Context.LiteralMetadata);
         var scoped = TranslationPackage.Load(lang).Apply(b, "b.lsb", resources: new(source.Files.Select(f => f.Name)));
         Assert.Contains(scoped.LiteralRejections, r => r.Position == occurrence && r.Reason == "KeepOriginal");
         LocalizationWorkspace.Export(source, LocalizationFixtures.Encoding, lang, manifest, overwrite: true, includeLiterals: false);

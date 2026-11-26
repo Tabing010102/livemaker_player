@@ -69,21 +69,20 @@ F3 调试控制台（交互游玩）
     默认依次为 info、trace、info。后两项也读 LM_FILE_LOG_LEVEL、LM_RAYLIB_LOG_LEVEL。
 
 外置翻译（VNTT JSON）
-  已有翻译包：把完整语言目录放进「游戏目录\translations\」，例如
-  translations\zh-Hans\manifest.json，保留 scripts 下的译文和锚点旁车文件。
-  译文也可放在任意位置：用 F6 的「载入其他位置的译文…」，或把文件夹拖进
-  游戏窗口。可以选有 manifest.json 的包、含若干包的根目录，或含 translations
-  子目录的文件夹。播放器按游戏记住来源和所选语言；F7 可切回原文。
-  也可在启动时指定语言根目录：
-    .\LiveMaker.Player.exe 'D:\我的游戏\My Game' --translations 'D:\译文' --lang zh-Hans
-  此时清单应位于 D:\译文\zh-Hans\manifest.json（参数指向语言目录的上一级）。
-  制作译文：tools\lmplayer.exe 是翻译、归档检查、脚本导出等命令行工具。例如：
+  制作译文：先用随包的命令行工具导出，例如：
     .\tools\lmplayer.exe export-vntt 'D:\我的游戏\My Game' 'D:\译文\zh-Hans' --lang zh-Hans --display-name 简体中文
-  编辑 scripts\*.lsb.json 等 UTF-8 JSON 条目的 message、人名 name 或 names；
-  保留条目顺序、{{LV:…}} 标记和 .vntt.meta.json 旁车。variables.json 的 message
-  填变量译名，显示在变量修改器的「译名」列。用上面的 --translations
-  命令读入，改好可按 F9 重载，无需改写游戏。运行 .\tools\lmplayer.exe help
-  或 .\tools\lmplayer.exe help export-vntt 查看工具帮助。
+  只把 zh-Hans\translate\ 交给翻译软件。这里的 scripts\、literals.json 和
+  variables.json 都是 VNTT 数组；翻译 message 和人名 name/names，保持每个文件的
+  条目顺序和 {{LV:…}} 标记。变量译名显示在修改器里。不要翻译 manifest.json 或 meta\。
+  译好后按原相对路径放回 translate\，然后用 F6「载入其他位置的译文…」选择 zh-Hans，
+  或把该目录拖进游戏窗口。如果手头只有翻译软件的输出，也可以直接选它的文件夹；
+  没有 manifest 时用文件夹名作为语言名。播放器从当前游戏重建缺失的锚点，条数不符的
+  文件会被跳过；尽量保留同次导出的 meta\。旧的平铺包仍可直接使用。
+  支持选择包本身、含多个包的目录或其 translations 的上一级；也可把完整语言目录
+  放进游戏的 translations\。命令行示例（--lang 填包的文件夹名）：
+    .\LiveMaker.Player.exe 'D:\我的游戏\My Game' --translations 'D:\译文' --lang zh-Hans
+  播放器按游戏记住手动选择的来源与语言。F7 可切回原文，改好译文按 F9 重载。
+  离线回填可用 tools\lmplayer.exe import-vntt，运行 help import-vntt 查看参数。
 
 声音与视频
   WAV、Ogg Vorbis 和 MIDI 不需要安装 ffmpeg。MIDI 默认可用 Windows 自带的

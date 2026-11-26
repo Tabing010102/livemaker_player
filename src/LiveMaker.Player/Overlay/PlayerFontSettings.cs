@@ -104,7 +104,7 @@ internal sealed class PlayerFontSettings
         if (commandLineLanguage is not null) return commandLineLanguage;
         if (selected is null) return null;
         var entry = session.Sources.Find(selected.Source, selected.Name);
-        if (entry is not null && File.Exists(Path.Combine(entry.Directory, "manifest.json"))) return entry.Language;
+        if (entry is not null && TranslationSources.IsPackage(entry.Directory)) return entry.Language;
         info($"Saved translation not found: {selected.Source ?? session.Sources.BuiltIn} ({selected.Name}); using original."); return null;
     }
 

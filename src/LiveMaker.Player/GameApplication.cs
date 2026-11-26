@@ -170,7 +170,7 @@ public static class GameApplication
             vm.Start(project?.InitialScript.Text ?? "ゲームメイン.lsb");
             if (options.LoadSlot is { } slot && !vm.LoadGame(slot)) throw new InvalidDataException($"Save slot {slot} is unavailable.");
             vm.Expressions.Resolve("@FullScr")!.Set(window.Fullscreen);
-            if (options.LoadSlot is not null) translations.Reload(vm);
+            if (options.LoadSlot is not null) translations.RefreshAfterLoad(vm);
         });
         var presenter = new ScenePresenter(vm, media, text, fonts); capture.Presenter = presenter;
         PresentationList? beforeFlip = null, beforeLoad = null;

@@ -1,5 +1,4 @@
 using System.Text.Json.Serialization;
-using LiveMaker.Core.Archive;
 
 namespace LiveMaker.Core.Localization;
 
@@ -59,9 +58,9 @@ public sealed class VariableNameCatalog
         HasRootTranslations = translations.Keys.Any(k => k.Kind != VariableNameKind.Field);
     }
 
-    internal void Write(string root)
+    internal void Write(TranslationLayout layout)
     {
-        LocalizationJson.Write(GamePath.GetContainedPath(root, DataFile), Entries, LocalizationJson.Context.ListVnttEntry);
-        LocalizationJson.Write(GamePath.GetContainedPath(root, MetaFile), Metadata, LocalizationJson.Context.VariableNameMetadata);
+        LocalizationJson.Write(layout.Data(DataFile), Entries, LocalizationJson.Context.ListVnttEntry);
+        LocalizationJson.Write(layout.Meta(MetaFile), Metadata, LocalizationJson.Context.VariableNameMetadata);
     }
 }

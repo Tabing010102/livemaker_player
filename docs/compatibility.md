@@ -237,6 +237,10 @@
 
 - **格式解释较可信，写回策略确认**（pylivemaker `novel.py` TDecorate/Condition/Link 与 replace_body，261 脚本恒等回填）：正文修改后按引用 glyph 重算表项 Count；恒等不变，局部 Ruby 复制表项，旧 LinkName 按 glyph 保留，新 Link 按 ID 计数。旧 LinkName 运行时消费和原版对计数的依赖未全验。
 
+### COMP-VNTT-PAGE：译文中的两种换行写法
+
+- **Player 交换约定，实包确认**：RJ01017228 用户译文的 104 个页段包含字面 `\n`；与 LF 一样绑定到 TpWord 的行 Return 后，24,813 个页段只剩 1 条含 `\像` 的译文被拒。`\\n` 仍是显示反斜杠加 n。普通字符串（含资源路径）、PR_TEXT、LCM、变量别名不作页文解码。[约定与包格式](design/localization.md#页段控制符与样式q12)。
+
 ## 场景、控件与文字
 
 <a id="comp-vm-10"></a>

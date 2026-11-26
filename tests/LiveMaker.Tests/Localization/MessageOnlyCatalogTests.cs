@@ -27,24 +27,23 @@ public sealed class MessageOnlyCatalogTests
         LocalizationWorkspace.Export(source, encoding, lang, new() { Language = "zh", DisplayName = "zh" });
         void WriteMessages(string stem, params string[] values)
         {
-            File.Delete(Path.Combine(lang, stem + ".vntt.meta.json"));
-            LocalizationJson.Write(Path.Combine(lang, stem + ".json"), values.Select(v => new VnttEntry { Message = v }).ToList(), LocalizationJson.Context.ListVnttEntry);
+            File.Delete(Path.Combine(lang, "meta", stem + ".vntt.meta.json"));
+            LocalizationJson.Write(Path.Combine(lang, "translate", stem + ".json"), values.Select(v => new VnttEntry { Message = v }).ToList(), LocalizationJson.Context.ListVnttEntry);
         }
         WriteMessages("literals", dropLiteral ? ["only"] : ["甲\n乙", "末"]);
         WriteMessages("variables", dropVariable ? ["only"] : ["前", "后"]);
         var package = TranslationPackage.Load(lang, source, encoding);
-        var rebuilt = package.LoadReport.Diagnostics.Where(d => d.Code == "catalog-rebuilt").Select(d => d.Script).ToArray();
+        var summary = Assert.Single(package.LoadReport.Diagnostics);
         if (dropLiteral || dropVariable)
         {
-            var rejected = Assert.Single(package.LoadReport.Diagnostics, d => d.Code == "catalog-load");
-            Assert.Equal(dropLiteral ? "literals.json" : "variables.json", rejected.Script);
-            Assert.Contains("exports 2 entries", rejected.Message, StringComparison.Ordinal);
-            Assert.Contains("has 1", rejected.Message, StringComparison.Ordinal);
+            Assert.Equal("catalog-load", summary.Code);
+            Assert.Contains(dropLiteral ? "literals.json" : "variables.json", summary.Message, StringComparison.Ordinal);
+            Assert.Contains("exports 2 entries, translation has 1", summary.Message, StringComparison.Ordinal);
         }
+        else Assert.Equal("catalog-rebuilt", summary.Code);
         if (dropLiteral) Assert.Null(package.Literals);
         else
         {
-            Assert.Contains("literals.json", rebuilt);
             foreach (var (file, text) in new[] { ("a", "甲\r\n乙"), ("z", "末") })
             {
                 var s = LsbScript.Read(File.ReadAllBytes(Path.Combine(game, file + ".lsb")), encoding);
@@ -55,12 +54,11 @@ public sealed class MessageOnlyCatalogTests
         if (dropVariable) Assert.Null(package.Variables);
         else
         {
-            Assert.Contains("variables.json", rebuilt);
             Assert.Equal("前", package.Variables!.Find(VariableNameKind.Variable, null, "Alpha"));
             Assert.Equal("后", package.Variables.Find(VariableNameKind.Variable, null, "Zulu"));
         }
-        Assert.Empty(Directory.GetFiles(lang, "*.meta.json")); // recovery never writes into the package
-        File.WriteAllText(Path.Combine(lang, "literals.vntt.meta.json"), "{}");
+        Assert.Empty(Directory.GetFiles(Path.Combine(lang, "meta"), "*.meta.json")); // recovery never writes into the package
+        File.WriteAllText(Path.Combine(lang, "meta", "literals.vntt.meta.json"), "{}");
         Assert.Null(TranslationPackage.Load(lang, source, encoding).Literals); // an invalid present sidecar is authoritative
     }
 
@@ -78,7 +76,7 @@ public sealed class MessageOnlyCatalogTests
         File.WriteAllBytes(Path.Combine(game, "page.lsb"), s.Write(LsbFileFormat.Utf8));
         var source = new DirectorySurveyFileSource(game);
         LocalizationWorkspace.Export(source, LocalizationFixtures.Encoding, lang, new() { Language = "zh", DisplayName = "zh" });
-        LocalizationJson.Write(Path.Combine(lang, "literals.json"), [new() { Message = "暂停" }], LocalizationJson.Context.ListVnttEntry);
+        LocalizationJson.Write(Path.Combine(lang, "translate", "literals.json"), [new() { Message = "暂停" }], LocalizationJson.Context.ListVnttEntry);
         var report = TranslationPackage.Load(lang).Apply(s, "page.lsb", resources: new([]));
         Assert.Equal(new[] { 2, 3 }, report.LiteralRejections.Where(r => r.Reason == "PropertyTag").Select(r => r.Position.CommandIndex));
         Assert.Equal(new[] { "Pause", "Pause", "暂停", "暂停" }, s.Commands.Where(c => c.Type == CommandType.Calc).SelectMany(c => c.Expressions())
@@ -97,8 +95,8 @@ public sealed class MessageOnlyCatalogTests
         File.WriteAllBytes(Path.Combine(game, "page.lsb"), s.Write(LsbFileFormat.Utf8));
         var source = new DirectorySurveyFileSource(game);
         LocalizationWorkspace.Export(source, LocalizationFixtures.Encoding, lang, new() { Language = "zh", DisplayName = "zh" });
-        File.Delete(Path.Combine(lang, "literals.vntt.meta.json"));
-        LocalizationJson.Write(Path.Combine(lang, "literals.json"), [new() { Message = "声音" }], LocalizationJson.Context.ListVnttEntry);
+        File.Delete(Path.Combine(lang, "meta", "literals.vntt.meta.json"));
+        LocalizationJson.Write(Path.Combine(lang, "translate", "literals.json"), [new() { Message = "声音" }], LocalizationJson.Context.ListVnttEntry);
         var package = TranslationPackage.Load(lang, source, LocalizationFixtures.Encoding);
         var report = package.Apply(s, "page.lsb", resources: new(source.Files.Select(f => f.Name)));
         Assert.Equal("Resource", Assert.Single(report.LiteralRejections).Reason);
@@ -125,8 +123,8 @@ public sealed class MessageOnlyCatalogTests
         var original = s.Write(LsbFileFormat.Utf8); File.WriteAllBytes(Path.Combine(game, "a.lsb"), original);
         var source = new DirectorySurveyFileSource(game); var encoding = LocalizationFixtures.Encoding;
         LocalizationWorkspace.Export(source, encoding, lang, new() { Language = "zh", DisplayName = "zh" });
-        File.Delete(Path.Combine(lang, "literals.vntt.meta.json"));
-        LocalizationJson.Write(Path.Combine(lang, "literals.json"), [new() { Message = "模式" }, new() { Message = "普通选项" }], LocalizationJson.Context.ListVnttEntry);
+        File.Delete(Path.Combine(lang, "meta", "literals.vntt.meta.json"));
+        LocalizationJson.Write(Path.Combine(lang, "translate", "literals.json"), [new() { Message = "模式" }, new() { Message = "普通选项" }], LocalizationJson.Context.ListVnttEntry);
         using var files = GameFileSystem.Open(game);
         var package = TranslationPackage.Load(lang, source, encoding);
         var report = package.Apply(s, "a.lsb", resources: LiteralResources.FromGame(files, encoding));

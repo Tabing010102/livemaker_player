@@ -40,10 +40,11 @@ internal sealed class VariableNameFixture : IDisposable
             if (a.Original == "Kept") a.Occurrences[0] = a.Occurrences[0] with { KeepOriginal = true };
             if (a.Original == From || a.Original is "Protected" or "Kept" or "Missing") literals.Entries[i] = new() { Message = a.Original == From ? To : "译 " + a.Original };
         }
-        LocalizationJson.Write(Path.Combine(LanguageDirectory, "literals.json"), literals.Entries, LocalizationJson.Context.ListVnttEntry);
-        LocalizationJson.Write(Path.Combine(LanguageDirectory, "literals.vntt.meta.json"), literals.Metadata, LocalizationJson.Context.LiteralMetadata);
+        LocalizationJson.Write(Path.Combine(LanguageDirectory, "translate", "literals.json"), literals.Entries, LocalizationJson.Context.ListVnttEntry);
+        LocalizationJson.Write(Path.Combine(LanguageDirectory, "meta", "literals.vntt.meta.json"), literals.Metadata, LocalizationJson.Context.LiteralMetadata);
         stale.Commands.Clear(); Calc(stale, "VarExists(\"Protected\")"); Calc(stale, "場所 = \"Kept\""); Write("other", stale);
-        Directory.Delete(Path.Combine(LanguageDirectory, "scripts"), true); // A literal-only text package must still find the real current uses.
+        Directory.Delete(Path.Combine(LanguageDirectory, "translate", "scripts"), true); // A literal-only text package must still find the real current uses.
+        Directory.Delete(Path.Combine(LanguageDirectory, "meta", "scripts"), true);
         SetNames(a => a.Original switch { "場所" => "地点 Location", "主人公" => "主人公", "仲間2" => "伙伴 2", "仲間10" => "伙伴 10", "持ち物" => "物品表",
             "品名" => "物品名", "所持数" => "数量 2", "上限" => "数量 10", _ => "" });
         Files = GameFileSystem.Open(Game, translationsDirectory: translations, saveDirectory: Path.Combine(root, "saves"));
@@ -57,8 +58,8 @@ internal sealed class VariableNameFixture : IDisposable
     private void Write(string name, LsbScript s) => File.WriteAllBytes(Path.Combine(Game, name + ".lsb"), s.Write(LsbFileFormat.Utf8));
     internal void SetNames(Func<VariableNameAnchor, string> alias)
     {
-        var meta = LocalizationJson.Read(Path.Combine(LanguageDirectory, "variables.vntt.meta.json"), LocalizationJson.Context.VariableNameMetadata);
-        LocalizationJson.Write(Path.Combine(LanguageDirectory, "variables.json"), meta.Entries.Select(a => new VnttEntry { Message = alias(a) }).ToList(), LocalizationJson.Context.ListVnttEntry);
+        var meta = LocalizationJson.Read(Path.Combine(LanguageDirectory, "meta", "variables.vntt.meta.json"), LocalizationJson.Context.VariableNameMetadata);
+        LocalizationJson.Write(Path.Combine(LanguageDirectory, "translate", "variables.json"), meta.Entries.Select(a => new VnttEntry { Message = alias(a) }).ToList(), LocalizationJson.Context.ListVnttEntry);
     }
     public void Dispose() { Vm.Dispose(); Files.Dispose(); }
 }
