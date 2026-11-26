@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
 $cli = Join-Path $root "src/LiveMaker.Cli/bin/$Configuration/net10.0/lmplayer.dll"
 $utf8 = [Text.UTF8Encoding]::new($false, $true)
-$temp = Join-Path $root ('tmp/l10n-cli-' + [Guid]::NewGuid().ToString('N'))
+$temp = Join-Path ($env:LM_TEST_OUTPUT ?? (Join-Path $root 'tmp')) ('l10n-cli-' + [Guid]::NewGuid().ToString('N'))
 
 function Invoke-Cli([string[]] $Arguments, [int] $ExpectedExit = 0) {
     $info = [Diagnostics.ProcessStartInfo]::new('dotnet')
@@ -41,8 +41,8 @@ try {
     Invoke-Cli @('export-vntt', $source, $source, '--overwrite') 2 | Out-Null
     $export = Invoke-Cli @('export-vntt', $source, $language, '--encoding', '932', '--lang', 'zh-Hans', '--display-name', '简体中文', '--json') | ConvertFrom-Json
     if ($export.scripts -ne 2 -or $export.textPages -ne 2) { throw 'Incorrect synthetic export counts.' }
-    $aPath = Join-Path $language 'scripts/a/same.lsb.json'
-    $bPath = Join-Path $language 'scripts/b/same.lsb.vntt.meta.json'
+    $aPath = Join-Path $language 'translate/scripts/a/same.lsb.json'
+    $bPath = Join-Path $language 'meta/scripts/b/same.lsb.vntt.meta.json'
     $bytes = [IO.File]::ReadAllBytes($aPath)
     if ($bytes[0] -ne 91) { throw 'Expected a BOM-free JSON array.' }
     $entries = @($utf8.GetString($bytes) | ConvertFrom-Json)

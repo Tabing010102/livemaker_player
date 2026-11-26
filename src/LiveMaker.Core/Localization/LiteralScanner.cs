@@ -229,7 +229,11 @@ internal static class LiteralScanner
     {
         foreach (var c in script.Commands)
         {
-            if (c.Text is { } text)
+            if (c.Fields.GetValueOrDefault("Text") is DeferredWord deferred)
+            {
+                foreach (string name in deferred.EventNames()) yield return name;
+            }
+            else if (c.Text is { } text)
                 foreach (var ev in text.Glyphs.OfType<EventGlyph>()) if (ev.Name.Length > 0) yield return ev.Name;
             foreach (var (_, e, _) in Expressions(c))
             {

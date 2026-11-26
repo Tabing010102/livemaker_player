@@ -6,6 +6,14 @@ namespace LiveMaker.Core.Formats.Lsb;
 public enum GlyphType : byte { Character = 1, Div = 2, Return = 3, Indent = 4, Undent = 5, Event = 6, Variable = 7, Image = 9, HistChar = 10 }
 public enum TextBreak : byte { Line, Page, Pause, Clear }
 
+internal sealed class DeferredWord(ReadOnlyMemory<byte> block, Encoding encoding, bool unicode) : Lazy<TpWord>(() => TpWord.Read(block, encoding, unicode))
+{
+    // A read-only export needs every word, but never needs to keep all their trees alive together.
+    internal TpWord ReadForScan() => TpWord.Read(block, encoding, unicode);
+    // Literal role checks still need event names from the current game, even with a stale sidecar.
+    internal IEnumerable<string> EventNames() => TpWord.ReadEventNames(block, encoding, unicode);
+}
+
 public abstract class Glyph(GlyphType type)
 {
     public GlyphType Type { get; } = type;
@@ -166,10 +174,36 @@ public sealed class TpWord
     public static TpWord Read(ReadOnlyMemory<byte> data, Encoding encoding, bool unicodeCharacters = false)
     {
         var reader = new LsbBinaryReader(data, unicodeCharacters ? LsbExtendedFormat.Utf8 : encoding, unicodeCharacters);
+        var word = ReadHeader(reader);
+        int count = reader.Count();
+        for (var i = 0; i < count; i++)
+        {
+            var offset = reader.Position;
+            var glyph = ReadGlyph(reader, word.Version, eventsOnly: false)!;
+            glyph.Index = i;
+            glyph.Offset = offset;
+            word.Glyphs.Add(glyph);
+        }
+        reader.RequireEnd();
+        if (unicodeCharacters) ValidateUnicodeCharacters(word.Glyphs);
+        return word;
+    }
+
+    internal static IEnumerable<string> ReadEventNames(ReadOnlyMemory<byte> data, Encoding encoding, bool unicode)
+    {
+        var reader = new LsbBinaryReader(data, encoding, unicode);
+        int version = ReadHeader(reader).Version, count = reader.Count();
+        for (int i = 0; i < count; i++)
+            if (ReadGlyph(reader, version, eventsOnly: true) is EventGlyph e && e.Name is { Length: > 0 } name) yield return name;
+        reader.RequireEnd();
+    }
+
+    private static TpWord ReadHeader(LsbBinaryReader reader)
+    {
         if (!reader.Take(6).Span.SequenceEqual("TpWord"u8)) throw new InvalidDataException("Missing TpWord signature.");
         var versionBytes = reader.Take(3).Span;
         if (versionBytes.ContainsAnyExceptInRange((byte)'0', (byte)'9')) throw new InvalidDataException("Invalid TpWord version.");
-        var word = new TpWord { UnicodeCharacters = unicodeCharacters, Version = (versionBytes[0] - '0') * 100 + (versionBytes[1] - '0') * 10 + versionBytes[2] - '0' };
+        var word = new TpWord { UnicodeCharacters = reader.UnicodeCharacters, Version = (versionBytes[0] - '0') * 100 + (versionBytes[1] - '0') * 10 + versionBytes[2] - '0' };
         if (word.Version > 105) throw new InvalidDataException($"Unsupported TpWord version {word.Version}.");
         var version = word.Version;
         var count = reader.Count(27);
@@ -193,17 +227,6 @@ public sealed class TpWord
             count = reader.Count(12);
             for (var i = 0; i < count; i++) word.Links.Add(new(reader.UInt32(), reader.String(), reader.String()));
         }
-        count = reader.Count();
-        for (var i = 0; i < count; i++)
-        {
-            var offset = reader.Position;
-            var glyph = ReadGlyph(reader, version);
-            glyph.Index = i;
-            glyph.Offset = offset;
-            word.Glyphs.Add(glyph);
-        }
-        reader.RequireEnd();
-        if (unicodeCharacters) ValidateUnicodeCharacters(word.Glyphs);
         return word;
     }
 
@@ -243,7 +266,7 @@ public sealed class TpWord
         return stream.ToArray();
     }
 
-    private static Glyph ReadGlyph(LsbBinaryReader r, int v)
+    private static Glyph? ReadGlyph(LsbBinaryReader r, int v, bool eventsOnly)
     {
         var type = (GlyphType)r.Byte();
         if (!Enum.IsDefined(type)) return new UnknownGlyph((byte)type);
@@ -253,7 +276,9 @@ public sealed class TpWord
         uint speed = 0;
         if (type is GlyphType.Character or GlyphType.Image)
         {
-            if (v < 105) linkName = r.String(); else link = r.Int32();
+            if (v >= 105) link = r.Int32();
+            else if (eventsOnly) r.Take(r.Count());
+            else linkName = r.String();
             speed = r.UInt32();
         }
         Glyph glyph;
@@ -261,9 +286,11 @@ public sealed class TpWord
         {
             case GlyphType.Character:
                 var code = r.UInt16();
+                var decorator = r.Int32();
+                if (eventsOnly) return null;
                 glyph = new CharacterGlyph(r.UnicodeCharacters ? LsbString.FromText(((char)code).ToString(), r.Encoding)
                     : LsbString.FromBytes(code < 256 ? [(byte)code] : [(byte)(code >> 8), (byte)code], r.Encoding))
-                { Decorator = r.Int32() };
+                { Decorator = decorator };
                 break;
             case GlyphType.Div:
                 glyph = new DivGlyph

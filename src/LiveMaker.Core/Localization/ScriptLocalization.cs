@@ -182,7 +182,13 @@ public static class ScriptLocalization
         for (var commandIndex = 0; commandIndex < script.Commands.Count; commandIndex++)
         {
             var command = script.Commands[commandIndex];
-            if (!(skipDeferred && command.Fields.GetValueOrDefault("Text") is Lazy<TpWord>) && command.Text is { } word)
+            var word = command.Fields.GetValueOrDefault("Text") switch
+            {
+                Lazy<TpWord> when skipDeferred => null,
+                DeferredWord raw => raw.ReadForScan(),
+                _ => command.Text
+            };
+            if (word is not null)
                 foreach (var unit in PageUnits(word, path, commandIndex, command.LineNumber)) yield return unit;
             foreach (var property in Properties(command))
             {

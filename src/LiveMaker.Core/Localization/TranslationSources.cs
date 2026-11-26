@@ -18,18 +18,20 @@ public sealed class TranslationSources(string builtIn)
     private readonly List<AvailableLanguage> packages = [];
     public string BuiltIn { get; } = Canonical(builtIn);
     public IReadOnlyList<string> External => external.AsReadOnly();
-    public IReadOnlyList<AvailableLanguage> Languages => packages.Select(p => p with { Missing = !File.Exists(Path.Combine(p.Directory, "manifest.json")) }).ToArray();
+    public IReadOnlyList<AvailableLanguage> Languages => packages.Select(p => p with { Missing = !IsPackage(p.Directory) }).ToArray();
     public AvailableLanguage? Find(string? id) => packages.Find(p => Paths.Equals(p.Language, id));
     public AvailableLanguage? Find(string? source, string name) => packages.Find(p => Paths.Equals(p.Source, source) && Paths.Equals(p.Name, name));
     private static string Canonical(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 
-    private static string[] Children(string root) => !Directory.Exists(root) ? [] : Directory.EnumerateDirectories(root)
-        .Where(p => File.Exists(Path.Combine(p, "manifest.json"))).Order(StringComparer.Ordinal).ToArray();
+    public static bool IsPackage(string directory) => Directory.Exists(directory) && (File.Exists(Path.Combine(directory, "manifest.json")) || TranslationLayout.Read(directory).HasMessages());
+
+    private static string[] Children(string root) => !Directory.Exists(root) ? [] : Directory.EnumerateDirectories(root, "*", new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint })
+        .Where(IsPackage).Order(StringComparer.Ordinal).ToArray();
 
     public static (string Root, string[] Packages) Identify(string path)
     {
         string root = Canonical(path);
-        if (File.Exists(Path.Combine(root, "manifest.json"))) return (root, [root]);
+        if (IsPackage(root)) return (root, [root]);
         var children = Children(root);
         if (children.Length != 0) return (root, children);
         var nested = Path.Combine(root, "translations");
@@ -92,7 +94,8 @@ public sealed class TranslationSources(string builtIn)
     {
         ValidateName(language);
         // Raw VFS consumers may mount just translations/<id>/files, with no manifest or TranslationSession.
-        return Find(language)?.Directory ?? GamePath.GetContainedPath(BuiltIn, language);
+        return Find(language)?.Directory ?? Identify(BuiltIn).Packages.FirstOrDefault(p => Paths.Equals(Path.GetFileName(p), language))
+            ?? GamePath.GetContainedPath(BuiltIn, language);
     }
 
     private AvailableLanguage Register(string? source, string path, string display)

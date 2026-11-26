@@ -212,7 +212,7 @@ internal sealed class ConsoleLocale(bool chinese)
         [UiText.PathReload] = ("Reload translations (also watches file changes)", "重新加载译文（文件变化时自动重载）"), [UiText.PathLayout] = ("Layout bounds: {0}", "布局边界：{0}"),
         [UiText.PathHint] = ("↑↓ select, ←→ change, Enter to run; {0} diagnostics", "↑↓ 选择，←→ 切换，Enter 执行；诊断 {0} 条"),
         [UiText.PathOriginal] = ("Source: original (game files)", "来源：原文（游戏文件）"), [UiText.PathBuiltInDir] = ("game folder", "游戏目录"), [UiText.PathSource] = ("Source: {0}", "来源：{0}"), [UiText.PathMissing] = (" (missing)", "（找不到）"),
-        [UiText.PathNoPackages] = ("No translation package (manifest.json) was found in “{0}”.", "“{0}”里没有找到译文包（manifest.json）。"),
+        [UiText.PathNoPackages] = ("No translation package or VNTT message folder was found in “{0}”.", "“{0}”里没有找到译文包或 VNTT 译文文件夹。"),
         [UiText.PathBadPackage] = ("Cannot load translation: {0}", "无法载入译文：{0}"), [UiText.PathSwitched] = ("Switched to: {0}", "已切换到：{0}"), [UiText.PathLoaded] = ("Loaded translation: {0}", "已载入译文：{0}"), [UiText.PathLoadedMany] = ("Loaded {0} translations, current: {1}", "已载入 {0} 个译文，当前：{1}"),
         [UiText.PathRemoved] = ("Removed translation source: {0}", "已移除译文来源：{0}"), [UiText.PathFixed] = ("Built-in translations cannot be removed.", "内置译文不能移除。"), [UiText.PathBuiltIn] = ("built-in", "内置"), [UiText.PathPackageCount] = ("{0} translations", "{0} 个译文"),
         [UiText.PathGame] = ("Game", "游戏"), [UiText.PathTranslation] = ("Translation", "译文"), [UiText.PathLastPlayed] = ("Last played", "上次游玩"),

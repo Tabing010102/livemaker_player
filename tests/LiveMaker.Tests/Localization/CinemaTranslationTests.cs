@@ -63,11 +63,11 @@ public sealed class CinemaTranslationTests
         Assert.Equal(1, TranslationPackage.Load(output).Apply(cinema, "movie.lcm").Changed);
     }
 
-    private static byte[] Cinema(string firstSuffix = "")
+    internal static byte[] Cinema(string firstSuffix = "", Encoding? encoding = null)
     {
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
-        void Text(string text) { var bytes = Encoding.UTF8.GetBytes(text); writer.Write(bytes.Length); writer.Write(bytes); }
+        void Text(string text) { var bytes = (encoding ?? Encoding.UTF8).GetBytes(text); writer.Write(bytes.Length); writer.Write(bytes); }
         writer.Write("LiveCinema112"u8);
         writer.Write(640); writer.Write(480); writer.Write(0); writer.Write((byte)0);
         writer.Write(0); writer.Write(0); writer.Write(0); writer.Write(2);
