@@ -25,7 +25,7 @@
 | F12 | `shot [文件.png]` 保存最近呈现帧，默认本游戏存档的 `screenshots/shot-yyyyMMdd-HHmmss-fff-N.png`；菜单可另存，显式绝对/相对路径可覆盖。 |
 | Alt+F4 | 游戏窗口正常退出（`quit`）。 |
 
-**换译文。** `language list|next|prev|original|ID` 查询/选包；`language add PATH`、F6 或拖放添加含 `manifest.json` 的包、多包目录或其 `translations` 上一级。首个新包成为当前语言，重复添加则切换，同名目录 ID 加 `#2` 等后缀。`language sources` 列来源/状态；`language remove [ID]` 取消整个外部来源注册，不删除文件，内置来源不能移除。离线来源标「找不到」。`player-settings.json` 记来源与最后主动选择；不可用回原文并记原因，`--translations DIR` / `--lang ID` 为本次覆盖。外部包同样支持名字表、字体、热重载（[译包协议](design/localization.md)）。
+**换译文。** `language list|next|prev|original|ID` 查询/选包；`language add PATH`、F6 或拖放可添加语言包、翻译软件只含译文的输出文件夹、多包目录或其 `translations` 上一级。无 manifest 用包的文件夹名。首个新包成为当前语言，重复添加则切换，同名目录 ID 加 `#2` 等后缀。`language sources` 列来源/状态；`language remove [ID]` 取消整个外部来源注册，不删除文件，内置来源不能移除。离线来源标「找不到」。`player-settings.json` 记来源与最后主动选择；不可用回原文并记原因，`--translations DIR` / `--lang ID` 为本次覆盖。外部包同样支持名字表、字体、热重载（[译包协议与查找顺序](design/localization.md)）。
 
 **换游戏。** 无参数启动器显示最近 20 款；双击/Enter 开始、Ctrl+O 打开、Delete 只删记录、Esc 退出。游玩中选最近 10 项、打开或拖 `.exe/.ext/.dat` 或游戏目录，先试读再确认切换，失败保留当前游戏。`open "D:\Games\Foo\Game.exe"` 直接切换不确认。失败提示原因、路径和日志；正常退出不返回启动器。
 
