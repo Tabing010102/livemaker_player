@@ -74,6 +74,7 @@ public sealed class PageTranslationTests
     [InlineData("missing")]
     [InlineData("duplicate")]
     [InlineData("unknown")]
+    [InlineData("escape")]
     [InlineData("style")]
     [InlineData("hash")]
     [InlineData("line")]
@@ -89,6 +90,7 @@ public sealed class PageTranslationTests
             "missing" => message.Replace("{{LV:Event:0}}", "", StringComparison.Ordinal),
             "duplicate" => message.Replace("{{LV:Event:0}}", "{{LV:Event:0}}{{LV:Event:0}}", StringComparison.Ordinal),
             "unknown" => message + "{{LV:Event:99}}",
+            "escape" => message + @"\像",
             "style" => message.Replace("{{LV:EndStyle:1}}", "", StringComparison.Ordinal),
             _ => message
         } };
@@ -147,6 +149,20 @@ public sealed class PageTranslationTests
             Assert.Equal(7U, c.TextSpeed);
             Assert.Equal(0, c.Decorator);
         });
+    }
+
+    [Fact]
+    public void PageEscapesConsumeOneSequenceAndReuseTheLineGlyphForEitherNewlineSpelling()
+    {
+        var script = LocalizationFixtures.Script(); var word = script.Commands[0].Text!;
+        var line = Assert.Single(word.Glyphs.OfType<ReturnGlyph>(), g => g.Kind == TextBreak.Line);
+        var catalog = ScriptLocalization.Export(script, "a.lsb");
+        catalog.Entries[0] = catalog.Entries[0] with { Message = catalog.Entries[0].Message.Replace("\n", @"\n", StringComparison.Ordinal) };
+        Assert.Equal(0, ScriptLocalization.Apply(script, "a.lsb", catalog).Changed);
+        catalog.Entries[0] = catalog.Entries[0] with { Message = catalog.Entries[0].Message.Replace(@"\n", @"\n\\n\{", StringComparison.Ordinal) };
+        Assert.Equal(0, ScriptLocalization.Apply(script, "a.lsb", catalog).Rejected);
+        Assert.Same(line, Assert.Single(word.Glyphs.OfType<ReturnGlyph>(), g => g.Kind == TextBreak.Line));
+        Assert.Contains("C\n\\\\n\\{D", ScriptLocalization.Export(script, "a.lsb").Entries[0].Message, StringComparison.Ordinal);
     }
 
     [Fact]
