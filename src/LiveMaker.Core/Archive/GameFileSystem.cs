@@ -104,7 +104,7 @@ public sealed partial class GameFileSystem : IDisposable
         foreach (var root in new[] { GameDirectory, TranslationFilesDirectory })
             if (root is not null && Directory.Exists(root))
                 foreach (var path in Directory.EnumerateFiles(root, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }))
-                    yield return System.IO.Path.GetRelativePath(root, path).Replace('/', '\\');
+                    yield return GamePath.LogicalSpelling(System.IO.Path.GetRelativePath(root, path)).Replace('/', '\\');
     }
 
     public string LanguageDirectory(string language) => TranslationSources.ResolveDirectory(language);
@@ -285,7 +285,7 @@ public sealed partial class GameFileSystem : IDisposable
             var path = ResolvePhysicalPath(root, candidate, batch: batch);
             if (path != null)
             {
-                var relative = System.IO.Path.GetRelativePath(root, path).Replace('/', '\\');
+                var relative = GamePath.Normalize(System.IO.Path.GetRelativePath(root, path));
                 return new ResolvedGameFile(prefix + relative, label, layer, path);
             }
         }
@@ -318,9 +318,15 @@ public sealed partial class GameFileSystem : IDisposable
     {
         if (!Directory.Exists(directory)) return null;
         string? match = null;
-        foreach (var path in Directory.EnumerateFileSystemEntries(directory, segment, MatchOptions))
+        // A macOS volume may return decomposed names even when the game requested composed kana.
+        // The managed search pattern compares UTF-16 before we can normalize the directory entry.
+        bool normalize = OperatingSystem.IsMacOS() && !Ascii.IsValid(segment);
+        if (normalize) segment = segment.Normalize();
+        var pattern = normalize ? "*" : segment;
+        foreach (var path in Directory.EnumerateFileSystemEntries(directory, pattern, MatchOptions))
         {
-            if (!string.Equals(System.IO.Path.GetFileName(path), segment, StringComparison.OrdinalIgnoreCase)) continue;
+            var name = System.IO.Path.GetFileName(path);
+            if (!string.Equals(normalize ? name.Normalize() : name, segment, StringComparison.OrdinalIgnoreCase)) continue;
             if (match is not null) throw new IOException($"Ambiguous case-insensitive game path: {relative}");
             match = path;
         }

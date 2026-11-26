@@ -10,6 +10,7 @@ public sealed partial class LocalizationOverlay
 {
     internal DialogSlot Dialogs { get; init; } = new();
     internal Win32PathDialogs? PathDialogs { get; init; }
+    internal Func<ConsoleLocale, string, string?>? ChooseTranslation { get; init; }
     internal Action<string, bool>? FeedbackLog { get; init; }
     internal bool ShowToasts { get; init; }
     internal TimeProvider FeedbackTime { get; init; } = TimeProvider.System;
@@ -75,7 +76,7 @@ public sealed partial class LocalizationOverlay
     internal static string ShortPath(string path, int max)
     {
         if (path.Length <= max) return path;
-        char slash = path.Contains('\\') ? '\\' : '/'; string root = Path.GetPathRoot(path) ?? "";
+        char slash = path.Contains('\\', StringComparison.Ordinal) ? '\\' : '/'; string root = Path.GetPathRoot(path) ?? "";
         var parts = path[root.Length..].Split(slash, StringSplitOptions.RemoveEmptyEntries);
         if (root.Length + 3 >= max) root = root[..Math.Min(4, root.Length)];
         string prefix = root + "…" + slash, tail = string.Join(slash, parts.TakeLast(2));
@@ -102,8 +103,12 @@ public sealed partial class LocalizationOverlay
     }
     private void OpenPathPicker()
     {
-        if (!OperatingSystem.IsWindows() || Dialogs.RaiseIfBusy()) return;
-        try { PathDialogs?.Request(new(PathPurpose.Translation, PickerLocale.Chinese, GameDirectory)); }
+        if (Dialogs.RaiseIfBusy()) return;
+        try
+        {
+            if (OperatingSystem.IsWindows()) PathDialogs?.Request(new(PathPurpose.Translation, PickerLocale.Chinese, GameDirectory));
+            else if (ChooseTranslation?.Invoke(PickerLocale, GameDirectory) is { } path) TryAddTranslation(path);
+        }
         catch (Exception e) { Notify(PickerLocale.Format(UiText.Failure, e.Message), true); }
     }
     private void DrainPathResult()

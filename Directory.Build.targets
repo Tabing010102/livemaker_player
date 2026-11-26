@@ -1,0 +1,6 @@
+<Project>
+  <!-- Evaluate after the publish profile supplies its RID. macOS needs Unicode filename normalization. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'LiveMaker.Player' or '$(MSBuildProjectName)' == 'LiveMaker.Cli'">
+    <InvariantGlobalization Condition="!$(RuntimeIdentifier.StartsWith('osx-')) and ('$(RuntimeIdentifier)' != '' or !$([MSBuild]::IsOSPlatform('OSX')))">true</InvariantGlobalization>
+  </PropertyGroup>
+</Project>

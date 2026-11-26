@@ -180,7 +180,7 @@ public static class DlsSoundFont
                 ibag.Bag(igen.Length / 4);
                 var generators = Generators(region, notices);
                 foreach (var g in generators.OrderBy(g => g.Key)) igen.Gen(g.Key, g.Value);
-                bool velocityScaling = region.Art.Any(c => c.Source == 2 && c.Control == 0 && c.Destination is 0x206 or 0x30a);
+                bool velocityScaling = region.Art.Any(c => c.Source == 2 && c.Control == 0 && c.Scale != 0 && c.Destination is 0x206 or 0x30a);
                 if (velocityScaling) notices.Add("Velocity-to-attack uses eight-velocity regions (midpoint, at most 4/127 of the connection scale).");
                 for (int low = region.VelocityLow; low <= region.VelocityHigh;)
                 {
@@ -224,6 +224,7 @@ public static class DlsSoundFont
             [0x30a] = 26, [0x30b] = 28, [0x30d] = 30, [0x30f] = 25, [0x310] = 27, [0x500] = 8, [0x501] = 9, [0x80] = 15, [0x81] = 16 };
         foreach (var c in r.Art)
         {
+            if ((c.Source != 0 || c.Control != 0) && c.Scale == 0) continue;
             double value = c.Scale / 65536.0;
             if (c.Source == 0 && c.Control == 0 && c.Transform == 0)
             {
@@ -246,6 +247,8 @@ public static class DlsSoundFont
             }
             else if (c.Source == 2 && c.Control == 0 && c.Transform == 0 && c.Destination is 0x206 or 0x30a) { }
             else if (c.Source == 3 && c.Control == 0 && c.Transform == 0 && c.Destination is 0x207 or 0x30b or 0x20c or 0x310) { }
+            else if (c.Source == 2 && c.Control == 0 && c.Destination == 1 && c.Transform == 1)
+                notices.Add("Concave velocity-to-gain uses MeltySynth's built-in note velocity response.");
             else if (c.Source == 1 && c.Control == 0x81 && c.Destination == 3)
                 notices.Add("CC1 vibrato uses MeltySynth's fixed 50-cent depth instead of the DLS connection depth.");
             else notices.Add($"Unmapped DLS connection {c.Source:X4}/{c.Control:X4}/{c.Destination:X4}/{c.Transform:X4}.");

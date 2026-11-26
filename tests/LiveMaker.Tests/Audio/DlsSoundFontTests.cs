@@ -64,7 +64,7 @@ public sealed class DlsSoundFontTests
     public void SystemDlsContainsGmProgramsAndDrumsAndRendersNonSilentNotes()
     {
         string? path = MidiBank.SystemDlsPath;
-        if (path is null || !File.Exists(path)) Assert.Skip("Windows gm.dls is not installed.");
+        if (path is null || !File.Exists(path)) Assert.Skip("No system DLS bank is installed.");
         long allocated = GC.GetAllocatedBytesForCurrentThread(); var watch = Stopwatch.StartNew();
         using var stream = File.OpenRead(path);
         var font = DlsSoundFont.Load(stream, out var info);
@@ -96,7 +96,7 @@ public sealed class DlsSoundFontTests
     public void SystemBankRendersSampleBgmAtFiniteMixableLevels()
     {
         string root = TestResources.SampleExtractDirectory;
-        if (MidiBank.SystemDlsPath is not { } system || !File.Exists(system)) Assert.Skip("Windows gm.dls is not installed.");
+        if (MidiBank.SystemDlsPath is not { } system || !File.Exists(system)) Assert.Skip("No system DLS bank is installed.");
         var bank = MidiBank.Load(new("system"));
         Assert.NotNull(bank.Font); Assert.Equal("system-dls", bank.Source);
         var levels = new List<string>();

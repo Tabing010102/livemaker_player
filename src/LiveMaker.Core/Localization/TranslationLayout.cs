@@ -31,7 +31,7 @@ internal sealed record TranslationLayout(string Root, bool Split = true)
                 if (file.EndsWith(Sidecar, StringComparison.OrdinalIgnoreCase)) Add(meta, file, Sidecar.Length);
         return stems.Order(StringComparer.Ordinal);
 
-        void Add(string directory, string file, int suffix) => stems.Add(ScriptLocalization.NormalizePath(Path.GetRelativePath(directory, file)[..^suffix]));
+        void Add(string directory, string file, int suffix) => stems.Add(Path.GetRelativePath(directory, file)[..^suffix].Replace('\\', '/'));
     }
 
     private static IEnumerable<string> Files(string directory) => Directory.Exists(directory)

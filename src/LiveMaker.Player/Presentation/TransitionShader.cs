@@ -28,8 +28,8 @@ internal static class TransitionShader
         }
         float stagger(float index, float count) {
             float delay = clamp(parameters.y, 0.0, durationMs / max(1.0, count));
-            float active = max(1.0, durationMs - max(0.0, count-1.0) * delay);
-            return clamp((progress * durationMs - index * delay) / active, 0.0, 1.0);
+            float activeMs = max(1.0, durationMs - max(0.0, count-1.0) * delay);
+            return clamp((progress * durationMs - index * delay) / activeMs, 0.0, 1.0);
         }
         vec4 colorFade(vec4 a, vec4 b, vec3 color, float p) {
             return p < 0.5 ? mix(a, vec4(color,1), p*2.0) : mix(vec4(color,1),b,p*2.0-1.0);

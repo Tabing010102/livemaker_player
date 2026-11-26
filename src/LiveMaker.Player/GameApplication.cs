@@ -81,7 +81,7 @@ public static class GameApplication
             if (log is null) Console.Error.WriteLine(ex); else log.Write(LogLevel.Error, LogSource.Player, ex.ToString());
             if (options != null && !started)
             {
-                GameOpening.Fault(options, ex, log?.FilePath, showFault ?? ((title, text) => PathNative.MessageBoxW(0, text, title, 0x10)));
+                GameOpening.Fault(options, ex, log?.FilePath, showFault);
                 startupFailed?.Invoke();
             }
             return 1;
@@ -183,7 +183,9 @@ public static class GameApplication
         using var paths = OperatingSystem.IsWindows() && options.AllowsDeveloperWindows ? new Win32PathDialogs(window.Handle, dialogs) : null;
         using var localization = new LocalizationOverlay(translations, files, vm, fonts, text, fontCatalog, options.Font, options.LocalizationActions,
             FontWarning, fontSettings, OperatingSystem.IsWindows() && options.AllowsDeveloperWindows ? Win32FontDialog.ForWindow(window.Handle) : null, options.FontScale)
-            { PickerLocale = consoleLocale, Dialogs = dialogs, PathDialogs = paths, ShowToasts = options.AllowsDeveloperWindows || options.ForceToasts, FeedbackTime = options.FeedbackTime,
+            { PickerLocale = consoleLocale, Dialogs = dialogs, PathDialogs = paths,
+                ChooseTranslation = OperatingSystem.IsMacOS() && options.AllowsDeveloperWindows ? MacDialogs.ChooseTranslation : null,
+                ShowToasts = options.AllowsDeveloperWindows || options.ForceToasts, FeedbackTime = options.FeedbackTime,
                 ScenarioPanelV1 = scenarioDocument?.Version == 1,
                 FeedbackLog = (s, error) => log.Write(error ? LogLevel.Warn : LogLevel.Info, LogSource.Console, s) };
         media.Diagnostic = vm.ReportMissingResource;
@@ -273,7 +275,7 @@ public static class GameApplication
             if (tuning is not null) tuning.WindowMinimized(tuning.MinimizedCap && Raylib.IsWindowMinimized());
             renderer.BeginFrame();
             var actual = window.ReadInput();
-            if (options.AllowsDeveloperWindows && OperatingSystem.IsWindows() && Raylib.IsFileDropped())
+            if (options.AllowsDeveloperWindows && (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()) && Raylib.IsFileDropped())
                 HandleDrop(Raylib.GetDroppedFiles(), localization, path => GameOpening.Confirm(window.Handle, Path.GetFileName(path), consoleLocale), OpenGame);
             if (actual.PressedKeys.Contains((int)KeyboardKey.F12) && !localization.DialogOpen)
             {
@@ -415,9 +417,12 @@ public static class GameApplication
         };
         if (options.Report is not null) PlayerReports.Write(options.Report, result);
         recent?.Finished(options.Game, translations.Package?.Manifest.DisplayName);
-        if (OperatingSystem.IsWindows() && Environment.UserInteractive && options.AllowsFaultDialog && offscreenConsole is null &&
+        if (Environment.UserInteractive && options.AllowsFaultDialog && offscreenConsole is null &&
             vm.State == VmState.Faulted && vm.Diagnostics.Errors.LastOrDefault() is { } fault)
-            NativeSystemDialogs.ScriptError(window.Handle, FormatScriptFault(fault, log.FilePath));
+        {
+            if (OperatingSystem.IsWindows()) NativeSystemDialogs.ScriptError(window.Handle, FormatScriptFault(fault, log.FilePath));
+            else if (OperatingSystem.IsMacOS()) MacDialogs.Alert("LiveMaker Player — Script error", FormatScriptFault(fault, log.FilePath));
+        }
         return result;
 
         static int[] WithoutShot(IReadOnlyList<int> keys) => keys.Where(k => k != (int)KeyboardKey.F12).ToArray();

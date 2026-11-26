@@ -7,6 +7,8 @@ using LiveMaker.Core.Formats.Image;
 using LiveMaker.Core.Host;
 using LiveMaker.Core.Imaging;
 using LiveMaker.Core.Text;
+using LiveMaker.Player.Diagnostics;
+using LiveMaker.Player.Shell;
 
 namespace LiveMaker.Player;
 
@@ -16,7 +18,8 @@ public sealed class PlayerSystemHost(GameFileSystem files, string outputDirector
 {
     public IReadOnlyList<DisplayMode> DisplayModes { get; } = [new(window?.LogicalWidth ?? 800, window?.LogicalHeight ?? 600)];
     public string GetSaveCaption(int slot) => "";
-    public bool Alert(string message) => interactive && OperatingSystem.IsWindows() && NativeSystemDialogs.Message(window?.Handle ?? 0, message);
+    public bool Alert(string message) => interactive && (OperatingSystem.IsMacOS() ? MacDialogs.Alert(message) :
+        OperatingSystem.IsWindows() && NativeSystemDialogs.Message(window?.Handle ?? 0, message));
     public bool OpenUrl(string url)
     {
         if (!interactive || !Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https" or "mailto")) return false;
@@ -25,8 +28,9 @@ public sealed class PlayerSystemHost(GameFileSystem files, string outputDirector
     }
     public string? SelectPath(PathDialogKind kind, string initialPath, string filter)
     {
-        if (!interactive || !OperatingSystem.IsWindows()) return null;
-        var selected = NativeSystemDialogs.Select(window?.Handle ?? 0, kind, initialPath, filter, outputDirectory);
+        if (!interactive) return null;
+        var selected = OperatingSystem.IsMacOS() ? MacDialogs.Select(kind, initialPath, filter, outputDirectory) :
+            OperatingSystem.IsWindows() ? NativeSystemDialogs.Select(window?.Handle ?? 0, kind, initialPath, filter, outputDirectory) : null;
         if (selected is null) return null;
         if (kind == PathDialogKind.OpenFile) return files.MountSelectedFile(selected);
         return selected;
@@ -77,8 +81,7 @@ public sealed class PlayerSystemHost(GameFileSystem files, string outputDirector
             foreach (var (source, target) in writes)
             {
                 var saved = target.StartsWith("save:", StringComparison.OrdinalIgnoreCase);
-                if (confirmOverwrite && (saved ? files.Exists(target) : File.Exists(target)) &&
-                    (!interactive || !OperatingSystem.IsWindows() || !NativeSystemDialogs.ConfirmOverwrite(window?.Handle ?? 0, target))) return false;
+                if (confirmOverwrite && (saved ? files.Exists(target) : File.Exists(target)) && !ConfirmOverwrite(target)) return false;
                 var bytes = files.ReadAllBytes(source);
                 if (saved) files.WriteAllBytes(target, bytes);
                 else { Directory.CreateDirectory(Path.GetDirectoryName(target)!); File.WriteAllBytes(target, bytes); }
@@ -87,6 +90,10 @@ public sealed class PlayerSystemHost(GameFileSystem files, string outputDirector
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return false; }
     }
+
+    private bool ConfirmOverwrite(string path) => interactive && (OperatingSystem.IsMacOS()
+        ? MacDialogs.Confirm("Overwrite " + path + "?", ConsoleLocale.Create())
+        : OperatingSystem.IsWindows() && NativeSystemDialogs.ConfirmOverwrite(window?.Handle ?? 0, path));
 
     public bool SetWallPaper(string source, int placement)
     {

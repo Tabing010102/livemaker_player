@@ -16,7 +16,7 @@ public static class PlayerEntry
         string path = index >= 0 && index + 1 < args.Length ? args[index + 1] : Path.Combine(
             PlayerDataPaths.Root, "logs", "player.log");
         var originalOut = Console.Out; var originalError = Console.Error;
-        bool launcher = args.Length == 0 && OperatingSystem.IsWindows() && Environment.UserInteractive;
+        bool launcher = args.Length == 0 && (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()) && Environment.UserInteractive;
         do
         {
             if (launcher && OperatingSystem.IsWindows())
@@ -29,6 +29,12 @@ public static class PlayerEntry
                 }
                 var game = new Win32Launcher(new(Diagnostic), ConsoleLocale.Create(), path, Diagnostic).Choose();
                 if (game == null) return 0;
+                args = [game];
+            }
+            else if (launcher && OperatingSystem.IsMacOS())
+            {
+                var game = MacDialogs.ChooseGame(ConsoleLocale.Create());
+                if (game is null) return 0;
                 args = [game];
             }
             bool retry = false;
@@ -71,7 +77,7 @@ public static class PlayerEntry
             {
                 GameOptions options;
                 try { options = PlayerCommandLine.Parse(args); } catch (Exception) { return 1; }
-                GameOpening.Fault(options, ex, path, (title, text) => PathNative.MessageBoxW(0, text, title, 0x10)); startupFailed();
+                GameOpening.Fault(options, ex, path); startupFailed();
             }
             return 1;
         }

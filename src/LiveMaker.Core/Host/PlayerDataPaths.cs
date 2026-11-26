@@ -2,7 +2,7 @@ using LiveMaker.Core.Vm;
 
 namespace LiveMaker.Core.Host;
 
-/// <summary>Per-user storage shared by the Windows Player and its command-line tools.</summary>
+/// <summary>Per-user storage shared by the Player and its command-line tools.</summary>
 public static class PlayerDataPaths
 {
     public static string Root

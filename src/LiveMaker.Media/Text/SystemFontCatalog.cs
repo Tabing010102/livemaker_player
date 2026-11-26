@@ -32,9 +32,9 @@ public sealed class SystemFontCatalog
     public static SystemFontCatalog ScanSystem(string? cachePath = null)
     {
         string user = OperatingSystem.IsWindows() ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft/Windows/Fonts")
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local/share/fonts");
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), OperatingSystem.IsMacOS() ? "Library/Fonts" : ".local/share/fonts");
         string[] directories = OperatingSystem.IsWindows() ? [Environment.GetFolderPath(Environment.SpecialFolder.Fonts), user]
-            : ["/usr/share/fonts", "/usr/local/share/fonts", user, "/System/Library/Fonts", "/Library/Fonts"];
+            : OperatingSystem.IsMacOS() ? ["/System/Library/Fonts", "/Library/Fonts", user] : ["/usr/share/fonts", "/usr/local/share/fonts", user];
         return ScanDirectories(directories, cachePath, directory => directory == user);
     }
 

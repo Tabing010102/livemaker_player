@@ -32,7 +32,7 @@
 <a id="d001"></a><a id="d001工程基线2026-11-14已采用"></a>
 ### D001：工程基线
 
-- `global.json` 固定 .NET SDK 10.0.404、rollForward=latestFeature；slnx、net10.0、Nullable/ImplicitUsings、TreatWarningsAsErrors，分析器 10.0/Default。CLI/Player invariant globalization，框架 `CodePagesEncodingProvider`，UTF-8 无 BOM 控制台。Core 无设备依赖、Media 引 Core、应用引二者；unsafe 仅在原生边界。不额外引入 CodePages 包。项目 GPL-3.0-or-later。
+- `global.json` 固定 .NET SDK 10.0.404、rollForward=latestFeature；slnx、net10.0、Nullable/ImplicitUsings、TreatWarningsAsErrors，分析器 10.0/Default。CLI/Player 在 Windows 使用 invariant globalization，在 macOS 使用系统 Unicode 规范化，让解压到磁盘的分解形式文件名与 CP932 资源名匹配。框架 `CodePagesEncodingProvider`，UTF-8 无 BOM 控制台。Core 无设备依赖、Media 引 Core、应用引二者；unsafe 仅在原生边界。不额外引入 CodePages 包。项目 GPL-3.0-or-later。
 
 <a id="d002"></a><a id="d002区域无关规则的构建验证2026-11-14已验证"></a>
 ### D002：区域无关规则的构建验证

@@ -73,7 +73,8 @@ public sealed class PlayerWindow : IDisposable
     {
         if (!WindowSizing.Scales.Contains(value)) throw new ArgumentOutOfRangeException(nameof(value));
         scale = value; SetFullscreen(false);
-        var size = WindowSizing.Size(LogicalWidth, LogicalHeight, scale, Dpi.X);
+        // Cocoa takes window sizes in points. The Retina backing scale is already in GetRenderWidth/Height.
+        var size = WindowSizing.Size(LogicalWidth, LogicalHeight, scale, OperatingSystem.IsMacOS() ? 1 : Dpi.X);
         Raylib.SetWindowSize(size.Width, size.Height);
     }
     internal void RestoreSize(GameOptions options, PerformanceSetting<double> preference, bool initial)

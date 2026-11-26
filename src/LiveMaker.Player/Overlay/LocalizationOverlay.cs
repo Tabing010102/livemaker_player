@@ -241,7 +241,8 @@ public sealed partial class LocalizationOverlay : IDisposable
         return choices[(Math.Max(0, current) + direction + choices.Length) % choices.Length];
     }
     private float PanelWidth => Math.Min(vm.Width - 32, 640);
-    private bool RowEnabled(int i) => i switch { 4 => !ScenarioPanelV1 && OperatingSystem.IsWindows(), 5 => !ScenarioPanelV1 && CurrentSource is not null, _ => true };
+    private bool HasPathPicker => OperatingSystem.IsWindows() || ChooseTranslation is not null;
+    private bool RowEnabled(int i) => i switch { 4 => !ScenarioPanelV1 && HasPathPicker, 5 => !ScenarioPanelV1 && CurrentSource is not null, _ => true };
     private void MoveRow(int direction) { do row = (row + 6 + direction) % 6; while (!RowEnabled(row)); }
     private void ActivateRow(int direction, bool enter = false)
     {
@@ -294,7 +295,7 @@ public sealed partial class LocalizationOverlay : IDisposable
                 ui[UiText.PathAddRow], ui[UiText.PathRemoveRow]];
             for (int i = 0; i < rows.Length; i++)
             {
-                if (i == 4 && !OperatingSystem.IsWindows()) continue;
+                if (i == 4 && !HasPathPicker) continue;
                 if (i == row) items.Add(new SolidItem(new(23, 65 + i * 40, PanelWidth - 14, 36), new(44, 66, 95)));
                 if (i < 4) Label($"F{i + 7}", new(30, 71 + i * 40), 18, blue);
                 Label(rows[i], new(78, 71 + i * 40), 18, RowEnabled(i) ? TextColor.White : new(120, 130, 150));
