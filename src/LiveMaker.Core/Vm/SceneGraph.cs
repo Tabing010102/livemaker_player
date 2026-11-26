@@ -12,7 +12,7 @@ public enum SceneObjectKind
 }
 public sealed class MenuItem(string name, int group = 0, int originalIndex = -1)
 {
-    public string Name { get; } = name;
+    public string Name { get; internal set; } = name;
     public int Group { get; } = group;
     public int OriginalIndex { get; } = originalIndex;
     public bool Enabled { get; set; } = true;

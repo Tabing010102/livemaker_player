@@ -12,6 +12,39 @@ namespace LiveMaker.Tests.Localization;
 public sealed class RuntimeSessionTests
 {
     [Fact]
+    public void SwitchingLanguageUpdatesAnOpenMenuBuiltFromTheCallersArray()
+    {
+        static LsbScript Caller(string label) => Script(
+            Variable("choices", OperandType.String, VariableScope.Global, "\"\""),
+            Calc("AddArray(choices, \"" + label + "\")"), Calc("AddArray(choices, \"Extra\")"),
+            Calc("TrimArray(choices)"), Call("menu.lsb", "", "ArrayToString(choices)"));
+        var command = Command(CommandType.Menu);
+        command.Components.Add(new(PropertyType.PR_NAME, ExpressionParser.Parse("\"menu\"")));
+        command.Components.Add(new(PropertyType.PR_TEXT, ExpressionParser.Parse("@ParamStr[0]")));
+        var menu = Script(command, Wait("TRUE", 10000));
+        var original = Caller("Start"); var translated = Caller("开始");
+        var source = new MemoryScriptSource(); source.Add("main.lsb", original); source.Add("menu.lsb", menu);
+        using var vm = new LmVm(source); vm.Start("main.lsb"); vm.Update(0); vm.Update(1);
+        var owner = vm.Scene.Find("menu")!;
+        var item = owner.MenuItems[0]; owner.MenuItems[1].Enabled = false;
+        vm.SetActiveMenuItem(owner, 0);
+        long instructions = vm.InstructionCount;
+
+        void Switch(LsbScript from, LsbScript to, string expected)
+        {
+            source.Add("main.lsb", to);
+            vm.RefreshLocalization(new Dictionary<string, LsbScript> { ["main.lsb"] = from, ["menu.lsb"] = menu });
+            Assert.Equal(expected + "\r\nExtra", vm.GetProperty("menu", PropertyType.PR_TEXT).AsString());
+            Assert.Equal(expected + "\r\nExtra", vm.Expressions.Evaluator.Evaluate("@ParamStr[0]").AsString());
+            Assert.Same(item, owner.MenuItems[0]); Assert.Equal(expected, item.Name);
+            Assert.False(owner.MenuItems[1].Enabled); Assert.Equal(0, owner.Control.ActiveIndex);
+            Assert.Equal(instructions, vm.InstructionCount);
+        }
+        Switch(original, translated, "开始");
+        Switch(translated, original, "Start");
+    }
+
+    [Fact]
     public void TranslatingAnOpenStaticMenuPreservesItsActiveIndexAndItemFlags()
     {
         LsbScript Menu(string value)
