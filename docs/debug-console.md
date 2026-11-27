@@ -41,7 +41,7 @@
 |---|---|
 | 帧 | FPS=呈现数/墙钟秒；avg/max 为区间内结束的帧间隔，含渲染/交换/帧率等待。1% low = 1000 / 最近 600 个完整间隔的 P99(ms)，升序取第 `ceil(.99×N)` 项，不足 100 个显示 `-`。 |
 | VM | TPS=每秒 `vm.Update` 次数（等待输入仍可更新，失焦暂停为0）；i/s=取指速率，随后是状态、脚本/零基 PC、帧率上限、VSync 请求和倍率。 |
-| C# | Heap=最近 GC 的托管堆含碎片；Alloc=全线程近似 MiB/s；GC=三代回收增量；WS=进程工作集，T=线程数，CPU=进程 CPU 时间差/墙钟/逻辑核数。Font map=字体映射长度，括号 WS 是其中驻留部分，managed 为内存字体和 LFT 的托管 payload。1 MiB=2²⁰ 字节。 |
+| C# | Heap=最近 GC 的托管堆含碎片；Alloc=全线程近似 MiB/s；GC=三代回收增量；WS=进程工作集，T=线程数。CPU=进程各线程的 CPU 时间增量 / 经过时间；用满一个逻辑核为 100%，一个半核为 150%。Font map=字体映射长度，括号 WS 是其中驻留部分，managed 为内存字体和 LFT 的托管 payload。1 MiB=2²⁰ 字节。 |
 
 切页共享样本，约每秒更新一次，暂无数据显 `-`；关闭停止采样，再开重新开始。`perf record [5..600]` 在日志目录的 `perf/` 新建 JSONL，默认 30 秒，同时限一段；`perf record stop` 可提前结束。正常退出也给整段平均 FPS、相邻呈现间隔 nearest-rank p95、Alloc、GC 增量、采样工作集峰值和路径。`--perf-log FILE.jsonl` 是独立的启动/阶段记录，单用仍可 F3/F4，详见[测量口径](design/performance.md)。
 

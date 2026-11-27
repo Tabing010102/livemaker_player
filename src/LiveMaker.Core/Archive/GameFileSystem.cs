@@ -309,10 +309,14 @@ public sealed partial class GameFileSystem : IDisposable
                 return null;
             }
             current = match ?? System.IO.Path.Combine(current, segment);
-            GamePath.GetContainedPath(root, System.IO.Path.GetRelativePath(root, current));
+            if (batch is null) CheckContainedPath(root, current);
+            else batch.CheckContainedPath(root, current);
         }
         return allowMissing || File.Exists(current) ? current : null;
     }
+
+    private static void CheckContainedPath(string root, string path) =>
+        GamePath.GetContainedPath(root, System.IO.Path.GetRelativePath(root, path));
 
     private static string? MatchSegment(string directory, string segment, string relative)
     {

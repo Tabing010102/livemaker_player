@@ -11,14 +11,14 @@ public enum PerformancePage { Off, Frames, Vm, Runtime }
 internal readonly record struct VmTitleState(string? GameTitle, long Instructions, VmState State, ScriptLocation? Location);
 
 internal readonly record struct RuntimeTotals(long HeapBytes, long AllocatedBytes, int Gen0, int Gen1, int Gen2,
-    long WorkingSetBytes, int Threads, TimeSpan CpuTime, int ProcessorCount)
+    long WorkingSetBytes, int Threads, TimeSpan CpuTime)
 {
     public static RuntimeTotals Read()
     {
         using var process = Process.GetCurrentProcess();
         return new(GC.GetGCMemoryInfo().HeapSizeBytes, GC.GetTotalAllocatedBytes(precise: false),
             GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2),
-            process.WorkingSet64, process.Threads.Count, process.TotalProcessorTime, Environment.ProcessorCount);
+            process.WorkingSet64, process.Threads.Count, process.TotalProcessorTime);
     }
 }
 
@@ -146,7 +146,7 @@ internal sealed class PerformanceTitle
                     intervals == 0 ? null : totalFrameTime * msPerTick / intervals, intervals == 0 ? null : maxFrameTime * msPerTick,
                     updates / seconds, (vm.Instructions - startInstructions) / seconds, (totals.AllocatedBytes - baseline.AllocatedBytes) / MiB / seconds,
                     totals.Gen0 - baseline.Gen0, totals.Gen1 - baseline.Gen1, totals.Gen2 - baseline.Gen2,
-                    (totals.CpuTime - baseline.CpuTime).TotalSeconds * 100 / (seconds * totals.ProcessorCount));
+                    (totals.CpuTime - baseline.CpuTime).TotalSeconds * 100 / seconds);
                 StartInterval(now, vm.Instructions, totals);
                 summary = FormatPage(vm);
             }
