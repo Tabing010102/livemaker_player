@@ -12,6 +12,7 @@ $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
 $clean = Join-Path $OutputDirectory 'clean'
 New-Item -ItemType Directory -Force $clean | Out-Null
 Copy-Item (Join-Path $PublishDirectory 'LiveMaker.Player/LiveMaker.Player.exe') $clean
+Copy-Item (Join-Path $PublishDirectory 'LiveMaker.Player/raylib.dll') $clean
 Copy-Item (Join-Path $PublishDirectory 'LiveMaker.Cli/lmplayer.exe') $clean
 function Invoke-CleanProcess([string] $File, [string[]] $Arguments, [string] $Name, [int] $ExpectedExit = 0) {
     $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $clean $File))
@@ -24,7 +25,8 @@ function Invoke-CleanProcess([string] $File, [string[]] $Arguments, [string] $Na
     $start.Environment['DOTNET_ROOT'] = Join-Path $OutputDirectory 'no-dotnet'
     $start.Environment['DOTNET_ROOT_X64'] = $start.Environment['DOTNET_ROOT']
     $start.Environment['DOTNET_MULTILEVEL_LOOKUP'] = '0'
-    $start.Environment['DOTNET_BUNDLE_EXTRACT_BASE_DIR'] = Join-Path $OutputDirectory 'bundle-cache'
+    $start.Environment['LM_DATA_DIR'] = $OutputDirectory
+    $start.Environment['DOTNET_BUNDLE_EXTRACT_BASE_DIR'] = $extractProbe
     $start.Environment['TEMP'] = $OutputDirectory
     $start.Environment['TMP'] = $OutputDirectory
     foreach ($argument in $Arguments) { $start.ArgumentList.Add($argument) }
@@ -38,6 +40,7 @@ function Invoke-CleanProcess([string] $File, [string[]] $Arguments, [string] $Na
     $p.Dispose()
     return $watch.Elapsed.TotalMilliseconds
 }
+$extractProbe = Join-Path $OutputDirectory ('bundle-probe-' + [guid]::NewGuid().ToString('N'))
 $cliTime = Invoke-CleanProcess 'lmplayer.exe' @('help') 'cli-help'
 $help = Get-Content (Join-Path $OutputDirectory 'cli-help.stdout.log') -Raw
 if (!$help.Contains('dump-lsb', [StringComparison]::Ordinal) -or !$help.Contains('trace', [StringComparison]::Ordinal)) { throw 'CLI command discovery failed.' }
@@ -46,7 +49,7 @@ $pe = [BitConverter]::ToInt32($binary, 0x3c)
 if ([BitConverter]::ToUInt16($binary, $pe + 24 + 68) -ne 2) { throw 'Player is not a Windows GUI executable.' }
 if (![Text.Encoding]::UTF8.GetString($binary).Contains('PerMonitorV2', [StringComparison]::Ordinal)) { throw 'DPI manifest was not embedded.' }
 $errorLog = Join-Path $OutputDirectory 'expected-error.log'
-$null = Invoke-CleanProcess 'LiveMaker.Player.exe' @((Join-Path $OutputDirectory 'absent-game.exe'), '--log', $errorLog) 'expected-error' 1
+$null = Invoke-CleanProcess 'LiveMaker.Player.exe' @((Join-Path $OutputDirectory 'absent-game.exe'), '--hidden', '--log', $errorLog) 'expected-error' 1
 if ((Get-Item $errorLog).Length -lt 20) { throw 'GUI error diagnostics were not written.' }
 $results = for ($i = 1; $i -le $Runs; $i++) {
     $directory = Join-Path $OutputDirectory "run-$i"
@@ -59,7 +62,8 @@ $results = for ($i = 1; $i -le $Runs; $i++) {
     if ($r.errors.Count -ne 0 -or !$dialogue.text.Contains('用意はよろしいですか', [StringComparison]::Ordinal) -or $dialogue.textPixels -le 100 -or !(Test-Path $dialogue.path)) { throw 'First dialogue smoke failed.' }
     [ordered]@{ Run = $i; ProcessMs = $elapsed; StartupMs = $r.startupMs; GameMs = $r.timeMs; Screenshot = $dialogue.path; TextPixels = $dialogue.textPixels; Title = $r.title }
 }
-[ordered]@{ CliStartupMs = $cliTime; Runs = @($results); BundledNativeFiles = @(Get-ChildItem (Join-Path $OutputDirectory 'bundle-cache') -Recurse -File | Select-Object Name,Length) } |
+if (Test-Path -LiteralPath $extractProbe) { throw "Unexpected .NET bundle extraction: $extractProbe" }
+[ordered]@{ CliStartupMs = $cliTime; Runs = @($results); BundledNativeFiles = @() } |
     ConvertTo-Json -Depth 8 | Set-Content (Join-Path $OutputDirectory 'smoke.json') -Encoding utf8
 $results
 exit 0

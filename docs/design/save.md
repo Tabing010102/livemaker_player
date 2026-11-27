@@ -23,7 +23,7 @@
 ## Cabinet、目录与截图
 
 - 前景空串、裏 `\x01`（旧 Player `\x02` 别名）。SaveCabinet 从裏移选中/反选的根，保身份及子树，可复用同名柜，空选择不建空柜。柜内冻结文本/Timer/媒体期限，无更新、idle 或输入；LoadCabinet 移回裏并补偿时钟，移出/删除最后孩子即销毁。原生 type27 递归入 slot。
-- 默认 `%LOCALAPPDATA%/LiveMakerPlayer/saves/<游戏目录绝对路径 SHA-256 前20位>/save.dat`。Player/trace 的 `--save-dir` 不可指入游戏目录；优先读自己的档，否则只读导入游戏随附档，`--fresh` 例外。只用同目录唯一临时文件替换 Player 自己的档；旧目录可离线复制或显式指定。
+- 默认 `data/saves/<游戏目录绝对路径 SHA-256 前20位>/save.dat`。`data` 在 Player 旁；首次迁移与不可写退回见[数据目录](release.md#data-paths)。Player/trace 的 `--save-dir` 不可指入游戏目录；优先读自己的档，否则只读导入游戏随附档，`--fresh` 例外。只用同目录唯一临时文件替换 Player 自己的档。
 - `save:` 完整键挂原生 VF；SaveScreen/CopyFile 后立即可读。width/height 分别以 0 取对应屏幕尺寸，非正结果失败。deleteMode=1 正常退出删除，=2 卸载未实现并报告。GetSaveCaption 返回脚本原 caption（含补充 Unicode）。`mem:` 不自动持久化，普通资源不写游戏目录。
 - **P4-S01、P4-S02**：`calc.html` 与 `185D49..1860C0` 确认 SaveScreen 重绘逻辑表/裏，24bpp GaleX200、原始平面 CompType=1/Level=70，非 JPEG，滤核未知。Player 最近邻、zlib+独立 alpha。样例先拍正文再建菜单，全屏与双轴 0.25 缩略图先在 mem:，保存时显式复制到 save:。
 - Q6 的 UTF-8 BOM 名字表覆盖在 DB 加载前生成，物理 `files/` 优先。仅 TSV 数据行反转义一次（再按 TAB 分列），DBDirectGetStr/HistChar 不再解，名字图独立。见[译包](localization.md)。

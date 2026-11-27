@@ -59,7 +59,9 @@ function Write-BundleNotices([string] $Audit, [string] $Release, $Ffmpeg, [strin
         if ($files.ContainsKey('raylib.dll')) {
             $native = Get-Item -LiteralPath $files['raylib.dll']
             if ($native.VersionInfo.FileVersion -ne '6.0.0' -or !$libs.Contains('Raylib-cs/8.1.0')) { throw 'Review native raylib notices for this build.' }
-            $credits['raylib/6.0'] = @{ License = 'Zlib; includes GLFW and embedded libraries (see below)'; Source = 'https://github.com/raysan5/raylib/tree/6.0'; Apps = @("$app.exe (raylib.dll, SHA256 $((Get-FileHash -LiteralPath $native.FullName).Hash))") }
+            $hash = (Get-FileHash -LiteralPath $native.FullName).Hash
+            if ((Get-FileHash -LiteralPath "$Release/raylib.dll").Hash -cne $hash) { throw 'Shipped raylib.dll differs from the audited publish input.' }
+            $credits['raylib/6.0'] = @{ License = 'Zlib; includes GLFW and embedded libraries (see below)'; Source = 'https://github.com/raysan5/raylib/tree/6.0'; Apps = @("$app.exe (raylib.dll, SHA256 $hash)") }
         }
         $bundles["$app.exe"] = [ordered]@{ depsSha256 = (Get-FileHash -LiteralPath $depsFile).Hash; composite = "$app.r2r.dll"; libraries = $libs }
     }

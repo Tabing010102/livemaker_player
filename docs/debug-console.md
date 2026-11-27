@@ -49,7 +49,7 @@
 
 - `fps 15..360|unlimited`（默认60）、`vsync on|off`（默认关）是独立请求，实际 FPS 由驱动和负载决定。`minimized on|off` 默认关，只在**最小化**临时限 10 FPS，恢复立即回原上限，失焦可见不降帧。离焦是否暂停另由 `--inactive project|pause|continue` 决定。
 - `speed 0.25|0.5|1|2|4` 只缩放之后的游戏时间：Timer/Wait/文字/动作/转场跟随，失焦暂停不积债，输入等待仍须操作。设备 PCM、淡变和外部视频按消费时钟，不变调/变速；等待媒体结束不同于固定 ms。Cinema 动画跟游戏时钟，内嵌声轨可能重新定位；交互 `--no-audio` 离线按游戏时钟消费，自动化不使用交互调速。
-- `settings` 列设置、来源和文件路径。`%LOCALAPPDATA%\LiveMakerPlayer\settings.json` 保存帧率、VSync、最小化选项、省内存模式、缓存上限与闲置时间、文件/raylib 日志下限；每游戏存档的 `player-settings.json` 保存主动选择的窗口档位，100% 删除 `windowScale`。上次档位过大则临时用能放下的档。拖边框、全屏、速度、窗口日志下限、F4 页不保存。
+- `settings` 列设置、来源和文件路径。`data\settings.json` 保存帧率、VSync、最小化选项、省内存模式、缓存上限与闲置时间、文件/raylib 日志下限；每游戏存档的 `player-settings.json` 保存主动选择的窗口档位，100% 删除 `windowScale`。上次档位过大则临时用能放下的档。拖边框、全屏、速度、窗口日志下限、F4 页不保存。
 - 显式 CLI > 已保存 > 默认；仅主动调整写回该项。`settings reset` 恢复全局默认及本游戏默认窗口大小，保留字体、译文、其它游戏设置与显式 CLI 优先权。自动化不读写这些偏好。
 
 ## 游戏 → 缓存
@@ -75,8 +75,8 @@ F3 的「游戏 → 缓存」可选五档，闲置淘汰子菜单可选 10 秒�
 | 控制 | 作用 |
 |---|---|
 | `level` / `--log-level`；`filter all\|来源` | 窗口默认 info，从最近512行重建；来源 Player（含 stdout/stderr）、VM、Script、Resource、Audio、Media、Save、Console。命令回显/回复始终过窗口过滤，文件仍受阈值约束；来源 Console，正常 INFO、错误 ERROR。 |
-| `filelevel` / `--file-log-level` | 默认 trace；每次启动覆盖 UTF-8 `%LOCALAPPDATA%\LiveMakerPlayer\logs\player.log`（`--log FILE` 可改）。阈值只影响之后写入。 |
-| `raylevel` / `--raylib-log-level` | 默认 info，在原生源头过滤，不能补回未产生/编译省略的行；不影响离线 CLI。两项日志量预设：标准=trace/info，安静=warn/warn。环境 `LM_FILE_LOG_LEVEL`、`LM_RAYLIB_LOG_LEVEL` 是无显式/已保存值时的默认。 |
+| `filelevel` / `--file-log-level` | 默认 info；每次启动游戏覆盖 UTF-8 `data\logs\player.log`（`--log FILE` 可改）。阈值只影响之后写入。 |
+| `raylevel` / `--raylib-log-level` | 默认 info，在原生源头过滤，不能补回未产生/编译省略的行；不影响离线 CLI。两项日志量预设：标准=info/info，安静=warn/warn。环境 `LM_FILE_LOG_LEVEL`、`LM_RAYLIB_LOG_LEVEL` 是无显式/已保存值时的默认。 |
 | `trace on\|off` | 启停 VM 指令/高频派发；查看逐指令可用 `level trace`、`filter Script`。 |
 
 Ctrl+F 查找当前缓冲（忽略大小写、约150ms）；Enter/Shift+Enter 或 Ctrl+G/Ctrl+Shift+G 后/前查找并回绕，Esc 清查找。右键可查找选中词/复制/全选。Ctrl+L 只清窗口，改过滤不会找回旧行。自动滚动默认开，有选区/离开底部暂停；换行默认关。输入框中 Ctrl+C/L 留给编辑框。

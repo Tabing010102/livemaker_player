@@ -15,15 +15,20 @@ LiveMaker 3 Player @VERSION@ — Windows x64 使用说明
      要查看全部参数：.\LiveMaker.Player.exe --help --log "$env:TEMP\lm-help.txt"
      然后用记事本打开 %TEMP%\lm-help.txt。
 
-存档、缓存和日志
-  把下面的路径粘贴到资源管理器地址栏：
-    %LOCALAPPDATA%\LiveMakerPlayer\saves\  每个游戏一个子文件夹，里面是 save.dat
-    %LOCALAPPDATA%\LiveMakerPlayer\logs\player.log  最近一次运行的 UTF-8 日志
+存档、设置和日志
+  都在播放器目录的 data 文件夹里（与 LiveMaker.Player.exe 同级）：
+    data\saves\  每个游戏一个子文件夹，里面是 save.dat、截图和缓存
+    data\logs\player.log  最近一次运行的 UTF-8 日志
+    data\settings.json、data\recent-games.json  播放器设置和最近游戏列表
+  换新版本时，把旧版本目录里的 data 文件夹复制到新版本目录即可保留存档和设置。
+  首次运行时，如果以前的版本在 %LOCALAPPDATA%\LiveMakerPlayer 里留有存档和
+  设置，会自动复制一份过来，原文件不动。播放器目录不可写时（例如放在
+  Program Files 下）改用 %LOCALAPPDATA%\LiveMakerPlayer。
   游戏按所在目录的绝对路径区分；移动游戏后可能看到空槽位。也可启动时加
   --save-dir 'D:\我的存档\游戏A'，每款游戏选一个独立目录，须与游戏资源目录
-  分开。首次可只读导入游戏目录的 save.dat。字体索引及外部媒体缓存位于存档
-  子目录的 cache 中。
-  日志每次启动游戏会覆盖；可用 --log 'D:\日志\game.log' 指定其他文件。
+  分开。首次可只读导入游戏目录的 save.dat。
+  日志每次启动游戏会覆盖，默认只记 info 及以上。排查问题时可加
+  --file-log-level debug（或 trace）；--log 'D:\日志\game.log' 指定其他文件。
 
 游戏窗口快捷键
   F11 或 Alt+Enter：切换无边框全屏。Ctrl 加主键盘的 =/+ 或 - 键：逐档调整
@@ -72,7 +77,7 @@ F3 调试控制台（交互游玩）
   下拉框或 level 调整控制台级别，filelevel 调整之后写入 player.log 的下限，
     raylevel 调整 raylib 日志。均接受 trace、debug、info、warn、error。
     启动时可用 --log-level、--file-log-level、--raylib-log-level 分别指定，
-    默认依次为 info、trace、info。后两项也读 LM_FILE_LOG_LEVEL、LM_RAYLIB_LOG_LEVEL。
+    默认都是 info。后两项也读 LM_FILE_LOG_LEVEL、LM_RAYLIB_LOG_LEVEL。
 
 外置翻译（VNTT JSON）
   1. 导出：
