@@ -221,6 +221,11 @@ public sealed partial class LocalizationOverlay : IDisposable
     internal string? Language => session.Language;
     internal IReadOnlyList<AvailableLanguage> Languages => languages;
     internal string? FontOverride => text.FontOverride;
+    internal void UseSnapshotFont(string? font, int scale)
+    {
+        launchFont = null; selectedFonts[Language ?? ""] = font; selectedScales[Language ?? ""] = scale;
+        SetDisplayFont(font, scale);
+    }
     internal bool HasFont(string name) => catalog.Find(name) is not null;
     internal string? NextLanguage(int direction)
     {

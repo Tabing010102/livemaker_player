@@ -9,6 +9,7 @@ namespace LiveMaker.Player.Diagnostics;
 internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title, LocalizationOverlay overlay, LmVm vm,
     PlaybackTuning tuning, string saveDirectory, PlayerPathCommands paths, RecentGame[] recent, PerformanceCommands performance) : IDebugPlayer
 {
+    internal void Rebind(GameWorld world) { overlay = world.Overlay; vm = world.Vm; fontFamilies = null; }
     public string Execute(CommandSpec cmd, string? arg, ConsoleLocale ui, string? operand = null)
     {
         if (PlayerPathCommands.Handles(cmd.Name)) return paths.Execute(cmd, arg, ui, operand);

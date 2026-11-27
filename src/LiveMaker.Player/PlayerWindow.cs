@@ -32,6 +32,11 @@ public sealed class PlayerWindow : IDisposable
     public bool ShouldClose => closeRequested || Raylib.WindowShouldClose();
     internal void RequestClose() => closeRequested = true;
     public bool Focused => Raylib.IsWindowFocused();
+    internal bool Composing => OperatingSystem.IsWindows() && textInput is { } ime && (ime.Composing || ime.Composition.Length > 0);
+    internal Dictionary<string, bool> CaptureIme() => OperatingSystem.IsWindows() ? textInput?.CaptureModes() ?? [] : [];
+    internal void RestoreIme(Dictionary<string, bool> modes, SceneObject? focused)
+    { if (OperatingSystem.IsWindows()) { textInput?.RestoreModes(modes); SetTextInput(focused); } }
+    internal bool InputHeld => PolledKeys.Any(key => Raylib.IsKeyDown(key)) || Enum.GetValues<MouseButton>().Any(button => Raylib.IsMouseButtonDown(button));
     public bool Fullscreen => Raylib.IsWindowState(ConfigFlags.BorderlessWindowMode);
     public Vector2 Dpi => Raylib.GetWindowScaleDPI();
     internal WindowCaption Caption { get; }

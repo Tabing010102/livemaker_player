@@ -78,7 +78,11 @@ public sealed record GameOptions(string Game)
     public Action<GameFrame>? FrameDriver { get; init; }
     /// <summary>Optional diagnostic observer, called on the presented scene before the next update/input.</summary>
     public Action<GameFrame>? FrameObserver { get; init; }
+    internal Action<PresentedGameFrame>? Presented { get; init; }
+    internal Action<TimeSpan>? SnapshotPause { get; init; }
 }
+
+internal sealed record PresentedGameFrame(GameFrame Frame, Presentation.PresentationRenderer Renderer, bool Restored);
 
 /// <summary>One option registry, including legacy spellings. Localization options can be added here.</summary>
 public sealed record PlayerOption(string Names, string? Value, string Description, Func<GameOptions, string?, GameOptions> Apply);
