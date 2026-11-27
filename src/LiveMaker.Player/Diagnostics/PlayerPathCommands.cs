@@ -6,6 +6,7 @@ namespace LiveMaker.Player.Diagnostics;
 /// <summary>Explicit path commands also work through the embedding port without a Windows UI or playback tuning.</summary>
 internal sealed class PlayerPathCommands(LocalizationOverlay overlay, GameScreenshots screenshots, Action<string> openGame)
 {
+    internal void Rebind(GameWorld world) => overlay = world.Overlay;
     internal static bool Handles(string name) => name is "language" or "shot" or "open";
     internal IEnumerable<string> LanguageIds => overlay.Languages.Select(l => l.Language);
     internal string Execute(CommandSpec cmd, string? arg, ConsoleLocale ui, string? operand)

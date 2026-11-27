@@ -31,7 +31,8 @@ internal sealed class ConsoleHistory
 internal sealed record CompletionWord(string Text, string Command, int Index, int Start, int End, string Prefix)
 {
     public bool IsDynamic => Index == 1 && Command is "language" or "font" or "get" or "set" or "find" ||
-        Index == 2 && Command == "language" && Text[..Start].TrimEnd().EndsWith("remove", StringComparison.OrdinalIgnoreCase);
+        Index == 2 && (Command == "language" && Text[..Start].TrimEnd().EndsWith("remove", StringComparison.OrdinalIgnoreCase) ||
+            Command == "snapshot" && (Text[..Start].TrimEnd().EndsWith(" restore", StringComparison.OrdinalIgnoreCase) || Text[..Start].TrimEnd().EndsWith(" delete", StringComparison.OrdinalIgnoreCase)));
 
     public static CompletionWord At(string text, int caret)
     {
@@ -76,6 +77,7 @@ internal sealed record CompletionWord(string Text, string Command, int Index, in
             0 => ConsoleHelp.Names,
             1 when Command == "help" => ConsoleHelp.Names,
             1 when Command == "filter" => ["all", .. Enum.GetNames<LogSource>()],
+            1 when Command == "snapshot" => ["save", "list", "restore", "delete"],
             1 when Command == "language" => ["list", "next", "prev", "original", "add", "remove", "sources"],
             1 when Command == "fontscale" => ["reset", "+5", "-5"],
             1 when Command == "perf" => ["next", "off", "1", "2", "3", "record"],
@@ -118,6 +120,7 @@ internal sealed class CompletionCache(Func<string, string, Task<string[]>> reque
     private readonly TimeProvider time = clock ?? TimeProvider.System;
     public Task<string[]> Get(CompletionWord word)
     {
+        if (word.Command == "snapshot") return request(word.Command, word.Prefix);
         long now = time.GetTimestamp();
         foreach (var item in cache.Where(e => e.Value.Task.IsCompleted && time.GetElapsedTime(e.Value.Time, now).TotalSeconds >= 2).ToArray()) cache.Remove(item.Key);
         var key = (word.Command, word.Prefix.ToUpperInvariant());

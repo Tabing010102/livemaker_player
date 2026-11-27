@@ -7,7 +7,7 @@ using LiveMaker.Core.Host;
 namespace LiveMaker.Media.Audio;
 
 /// <summary>Millisecond VM properties over a PCM mixer; virtual runs consume PCM without opening a device.</summary>
-public sealed class MixerAudioHost(AudioMixer mixer, bool virtualClock, Lazy<SoundFont?> midiBank, long budgetBytes = MixerAudioHost.DefaultBudgetBytes, Video.FfmpegBackend? external = null, CacheLifetime? lifetime = null) : IAudioHost, IDisposable
+public sealed partial class MixerAudioHost(AudioMixer mixer, bool virtualClock, Lazy<SoundFont?> midiBank, long budgetBytes = MixerAudioHost.DefaultBudgetBytes, Video.FfmpegBackend? external = null, CacheLifetime? lifetime = null) : IAudioHost, IDisposable
 {
     public const long DefaultBudgetBytes = 64L * 1024 * 1024;
     public MixerAudioHost(AudioMixer mixer, string? soundFont = null, bool virtualClock = false, long budgetBytes = DefaultBudgetBytes,
@@ -17,6 +17,7 @@ public sealed class MixerAudioHost(AudioMixer mixer, bool virtualClock, Lazy<Sou
     private sealed class Track(AudioClip clip, bool midi, string key)
     {
         public string Key { get; } = key;
+        public string Source { get; init; } = "";
         public AudioClip Clip { get; } = clip;
         public bool Midi { get; } = midi;
         public float Volume = 1, Pan;
@@ -77,7 +78,7 @@ public sealed class MixerAudioHost(AudioMixer mixer, bool virtualClock, Lazy<Sou
             cache.Set(key, clip, clip.BudgetBytes);
             Operation?.Invoke(new(midi ? "midi-open-prefix" : "audio-open-prefix", source, Stopwatch.GetElapsedTime(started).TotalMilliseconds));
         }
-        Mixer.Remove(Key(name)); tracks[name] = new(clip, data.Span.StartsWith("MThd"u8), key); Trim();
+        Mixer.Remove(Key(name)); tracks[name] = new(clip, data.Span.StartsWith("MThd"u8), key) { Source = source }; Trim();
     }
     // Load runs before the voice is published, outside the mixer lock. Even an unpredicted
     // MIDI has its bank and first PCM block before the device can advance its clock.
@@ -134,6 +135,7 @@ public sealed class MixerAudioHost(AudioMixer mixer, bool virtualClock, Lazy<Sou
     }
     public AudioPlayback GetPlayback(string name)
     {
+        if (frozenPlayback is not null) return frozenPlayback.GetValueOrDefault(name);
         if (!tracks.TryGetValue(name, out var track)) return default;
         var state = Mixer.GetState(Key(name));
         return new(track.Clip.Duration.TotalMilliseconds, state?.Position.TotalMilliseconds ?? track.StartPosition,

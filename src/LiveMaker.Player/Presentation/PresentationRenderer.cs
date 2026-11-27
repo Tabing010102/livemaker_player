@@ -101,7 +101,7 @@ public sealed partial class PresentationRenderer : IDisposable
     {
         Viewport = Viewport.Fit(LogicalWidth, LogicalHeight, width, height);
         if (width == OutputWidth && height == OutputHeight) return;
-        ReleaseTargets();
+        ReleaseGameLayer(); ReleaseTargets();
         from = Raylib.LoadRenderTexture(width, height); to = Raylib.LoadRenderTexture(width, height); final = Raylib.LoadRenderTexture(width, height);
         if (!Raylib.IsRenderTextureValid(from) || !Raylib.IsRenderTextureValid(to) || !Raylib.IsRenderTextureValid(final)) throw new InvalidOperationException("Could not allocate render targets.");
         foreach (var target in new[] { from, to, final }) { Raylib.BeginTextureMode(target); Raylib.ClearBackground(Color.Black); Raylib.EndTextureMode(); }
@@ -138,12 +138,22 @@ public sealed partial class PresentationRenderer : IDisposable
             phase, blur && phase >= 0 ? (phase < 320 ? blurredFrom.Texture : blurredTo.Texture) : default);
         Raylib.EndTextureMode();
         if (progress >= 1) { effect = FlipEffect.None; if (blur) ReleaseScreenBlur(); }
-        if (drawToWindow)
+        if (drawToWindow) Present();
+    }
+
+    internal void Present()
+    {
+        Raylib.BeginDrawing(); Raylib.ClearBackground(Color.Black);
+        var source = new Rectangle(0, 0, OutputWidth, -OutputHeight); var dest = new Rectangle(0, 0, Raylib.GetScreenWidth(), Raylib.GetScreenHeight());
+        int currentWidth = Raylib.GetRenderWidth(), currentHeight = Raylib.GetRenderHeight();
+        if (currentWidth > 0 && currentHeight > 0 && (OutputWidth != currentWidth || OutputHeight != currentHeight))
         {
-            Raylib.BeginDrawing(); Raylib.ClearBackground(Color.Black);
-            Raylib.DrawTexturePro(final.Texture, new(0, 0, OutputWidth, -OutputHeight), new(0, 0, Raylib.GetScreenWidth(), Raylib.GetScreenHeight()), Vector2.Zero, 0, Color.White);
-            Shell.GameScreenshots.EndDrawing();
+            var fit = Viewport.Fit(LogicalWidth, LogicalHeight, currentWidth, currentHeight);
+            source = new(Viewport.X, OutputHeight - Viewport.Y - Viewport.Height, Viewport.Width, -Viewport.Height);
+            dest = new(fit.X * dest.Width / currentWidth, fit.Y * dest.Height / currentHeight, fit.Width * dest.Width / currentWidth, fit.Height * dest.Height / currentHeight);
         }
+        Raylib.DrawTexturePro(final.Texture, source, dest, Vector2.Zero, 0, Color.White);
+        Shell.GameScreenshots.EndDrawing();
     }
 
     private void DrawItem(PresentationItem item)
@@ -257,7 +267,7 @@ public sealed partial class PresentationRenderer : IDisposable
     public void Dispose()
     {
         if (disposed) return;
-        disposed = true; text.Dispose(); textures.Dispose(); ReleaseTargets(); ReleaseCinemaTransitions(); ReleaseWaves(); Raylib.UnloadShader(shader); Raylib.UnloadShader(transitionShader);
+        disposed = true; text.Dispose(); textures.Dispose(); ReleaseGameLayer(); ReleaseTargets(); ReleaseCinemaTransitions(); ReleaseWaves(); Raylib.UnloadShader(shader); Raylib.UnloadShader(transitionShader);
         if (screenBlurShader.Id != 0) Raylib.UnloadShader(screenBlurShader);
     }
 }

@@ -13,6 +13,7 @@ internal static class NativeStringBytes
 
     internal static byte[]? Original(string text, Encoding encoding) =>
         spellings.TryGetValue(text, out var spelling) && spelling.CodePage == encoding.CodePage ? spelling.Bytes : null;
+    internal static (int CodePage, byte[] Bytes)? Original(string text) => spellings.TryGetValue(text, out var s) ? (s.CodePage, s.Bytes) : null;
 
     internal static bool SameValue(string a, string b) => ReferenceEquals(a, b) || a == b &&
         (!spellings.TryGetValue(a, out var x) || !spellings.TryGetValue(b, out var y) || x.CodePage == y.CodePage && x.Bytes.AsSpan().SequenceEqual(y.Bytes));

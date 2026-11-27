@@ -26,6 +26,7 @@ public sealed record ParticleBatchItem(IReadOnlyList<ParticleSprite> Sprites) : 
 public sealed record WaveItem(PresentationList Children, RectF Bounds, float Amplitude, float Wavelength, float Phase) : PresentationItem;
 public sealed record TextItem(TextLayoutResult Layout, Vector2 Position, float RevealProgress = float.MaxValue) : PresentationItem
 {
+    internal bool FromMessage { get; init; }
     public IReadOnlyList<float>? Opacities { get; init; }
     public string? HoverLink { get; init; }
     public string? PressedLink { get; init; }

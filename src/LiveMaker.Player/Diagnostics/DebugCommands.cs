@@ -3,6 +3,7 @@ using System.Text;
 using LiveMaker.Core.Expressions;
 using LiveMaker.Core.Vm;
 using LiveMaker.Media.Diagnostics;
+using LiveMaker.Player.Snapshots;
 
 namespace LiveMaker.Player.Diagnostics;
 
@@ -11,7 +12,7 @@ public sealed record DebugReply(bool Success, string Text);
 /// <summary>Thread-safe input port for an interactive shell, inspector, or headless host.</summary>
 public sealed class DebugCommandQueue
 {
-    private sealed record Request(Action<DebugSession> Run, Action Cancel);
+    private sealed record Request(Action<DebugSession> Run, Action Cancel, bool RequiresPresentedFrame);
     private readonly Queue<Request> pending = new();
     private readonly Lock gate = new();
     private bool closed;
@@ -20,11 +21,20 @@ public sealed class DebugCommandQueue
     internal long VariableRevision => Volatile.Read(ref variableRevision);
     internal void VariablesChanged() => Interlocked.Increment(ref variableRevision);
 
-    public Task<DebugReply> Submit(string command) => Post(s => s.Command(command));
+    internal Func<bool>? GameDialogOpen { get; set; }
+    public Task<DebugReply> Submit(string command)
+    {
+        if (CompletionWord.At(command.TrimStart(), 0).Command == "snapshot")
+        {
+            bool modal = GameDialogOpen?.Invoke() == true;
+            return Post(s => s.SnapshotCommand(command, modal), requiresPresentedFrame: true).Unwrap();
+        }
+        return Post(s => s.Command(command));
+    }
     public Task<VariablePage> Inspect(VariableQuery query) => Post(s => s.Variables.Inspect(query));
     public Task<DebugReply> Set(VariableRow selected, string value) => Post(s => s.Reply(() => s.Variables.Set(selected.Address, value, selected)));
 
-    private Task<T> Post<T>(Func<DebugSession, T> work)
+    private Task<T> Post<T>(Func<DebugSession, T> work, bool requiresPresentedFrame = false)
     {
         var reply = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (gate)
@@ -34,7 +44,7 @@ public sealed class DebugCommandQueue
             else pending.Enqueue(new(s =>
             {
                 try { reply.SetResult(work(s)); } catch (Exception e) { reply.SetException(e); }
-            }, () => reply.SetCanceled()));
+            }, () => reply.SetCanceled(), requiresPresentedFrame));
         }
         return reply.Task;
     }
@@ -45,14 +55,20 @@ public sealed class DebugCommandQueue
         for (int i = 0; i < 32; i++)
         {
             Request? next;
-            lock (gate) { if (!pending.TryDequeue(out next)) return; }
+            lock (gate)
+            {
+                if (!pending.TryPeek(out next) || next.RequiresPresentedFrame && (i > 0 || session.Snapshots?.Busy == true)) return;
+                pending.Dequeue();
+            }
             next.Run(session);
+            if (next.RequiresPresentedFrame) break;
         }
     }
     internal void Close()
     {
         lock (gate) { closed = true; while (pending.TryDequeue(out var request)) request.Cancel(); }
     }
+    internal bool AtPresentedFrame { get { lock (gate) return pending.TryPeek(out var next) && next.RequiresPresentedFrame; } }
     internal Task<BrowserSlice> Browse(BrowserRequest request) => Post(s => s.Variables.Browse(request));
     internal Task<SnapshotInfo> RecordSnapshot(BrowserQuery? within) => Post(s => s.Variables.RecordSnapshot(within));
     internal Task<BatchResult> Preview(BrowserSelection selection, BatchInput input) => Post(s => s.Variables.Batch(selection, input));
@@ -63,6 +79,7 @@ public sealed class DebugCommandQueue
     internal Task<DebugReply> Release(VariableRow row) => Post(s => s.Reply(() => s.Variables.Unlock(row.Address)));
 
     public Task<DebugStatus> Status() => Post(s => s.Status());
+    internal Task<SnapshotRow[]> SessionSnapshots() => Post(s => s.Snapshots?.Rows() ?? Task.FromResult(Array.Empty<SnapshotRow>()), requiresPresentedFrame: true).Unwrap();
     internal Task<CacheDialogSnapshot> CacheSnapshot() => Post(s => s.CacheSnapshot());
     internal Task<DebugReply> CommitCache(string[] commands) => Post(s =>
     {
@@ -77,7 +94,7 @@ public sealed class DebugCommandQueue
 public sealed class DebugSession : IDisposable
 {
     private readonly int owner = Environment.CurrentManagedThreadId;
-    private readonly LmVm vm;
+    private LmVm vm;
     private readonly DebugCommandQueue queue;
     private readonly PlayerLog log;
     private readonly Action? openInspector;
@@ -88,7 +105,13 @@ public sealed class DebugSession : IDisposable
     internal RaylibLog? RayLog { get; init; }
     internal PerformanceSettings? Settings { get; init; }
     private ConsoleLocale Ui => queue.Locale;
-    internal VariableInspector Variables { get; }
+    internal VariableInspector Variables { get; private set; }
+    internal SnapshotCommands? Snapshots { get; set; }
+    internal bool AtPresentedFrame => queue.AtPresentedFrame;
+    internal void Rebind(LmVm next, VariableInspector variables)
+    {
+        Variables.Close(); vm = next; Variables = variables; Variables.HistoryChanged = queue.VariablesChanged; queue.VariablesChanged();
+    }
     public static string Help => ConsoleHelp.Summary(ConsoleLocale.Create());
 
     public DebugSession(LmVm vm, DebugCommandQueue queue, PlayerLog log, Action? openInspector = null)
@@ -184,6 +207,24 @@ public sealed class DebugSession : IDisposable
         static string Rows(VariablePage page) => string.Join('\n', page.Rows.Select(r => r.ToString()).Append(page.Range));
     });
 
+    internal async Task<DebugReply> SnapshotCommand(string input, bool dialog)
+    {
+        log.Write(LogLevel.Info, LogSource.Console, "> " + input);
+        try
+        {
+            var parts = Tokenize(input);
+            if (parts.Length > 3) throw ConsoleHelp.Find("snapshot")!.Invalid(Ui);
+            if (Snapshots is null) throw new FormatException(Ui.Format(UiText.Unavailable, "snapshot"));
+            var result = await Snapshots.Execute(parts.ElementAtOrDefault(1), parts.ElementAtOrDefault(2), Ui, dialog).ConfigureAwait(false);
+            log.Write(result.Success ? LogLevel.Info : LogLevel.Error, LogSource.Console, result.Text); return result;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            var message = e is FormatException ? e.Message : Ui.Format(UiText.Unavailable, "snapshot");
+            log.Write(LogLevel.Debug, LogSource.Save, e.ToString()); log.Write(LogLevel.Error, LogSource.Console, message); return new(false, message);
+        }
+    }
+
     internal string[] Tokenize(string input)
     {
         var words = new List<string>(); var token = new StringBuilder(); bool quoted = false, started = false;
@@ -209,6 +250,7 @@ public sealed class DebugSession : IDisposable
 
     internal string[] Candidates(string command, string prefix)
     {
+        if (command == "snapshot") return (Snapshots?.Ids() ?? []).Where(Matches).ToArray();
         if (command is not ("get" or "set" or "find"))
             return (Player?.Candidates(command) ?? (command == "language" ? Paths?.LanguageIds : null) ?? []).Where(Matches).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var matches = new List<string>();

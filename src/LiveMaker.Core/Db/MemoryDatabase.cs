@@ -118,6 +118,7 @@ public sealed class MemoryDatabase
         tables.AddRange(restored);
         Active = selected is null ? tables.FirstOrDefault() : Find(selected);
     }
+    internal void RestoreSessionOrder(int[] order) => Vm.SessionOrder.Restore(tables, t => t.IsStatus, order);
     public bool Delete(string? name = null)
     {
         var table = name is null ? Active : Find(name);

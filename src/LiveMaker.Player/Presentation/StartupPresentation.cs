@@ -47,6 +47,7 @@ internal sealed class StartupPresentation
     }
     public bool Playing => slide is not null;
     public long GameTime => Playing ? 0 : now - epoch;
+    internal void Resume(long playback, long game) { slide = null; sprite = null; startGame = null; now = playback; epoch = playback - game; }
     public IReadOnlyList<SplashResult> Report => slide is null ? finished : [.. finished, new(slide.Image, now - started, skipped)];
 
     private void Next(long at)

@@ -7,6 +7,19 @@ namespace LiveMaker.Tests.Audio;
 public sealed class AudioTests(ITestOutputHelper output)
 {
     [Fact]
+    public void SessionRestoresMixOrderFractionalPhaseAndRetiringEnvelope()
+    {
+        using var live = new AudioMixer(); using var cold = new AudioMixer();
+        var clip = new AudioClip(44100, 1, Enumerable.Range(0, 1024).Select(i => (i % 11 - 5) / 16f).ToArray(), 4);
+        live.Play("music", clip, new(true, .75f)); live.Play("voice", clip, new(true, .25f, TimeSpan.FromMilliseconds(40), -.3f));
+        live.Stop("music", TimeSpan.FromMilliseconds(90), decibelFade: true, retiringName: "retiring");
+        live.Render(new float[2050]); var saved = live.CaptureVoices(); Assert.Contains(saved, v => v.Phase % 48000 != 0);
+        cold.Play("placeholder", clip); cold.Play("other", clip); cold.RestoreVoices(saved, _ => clip);
+        Assert.Equal(saved, cold.CaptureVoices());
+        var expected = new float[12000]; var actual = new float[12000]; live.Render(expected); cold.Render(actual);
+        Assert.Equal(expected, actual); Assert.Equal(live.CaptureVoices(), cold.CaptureVoices());
+    }
+    [Fact]
     public void MixesStereoResamplesAndClampsAfterSumming()
     {
         var mixer = new AudioMixer(4);

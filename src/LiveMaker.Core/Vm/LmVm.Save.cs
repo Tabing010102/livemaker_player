@@ -121,6 +121,12 @@ public sealed partial class LmVm
     public void SaveStatus()
     {
         if (Saves is null) return;
+        WriteStatus(Saves);
+        Saves.Flush();
+    }
+    // Staging a replacement session needs the current persistent state without committing either VM.
+    internal void WriteStatus(VmSaveStore destination)
+    {
         var m = Mapper; var r = statusTemplate is null ? SaveDataCodec.CreateStatus() : Clone(statusTemplate);
         WriteVariables(r, true);
         m.Set(r, "ReadScript", currentRead?.Script ?? ""); m.Set(r, "ReadCommand", currentRead?.Command ?? 0);
@@ -138,15 +144,18 @@ public sealed partial class LmVm
                     new("CommandIndices", SaveStorage.FixedBytes, commands, commands.Length), new("PageIndices", SaveStorage.FixedBytes, pages, pages.Length));
             }).ToList();
         r["Database"].Value = m.Database(Expressions.Database, true, r.Record("Database"));
-        Saves.Put("STATUSSAVEDATA", r);
-        var extra = CaptureSupplement(r, status: true, Saves.Find("STATUSSAVEDATA")!.GetBytes());
-        Saves.Put("LMPLAYER_STATUS", JsonSerializer.SerializeToUtf8Bytes(extra, VmSaveJson.Default.VmSaveSupplement));
-        Saves.Flush();
+        destination.Put("STATUSSAVEDATA", r);
+        var extra = CaptureSupplement(r, status: true, destination.Find("STATUSSAVEDATA")!.GetBytes());
+        destination.Put("LMPLAYER_STATUS", JsonSerializer.SerializeToUtf8Bytes(extra, VmSaveJson.Default.VmSaveSupplement));
     }
     /// <summary>Native v200 slot tree. VM-only details are kept separately in the hash-bound companion entry.</summary>
     public SaveRecord CaptureGame(string caption = "snapshot", string afterLoadScript = "", uint afterLoadLabel = 0)
+        => CaptureGame(caption, afterLoadScript, afterLoadLabel, deferValues: false);
+    private SaveRecord CaptureGame(string caption, string afterLoadScript, uint afterLoadLabel, bool deferValues)
     {
-        var m = Mapper; var r = gameTemplate is null ? SaveDataCodec.CreateGame() : Clone(gameTemplate);
+        // All nested slot sections below are replaced. Copy the field holders, not a complete
+        // DB and scene tree just to discard them again before constructing the new sections.
+        var m = Mapper; var r = gameTemplate is null ? SaveDataCodec.CreateGame() : CopyFields(gameTemplate);
         if (afterLoadScript.Length > 0)
         {
             var target = Target(afterLoadScript, afterLoadLabel);
@@ -156,20 +165,22 @@ public sealed partial class LmVm
         r["Scene"].Value = CaptureScene(r.Record("Scene"), r.Get<int>("Version"));
         r["Histories"].Value = CaptureHistory(r.Records("Histories"));
         r["Project"].Value = CaptureProject();
-        WriteVariables(r, false);
+        if (!deferValues) WriteVariables(r, false);
         CaptureVariableStack(r);
         m.Set(r, "HistoryMaxCount", systemValues["@HistoryMaxCount"]);
-        r["Database"].Value = m.Database(Expressions.Database, false, r.Record("Database"));
+        if (!deferValues) r["Database"].Value = m.Database(Expressions.Database, false, r.Record("Database"));
         return r;
     }
     private void WriteVariables(SaveRecord r, bool status)
+        => WriteVariableEntries(r, Mapper, Expressions.Variables.Entries.Where(e => (e.Scope == VariableScope.Status) == status));
+    internal static void WriteVariableEntries(SaveRecord r, NativeSaveMapper m, IEnumerable<VariableEntry> entries)
     {
-        var m = Mapper;
         var old = r.Records("Variables");
-        var variables = Expressions.Variables.Entries.Where(e => (e.Scope == VariableScope.Status) == status).Select(e =>
+        var templates = old.ToLookup(v => (v.Text("Name"), v.Get<int>("CallDepth"), v.Get<byte>("Local")));
+        var variables = entries.Select(e =>
         {
             var encoded = m.Variable(e);
-            var original = old.FirstOrDefault(v => v.Text("Name") == e.Name && v.Get<int>("CallDepth") == e.OwnerDepth && v.Get<byte>("Local") == (e.Scope == VariableScope.Local ? 1 : 0));
+            var original = templates[(e.Name, e.OwnerDepth, (byte)(e.Scope == VariableScope.Local ? 1 : 0))].FirstOrDefault();
             if (original is not null)
             {
                 encoded["Flag24"].Value = original["Flag24"].Value;
@@ -373,15 +384,15 @@ public sealed partial class LmVm
         RestoreWait(frame, new(kind, state?.Fields.Any(f => f.Name == "Component") == true ? state.Text("Component") : "", remaining,
             state?.Fields.FirstOrDefault(f => f.Name is "StopEvent" or "Flag1")?.Value is byte stop && stop != 0));
     }
-    private VmSaveSupplement CaptureSupplement(SaveRecord record, bool status, byte[]? nativeBytes = null)
+    private VmSaveSupplement CaptureSupplement(SaveRecord record, bool status, byte[]? nativeBytes = null, bool deferValues = false)
     {
         var extra = new VmSaveSupplement
         {
             BrightnessModel = 1,
             NativeSchedulerLayout = 1,
-            NativeHash = Convert.ToHexStringLower(SHA256.HashData(nativeBytes ?? SaveDataCodec.Write(record))),
-            Strings = StringFields(record).Select(f => ((LsbString)f.Value).Text).ToArray(),
-            DatabaseStrings = Expressions.Database.Tables.Where(t => t.IsStatus == status).Select(t => new SavedDbStrings(t.Name,
+            NativeHash = deferValues ? "" : Convert.ToHexStringLower(SHA256.HashData(nativeBytes ?? SaveDataCodec.Write(record))),
+            Strings = deferValues ? [] : StringFields(record).Select(f => ((LsbString)f.Value).Text).ToArray(),
+            DatabaseStrings = deferValues ? [] : Expressions.Database.Tables.Where(t => t.IsStatus == status).Select(t => new SavedDbStrings(t.Name,
                 t.Records.Select(row => row.Select(v => v.Type == OperandType.String ? v.AsString() : "").ToArray()).ToArray())).ToList()
         };
         if (status) return extra;

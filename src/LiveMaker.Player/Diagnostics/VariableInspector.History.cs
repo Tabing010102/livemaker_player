@@ -7,7 +7,7 @@ internal sealed partial class VariableInspector
     private readonly record struct CellState(LmValue Value, LmValue? Held);
     private readonly record struct Change(string Address, CellState Before, CellState After);
     private readonly List<List<Change>> undo = [], redo = [];
-    internal Action? HistoryChanged { private get; init; }
+    internal Action? HistoryChanged { private get; set; }
 
     private Cell? TryCell(string address)
     {

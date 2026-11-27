@@ -16,7 +16,10 @@ public sealed class PlayerSystemHost(GameFileSystem files, string outputDirector
 {
     public IReadOnlyList<DisplayMode> DisplayModes { get; } = [new(window?.LogicalWidth ?? 800, window?.LogicalHeight ?? 600)];
     public string GetSaveCaption(int slot) => "";
-    public bool Alert(string message) => interactive && OperatingSystem.IsWindows() && NativeSystemDialogs.Message(window?.Handle ?? 0, message);
+    private volatile bool dialogOpen;
+    internal bool DialogOpen => dialogOpen;
+    private T Modal<T>(Func<T> show) { dialogOpen = true; try { return show(); } finally { dialogOpen = false; } }
+    public bool Alert(string message) => interactive && Modal(() => OperatingSystem.IsWindows() && NativeSystemDialogs.Message(window?.Handle ?? 0, message));
     public bool OpenUrl(string url)
     {
         if (!interactive || !Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https" or "mailto")) return false;
@@ -26,7 +29,7 @@ public sealed class PlayerSystemHost(GameFileSystem files, string outputDirector
     public string? SelectPath(PathDialogKind kind, string initialPath, string filter)
     {
         if (!interactive || !OperatingSystem.IsWindows()) return null;
-        var selected = NativeSystemDialogs.Select(window?.Handle ?? 0, kind, initialPath, filter, outputDirectory);
+        var selected = Modal(() => OperatingSystem.IsWindows() ? NativeSystemDialogs.Select(window?.Handle ?? 0, kind, initialPath, filter, outputDirectory) : null);
         if (selected is null) return null;
         if (kind == PathDialogKind.OpenFile) return files.MountSelectedFile(selected);
         return selected;
@@ -78,7 +81,7 @@ public sealed class PlayerSystemHost(GameFileSystem files, string outputDirector
             {
                 var saved = target.StartsWith("save:", StringComparison.OrdinalIgnoreCase);
                 if (confirmOverwrite && (saved ? files.Exists(target) : File.Exists(target)) &&
-                    (!interactive || !OperatingSystem.IsWindows() || !NativeSystemDialogs.ConfirmOverwrite(window?.Handle ?? 0, target))) return false;
+                    (!interactive || !Modal(() => OperatingSystem.IsWindows() && NativeSystemDialogs.ConfirmOverwrite(window?.Handle ?? 0, target)))) return false;
                 var bytes = files.ReadAllBytes(source);
                 if (saved) files.WriteAllBytes(target, bytes);
                 else { Directory.CreateDirectory(Path.GetDirectoryName(target)!); File.WriteAllBytes(target, bytes); }

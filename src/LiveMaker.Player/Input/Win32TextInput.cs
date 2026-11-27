@@ -21,6 +21,7 @@ public sealed partial class Win32TextInput : IDisposable
     private bool screenshot;
     internal bool TakeScreenshotPress() { bool pressed = screenshot; screenshot = false; return pressed; }
     public string Composition { get; private set; } = "";
+    internal bool Composing { get; private set; }
     public int CompositionCursor { get; private set; }
     public Exception? LastError { get; private set; }
 
@@ -47,7 +48,7 @@ public sealed partial class Win32TextInput : IDisposable
         var next = (name, mode, readOnly);
         if (inputMode == next) return;
         if (inputMode?.Name is { } previousName) requestedOpen[previousName] = GetOpened(previousName);
-        inputMode = next; Composition = ""; CompositionCursor = 0; committed.Clear();
+        inputMode = next; Composition = ""; CompositionCursor = 0; Composing = false; committed.Clear();
         bool enabled = name is not null && !readOnly && mode != 0;
         ImmAssociateContextEx(window, 0, enabled ? 0x10u : 0u); // IACE_DEFAULT restores this HWND's default context.
         if (!enabled) return;
@@ -91,8 +92,8 @@ public sealed partial class Win32TextInput : IDisposable
                     if (wParam <= 0x10ffff && Rune.IsValid((int)wParam)) committed.Append(new Rune((int)wParam).ToString());
                     return 0;
                 case 0x281: lParam = (nint)((long)lParam & ~0x80000000L); break; // Suppress native composition UI.
-                case 0x10d: PositionIme(); return 0;
-                case 0x10e: Composition = ""; CompositionCursor = 0; return 0;
+                case 0x10d: Composing = true; PositionIme(); return 0;
+                case 0x10e: Composing = false; Composition = ""; CompositionCursor = 0; return 0;
                 case 0x286: return 0; // WM_IME_CHAR is superseded by GCS_RESULTSTR.
                 case 0x10f:
                     nint context = ImmGetContext(hwnd);

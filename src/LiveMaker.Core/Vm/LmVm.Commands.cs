@@ -83,7 +83,7 @@ public sealed partial class LmVm
                 var playback = new TextPlayback(command.Text!, Location!, Evaluate(command, "Hist", LmValue.From(true)).AsBool(), Now);
                 message.TextPlayback = playback; message.Set(PropertyType.PR_TEXTPAUSED, false);
                 playback.Prepare(this, message); StartTextPage(message, 0);
-                if (Evaluate(command, "Wait").AsBool()) frame.Wait = new(() => !playback.Finished, null, Evaluate(command, "StopEvent").AsBool(), CommandType.TextIns, textTarget);
+                if (Evaluate(command, "Wait").AsBool()) frame.Wait = new(() => !playback.Finished, null, Evaluate(command, "StopEvent").AsBool(), CommandType.TextIns, textTarget, message, playback);
                 return;
             case CommandType.TextClr:
                 if (Scene.Find(Evaluate(command, "Target").AsString()) is { } clearing) ClearText(clearing); return;
@@ -119,7 +119,7 @@ public sealed partial class LmVm
                         if (!MediaHost(stopping).FadeOut(stopTarget, stopTime, retiringName)) ReportUnimplemented("audio", "fade-out");
                     }
                     mediaStops[stopping.Name] = Now + stopTime;
-                    if (Evaluate(command, "Wait").AsBool()) frame.Wait = new(() => Scene.Find(stopping.Name) == stopping, Now + stopTime, Evaluate(command, "StopEvent").AsBool(), CommandType.MovieStop, stopping.Name);
+                    if (Evaluate(command, "Wait").AsBool()) frame.Wait = new(() => Scene.Find(stopping.Name) == stopping, Now + stopTime, Evaluate(command, "StopEvent").AsBool(), CommandType.MovieStop, stopping.Name, stopping);
                 }
                 return;
             case CommandType.MediaPlay:

@@ -41,7 +41,9 @@ public sealed partial class LmVm
     }
     private SaveRecord CaptureScene(SaveRecord template, int version)
     {
-        var m = Mapper; var scene = Clone(template);
+        var m = Mapper; var scene = CopyFields(template);
+        scene["Base0"].Value = CloneComponent(template.Record("Base0"));
+        scene["Base1"].Value = CloneComponent(template.Record("Base1"));
         m.Set(scene, "Width", Width); m.Set(scene, "Height", Height);
         var originals = NativeComponents(template).Where(r => r.Fields.Any(f => f.Name == "Type"))
             .GroupBy(r => r.Text("Name"), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
@@ -49,7 +51,7 @@ public sealed partial class LmVm
         {
             var old = originals.GetValueOrDefault(item.Name);
             if (old is not null && (old.Get<byte>("Type") & 0x7f) != (int)item.Kind) old = null;
-            var r = old is null ? SaveDataCodec.CreateComponent((byte)item.Kind, version) : Clone(old);
+            var r = old is null ? SaveDataCodec.CreateComponent((byte)item.Kind, version) : CloneComponent(old);
             // Native message creation enables height-based page breaks (12F1EA). This is
             // an internal layout switch, not a script property. Preserve it on native imports.
             if (item.Kind == SceneObjectKind.Message && old is null)

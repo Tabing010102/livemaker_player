@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <InternalsVisibleTo Include="LiveMaker.Tests" />
+    <InternalsVisibleTo Include="LiveMaker.Player" />
+    <InternalsVisibleTo Include="LiveMaker.SnapshotProbe" />
     <PackageReference Include="StbImageSharp" />
     <PackageReference Include="StbImageWriteSharp" />
   </ItemGroup>

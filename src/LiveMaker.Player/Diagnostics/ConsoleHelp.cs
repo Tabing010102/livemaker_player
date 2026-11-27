@@ -31,6 +31,7 @@ internal static class ConsoleHelp
             new("full", "[on|off]", 0, 1, "Toggle fullscreen, or turn it on or off.", "切换全屏，或用 on/off 指定。", "full off", "F11 / Alt+Enter"),
             new("scale", "[+|-|0.5|0.75|1|1.5|2]", 0, 1, "Show actual scale, or step/set the window size.", "查看实际缩放率，或逐档/直接设置窗口大小。", "scale 1.5", "Ctrl+= / Ctrl+-"),
             new("shot", "[FILE.png]", 0, 1, "Save a PNG screenshot (default: the screenshots folder in the save directory).", "截图保存为 PNG（默认在存档目录的 screenshots 里）。", "shot \"my frame.png\"", "F12"),
+            new("snapshot", "[save|list|restore ID|delete ID]", 0, 2, "Open Session Snapshots, or save, list, restore or delete session snapshots of this game.", "打开会话快照窗口，或保存、列出、恢复、删除这个游戏的会话快照。", "snapshot save"),
             new("quit", "", 0, 0, "Close the game window.", "关闭游戏窗口。", "quit", "Alt+F4")),
         new("Player", "播放器", new CommandSpec("open", "PATH", 1, 1, "Close this game and open another.", "关闭当前游戏并打开另一个游戏。", "open \"D:\\Games\\Foo\\Game.exe\"", "Ctrl+O")),
         new("Translation", "本地化",

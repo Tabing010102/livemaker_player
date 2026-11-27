@@ -62,6 +62,7 @@ public sealed partial class GameFileSystem : IDisposable
     public string? TranslationFilesDirectory { get; private set; }
     public long TranslationRevision { get; private set; }
     public string? SaveDirectory { get; }
+    internal string[] SelectedPaths => selectedFiles.Keys.Order(StringComparer.Ordinal).ToArray();
     public VfArchive? Archive { get; }
 
     /// <summary>Owns any opened archive. A directory with only loose files is also supported.</summary>
@@ -122,6 +123,7 @@ public sealed partial class GameFileSystem : IDisposable
     internal void MountSaveResources(Func<string, SaveResource?> lookup, Func<string, byte[]?> read, Action<string, byte[]> write)
     { MountSaveResources(read, write); lookupSave = lookup; }
     internal Dictionary<string, byte[]> CaptureMemory() => memory.ToDictionary(p => p.Key, p => p.Value.View.ToArray(), StringComparer.OrdinalIgnoreCase);
+    internal Dictionary<string, byte[]> FreezeMemory() => memory.ToDictionary(p => p.Key, p => p.Value.FrozenBytes, StringComparer.OrdinalIgnoreCase);
     internal void RestoreMemory(IReadOnlyDictionary<string, byte[]> snapshot)
     {
         memory.Clear();

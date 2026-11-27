@@ -36,7 +36,8 @@ public sealed partial class LmVm : IDisposable
         public WaitState? Wait { get; set; }
         private static LmVariable MakeParameters(IReadOnlyList<string> parameters) { var value = new LmVariable(OperandType.String); value.Replace(parameters.Select(LmValue.From)); return value; }
     }
-    private sealed record WaitState(Func<bool> ContinueWaiting, long? Deadline, bool StopEvents, CommandType Kind = CommandType.Wait, string Target = "");
+    private sealed record WaitState(Func<bool> ContinueWaiting, long? Deadline, bool StopEvents, CommandType Kind = CommandType.Wait, string Target = "",
+        SceneObject? Owner = null, TextPlayback? Playback = null, bool? Detached = null);
     private sealed record QueuedEvent(string Script, string Sender, PropertyType Kind, IReadOnlyList<string> Parameters, string? Key, ScriptLocation? Origin);
     private readonly IScriptSource scripts;
     private readonly List<Frame> frames = [];

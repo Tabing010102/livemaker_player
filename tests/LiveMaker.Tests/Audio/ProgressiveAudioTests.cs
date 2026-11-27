@@ -7,6 +7,16 @@ namespace LiveMaker.Tests.Audio;
 public sealed class ProgressiveAudioTests
 {
     [Fact]
+    public void SnapshotPrerollReportsTheDecoderFailure()
+    {
+        var failure = new IOException("Audio device unavailable.");
+        var source = new ProgressiveAudio(48000, 1, 4096, () => throw failure, warmStart: false);
+        using var mixer = new AudioMixer(); mixer.Play("voice", source.ToClip());
+        var error = Assert.Throws<InvalidOperationException>(mixer.PrimeVoices);
+        Assert.Equal(failure.Message, error.Message); Assert.Same(failure, error.GetBaseException());
+    }
+
+    [Fact]
     public async Task PrefetchWakesForBlockLoopSeekAndCancelButNotForSubBlockCallbacks()
     {
         const int block = ProgressiveAudio.BlockFrames, end = block * 64;

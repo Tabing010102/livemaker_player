@@ -1,6 +1,9 @@
 using LiveMaker.Core.Expressions;
+using LiveMaker.Core.Vm;
 
 namespace LiveMaker.Player.Diagnostics;
+
+internal sealed record SessionLock(string Address, string Context, SavedValue Value);
 
 internal sealed partial class VariableInspector
 {
@@ -21,6 +24,16 @@ internal sealed partial class VariableInspector
     }
     private readonly Dictionary<string, Held> held = new(StringComparer.OrdinalIgnoreCase);
     private int lockRevision;
+    internal SessionLock[] CaptureLocks() => held.Values.Select(h => new SessionLock(h.Row.Address, h.Row.Context, SavedValue.From(h.Value))).ToArray();
+    internal void RestoreLocks(SessionLock[] rules)
+    {
+        foreach (var rule in rules)
+        {
+            var row = new VariableRow(rule.Address, rule.Context, "", "", true, false, 0);
+            held.Add(rule.Address, new(row, rule.Value.Value()));
+        }
+        MaintainLocks(deferFrameWrites: true);
+    }
 
     internal string Lock(string address, string? text = null, VariableRow? expected = null)
     {
@@ -97,7 +110,7 @@ internal sealed partial class VariableInspector
         }
     }
 
-    internal void MaintainLocks()
+    internal void MaintainLocks(bool deferFrameWrites = false)
     {
         if (held.Count == 0) return;
         foreach (var entry in held.Values)
@@ -107,7 +120,12 @@ internal sealed partial class VariableInspector
                 var cell = Resolve(entry.Row.Address);
                 if (cell.Row.Writable && !cell.Row.Expandable && cell.Reference!.Value.Type == entry.Value.Type &&
                     !(cell.Field is { Type: LiveMaker.Core.Formats.Lsb.OperandType.String } field && vm.Expressions.Bytes.Length(entry.Value.AsString()) > field.ByteLength))
-                { Bind(entry, cell); continue; }
+                {
+                    // The new frame has not yet run. Preserve a system/DB change made by the
+                    // last script, or newer persistent progress, until the normal N+1 lock pass.
+                    if (!deferFrameWrites || cell.Reference.Value == entry.Value) Bind(entry, cell);
+                    continue;
+                }
             }
             catch (Exception e) when (e is FormatException or ExpressionEvaluationException or ArgumentException) { /* Gone or reshaped. */ }
             entry.Detach(); entry.Missing = true;

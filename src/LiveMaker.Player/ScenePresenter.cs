@@ -242,6 +242,7 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                         var textPosition = position - new Vector2(0, obj.TextPlayback?.ScrollY ?? 0);
                         Add(new TextItem(layout, textPosition)
                         {
+                            FromMessage = true,
                             RevealProgress = obj.TextPlayback is { } playback ? layout.VisibleCount(playback.GlyphIndex) : float.PositiveInfinity,
                             Opacities = obj.TextPlayback is { } fading ? layout.Elements.Where(e => !e.IsRuby).Select(e => fading.Opacity(Math.Max(e.Fragment.SourceIndex, e.Fragment.EndSourceIndex), vm.Now, N(PropertyType.PR_DELAY))).ToArray() : null,
                             Clip = textClip, HoverLink = hover ? Hover?.Text?.HitTestLink(lastMouse - Hover.TextOrigin, obj.TextPlayback is { } visible ? layout.VisibleCount(visible.GlyphIndex) : int.MaxValue) : null,
@@ -272,6 +273,7 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
         }
     }
     private Vector2 lastMouse;
+    internal Vector2 Pointer { get => lastMouse; set => lastMouse = value; }
     private static RectF RotatedBounds(RectF rect, float radians, Vector2 pivot)
     {
         var rotation = Matrix3x2.CreateRotation(radians, pivot);

@@ -53,6 +53,7 @@ public sealed partial class VariableStore
         entries.AddRange(restored);
         Reindex();
     }
+    internal void RestoreSessionOrder(int[] order) { SessionOrder.Restore(entries, v => v.Scope == VariableScope.Status, order); Reindex(); }
     private void Index(VariableEntry entry)
     {
         if (entry.Scope == VariableScope.Local)
