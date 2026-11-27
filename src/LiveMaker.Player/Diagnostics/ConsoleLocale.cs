@@ -60,6 +60,8 @@ internal enum UiText
     // P6-VARS3: header sorting and snapshot comparisons.
     VarSortBy, VarAscending, VarDescending, VarDefaultOrder, VarSnapshot, VarSnapshotState, VarNoSnapshot, VarRecordSnapshot,
     VarWithinResults, VarCompare, VarChanged, VarUnchanged, VarIncreased, VarDecreased, VarSnapshotValue, VarSnapshotLimit,
+    SnapOpened, SnapSaved, SnapRestored, SnapDeleted, SnapUnknown, SnapCannotSave, SnapCannotRestore, SnapEmpty, SnapUnavailable,
+    SnapWhyDialog, SnapWhyInput, SnapWhyIme, SnapWhyVideo, SnapWhyVersion, SnapWhyGame, SnapWhyLocale, SnapWhyDamaged,
 }
 
 /// <summary>One game/UI-thread language choice; no CultureInfo construction or satellite resources in invariant/AOT builds.</summary>
@@ -87,6 +89,23 @@ internal sealed class ConsoleLocale(bool chinese)
 
     private static readonly Dictionary<UiText, (string En, string Zh)> Entries = new()
     {
+        [UiText.SnapOpened] = ("Opened Session Snapshots.", "已打开会话快照。"),
+        [UiText.SnapSaved] = ("Saved session snapshot {0}.", "已保存会话快照 {0}。"),
+        [UiText.SnapRestored] = ("Restored session snapshot {0}.", "已恢复会话快照 {0}。"),
+        [UiText.SnapDeleted] = ("Deleted session snapshot {0}.", "已删除会话快照 {0}。"),
+        [UiText.SnapUnknown] = ("No session snapshot named {0}.", "没有名为 {0} 的会话快照。"),
+        [UiText.SnapCannotSave] = ("Cannot save now: {0}.", "现在不能保存：{0}。"),
+        [UiText.SnapCannotRestore] = ("Cannot restore {0}: {1}.", "无法恢复 {0}：{1}。"),
+        [UiText.SnapEmpty] = ("No session snapshots yet.", "还没有会话快照。"),
+        [UiText.SnapUnavailable] = (" (cannot restore: {0})", "（不能恢复：{0}）"),
+        [UiText.SnapWhyDialog] = ("the game is showing a dialog", "游戏正在显示对话框"),
+        [UiText.SnapWhyInput] = ("a key or mouse button is held", "按键或鼠标按钮仍按着"),
+        [UiText.SnapWhyIme] = ("the IME is composing text", "输入法正在组字"),
+        [UiText.SnapWhyVideo] = ("a video is playing", "正在播放视频"),
+        [UiText.SnapWhyVersion] = ("it was saved by a different Player version", "由其他版本的 Player 保存"),
+        [UiText.SnapWhyGame] = ("the game files have changed", "游戏文件已改变"),
+        [UiText.SnapWhyLocale] = ("the translation or font files have changed or are missing", "译文或字体文件已改变或缺失"),
+        [UiText.SnapWhyDamaged] = ("the file is damaged", "文件已损坏"),
         [UiText.PsFontStorage] = ("Font sources: {0} mapped ({1} resident), {2} managed", "字体源：映射 {0}（驻留 {1}），托管 {2}"),
         [UiText.GcCollect] = ("Run full GC", "执行完整 GC"),
         [UiText.GcResult] = ("Full GC: {0:F1} ms (before → after, MiB)\nHeap: {1:F1} → {2:F1} · GC committed: {3:F1} → {4:F1}\nWS: {5:F1} → {6:F1} · Private: {7:F1} → {8:F1}",

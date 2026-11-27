@@ -30,6 +30,12 @@ public sealed class PlaybackClock
     }
     internal static bool Supports(double rate) => rate is 0.25 or 0.5 or 1 or 2 or 4;
     public long Now { get; private set; }
+    internal PlaybackTime Capture(long playback) => new(playback, Speed, remainder, wasPaused);
+    internal void Rebase(long wall) => lastWall = wall;
+    internal void Restore(PlaybackTime time, long wall)
+    {
+        Now = time.Now; Speed = time.Speed; remainder = time.Remainder; wasPaused = time.Paused; lastWall = wall;
+    }
     public long Update(long wall, bool paused)
     {
         if (wall < lastWall) throw new ArgumentOutOfRangeException(nameof(wall));
@@ -43,3 +49,5 @@ public sealed class PlaybackClock
         lastWall = wall; wasPaused = paused; return Now;
     }
 }
+
+internal readonly record struct PlaybackTime(long Now, double Speed, int Remainder, bool Paused);

@@ -16,6 +16,21 @@ public sealed partial class SceneInput(LmVm vm, ScenePresenter presenter)
     public Action<string>? WriteClipboard { get; set; }
     public SceneHit? Captured => leftCapture;
 
+    internal PointerState CapturePointer() => new(previousMouse.X, previousMouse.Y, presenter.Pointer.X, presenter.Pointer.Y,
+        Target(previous), Target(presenter.Hover));
+    private static PointerTarget? Target(SceneHit? hit) => hit is null ? null : new(hit.Owner.Order, hit.MenuIndex, hit.Part);
+    internal void RestorePointer(PointerState state)
+    {
+        previousMouse = new(state.X, state.Y); presenter.Pointer = new(state.HitX, state.HitY);
+        previous = Find(state.Previous); presenter.Hover = Find(state.Hover);
+        SceneHit? Find(PointerTarget? target)
+        {
+            if (target is null) return null;
+            return presenter.Hits.FirstOrDefault(h => h.Owner.Order == target.Order && h.MenuIndex == target.Index && h.Part == target.Part) ??
+                (vm.Scene.Objects.FirstOrDefault(o => o.Order == target.Order) is { } o ? new(o, default, null, target.Index) { Part = target.Part } : null);
+        }
+    }
+
     public void Apply(PlayerInput input, long? now = null)
     {
         long time = now ?? vm.Now;
@@ -224,3 +239,6 @@ public sealed partial class SceneInput(LmVm vm, ScenePresenter presenter)
         >= 290 and <= 301 => key - 290 + 112, 340 or 344 => 16, 341 or 345 => 17, 342 or 346 => 18, _ => key
     };
 }
+
+internal sealed record PointerTarget(long Order, int Index, ControlPart Part);
+internal sealed record PointerState(float X, float Y, float HitX, float HitY, PointerTarget? Previous, PointerTarget? Hover);

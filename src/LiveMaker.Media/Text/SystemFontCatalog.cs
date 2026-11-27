@@ -26,6 +26,7 @@ public sealed class SystemFontCatalog
     internal long ManagedBytes { get; private set; }
     public List<string> Diagnostics { get; } = [];
     public IEnumerable<SystemFontFace> Faces => names.Values.SelectMany(v => v).Distinct();
+    internal string[] FilePaths() => registrations.Where(r => r.Asset.Buffer is null).Select(r => r.Asset.Path).ToArray();
     public int CacheHits { get; private set; }
     public int FilesRead { get; private set; }
 
