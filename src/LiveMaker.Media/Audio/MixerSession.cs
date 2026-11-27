@@ -1,3 +1,5 @@
+using LiveMaker.Core.Host;
+
 namespace LiveMaker.Media.Audio;
 
 internal sealed record SessionVoice(string Name, long Phase, bool Playing, bool Paused, bool Loop, long Start, long End,
@@ -8,6 +10,23 @@ internal sealed record MixerSession(int Rate, long LastTime, long Remainder, Ses
 
 public sealed partial class MixerAudioHost
 {
+    private Dictionary<string, AudioPlayback>? frozenPlayback;
+    // The device continues rendering. Native slot fields and the high-precision voice block
+    // must describe the same callback boundary even if freezing the scene takes several frames.
+    internal T WithFrozenPlayback<T>(Func<MixerSession, T> capture)
+    {
+        var state = CaptureSession(); var voices = state.Voices.ToDictionary(v => v.Name, StringComparer.OrdinalIgnoreCase);
+        var view = new Dictionary<string, AudioPlayback>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, t) in tracks)
+        {
+            voices.TryGetValue(name, out var v);
+            double position = v is null ? t.StartPosition : TimeSpan.FromTicks((long)((Int128)v.Phase * TimeSpan.TicksPerSecond / ((long)state.Rate * t.Clip.SampleRate))).TotalMilliseconds;
+            view.Add(name, new(t.Clip.Duration.TotalMilliseconds, position, v is { Playing: true, Paused: false }, v?.Paused == true,
+                t.RepeatPosition ?? t.Clip.LoopStartFrame * 1000.0 / t.Clip.SampleRate));
+        }
+        frozenPlayback = view;
+        try { return capture(state); } finally { frozenPlayback = null; }
+    }
     internal MixerSession CaptureSession() => new(Mixer.OutputSampleRate, lastTime, remainder,
         tracks.OrderBy(t => t.Key, StringComparer.Ordinal).Select(t => new SessionTrack(t.Key, t.Value.Source, t.Value.Key,
             t.Value.Volume, t.Value.Pan, t.Value.StartPosition, t.Value.RepeatPosition, t.Value.Repeat)).ToArray(), Mixer.CaptureVoices());
