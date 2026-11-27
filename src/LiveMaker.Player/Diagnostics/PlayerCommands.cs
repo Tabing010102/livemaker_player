@@ -13,7 +13,7 @@ internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title
     {
         if (PlayerPathCommands.Handles(cmd.Name)) return paths.Execute(cmd, arg, ui, operand);
         string? option = arg?.ToLowerInvariant();
-        if (cmd.Name is "cache" or "settings" || cmd.Name == "perf" && option == "record") return performance.Execute(cmd, option, operand, ui);
+        if (cmd.Name is "cache" or "gc" or "settings" || cmd.Name == "perf" && option == "record") return performance.Execute(cmd, option, operand, ui);
         if (operand is not null) throw cmd.Invalid(ui);
         switch (cmd.Name)
         {

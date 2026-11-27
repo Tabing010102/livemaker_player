@@ -74,6 +74,8 @@ public sealed class GalDisplayFrames
     private Func<int, RgbaImage>? decode;
     private readonly int sourceBytes;
     private int remaining;
+    /// <summary>The pixels of a decoded still; checking never decodes an unrequested frame.</summary>
+    public RgbaImage? DecodedStill => frames.Length == 1 ? frames[0] : null;
     public long ResidentBytes { get; private set; }
     public IEnumerable<RgbaImage> Decoded => frames.OfType<RgbaImage>();
 

@@ -1,7 +1,12 @@
 using System.IO.Compression;
 using System.Text;
+using LiveMaker.Core.Archive;
 using LiveMaker.Core.Formats.Gal;
 using LiveMaker.Core.Formats.Image;
+using LiveMaker.Core.Imaging;
+using LiveMaker.Core.Text;
+using LiveMaker.Media;
+using LiveMaker.Tests.TestSupport;
 using StbImageWriteSharp;
 
 namespace LiveMaker.Tests.Media;
@@ -177,9 +182,30 @@ public sealed class GalStructureTests
         var bytes = stream.ToArray(); var expected = GalDecoder.Decode(bytes).Frames;
         var frames = GalDecoder.OpenForDisplay(bytes); Assert.Empty(frames.Decoded);
         var layered = frames.GetFrame(2); Assert.Same(layered, frames.GetFrame(20)); Assert.Single(frames.Decoded);
+        Assert.Null(frames.DecodedStill); // One decoded frame of an animation is not a still.
         Assert.Equal(bytes.Length + layered.Pixels.Length, frames.ResidentBytes);
         for (int i = 0; i < expected.Count; i++) Assert.Equal(expected[i].Composite.Pixels, frames.GetFrame(i).Pixels);
         Assert.Equal(3 * 3 * 2 * 4, frames.ResidentBytes); // the backing GAL is released after the last frame
+    }
+
+    [Fact]
+    public void EvictedArchiveStillCanReuseOnlyItsPixelsAfterResolvingTheCurrentMount()
+    {
+        var root = TestArtifacts.DirectoryFor("archive-still-" + Guid.NewGuid().ToString("N"));
+        var archive = Path.Combine(root, "game.dat");
+        const string name = "still.gal";
+        const string xml = "<Frames Width=\"2048\" Height=\"1024\" Bpp=\"24\" Count=\"1\" CompType=\"2\"><Frame><Layers><Layer/></Layers></Frame></Frames>";
+        using (var writer = new VfWriter(archive)) { writer.Add(name, Xml(xml, [], [])); writer.Write(); }
+        using var files = GameFileSystem.Open(archive);
+        var cache = new GameMediaCache(files, LmEncoding.Cp932, 0) { ReuseReadOnlyArchiveStills = true };
+        var first = cache.Image(name)!;
+        cache.Trim(new HashSet<string>(), new HashSet<RgbaImage>()); Assert.Equal(0, cache.Statistics.Bytes);
+        var reused = cache.Image(name)!; Assert.Same(first.Pixels, reused.Pixels); Assert.NotSame(first, reused);
+        Assert.Equal(first.Pixels.Length, cache.Statistics.Bytes); Assert.Equal(1, cache.DecodedImages);
+        var loose = Path.Combine(root, name);
+        File.WriteAllBytes(loose, GalEncoder.Encode(new(1, 1, [11, 22, 33, 255])));
+        Assert.Equal(new byte[] { 11, 22, 33, 255 }, cache.Image(name)!.Pixels);
+        File.Delete(loose); cache.Invalidate(name); Assert.NotSame(first.Pixels, cache.Image(name)!.Pixels);
     }
 
     private static byte[] Binary(int version, int bpp, byte[] plane, int key)

@@ -179,6 +179,24 @@ public sealed class PerformanceSettingsTests
         public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch.AddMilliseconds(Ms);
     }
     [Fact]
+    public async Task ManualGcRunsAtTheGameThreadSafePointAndReportsBothSnapshots()
+    {
+        string root = Scratch(); var settings = Load(root);
+        Dictionary<string, CacheStatistics> Stats() => Example(settings.Budgets);
+        using var recorder = new PerformanceRecording(root, () => "test", () => default, Stats, TimeProvider.System);
+        var commands = new PerformanceCommands(settings, recorder, Stats, _ => Assert.Fail(), () => 1, false, () => Assert.Fail());
+        using var vm = new LmVm(new MemoryScriptSource()); var queue = new DebugCommandQueue { Locale = new(false) };
+        using var session = new DebugSession(vm, queue, new()) { Player = new Host(root, commands) };
+        Assert.False(session.Command("gc now").Success);
+        var pending = queue.Submit("GC"); Assert.False(pending.IsCompleted);
+        int gen2 = GC.CollectionCount(GC.MaxGeneration);
+        session.RunPending(); Assert.True(GC.CollectionCount(GC.MaxGeneration) > gen2);
+        var reply = await pending; Assert.True(reply.Success);
+        Assert.Matches(@"Full GC: [\d.]+ ms \(before → after, MiB\)\nHeap: [\d.]+ → [\d.]+ · GC committed: [\d.]+ → [\d.]+\nWS: [\d.]+ → [\d.]+ · Private: [\d.]+ → [\d.]+", reply.Text);
+        Assert.Contains("full compacting GC", session.Command("help gc").Text, StringComparison.Ordinal);
+        session.Command("lang zh"); Assert.Contains("执行一次完整压缩 GC", session.Command("help gc").Text, StringComparison.Ordinal);
+    }
+    [Fact]
     public void RecorderSamplesWallTimeAndComputesOneSummaryForExpiryAndEarlyStop()
     {
         string root = Scratch(); var time = new Clock(); var log = new PlayerLog();
@@ -190,6 +208,7 @@ public sealed class PerformanceSettingsTests
         var records = File.ReadLines(path).Select(s => JsonSerializer.Deserialize(s, PerformanceJsonContext.Default.PerformanceRecord)!).ToArray();
         Assert.Equal(["start", "sample", "sample", "sample", "sample", "final"], records.Select(r => r.Kind));
         Assert.Equal(499, records.Sum(r => r.Frames!.Count)); Assert.All(records, r => Assert.Equal(42, r.Instructions));
+        Assert.All(records, r => { Assert.NotNull(r.Generations); Assert.Equal(5, r.Generations.Length); Assert.True(r.GcCommittedBytes >= 0); });
         long cursor = 0; LogView? view = null; string summary = string.Join('\n', log.Read(ref cursor, ref view, out _).Select(l => l.Message));
         var start = records[0]; var end = records[^1];
         Assert.Contains("Average FPS: 100.0 · p95 frame time: 10.0 ms", summary, StringComparison.Ordinal);

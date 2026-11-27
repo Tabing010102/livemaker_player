@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using LiveMaker.Media.Diagnostics;
 
@@ -21,6 +22,7 @@ internal sealed class PerformanceCommands(PerformanceSettings settings, Performa
     {
         switch (cmd.Name)
         {
+            case "gc": return Collect(ui);
             case "perf" when option == "record":
                 if (string.Equals(operand, "stop", StringComparison.OrdinalIgnoreCase)) return recording.Stop(ui);
                 int seconds = operand is null ? 30 : int.TryParse(operand, NumberStyles.None, CultureInfo.InvariantCulture, out int duration) && duration is >= 5 and <= 600 ? duration : throw cmd.Invalid(ui);
@@ -56,6 +58,26 @@ internal sealed class PerformanceCommands(PerformanceSettings settings, Performa
                 return option == "idle" ? ui.Format(UiText.CacheIdleReply, CacheBudgets.IdleLabel(ui, IdleSeconds))
                     : ui.Format(UiText.PsPreset, CacheBudgets.Label(ui, budgets.Tier));
             default: throw cmd.Invalid(ui);
+        }
+    }
+
+    private static string Collect(ConsoleLocale ui)
+    {
+        using var process = Process.GetCurrentProcess();
+        var before = Memory();
+        long start = Stopwatch.GetTimestamp();
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        double elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        var after = Memory();
+        return ui.Format(UiText.GcResult, elapsed, before.Heap, after.Heap, before.Committed, after.Committed,
+            before.WorkingSet, after.WorkingSet, before.Private, after.Private);
+
+        (double Heap, double Committed, double WorkingSet, double Private) Memory()
+        {
+            process.Refresh();
+            var gc = GC.GetGCMemoryInfo();
+            const double mib = CacheBudgets.MiB;
+            return (gc.HeapSizeBytes / mib, gc.TotalCommittedBytes / mib, process.WorkingSet64 / mib, process.PrivateMemorySize64 / mib);
         }
     }
 

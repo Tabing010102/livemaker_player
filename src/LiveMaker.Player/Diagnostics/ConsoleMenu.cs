@@ -70,7 +70,7 @@ internal static class ConsoleMenu
                 Menu(UiText.CCap, [.. caps]), Cmd(UiText.CVsync, p?.Vsync == true ? "vsync off" : "vsync on", p?.Vsync == true) with { Id = nameof(UiText.CVsync) },
                 Cmd(UiText.PsMinimized, p?.MinimizedCap == true ? "minimized off" : "minimized on", p?.MinimizedCap == true) with { Id = nameof(UiText.PsMinimized) },
                 Menu(UiText.PsCache, [.. cache, sep, Menu(UiText.CacheIdle, [.. idle]), sep, new("cache edit", ui[UiText.CacheEdit] + "\tcache edit", "cache edit", p is not null),
-                    new("cache", ui[UiText.PsShowCache] + "\tcache", "cache", p is not null)]),
+                     new("cache", ui[UiText.PsShowCache] + "\tcache", "cache", p is not null), Cmd(UiText.GcCollect, "gc")]),
                 Menu(UiText.CPerf, Radio(ui[UiText.COff], "perf off", p?.Perf == PerformancePage.Off, p is not null), Radio(ui[UiText.CFrames], "perf 1", p?.Perf == PerformancePage.Frames, p is not null),
                     Radio("VM", "perf 2", p?.Perf == PerformancePage.Vm, p is not null), Radio(ui[UiText.CRuntime], "perf 3", p?.Perf == PerformancePage.Runtime, p is not null), sep, Cmd(UiText.CNextPage, "perf next"),
                     sep, record, Local(UiText.PsFolder, p is not null))),
