@@ -20,9 +20,25 @@ internal sealed record TransitionInfo(TransitionSettings Settings, long Start, l
 internal sealed record SessionData(SessionRuntime Vm, MixerSession Audio, PointerState Pointer, PlaybackTime Clock, SessionLock[] Locks,
     int Width, int Height, TransitionInfo? Transition, bool FlipRegistered, bool HistoricalDisplay, Dictionary<string, string> ScriptSources, Dictionary<string, bool> Ime);
 internal sealed record FrozenSession(FrozenVm Vm, MixerSession Audio, PointerState Pointer, PlaybackTime Clock, SessionLock[] Locks,
-    int Width, int Height, FrozenTransition? Transition, RgbaImage Preview, string Text, DateTimeOffset Saved, bool FlipRegistered, RgbaImage? HistoricalDisplay,
+    FrozenTransition? Transition, RgbaImage Screen, string Text, DateTimeOffset Saved, bool FlipRegistered, bool HistoricalDisplay,
     Dictionary<string, string> ScriptSources, Dictionary<string, bool> Ime)
 {
+    // The save worker samples the detached game pixels; only the GPU readback needs the game thread.
+    internal RgbaImage Thumbnail()
+    {
+        float scale = Math.Min(1, 160f / Math.Max(Screen.Width, Screen.Height));
+        int width = Math.Max(1, (int)(Screen.Width * scale)), height = Math.Max(1, (int)(Screen.Height * scale));
+        if (width == Screen.Width && height == Screen.Height) return Screen;
+        var pixels = new byte[width * height * 4];
+        for (int y = 0; y < height; y++)
+        {
+            int row = y * Screen.Height / height * Screen.Width;
+            for (int x = 0; x < width; x++)
+                Screen.Pixels.AsSpan(4 * (row + x * Screen.Width / width), 4).CopyTo(pixels.AsSpan(4 * (y * width + x)));
+        }
+        return new(width, height, pixels);
+    }
+
     internal Dictionary<string, byte[]> Encode()
     {
         var (native, extra) = Vm.Encode();
@@ -36,8 +52,8 @@ internal sealed record FrozenSession(FrozenVm Vm, MixerSession Audio, PointerSta
             if (mask is not null) blocks.Add("mask", mask.Pixels);
             if (t.BlurredFrom is { } a && t.BlurredTo is { } b) { blocks.Add("blur-from", a.Pixels); blocks.Add("blur-to", b.Pixels); }
         }
-        if (HistoricalDisplay is not null) blocks.Add("display", HistoricalDisplay.Pixels);
-        blocks.Add("runtime", JsonSerializer.SerializeToUtf8Bytes(new SessionData(Vm.Runtime, Audio, Pointer, Clock, Locks, Width, Height, info, FlipRegistered, HistoricalDisplay is not null, ScriptSources, Ime), SnapshotJson.Default.SessionData));
+        if (HistoricalDisplay) blocks.Add("display", Screen.Pixels);
+        blocks.Add("runtime", JsonSerializer.SerializeToUtf8Bytes(new SessionData(Vm.Runtime, Audio, Pointer, Clock, Locks, Screen.Width, Screen.Height, info, FlipRegistered, HistoricalDisplay, ScriptSources, Ime), SnapshotJson.Default.SessionData));
         foreach (var (name, data) in Vm.Memory) blocks.Add("mem/" + name, data);
         return blocks;
     }

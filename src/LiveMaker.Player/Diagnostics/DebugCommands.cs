@@ -100,6 +100,7 @@ public sealed class DebugSession : IDisposable
     private readonly Action? openInspector;
     internal Action? ToggleConsole { get; init; }
     internal Action<CacheDialogSnapshot>? OpenCache { get; init; }
+    internal Func<string, string, Task>? OpenSnapshots { get; init; }
     internal IDebugPlayer? Player { get; init; }
     internal PlayerPathCommands? Paths { get; init; }
     internal RaylibLog? RayLog { get; init; }
@@ -215,7 +216,14 @@ public sealed class DebugSession : IDisposable
             var parts = Tokenize(input);
             if (parts.Length > 3) throw ConsoleHelp.Find("snapshot")!.Invalid(Ui);
             if (Snapshots is null) throw new FormatException(Ui.Format(UiText.Unavailable, "snapshot"));
-            var result = await Snapshots.Execute(parts.ElementAtOrDefault(1), parts.ElementAtOrDefault(2), Ui, dialog).ConfigureAwait(false);
+            DebugReply result;
+            if (parts.Length == 1)
+            {
+                if (OpenSnapshots is null) throw new FormatException(Ui.Format(UiText.Unavailable, "snapshot"));
+                result = new(true, Ui[UiText.SnapOpened]);
+                await OpenSnapshots(Snapshots.DirectoryPath, result.Text).ConfigureAwait(false);
+            }
+            else result = await Snapshots.Execute(parts[1], parts.ElementAtOrDefault(2), Ui, dialog).ConfigureAwait(false);
             log.Write(result.Success ? LogLevel.Info : LogLevel.Error, LogSource.Console, result.Text); return result;
         }
         catch (Exception e) when (e is not OutOfMemoryException)

@@ -5,7 +5,18 @@ using LiveMaker.Player.Diagnostics;
 
 namespace LiveMaker.Player.Snapshots;
 
-internal sealed record SnapshotRow(string Id, DateTimeOffset Saved, string Text, Core.Imaging.RgbaImage? Preview, UiText? Reason);
+internal sealed record SnapshotRow(string Id, DateTimeOffset Saved, string Text, Core.Imaging.RgbaImage? Preview, UiText? Reason)
+{
+    internal string LocalTime => Saved.LocalDateTime.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+    internal string TimeLabel(ConsoleLocale ui) => Id == "before-restore" ? LocalTime + ui[UiText.SnapAuto] : LocalTime;
+    internal string StatusLabel(ConsoleLocale ui) => Reason is { } why ? ui[why] : "";
+}
+internal readonly record struct SnapshotActions(SnapshotRow? Row, bool Busy)
+{
+    internal bool CanSave => !Busy;
+    internal bool CanRestore => !Busy && Row is { Reason: null };
+    internal bool CanDelete => !Busy && Row is not null;
+}
 internal sealed record SnapshotSelection(SnapshotLocale Locale, AvailableLanguage[] Packages, string[]? SelectedFiles = null);
 internal sealed class SnapshotRestoreFailure(UiText reason, Exception? cause = null) : Exception(cause?.Message, cause)
 {
@@ -17,7 +28,7 @@ internal sealed class SnapshotCommands(string saveDirectory, SnapshotAssets asse
     Func<UiText?> blocked, Func<bool> presented, Func<FrozenSession> freeze,
     Func<SnapshotMetadata, Dictionary<string, byte[]>, RestoreCandidate> stage, Action<string> diagnostic, Action<bool>? suspend = null) : IDisposable
 {
-    private string DirectoryPath => GamePath.GetContainedPath(saveDirectory, "snapshots");
+    internal string DirectoryPath => GamePath.GetContainedPath(saveDirectory, "snapshots");
     private Task pending = Task.CompletedTask;
     internal IEnumerable<string> Ids() => !Directory.Exists(DirectoryPath) ? [] : Directory.EnumerateFiles(DirectoryPath, "*.lmsnap")
         .Select(p => Path.GetFileNameWithoutExtension(p)).Where(ValidId).OrderDescending(StringComparer.Ordinal).ToArray();
@@ -29,11 +40,13 @@ internal sealed class SnapshotCommands(string saveDirectory, SnapshotAssets asse
     internal Task<SnapshotRow[]> Rows()
     {
         var packages = selection().Packages;
-        return Task.Run(() => List(packages));
+        var reading = Task.Run(() => List(packages));
+        // Serialize with restore without retaining the completed task's decoded previews after the window closes.
+        pending = Task.WhenAll((Task)reading); return reading;
     }
-    internal Task<DebugReply> Execute(string? operation, string? id, ConsoleLocale ui, bool dialogAtRequest)
+    internal Task<DebugReply> Execute(string operation, string? id, ConsoleLocale ui, bool dialogAtRequest)
     {
-        var op = operation?.ToLowerInvariant() ?? "list";
+        var op = operation.ToLowerInvariant();
         if (op is not ("save" or "restore" or "list" or "delete") || (op is "restore" or "delete") != (id is not null)) throw ConsoleHelp.Find("snapshot")!.Invalid(ui);
         if (id is not null && (!ValidId(id) || op == "restore" && !File.Exists(PathFor(id)))) return Task.FromResult(new DebugReply(false, ui.Format(UiText.SnapUnknown, id)));
         if (op is "save" or "restore" && (dialogAtRequest ? UiText.SnapWhyDialog : BlockReason()) is { } reason)
@@ -51,8 +64,7 @@ internal sealed class SnapshotCommands(string saveDirectory, SnapshotAssets asse
             {
                 var rows = List(selected.Packages);
                 return new DebugReply(true, rows.Length == 0 ? ui[UiText.SnapEmpty] : string.Join('\n', rows.Select(r =>
-                    string.Create(CultureInfo.InvariantCulture, $"{r.Id}  {r.Saved.LocalDateTime:yyyy-MM-dd HH:mm:ss}  {r.Text}") +
-                    (r.Reason is { } why ? ui.Format(UiText.SnapUnavailable, ui[why]) : ""))));
+                    $"{r.Id}  {r.LocalTime}  {r.Text}" + (r.Reason is null ? "" : ui.Format(UiText.SnapUnavailable, r.StatusLabel(ui))))));
             });
             pending = task; return task;
         }
@@ -155,7 +167,7 @@ internal sealed class SnapshotCommands(string saveDirectory, SnapshotAssets asse
         string temporary = GamePath.GetContainedPath(saveDirectory, $"snapshots/{Guid.NewGuid():N}.tmp");
         try
         {
-            SnapshotFile.Write(temporary, new(frame.Saved, frame.Text, frame.Preview, identity), frame.Encode());
+            SnapshotFile.Write(temporary, new(frame.Saved, frame.Text, frame.Thumbnail(), identity), frame.Encode());
             if (automatic) { File.Move(temporary, PathFor("before-restore"), true); return "before-restore"; }
             var stem = frame.Saved.LocalDateTime.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
             for (int n = 1; ; n++)

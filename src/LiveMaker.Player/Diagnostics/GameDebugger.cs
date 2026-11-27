@@ -11,6 +11,7 @@ internal interface IDebugWindows : IDisposable
     void ToggleConsole();
     void OpenInspector();
     void OpenCache(CacheDialogSnapshot snapshot);
+    Task OpenSnapshots(string directory, string reply);
 }
 
 internal sealed class GameDebugger : IDisposable
@@ -48,7 +49,8 @@ internal sealed class GameDebugger : IDisposable
             var queue = new DebugCommandQueue { Locale = locale, GameDialogOpen = GameDialogOpen };
             try { windows = new Win32DebugWindows(queue, log, dialogs); }
             catch (InvalidOperationException ex) { log.Write(LogLevel.Error, LogSource.Player, ex.Message); return; }
-            session = new(vm, queue, log, windows.OpenInspector) { ToggleConsole = windows.ToggleConsole, OpenCache = windows.OpenCache, Player = player, RayLog = rayLog, Settings = settings, Snapshots = snapshots };
+            session = new(vm, queue, log, windows.OpenInspector) { ToggleConsole = windows.ToggleConsole, OpenCache = windows.OpenCache, OpenSnapshots = windows.OpenSnapshots,
+                Player = player, RayLog = rayLog, Settings = settings, Snapshots = snapshots };
             log.Write(LogLevel.Info, LogSource.Console, locale[UiText.Ready]);
         }
         windows.ToggleConsole();

@@ -1,6 +1,5 @@
 using LiveMaker.Core.Archive;
 using LiveMaker.Core.Formats.Lsb;
-using LiveMaker.Core.Imaging;
 using LiveMaker.Core.Localization;
 using LiveMaker.Core.Text;
 using LiveMaker.Core.Vm;
@@ -101,13 +100,9 @@ internal sealed class GameWorld : IDisposable
     internal FrozenSession Freeze(PlaybackTime clock, SessionLock[] locks, bool flipRegistered, bool historicalDisplay, Dictionary<string, bool> ime)
     {
         var screen = Renderer.CaptureGameLayer();
-        float scale = Math.Min(1, 160f / Math.Max(screen.Width, screen.Height));
-        int w = Math.Max(1, (int)(screen.Width * scale)), h = Math.Max(1, (int)(screen.Height * scale)); var pixels = new byte[w * h * 4];
-        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
-            screen.Pixels.AsSpan(4 * (y * screen.Height / h * screen.Width + x * screen.Width / w), 4).CopyTo(pixels.AsSpan((y * w + x) * 4));
         var summary = HistoricalSummary ?? MessageSummary(GameScene, new(0, 0, Vm.Width, Vm.Height));
-        return Audio.WithFrozenPlayback(audio => new FrozenSession(Vm.CaptureSession(), audio, Input.CapturePointer(), clock, locks, screen.Width, screen.Height,
-            Renderer.CaptureTransition(), new RgbaImage(w, h, pixels), summary, DateTimeOffset.Now, flipRegistered, historicalDisplay ? screen : null, new(Scripts.SourceHashes), ime));
+        return Audio.WithFrozenPlayback(audio => new FrozenSession(Vm.CaptureSession(), audio, Input.CapturePointer(), clock, locks,
+            Renderer.CaptureTransition(), screen, summary, DateTimeOffset.Now, flipRegistered, historicalDisplay, new(Scripts.SourceHashes), ime));
     }
     internal static string MessageSummary(PresentationList scene, RectF screen)
     {

@@ -18,7 +18,7 @@ internal sealed unsafe partial class Win32DebugWindows
         public nint Instance, Icon, Cursor, Background, Menu;
         public char* Name;
     }
-    [StructLayout(LayoutKind.Sequential)] private struct Message
+    [StructLayout(LayoutKind.Sequential)] internal struct Message
     {
         public nint Window; public uint Id; public nuint W; public nint L; public uint Time; public int X, Y; public uint Private;
     }

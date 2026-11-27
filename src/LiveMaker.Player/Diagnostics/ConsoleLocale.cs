@@ -63,6 +63,7 @@ internal enum UiText
     SnapOpened, SnapSaved, SnapRestored, SnapDeleted, SnapUnknown, SnapCannotSave, SnapCannotRestore, SnapEmpty, SnapUnavailable,
     SnapWhyDialog, SnapWhyInput, SnapWhyIme, SnapWhyVideo, SnapWhyVersion, SnapWhyGame, SnapWhyLocale, SnapWhyDamaged,
     SnapSaveFailed, SnapDeleteFailed, SnapWhyStarting, SnapWhyBackup, SnapWhyError,
+    SnapMenu, SnapTitle, SnapColTime, SnapColText, SnapColStatus, SnapAuto, SnapSave, SnapRestore, SnapDelete, SnapClose, SnapConfirmDelete,
 }
 
 /// <summary>One game/UI-thread language choice; no CultureInfo construction or satellite resources in invariant/AOT builds.</summary>
@@ -90,6 +91,13 @@ internal sealed class ConsoleLocale(bool chinese)
 
     private static readonly Dictionary<UiText, (string En, string Zh)> Entries = new()
     {
+        [UiText.SnapMenu] = ("Session s&napshots…", "会话快照(&N)…"),
+        [UiText.SnapTitle] = ("Session Snapshots", "会话快照"),
+        [UiText.SnapColTime] = ("Saved", "保存时间"), [UiText.SnapColText] = ("Text", "画面文字"), [UiText.SnapColStatus] = ("Status", "状态"),
+        [UiText.SnapAuto] = (" (auto, before restore)", "（恢复前自动保存）"),
+        [UiText.SnapSave] = ("&Save new snapshot", "保存新快照(&S)"), [UiText.SnapRestore] = ("&Restore", "恢复(&R)"),
+        [UiText.SnapDelete] = ("&Delete", "删除(&D)"), [UiText.SnapClose] = ("Close", "关闭"),
+        [UiText.SnapConfirmDelete] = ("Delete the selected session snapshot?", "删除所选的会话快照？"),
         [UiText.SnapOpened] = ("Opened Session Snapshots.", "已打开会话快照。"),
         [UiText.SnapSaved] = ("Saved session snapshot {0}.", "已保存会话快照 {0}。"),
         [UiText.SnapRestored] = ("Restored session snapshot {0}.", "已恢复会话快照 {0}。"),
