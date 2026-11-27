@@ -48,7 +48,7 @@ internal enum UiText
     // P6-CACHE-PRESETS: cache tiers, idle eviction and the modeless cache editor.
     CacheLeast, CacheDefaultTier, CacheIdle, CacheSeconds, CacheOff, CacheIdleReply, CacheTen, CacheThirty, CacheMinute, CacheFiveMinutes, CacheNever,
     CacheEdit, CacheTitle, CacheOpened, CachePreset, CacheBudget, CacheImage, CacheTexture, CacheAudio, CacheGlyphs, CacheEvict, CacheUnit, CacheDisable,
-    CacheExplanation, CacheRestore, CacheBudgetError, CacheIdleError, PsFontStorage,
+    CacheExplanation, CacheRestore, CacheBudgetError, CacheIdleError, PsFontStorage, GcCollect, GcResult,
     // P6-VARNAMES: inspector display aliases.
     VarTranslatedName,
     // P6-VARS2: stable selection, batch editing and shared variable history.
@@ -88,6 +88,9 @@ internal sealed class ConsoleLocale(bool chinese)
     private static readonly Dictionary<UiText, (string En, string Zh)> Entries = new()
     {
         [UiText.PsFontStorage] = ("Font sources: {0} mapped ({1} resident), {2} managed", "字体源：映射 {0}（驻留 {1}），托管 {2}"),
+        [UiText.GcCollect] = ("Run full GC", "执行完整 GC"),
+        [UiText.GcResult] = ("Full GC: {0:F1} ms (before → after, MiB)\nHeap: {1:F1} → {2:F1} · GC committed: {3:F1} → {4:F1}\nWS: {5:F1} → {6:F1} · Private: {7:F1} → {8:F1}",
+            "完整 GC：{0:F1} ms（执行前 → 执行后，MiB）\nHeap：{1:F1} → {2:F1} · GC 已提交：{3:F1} → {4:F1}\nWS：{5:F1} → {6:F1} · 私有提交：{7:F1} → {8:F1}"),
         [UiText.ConsoleTitle] = ("LiveMaker · Debug Console", "LiveMaker · 调试控制台"),
         [UiText.InspectorTitle] = ("LiveMaker · Variable Inspector", "LiveMaker · 变量修改器"),
         [UiText.Run] = ("Run", "执行"), [UiText.Level] = ("Level", "级别"), [UiText.Search] = ("Search", "搜索"),

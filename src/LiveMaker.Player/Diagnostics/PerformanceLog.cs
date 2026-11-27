@@ -6,6 +6,7 @@ using LiveMaker.Media.Diagnostics;
 namespace LiveMaker.Player.Diagnostics;
 
 public sealed record FrameDistribution(int Count, double AverageMs, double P95Ms, double P99Ms, double MaxMs, int Stalls);
+public readonly record struct GenerationMemory(long SizeBytes, long FragmentedBytes);
 public sealed record PerformanceRecord(string Kind, double ElapsedMs)
 {
     public long TimeMs { get; init; }
@@ -14,6 +15,8 @@ public sealed record PerformanceRecord(string Kind, double ElapsedMs)
     public long PrivateBytes { get; init; }
     public long ManagedBytes { get; init; }
     public long HeapBytes { get; init; }
+    public long GcCommittedBytes { get; init; }
+    public GenerationMemory[]? Generations { get; init; }
     public long AllocatedBytes { get; init; }
     public int[] Collections { get; init; } = [];
     public double GcPauseMs { get; init; }
@@ -75,11 +78,18 @@ public sealed class PerformanceLog : IDisposable
         nextSample = aligned ? ((long)elapsed / intervalMs + 1) * intervalMs : (long)elapsed + intervalMs;
         process.Refresh();
         var memory = GC.GetGCMemoryInfo();
+        var generations = new GenerationMemory[memory.GenerationInfo.Length];
+        for (int i = 0; i < generations.Length; i++)
+        {
+            var generation = memory.GenerationInfo[i];
+            generations[i] = new(generation.SizeAfterBytes, generation.FragmentationAfterBytes);
+        }
         var record = new PerformanceRecord(kind, elapsed)
         {
             TimeMs = now, Instructions = instructions, Pages = pages, Location = location,
             WorkingSetBytes = process.WorkingSet64, PrivateBytes = process.PrivateMemorySize64,
             ManagedBytes = GC.GetTotalMemory(false), HeapBytes = memory.HeapSizeBytes,
+            GcCommittedBytes = memory.TotalCommittedBytes, Generations = generations,
             AllocatedBytes = GC.GetTotalAllocatedBytes(false), Collections = [GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2)],
             GcPauseMs = GC.GetTotalPauseDuration().TotalMilliseconds, Frames = Distribution(frames), Caches = caches()
         };
