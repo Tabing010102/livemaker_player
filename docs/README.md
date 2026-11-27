@@ -36,5 +36,6 @@
 | 动效 | [effects](design/effects.md)：PropMotion、39 种 Flip、亮度与缺图；[particles](design/particles.md)：粒子、火焰、残像以及 MapImg/Memo/Wave。 |
 | 声音和影片 | [audio](design/audio.md)：PCM 时钟、渐进缓冲、MIDI/DLS 与循环；[video](design/video.md)：FFmpeg DLL 发现、内存解码、音视频同步及原版 Movie 差异。 |
 | 保存与发行 | [save](design/save.md)：两种状态的保存顺序、恢复和互通矩阵；[release](design/release.md)：发布、窗口、选项注册及 JSON 场景；[performance](design/performance.md)：缓存预算、性能指标和复现实验。 |
+| 评估中途暂停、重启后续播 | [snapshot](design/snapshot.md)：Player 私有快照的状态边界、逐帧对照、文件大小和实施成本（研究，未发行）。 |
 
 [IDA 地图](research/ida-landmarks.md)列明二进制身份；确认目标后才按需打开 [VM/格式](research/ida/vm.md)、[文字](research/ida/text.md)、[场景](research/ida/scene.md)、[媒体](research/ida/media.md) 或[存档](research/ida/save.md)地址表。
