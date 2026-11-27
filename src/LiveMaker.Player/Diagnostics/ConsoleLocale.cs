@@ -62,6 +62,7 @@ internal enum UiText
     VarWithinResults, VarCompare, VarChanged, VarUnchanged, VarIncreased, VarDecreased, VarSnapshotValue, VarSnapshotLimit,
     SnapOpened, SnapSaved, SnapRestored, SnapDeleted, SnapUnknown, SnapCannotSave, SnapCannotRestore, SnapEmpty, SnapUnavailable,
     SnapWhyDialog, SnapWhyInput, SnapWhyIme, SnapWhyVideo, SnapWhyVersion, SnapWhyGame, SnapWhyLocale, SnapWhyDamaged,
+    SnapSaveFailed, SnapDeleteFailed, SnapWhyStarting, SnapWhyBackup, SnapWhyError,
 }
 
 /// <summary>One game/UI-thread language choice; no CultureInfo construction or satellite resources in invariant/AOT builds.</summary>
@@ -97,11 +98,16 @@ internal sealed class ConsoleLocale(bool chinese)
         [UiText.SnapCannotSave] = ("Cannot save now: {0}.", "现在不能保存：{0}。"),
         [UiText.SnapCannotRestore] = ("Cannot restore {0}: {1}.", "无法恢复 {0}：{1}。"),
         [UiText.SnapEmpty] = ("No session snapshots yet.", "还没有会话快照。"),
+        [UiText.SnapSaveFailed] = ("Could not save session snapshot: {0}.", "无法保存会话快照：{0}。"),
+        [UiText.SnapDeleteFailed] = ("Could not delete session snapshot {1}: {0}.", "无法删除会话快照 {1}：{0}。"),
         [UiText.SnapUnavailable] = (" (cannot restore: {0})", "（不能恢复：{0}）"),
         [UiText.SnapWhyDialog] = ("the game is showing a dialog", "游戏正在显示对话框"),
         [UiText.SnapWhyInput] = ("a key or mouse button is held", "按键或鼠标按钮仍按着"),
         [UiText.SnapWhyIme] = ("the IME is composing text", "输入法正在组字"),
         [UiText.SnapWhyVideo] = ("a video is playing", "正在播放视频"),
+        [UiText.SnapWhyStarting] = ("the game is still starting", "游戏还在启动"),
+        [UiText.SnapWhyBackup] = ("could not save the current progress first ({0})", "无法先保存当前进度（{0}）"),
+        [UiText.SnapWhyError] = ("an error occurred ({0})", "出现错误（{0}）"),
         [UiText.SnapWhyVersion] = ("it was saved by a different Player version", "由其他版本的 Player 保存"),
         [UiText.SnapWhyGame] = ("the game files have changed", "游戏文件已改变"),
         [UiText.SnapWhyLocale] = ("the translation or font files have changed or are missing", "译文或字体文件已改变或缺失"),

@@ -81,6 +81,7 @@ public sealed partial class PresentationRenderer
             if (state.BlurredFrom is not { } a || state.BlurredTo is not { } b) throw new InvalidDataException("Missing frozen blur surface.");
             blurredFrom = Raylib.LoadRenderTexture(OutputWidth, OutputHeight);
             blurredTo = Raylib.LoadRenderTexture(OutputWidth, OutputHeight);
+            if (!Raylib.IsRenderTextureValid(blurredFrom) || !Raylib.IsRenderTextureValid(blurredTo)) throw new InvalidOperationException("Could not allocate screen blur targets.");
             Upload(blurredFrom, a); Upload(blurredTo, b);
         }
     }

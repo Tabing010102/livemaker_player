@@ -7,8 +7,11 @@ namespace LiveMaker.Player.Snapshots;
 
 internal sealed record SnapshotRow(string Id, DateTimeOffset Saved, string Text, Core.Imaging.RgbaImage? Preview, UiText? Reason);
 internal sealed record SnapshotSelection(SnapshotLocale Locale, AvailableLanguage[] Packages, string[]? SelectedFiles = null);
-internal sealed class SnapshotMismatch(UiText reason) : Exception { internal UiText Reason { get; } = reason; }
-internal sealed record RestoreCandidate(Action Publish, Action Discard);
+internal sealed class SnapshotRestoreFailure(UiText reason, Exception? cause = null) : Exception(cause?.Message, cause)
+{
+    internal UiText Reason { get; } = reason;
+}
+internal sealed record RestoreCandidate(Action FlushStatus, Action Publish, Action Discard);
 
 internal sealed class SnapshotCommands(string saveDirectory, SnapshotAssets assets, Func<SnapshotSelection> selection,
     Func<UiText?> blocked, Func<bool> presented, Func<FrozenSession> freeze,
@@ -32,16 +35,14 @@ internal sealed class SnapshotCommands(string saveDirectory, SnapshotAssets asse
     {
         var op = operation?.ToLowerInvariant() ?? "list";
         if (op is not ("save" or "restore" or "list" or "delete") || (op is "restore" or "delete") != (id is not null)) throw ConsoleHelp.Find("snapshot")!.Invalid(ui);
-        if (id is not null && (!ValidId(id) || !File.Exists(PathFor(id)))) return Task.FromResult(new DebugReply(false, ui.Format(UiText.SnapUnknown, id)));
-        if (op is "save" or "restore" && (dialogAtRequest ? UiText.SnapWhyDialog : blocked()) is { } reason)
+        if (id is not null && (!ValidId(id) || op == "restore" && !File.Exists(PathFor(id)))) return Task.FromResult(new DebugReply(false, ui.Format(UiText.SnapUnknown, id)));
+        if (op is "save" or "restore" && (dialogAtRequest ? UiText.SnapWhyDialog : BlockReason()) is { } reason)
             return Task.FromResult(new DebugReply(false, op == "save" ? ui.Format(UiText.SnapCannotSave, ui[reason]) : ui.Format(UiText.SnapCannotRestore, id!, ui[reason])));
-        if (op == "delete") { File.Delete(PathFor(id!)); return Task.FromResult(new DebugReply(true, ui.Format(UiText.SnapDeleted, id!))); }
+        if (op == "delete") return Task.FromResult(Delete(id!, ui));
         var selected = selection();
         if (op == "save")
         {
-            if (!presented()) throw new FormatException(ui.Format(UiText.Unavailable, "snapshot save"));
-            var frame = freeze();
-            var task = Task.Run(() => new DebugReply(true, ui.Format(UiText.SnapSaved, Save(frame, selected, automatic: false))));
+            var task = SaveManual(selected, ui);
             pending = task; return task;
         }
         if (op == "list")
@@ -57,6 +58,36 @@ internal sealed class SnapshotCommands(string saveDirectory, SnapshotAssets asse
         }
         suspend?.Invoke(true);
         try { return Task.FromResult(Restore(id!, ui, selected)); } finally { suspend?.Invoke(false); }
+    }
+    private UiText? BlockReason() => blocked() ?? (presented() ? null : UiText.SnapWhyStarting);
+    private static string ErrorMessage(Exception error) => error.Message.TrimEnd('.', '。', '\r', '\n');
+
+    private async Task<DebugReply> SaveManual(SnapshotSelection selected, ConsoleLocale ui)
+    {
+        try
+        {
+            var frame = freeze();
+            var id = await Task.Run(() => Save(frame, selected, automatic: false)).ConfigureAwait(false);
+            return new(true, ui.Format(UiText.SnapSaved, id));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            diagnostic(e.ToString()); return new(false, ui.Format(UiText.SnapSaveFailed, ErrorMessage(e)));
+        }
+    }
+    private DebugReply Delete(string id, ConsoleLocale ui)
+    {
+        try
+        {
+            var path = PathFor(id);
+            File.GetAttributes(path); // File.Delete silently succeeds on a missing file; File.Exists hides access failures.
+            File.Delete(path); return new(true, ui.Format(UiText.SnapDeleted, id));
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return new(false, ui.Format(UiText.SnapUnknown, id)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            diagnostic(e.ToString()); return new(false, ui.Format(UiText.SnapDeleteFailed, ErrorMessage(e), id));
+        }
     }
     internal SnapshotRow[] List(AvailableLanguage[] packages)
     {
@@ -80,34 +111,42 @@ internal sealed class SnapshotCommands(string saveDirectory, SnapshotAssets asse
     }
     private DebugReply Restore(string id, ConsoleLocale ui, SnapshotSelection current)
     {
-        RestoreCandidate? candidate = null;
-        bool validated = false;
+        (SnapshotMetadata Metadata, Dictionary<string, byte[]> Blocks) contents;
         try
         {
             // Close the reader before writing before-restore: it may itself be the chosen file.
-            (SnapshotMetadata Metadata, Dictionary<string, byte[]> Blocks) contents;
             using (var file = Open(id)) contents = SnapshotFile.Read(file, true);
-            var identity = contents.Metadata.Identity;
-            if (assets.Check(identity, current.Packages) is { } reason) return Failure(reason);
-            candidate = stage(contents.Metadata, contents.Blocks);
-            validated = true;
-            if (blocked() is { } changed) return Failure(changed);
-            if (presented())
-            {
-                var previous = freeze();
-                Task.Run(() => Save(previous, current, automatic: true)).GetAwaiter().GetResult();
-            }
-            candidate.Publish(); candidate = null;
-            return new(true, ui.Format(UiText.SnapRestored, id));
+            if (assets.Check(contents.Metadata.Identity, current.Packages) is { } reason) return Failure(reason);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
-            diagnostic(e.ToString());
-            if (validated) return new(false, ui.Format(UiText.Unavailable, "snapshot restore")); // A failed backup/normal save does not mean the chosen snapshot is damaged.
-            return Failure(e switch { SnapshotVersionException => UiText.SnapWhyVersion, SnapshotMismatch m => m.Reason, _ => UiText.SnapWhyDamaged });
+            return Failure(e is SnapshotVersionException ? UiText.SnapWhyVersion : UiText.SnapWhyDamaged, e);
         }
+
+        RestoreCandidate? candidate = null;
+        try
+        {
+            candidate = stage(contents.Metadata, contents.Blocks);
+            if (BlockReason() is { } changed) return Failure(changed);
+            try
+            {
+                var previous = freeze();
+                Task.Run(() => Save(previous, current, automatic: true)).GetAwaiter().GetResult();
+                candidate.FlushStatus();
+            }
+            catch (Exception e) { return Failure(UiText.SnapWhyBackup, e); }
+            candidate.Publish(); candidate = null;
+            return new(true, ui.Format(UiText.SnapRestored, id));
+        }
+        catch (SnapshotRestoreFailure e) { return Failure(e.Reason, e); }
+        catch (Exception e) { return Failure(UiText.SnapWhyError, e); }
         finally { candidate?.Discard(); }
-        DebugReply Failure(UiText why) => new(false, ui.Format(UiText.SnapCannotRestore, id, ui[why]));
+        DebugReply Failure(UiText why, Exception? error = null)
+        {
+            if (error is not null) diagnostic(error.ToString());
+            var reason = error is null ? ui[why] : ui.Format(why, ErrorMessage(error));
+            return new(false, ui.Format(UiText.SnapCannotRestore, id, reason));
+        }
     }
     private string Save(FrozenSession frame, SnapshotSelection selected, bool automatic)
     {

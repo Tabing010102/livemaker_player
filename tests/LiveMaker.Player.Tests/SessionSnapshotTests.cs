@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using LiveMaker.Core.Archive;
 using LiveMaker.Core.Expressions;
+using LiveMaker.Core.Formats.Image;
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Imaging;
 using LiveMaker.Core.Localization;
@@ -72,7 +73,7 @@ public sealed class SessionSnapshotTests
         var directory = Directory.CreateDirectory(Path.Combine(save, "snapshots")).FullName;
         var path = Path.Combine(directory, "20261127-010203.lmsnap"); var now = DateTimeOffset.Now;
         SnapshotFile.Write(path, new(now, "shown", new RgbaImage(1, 1, [1, 2, 3, 4]), id), new() { ["runtime"] = [1], ["supplement"] = [2], ["slot"] = [3] });
-        using var commands = new SnapshotCommands(save, assets, () => new(id.Locale, packages), () => null, () => false, () => throw new InvalidOperationException(),
+        using var commands = new SnapshotCommands(save, assets, () => new(id.Locale, packages), () => null, () => true, () => throw new InvalidOperationException(),
             (_, _) => throw new InvalidOperationException(), _ => { });
         var listed = Assert.Single(commands.List(packages)); Assert.Null(listed.Reason); Assert.Equal("shown", listed.Text); Assert.Equal(new byte[] { 1, 2, 3, 4 }, listed.Preview!.Pixels);
         var ui = new ConsoleLocale(false);
@@ -92,6 +93,47 @@ public sealed class SessionSnapshotTests
         Assert.True(CompletionWord.At("snapshot restore ", 17).IsDynamic);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CommandFailuresUseTheLocalizedMessageAndTrimOnlyTheErrorEnding(bool chinese)
+    {
+        var root = TestArtifacts.DirectoryFor("snapshot-replies/" + Guid.NewGuid().ToString("N"));
+        var game = Directory.CreateDirectory(Path.Combine(root, "game")).FullName;
+        var save = Path.Combine(root, "save"); var directory = Directory.CreateDirectory(Path.Combine(save, "snapshots")).FullName;
+        using var files = GameFileSystem.Open(game, saveDirectory: save);
+        var assets = new SnapshotAssets(new(game) { MidiBank = "none" }, files, new());
+        var selection = new SnapshotSelection(new(null, null, 100), []); var ui = new ConsoleLocale(chinese);
+        const string id = "20261127-010203";
+        var identity = assets.Measure(selection.Locale, selection.Packages);
+        SnapshotFile.Write(Path.Combine(directory, id + ".lmsnap"), new(DateTimeOffset.Now, "", new(1, 1, new byte[4]), identity),
+            new() { ["runtime"] = [1], ["slot"] = [2], ["supplement"] = [3] });
+
+        bool presented = false, failRebuild = true, discarded = false;
+        using var commands = new SnapshotCommands(save, assets, () => selection, () => null, () => presented,
+            () => throw new IOException("Drive {D}: full.\r\n"),
+            (_, _) => failRebuild ? throw new InvalidOperationException("GPU 1.2 unavailable。\n") :
+                new(() => Assert.Fail("Unexpected Status flush"), () => Assert.Fail("Unexpected publish"), () => discarded = true), _ => { });
+        async Task Check(string op, string? target, string en, string zh) => Assert.Equal(
+            new DebugReply(false, chinese ? zh : en), await commands.Execute(op, target, ui, false));
+
+        await Check("save", null, "Cannot save now: the game is still starting.", "现在不能保存：游戏还在启动。");
+        await Check("restore", id, $"Cannot restore {id}: the game is still starting.", $"无法恢复 {id}：游戏还在启动。");
+        presented = true;
+        await Check("save", null, "Could not save session snapshot: Drive {D}: full.", "无法保存会话快照：Drive {D}: full。");
+        await Check("restore", id, $"Cannot restore {id}: an error occurred (GPU 1.2 unavailable).", $"无法恢复 {id}：出现错误（GPU 1.2 unavailable）。");
+        failRebuild = false;
+        await Check("restore", id, $"Cannot restore {id}: could not save the current progress first (Drive {{D}}: full).", $"无法恢复 {id}：无法先保存当前进度（Drive {{D}}: full）。");
+        Assert.True(discarded);
+
+        const string missing = "before-restore";
+        await Check("delete", missing, $"No session snapshot named {missing}.", $"没有名为 {missing} 的会话快照。");
+        var obstruction = Directory.CreateDirectory(Path.Combine(directory, missing + ".lmsnap")).FullName;
+        var error = Record.Exception(() => File.Delete(obstruction)); Assert.NotNull(error);
+        var detail = error.Message.TrimEnd('.', '。', '\r', '\n');
+        await Check("delete", missing, $"Could not delete session snapshot {missing}: {detail}.", $"无法删除会话快照 {missing}：{detail}。");
+    }
+
     [Fact]
     public void RunningPlayerSwitchesLocaleAndLocksAndCanUndoRestoreWithLatestNormalProgress()
     {
@@ -103,21 +145,33 @@ public sealed class SessionSnapshotTests
         foreach (var (key, value) in new[] { ("Calc", "TRUE"), ("Time", "999999"), ("StopEvent", "FALSE") }) wait.Arguments[key] = ExpressionParser.Parse(value);
         script.Commands.Add(wait); var main = Path.Combine(game, "ゲームメイン.lsb"); File.WriteAllBytes(main, script.Write(LsbFileFormat.Utf8));
         var package = Path.Combine(game, "translations", "zh"); Directory.CreateDirectory(package);
-        string manifest = Path.Combine(package, "manifest.json"); LocalizationJson.Write(manifest, new TranslationManifest { Language = "zh", DisplayName = "中文" }, LocalizationJson.Context.TranslationManifest);
+        using (var image = File.Create(Path.Combine(game, "intro.png"))) StandardImageCodec.WritePng(new(1, 1, new byte[4]), image);
+        string manifest = Path.Combine(package, "manifest.json"); LocalizationJson.Write(manifest, new TranslationManifest { Language = "zh", DisplayName = "中文", Splash = [new("intro.png", 500)] }, LocalizationJson.Context.TranslationManifest);
         string originalManifest = File.ReadAllText(manifest);
         var port = new DebugCommandQueue(); int step = 0; string? id = null; Task<DebugReply>? task = null; LmVm? previous = null;
+        var beforeFirstFrame = port.Submit("snapshot save"); Task<DebugReply>? duringSplash = null;
+        string snapshots = Path.Combine(save, "snapshots"), automatic = Path.Combine(snapshots, "before-restore.lmsnap"), normal = Path.Combine(save, "save.dat");
+        const string retryId = "20261127-000001";
+        Directory.CreateDirectory(snapshots); File.WriteAllBytes(automatic, []); // A known ID; startup must reject restore before reading it.
         using var log = File.CreateText(Path.Combine(root, "player.log"));
         var result = GameApplication.Execute(new GameOptions(game)
         {
             Hidden = true, NoAudio = true, VirtualTime = true, MidiBank = "none", ConsoleLanguage = "zh", SaveDirectory = save, DebugCommands = port, Language = "zh", Frames = 100,
-            FrameDriver = _ => { if (task is not null) task.GetAwaiter().GetResult(); },
+            FrameDriver = f =>
+            {
+                if (f.Now == 16 && duringSplash is null) duringSplash = port.Submit("snapshot restore before-restore");
+                if (task is not null) task.GetAwaiter().GetResult();
+            },
             Presented = probe =>
             {
                 var f = probe.Frame; var vm = f.Vm;
-                if (task is not null && step is not (5 or 6 or 11 or 12 or 13 or 14)) Assert.True(task.Result.Success, task.Result.Text);
+                if (task is not null && step is >= 1 and <= 10 and not (5 or 6)) Assert.True(task.Result.Success, task.Result.Text);
                 switch (step++)
                 {
                     case 0:
+                        Assert.Equal(new DebugReply(false, "现在不能保存：游戏还在启动。"), beforeFirstFrame.Result);
+                        Assert.NotNull(duringSplash); Assert.Equal(new DebugReply(false, "无法恢复 before-restore：游戏还在启动。"), duringSplash.Result);
+                        File.Delete(automatic);
                         vm.Expressions.Variables.Declare("score", OperandType.Integer, VariableScope.Global, () => 1);
                         vm.Expressions.Variables.Declare("unlock", OperandType.Integer, VariableScope.Status, () => 1);
                         vm.Files!.WriteAllBytes("mem:temp", [1]); f.Localization.Perform("font", "Arial");
@@ -169,6 +223,21 @@ public sealed class SessionSnapshotTests
                     case 13:
                         Assert.Equal("无法恢复 20261127-000000：文件已损坏。", task!.Result.Text); Assert.Same(previous, vm);
                         Assert.Equal(7, vm.Expressions.Variables.Find("score")!.Variable.Get().AsInt());
+                        File.Move(automatic, Path.Combine(snapshots, retryId + ".lmsnap")); Directory.CreateDirectory(automatic);
+                        task = port.Submit("snapshot restore " + retryId); break;
+                    case 14:
+                        Directory.Delete(automatic);
+                        AssertBackupFailed();
+                        File.Move(normal, normal + ".kept"); Directory.CreateDirectory(normal);
+                        task = port.Submit("snapshot restore " + retryId); break;
+                    case 15:
+                        Directory.Delete(normal); File.Move(normal + ".kept", normal);
+                        AssertBackupFailed();
+                        Directory.Move(snapshots, snapshots + ".kept"); File.WriteAllText(snapshots, "occupied");
+                        task = port.Submit("snapshot save"); break;
+                    case 16:
+                        File.Delete(snapshots); Directory.Move(snapshots + ".kept", snapshots);
+                        Assert.False(task!.Result.Success); Assert.StartsWith("无法保存会话快照：", task.Result.Text, StringComparison.Ordinal);
                         if (Environment.GetEnvironmentVariable("LM_TEST_MEDIA") is { } media && Environment.GetEnvironmentVariable("LM_FFMPEG_DIR") is not null)
                         {
                             vm.Files!.WriteAllBytes("mem:movie.avi", File.ReadAllBytes(Path.Combine(media, "movie.avi")));
@@ -177,11 +246,19 @@ public sealed class SessionSnapshotTests
                         }
                         else f.Stop = true;
                         break;
-                    case 14: Assert.Equal("现在不能保存：正在播放视频。", task!.Result.Text); f.Stop = true; break;
+                    case 17:
+                        Assert.Equal("现在不能保存：正在播放视频。", task!.Result.Text); task = port.Submit("snapshot restore " + retryId); break;
+                    case 18: Assert.Equal($"无法恢复 {retryId}：正在播放视频。", task!.Result.Text); f.Stop = true; break;
+                }
+                void AssertBackupFailed()
+                {
+                    Assert.False(task!.Result.Success); Assert.False(probe.Restored); Assert.Same(previous, vm);
+                    Assert.StartsWith($"无法恢复 {retryId}：无法先保存当前进度（", task.Result.Text, StringComparison.Ordinal);
+                    Assert.EndsWith("）。", task.Result.Text, StringComparison.Ordinal);
                 }
             }
         }, new PlayerLog(file: log));
-        Assert.Empty(result.Errors); Assert.InRange(step, 14, 15);
+        Assert.Empty(result.Errors); Assert.InRange(step, 17, 19);
         Assert.Equal("after restore", new VmSaveStore(new(), save, game).GetCaption(6));
         static void Raise() { }
     }

@@ -95,6 +95,11 @@ public sealed partial class AudioMixer
     {
         var ready = voices.Values.Where(v => v.Playing && v.Cursor is not null && v.Phase / OutputSampleRate < v.Clip.FrameCount)
             .Select(v => WaitForCursor(v.Cursor, v.Phase / OutputSampleRate, TimeSpan.FromSeconds(5)));
-        if (Task.WhenAll(ready).GetAwaiter().GetResult().Contains(false)) throw new InvalidDataException("Audio pre-roll timed out.");
+        try
+        {
+            if (Task.WhenAll(ready).GetAwaiter().GetResult().Contains(false)) throw new TimeoutException("Audio pre-roll timed out.");
+        }
+        // The snapshot voice data has already been validated; a decoder failure is a playback error.
+        catch (InvalidDataException e) { throw new InvalidOperationException(e.InnerException?.Message ?? e.Message, e); }
     }
 }

@@ -144,7 +144,7 @@ internal sealed class GameWorld : IDisposable
         {
             var resolved = Files.Resolve(path);
             if (resolved is null || SnapshotFile.Hash(Files.ReadView(resolved).Span) != expected)
-                throw new SnapshotMismatch(resolved?.Layer == GameFileLayer.Translation ? UiText.SnapWhyLocale : UiText.SnapWhyGame);
+                throw new SnapshotRestoreFailure(resolved?.Layer == GameFileLayer.Translation ? UiText.SnapWhyLocale : UiText.SnapWhyGame);
         }
         Audio.RestoreSession(state.Audio, Files.ReadAllBytes);
         var inspector = new VariableInspector(Vm, ui) { Package = Translations.Package }; inspector.RestoreLocks(state.Locks);

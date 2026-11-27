@@ -252,8 +252,12 @@ public static class GameApplication
         {
             var identity = metadata.Identity;
             var choice = identity.Locale;
-            var state = System.Text.Json.JsonSerializer.Deserialize(blocks["runtime"], SnapshotJson.Default.SessionData) ?? throw new InvalidDataException("Empty snapshot runtime.");
-            if (state.Vm.Scheduler is not { Budget: >= 1 and <= 10000, StackDepth: >= 1 and <= 256 }) throw new InvalidDataException("Invalid saved scheduler budget.");
+            var state = ReadSnapshotState(() =>
+            {
+                var runtime = System.Text.Json.JsonSerializer.Deserialize(blocks["runtime"], SnapshotJson.Default.SessionData) ?? throw new InvalidDataException("Empty snapshot runtime.");
+                if (runtime.Vm?.Scheduler is not { Budget: >= 1 and <= 10000, StackDepth: >= 1 and <= 256 }) throw new InvalidDataException("Invalid saved scheduler budget.");
+                return runtime;
+            });
             var mount = GameFileSystem.Open(options.Game, saveDirectory: saveDirectory, encoding: encoding.GameEncoding, translationsDirectory: options.TranslationsDirectory);
             GameWorld? next = null;
             try
@@ -264,17 +268,18 @@ public static class GameApplication
                 foreach (var package in translations.Sources.Languages.Where(l => l.Source is not null))
                     translation.Sources.RememberOffline(package.Source!, [(Path.GetRelativePath(package.Source!, package.Directory), package.DisplayName)]);
                 translation.Select(choice.Language);
-                var normal = new VmSaveStore(encoding, saveDirectory, mount.GameDirectory); vm.WriteStatus(normal);
+                VmSaveStore normal;
+                try { normal = new(encoding, saveDirectory, mount.GameDirectory); vm.WriteStatus(normal); }
+                catch (Exception e) { throw new SnapshotRestoreFailure(UiText.SnapWhyBackup, e); }
                 next = CreateWorld(mount, source, translation, fresh =>
                 {
                     fresh.Options.TraceInstructions = vm.Options.TraceInstructions;
                     fresh.AttachSaves(normal); fresh.ContinuePersistentSession(vm); if (project is not null) fresh.LoadProject(project);
                 }, choice, state.Vm.Scheduler);
-                var inspector = next.Prepare(state, blocks, consoleLocale);
+                var inspector = ReadSnapshotState(() => next.Prepare(state, blocks, consoleLocale));
                 if (state.HistoricalDisplay) next.HistoricalSummary = metadata.Text;
-                return new(() =>
+                return new(normal.Flush, () =>
                 {
-                    normal.Flush(); // Last fallible disk operation. Includes the outgoing world's most recent Status.
                     output?.UseMixer(next.Audio.Mixer); var previous = owner.Replace(next); world = next;
                     files = world.Files; translations = world.Translations; scripts = world.Scripts; vm = world.Vm; presenter = world.Presenter;
                     renderer = world.Renderer; media = world.Media; audio = world.Audio; fonts = world.Fonts; text = world.Text; input = world.Input; localization = world.Overlay;
@@ -289,6 +294,16 @@ public static class GameApplication
                 }, next.Discard);
             }
             catch { next?.Discard(); mount.Dispose(); throw; }
+
+            static T ReadSnapshotState<T>(Func<T> read)
+            {
+                try { return read(); }
+                catch (Exception e) when (e is InvalidDataException or System.Text.Json.JsonException or EndOfStreamException or KeyNotFoundException
+                    or ArgumentException or OverflowException or FormatException or IndexOutOfRangeException or NullReferenceException)
+                {
+                    throw new SnapshotRestoreFailure(UiText.SnapWhyDamaged, e);
+                }
+            }
         }
         using var snapshots = !snapshotLayers ? null : new SnapshotCommands(saveDirectory, new(options, files, fontCatalog),
             () => new(new(localization.Language, localization.FontOverride, localization.FontScale), translations.Sources.Languages.ToArray(), files.SelectedPaths),

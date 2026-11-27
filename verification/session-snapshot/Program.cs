@@ -24,10 +24,7 @@ using var file = File.CreateText(options.Log); using var trace = File.CreateText
 using var states = File.CreateText(Path.Combine(output, "state.jsonl")); using var pixels = File.CreateText(Path.Combine(output, "rgba.jsonl"));
 int observed = 0; var enter = (Environment.GetEnvironmentVariable("LM_SNAPSHOT_ENTER") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(long.Parse).ToHashSet();
 if (resume)
-{
     savedId = Path.GetFileNameWithoutExtension(Directory.GetFiles(Path.Combine(saves, "snapshots"), "*.lmsnap").Single());
-    restoring = port.Submit("snapshot restore " + savedId);
-}
 var result = GameApplication.Execute(options with
 {
     NoAudio = true, VirtualTime = true, Hidden = true, NoSplash = true, DebugCommands = port, ConsoleLanguage = "en", ExitMs = 0, WallTimeoutMs = 180000,
@@ -36,6 +33,7 @@ var result = GameApplication.Execute(options with
     {
         if (saving is not null && savedId is null && (!inProcess || f.Now >= cut + 512)) { _ = saving.GetAwaiter().GetResult(); write = timer.Elapsed.TotalMilliseconds; }
         if (restoring is { IsCompleted: true } && !restoring.Result.Success) throw new InvalidDataException(restoring.Result.Text);
+        if (resume && !restored) return;
         if (enter.Count > 0)
         {
             bool down = enter.Contains(f.Now), up = enter.Contains(f.Now - options.FrameMs);
@@ -57,6 +55,10 @@ var result = GameApplication.Execute(options with
     Presented = probe =>
     {
         var frame = probe.Frame; var vm = frame.Vm;
+        if (resume && restoring is null)
+        {
+            timer.Restart(); restoring = port.Submit("snapshot restore " + savedId); return;
+        }
         if (probe.Restored) { restored = true; first = timer.Elapsed.TotalMilliseconds; }
         if (saving is { IsCompleted: true } && savedId is null)
         {
@@ -97,7 +99,7 @@ var result = GameApplication.Execute(options with
         { using var png = File.Create(Path.Combine(output, $"{vm.Now}.png")); StandardImageCodec.WritePng(image, png); }
         observed++; if (vm.Now == end) frame.Stop = true;
     }
-}, new PlayerLog(file: file), started: () => { if (resume) timer.Start(); });
+}, new PlayerLog(file: file));
 if (mode == "record" ? savedId is null : observed != follow + 1) throw new InvalidDataException($"Incomplete {mode} run: {string.Join(';', result.Errors)}");
 File.WriteAllText(Path.Combine(output, "metric.json"), JsonSerializer.Serialize(new { mode, pid = Environment.ProcessId, cut, follow, bytes, pause, write, first, observed }));
 
