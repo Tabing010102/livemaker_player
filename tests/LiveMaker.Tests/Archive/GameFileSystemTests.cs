@@ -28,6 +28,10 @@ public sealed class GameFileSystemTests
         try
         {
             var batch = files.BeginReadBatch(); Assert.Throws<IOException>(() => batch.Resolve(requested)); Assert.Throws<IOException>(() => batch.Resolve(requested));
+            // No physical hint for either name. A failed prefix check must not validate the
+            // directory for the next sibling or extension candidate in this build.
+            Assert.Throws<IOException>(() => batch.Resolve("ui/other.gal"));
+            Assert.Throws<IOException>(() => batch.Resolve("ui/another.gal"));
         }
         finally { Directory.Delete(dir); }
     }

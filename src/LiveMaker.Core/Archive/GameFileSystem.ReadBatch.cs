@@ -22,11 +22,22 @@ public sealed partial class GameFileSystem
         private readonly GameFileSystem files;
         private readonly Dictionary<string, ResolvedGameFile?> results = new(StringComparer.Ordinal);
         private readonly Dictionary<(string Directory, string Segment), string?> matches = [];
+        private HashSet<(string Root, string Path)>? containedPaths;
         private Dictionary<ResolvedGameFile, GameFileVersion?>? physicalVersions;
         private HashSet<string>? checkedLinks;
         internal ReadBatch(GameFileSystem files) => this.files = files;
         internal string? Match(string dir, string segment, string relative) => matches.TryGetValue((dir, segment), out var match)
             ? match : matches[(dir, segment)] = MatchSegment(dir, segment, relative);
+
+        // Most sprites and extension alternatives share directory prefixes. Reuse a successful
+        // containment/link check only within this read-only build, and only under the same mount root.
+        internal void CheckContainedPath(string root, string path)
+        {
+            containedPaths ??= [];
+            if (containedPaths.Contains((root, path))) return;
+            GameFileSystem.CheckContainedPath(root, path);
+            containedPaths.Add((root, path));
+        }
 
         public ResolvedGameFile? Resolve(string reference)
         {
