@@ -60,7 +60,7 @@ internal sealed class PerformanceSettings
         Image = new(defaults.Image, options.ImageOverride ?? preset?.Image); Texture = new(defaults.Texture, options.TextureOverride ?? preset?.Texture);
         Audio = new(defaults.Audio, options.AudioOverride ?? preset?.Audio); Atlas = new(defaults.Atlas, options.AtlasOverride ?? preset?.Atlas);
         IdleSeconds = new(CacheLifetime.DefaultIdleSeconds, options.IdleOverride);
-        FileLevel = LogPreference("LM_FILE_LOG_LEVEL", LogLevel.Trace, options.FileLevelOverride);
+        FileLevel = LogPreference("LM_FILE_LOG_LEVEL", PlayerLog.DefaultFileMinimum, options.FileLevelOverride);
         RayLevel = LogPreference("LM_RAYLIB_LOG_LEVEL", LogLevel.Info, options.RayLevelOverride);
         Scale = new(1, options.ScaleOverride);
         if (!persistent) return;
@@ -87,7 +87,7 @@ internal sealed class PerformanceSettings
     // The relay has no game or log yet. Normal startup reports malformed settings to the game log.
     internal static bool ReadMemorySaver(string? root = null)
     {
-        try { return ReadGlobal(GlobalFile(root))?[MemorySaverKey] is JsonValue value && Boolean(value) == true; }
+        try { return ReadGlobal(GlobalFile(root ?? PlayerDataPaths.StartupSettingsRoot))?[MemorySaverKey] is JsonValue value && Boolean(value) == true; }
         catch (Exception e) when (e is JsonException or ArgumentException or IOException or UnauthorizedAccessException) { return false; }
     }
 

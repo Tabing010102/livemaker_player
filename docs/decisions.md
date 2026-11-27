@@ -126,7 +126,7 @@
 <a id="d012"></a><a id="d012原生库发布边界2026-11-14方案已采用发布待验"></a>
 ### D012：原生库发布边界
 
-- win-x64 选配套 raylib 6.0 PE x64，无需额外 GLFW，不混 RID/系统 DLL。默认 R2R 自包含单文件，`IncludeNativeLibrariesForSelfExtract=true`，默认 `%TEMP%/.net`，可设 `DOTNET_BUNDLE_EXTRACT_BASE_DIR`。依赖系统驱动/字体，不随包复制；保留 raylib/GLFW 等声明。发布已实测，AOT 例外见 D-P5-REL-01。[原生库依据](archive/docs/research/phase0-spikes.md#distribution)。
+- win-x64 选配套 raylib 6.0 PE x64，无需额外 GLFW，不混 RID/系统 DLL。保留 raylib/GLFW 等声明，依赖系统驱动/字体。原 R2R 单文件解包方案已由 [D-DATA-PATHS](#d-data-paths) 取代。[原生库依据](archive/docs/research/phase0-spikes.md#distribution)。
 
 ## 运行时、存档与翻译
 
@@ -314,6 +314,13 @@
 - 每 worker 独立 AVIO 与解码器，关键帧定位后跟随消费主钟。每 Movie 一张显示图/纹理，完整新帧才增修订，回卷/seek 保上次已呈现帧，不按窗口大小分配。[交接与截图所有权](design/video.md#movie-如何交付一帧)。
 
 ## 窗口、性能与发布
+
+<a id="d-data-paths"></a>
+### D-DATA-PATHS：程序旁放数据与原生库，保留旧位置的存档
+
+- 便携发行的 Player 与 `tools/lmplayer.exe trace` 共用 Player 旁的 `data/`。`LM_DATA_DIR` 供开发者指定绝对根目录；只读安装退回 `%LOCALAPPDATA%\LiveMakerPlayer`。可写性以实际创建文件探测。首次迁移在同卷临时目录中只复制存档、截图和偏好，改名才发布，输掉并发发布的副本丢弃。已有目录不再合并；不删原件，不复制可重建的缓存或日志。[写入点与例外](design/release.md#data-paths)。
+- 保留自包含托管单文件和 ReadyToRun，将唯一额外原生依赖 `raylib.dll` 放在 Player EXE 旁，用 SDK/系统正常装载，无需额外 DLL 解析器或写 `%TEMP%\.net`。CLI 无需该 DLL；五个 FFmpeg DLL 仍放 `media/`。打包按发布白名单收件，核对旁置 DLL 与许可审计输入的 SHA-256。
+- 文件和 F3 标准预设均改为 info；显式 CLI、保存的阈值、环境覆盖及会话 `filelevel` 仍可保留细节。VM `save`/`load` 是 info，资源警告、真正的异常可见，逐指令与正文页调试不进入默认文件。
 
 <a id="d-perf-idle"></a>
 ### D-PERF-IDLE：在一帧内共享目录检查，保留实时呈现

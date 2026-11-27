@@ -55,9 +55,9 @@ internal static class ConsoleMenu
         if (p is not null && !idle.Any(i => i.Checked)) idle.Add(new("custom-idle", ui.Format(UiText.CCustom, CacheBudgets.IdleLabel(ui, p.IdleSeconds)), Enabled: false, Checked: true, Radio: true));
         var record = p?.RecordingLeft is int left ? new ConsoleMenuItem("record", ui.Format(UiText.PsStop, left) + "\tperf record stop", "perf record stop")
             : new ConsoleMenuItem("record", ui[UiText.PsRecord] + "\tperf record 30", "perf record 30", p is not null);
-        bool standard = snapshot is { FileLevel: LogLevel.Trace, RayLevel: LogLevel.Info }, quiet = snapshot is { FileLevel: LogLevel.Warn, RayLevel: LogLevel.Warn };
+        bool standard = snapshot is { FileLevel: LogLevel.Info, RayLevel: LogLevel.Info }, quiet = snapshot is { FileLevel: LogLevel.Warn, RayLevel: LogLevel.Warn };
         bool logLevels = snapshot?.RayLevel is not null;
-        var volume = new List<ConsoleMenuItem> { Radio(ui[UiText.PsRecommended], "filelevel trace", standard, logLevels) with { Id = "log-standard", SecondCommand = "raylevel info" },
+        var volume = new List<ConsoleMenuItem> { Radio(ui[UiText.PsRecommended], "filelevel info", standard, logLevels) with { Id = "log-standard", SecondCommand = "raylevel info" },
             Radio(ui[UiText.PsQuiet], "filelevel warn", quiet, logLevels) with { Id = "log-quiet", SecondCommand = "raylevel warn" } };
         if (logLevels && !standard && !quiet) volume.Add(new("custom-log", ui.Format(UiText.PsCustomLog, snapshot!.FileLevel.ToString().ToLowerInvariant(), snapshot.RayLevel!.Value.ToString().ToLowerInvariant()), Enabled: false, Checked: true, Radio: true));
         return [Menu(UiText.CFile, Local(UiText.PathOpen, p is not null), Menu(UiText.PathRecent, recent is { Length: > 0 } ? recent : [Local(UiText.PathEmpty, false)]) with { Enabled = p is not null }, sep,

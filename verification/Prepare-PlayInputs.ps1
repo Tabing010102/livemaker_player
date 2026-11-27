@@ -19,7 +19,7 @@ $inputs=@()
 function Invoke-Route([string[]]$Arguments,[string]$Directory){
     $start=[Diagnostics.ProcessStartInfo]::new($cli);$start.UseShellExecute=$false;$start.CreateNoWindow=$true
     $start.RedirectStandardOutput=$true;$start.RedirectStandardError=$true
-    $start.Environment['DOTNET_BUNDLE_EXTRACT_BASE_DIR']="$Kit/work/bundle"
+    $start.Environment['LM_DATA_DIR']=$Directory
     foreach($argument in $Arguments){$start.ArgumentList.Add($argument)}
     $process=[Diagnostics.Process]::Start($start);$stdout=$process.StandardOutput.ReadToEndAsync();$stderr=$process.StandardError.ReadToEndAsync()
     try{

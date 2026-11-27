@@ -110,12 +110,14 @@ try {
 } finally { Pop-Location }
 foreach ($app in 'LiveMaker.Player','LiveMaker.Cli') {
     $exe, $to = if ($app -eq 'LiveMaker.Player') { 'LiveMaker.Player.exe', $release } else { 'lmplayer.exe', "$release/tools" }
-    # Only the app executable is shipped from each .NET publish directory.
-    $extra = Get-ChildItem -LiteralPath "$work/publish/$app" -Force | Where-Object { $_.Name -notin $exe, 'LICENSE', 'LiveMaker.Core.pdb', 'LiveMaker.Media.pdb' }
+    $ship = @($exe)
+    if ($app -eq 'LiveMaker.Player') { $ship += 'raylib.dll' }
+    $allowed = $ship + @('LICENSE', 'LiveMaker.Core.pdb', 'LiveMaker.Media.pdb')
+    $extra = Get-ChildItem -LiteralPath "$work/publish/$app" -Force | Where-Object { $_.Name -notin $allowed }
     if ($extra) { throw "Review unexpected publish output before distributing: $($extra.Name -join ', ')" }
     $file = Get-Item -LiteralPath "$work/publish/$app/$exe"
     if ($file.VersionInfo.ProductVersion -cne "$version+$commit") { throw "Stale or mismatched $exe version: $($file.VersionInfo.ProductVersion)" }
-    Copy-Item -LiteralPath $file.FullName -Destination $to
+    foreach ($nameToShip in $ship) { Copy-Item -LiteralPath "$work/publish/$app/$nameToShip" -Destination $to }
 }
 Copy-Item -LiteralPath "$root/LICENSE" -Destination $release
 $readme = [IO.File]::ReadAllText("$PSScriptRoot/dist/readme.zh-CN.txt").Replace('@VERSION@',$version).Replace('@SOURCE@',$source).Replace('@FFMPEG_SOURCE@',$ffmpegSource)
@@ -127,7 +129,7 @@ $buildInfo = $metadata + @{ bundles = (Write-BundleNotices "$work/audit" $releas
 Copy-Item -LiteralPath "$mediaPayload/media" -Recurse -Destination $release
 Copy-Item -LiteralPath "$mediaPayload/licenses/ffmpeg" -Recurse -Destination "$release/licenses"
 $buildInfo | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath "$release/build-info.json" -Encoding utf8NoBOM
-$expected = @('LiveMaker.Player.exe','tools/lmplayer.exe','LICENSE','使用说明.txt','build-info.json','THIRD-PARTY-NOTICES.txt',
+$expected = @('LiveMaker.Player.exe','raylib.dll','tools/lmplayer.exe','LICENSE','使用说明.txt','build-info.json','THIRD-PARTY-NOTICES.txt',
     'licenses/dotnet-LICENSE.txt','licenses/dotnet-THIRD-PARTY-NOTICES.txt') + @($ffmpeg.Payload.Keys)
 $payload = @(Get-Payload $stage $name)
 $diff = Compare-Object -CaseSensitive @($expected | ForEach-Object { "$name/$_" }) @($payload.path)

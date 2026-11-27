@@ -40,7 +40,7 @@ public sealed class MemorySaverTests
     [Fact]
     public void OnlyUnboundedPlayOrTheLauncherWithNoExplicitGcLevelNeedsARelay()
     {
-        using var profile = new PathTests.IsolateLocal(PerformanceSettingsTests.Scratch()); profile.Enter();
+        using var data = new PathTests.IsolateData(PerformanceSettingsTests.Scratch()); data.Enter();
         var path = Path.Combine(Directory.CreateDirectory(PlayerDataPaths.Root).FullName, "settings.json");
         const string modern = "DOTNET_GCConserveMemory", legacy = "COMPlus_GCConserveMemory", config = "System.GC.ConserveMemory";
         var beforeModern = Environment.GetEnvironmentVariable(modern); var beforeLegacy = Environment.GetEnvironmentVariable(legacy);

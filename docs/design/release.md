@@ -4,10 +4,30 @@
 
 [发行步骤](../../README.md#run-and-publish)：`build/package-dist.ps1` 发布 win-x64 用户 ZIP、同提交项目源码 ZIP、对应 FFmpeg 源码 ZIP、清单与 SHA256SUMS，同址提供。用户无需 SDK。包不含游戏、字体或系统 `gm.dls`；给底层 `build/publish.ps1` 可选 SF2 时必须同时给 `-SoundFont` 和 `-SoundFontLicense`。
 
-- 默认 R2R 自包含单文件、内嵌调试符号，原生库自解包（`DOTNET_BUNDLE_EXTRACT_BASE_DIR` 可改）；`-NoReadyToRun` 仅关预编译。Player 可裁剪，CLI 靠 `Assembly.GetTypes/Activator.CreateInstance` 发现命令，必须不裁剪。`-NativeAot` 只对 Player，需要 Windows C++ 工具链及旁置 `raylib.dll`。
+- 默认 R2R 自包含单文件、内嵌调试符号。`raylib.dll` 随 Player EXE 旁置；CLI 没有需要解包的原生依赖。两个宿主都不向 `%TEMP%\.net` 解包。`-NoReadyToRun` 仅关预编译。Player 可裁剪，CLI 靠 `Assembly.GetTypes/Activator.CreateInstance` 发现命令，必须不裁剪。`-NativeAot` 只对 Player，需要 Windows C++ 工具链。
 - FFmpeg 8.1.3 的 avcodec-62、avformat-62、avutil-60、swresample-6、swscale-9 五 DLL 置于 bundle 外 `media/`。具名导出/强类型委托和静态 AVIO 回调支持裁剪/AOT。AutoGen 的 MIT 声明、各库实际版本/configure/许可、源码签名、工具链运行库源码与构建脚本随发行，见[锁](../../build/dist/ffmpeg/lock.psd1)及 [D-P6-DIST-01](../decisions.md#d-p6-dist-01)。
-- `smoke-publish.ps1` 针对默认包：干净目录只拷两 EXE，空 `DOTNET_ROOT[_X64]`、系统 PATH、独立 bundle 缓存，核 CLI help、GUI/PerMonitorV2、错误路径退出1及首句/下一页文字像素。不能只拷 AOT 的 EXE。`--media-probe` 验发行版 PCM/图像；GPU 与系统字体仍需本机提供。
-- WinExe 默认写 `%LOCALAPPDATA%/LiveMakerPlayer/logs/player.log`（`--log` 可改）；异常、VM fault 或目标未完成退出1。无正时限交互 VM fault 在销毁游戏 HWND 前显示一次含原因/日志的中英框，自动化写 report（[D-P6-RJ035854](../decisions.md#d-p6-rj035854)）。
+- `smoke-publish.ps1` 针对默认包：干净目录只拷两 EXE 和 `raylib.dll`，空 `DOTNET_ROOT[_X64]`、系统 PATH，核 CLI help、GUI/PerMonitorV2、错误路径退出1、首句/下一页文字像素及未创建 bundle 缓存。`--media-probe` 验发行版 PCM/图像；GPU 与系统字体仍需本机提供。
+- WinExe 默认写 `data/logs/player.log`（`--log` 可改）；异常、VM fault 或目标未完成退出1。无正时限交互 VM fault 在销毁游戏 HWND 前显示一次含原因/日志的中英框，自动化写 report（[D-P6-RJ035854](../decisions.md#d-p6-rj035854)）。
+
+<a id="data-paths"></a>
+### 数据目录与文件写入点
+
+以下 `data/` 原为 `%LOCALAPPDATA%\LiveMakerPlayer\`，现以 `LiveMaker.Player.exe` 所在目录为准，不随工作目录变化。只有 `lmplayer` 位于 `tools/` 且上一级有 Player EXE 时才与其共用 `data/`；单独放置的 CLI 使用自己旁边的 `data/`。开发/测试可用 `LM_DATA_DIR` **直接指定数据根的绝对路径**（不再追加 `data`）。测试和场景运行器使用自己的证据目录。
+
+| 写入者与时机 | 默认位置、内容与覆盖方式 |
+|---|---|
+| 启动器；普通游玩开始/结束、删除最近条目 | `data/recent-games.json`。打开后取消不会截断上次游戏日志；启动器诊断按需追加。 |
+| F3 调整全局设置；主动改本游戏窗口、F6 译包来源/所选语言、F8 字体/字号 | `data/settings.json`；每游戏 `data/saves/<id>/player-settings.json`。设置、最近列表及索引用同目录唯一临时文件替换，预览/取消不落盘。 |
+| VM 游戏存读、持久变量/已读/DB、`save:` 资源、正常退出；CLI `trace` | `data/saves/<id>/save.dat`（`--save-dir` 直接改每游戏目录）。VF 写入的暂存文件与目的文件同目录；游戏随附 `save.dat` 只读。[哈希与存档](save.md#cabinet目录与截图)不变。 |
+| 系统字体索引；F12、`shot`、打开截图目录 | 每游戏 `cache/fonts-v2.json`（`--font-cache` 可改）；`screenshots/shot-*.png`。F3 另存/`shot PATH` 用所选路径。变量修改器的快照、锁、撤销和窗口过滤在内存，命令回显走普通日志。 |
+| 脚本 `CopyFile` / `ExtractFile` 的物理导出、`SetWallPaper` | 限每游戏存档目录；壁纸在该目录 `wallpaper.bmp`。`mem:` 只在内存，`save:` 进 VF。壁纸样式和平铺写 `HKCU\Control Panel\Desktop`，再调用 `SystemParametersInfoW` 应用壁纸。 |
+| Player 标准流、诊断、F3 的 `perf record` | 启动游戏覆盖 `data/logs/player.log`，UTF-8、默认 info；`--log FILE` 改位置。录制在**实际日志目录**的 `perf/*.jsonl`；`--perf-log FILE` 单列输出。 |
+| 自动化场景、演示、离线媒体探针 | `--captures` 写 PNG（含失败帧），`--report` 写结果，场景 save 在存档目录写状态断言 JSON；demo 的 `--screenshot`、`--media-probe FILE OUTDIR` 使用指定目的地。FFmpeg 播放直接读 VFS；MIDI 转换、PCM/视频缓存、进程私有字体和 GPU 图集均不写临时媒体。 |
+| CLI 离线产物（不是 Player 运行数据） | `extract`、`script-map`、`export-vntt`、`render-names`、验证/冒烟/比较/选槽命令、trace 系列的覆盖/路线/探索报告都写命令选定的文件或目录。`gal2png` 省略输出时按输入推导相邻 PNG/`-png` 目录；`import-vntt` 省略 `--output` 时回填选定语言包。`help/version/info/list/dump-lsb/survey` 仅写标准流；重定向目标由调用者打开。 |
+
+首次创建数据根时只从旧位置复制 `settings.json`、`recent-games.json` 以及 `saves/*/` 的 `save.dat`、`player-settings.json`、`screenshots/`；日志、字体索引、导出物和临时文件不迁移。先在同级临时目录完成扫描与复制，再改名发布。单项不能读取时跳过并汇总；已有数据根（即使为空）不再导入。不可创建/不能写入时退回旧位置。原始文件始终保留。见[工程决策](../decisions.md#d-data-paths)。
+
+Windows 文件对话框/Explorer 的最近位置与 Recent 链接、桌面主题的壁纸缓存、输入法和显卡驱动的字体/着色器缓存由系统或驱动管理；`OpenUrl` 调用的浏览器也有自己的配置。这些不属于 Player 持久数据，不能用工作目录没有新文件推断整台机器没有系统写入。
 
 ## 2. 窗口外壳
 

@@ -23,23 +23,28 @@ public static class PlayerEntry
             try { Console.OutputEncoding = new UTF8Encoding(false); } catch (IOException) { /* No terminal attached. */ }
         }
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        PlayerDataDirectory data;
+        try { data = PlayerDataPaths.Current; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { Console.Error.WriteLine(e.Message); return 1; }
         int index = Array.IndexOf(args, "--log");
         string path = index >= 0 && index + 1 < args.Length ? args[index + 1] : Path.Combine(
-            PlayerDataPaths.Root, "logs", "player.log");
+            data.Root, "logs", "player.log");
         var originalOut = Console.Out; var originalError = Console.Error;
         do
         {
             if (launcher && OperatingSystem.IsWindows())
             {
                 // Opening and dismissing the launcher must not truncate the previous session's log.
-                void Diagnostic(string message)
+                void Append(LogLevel level, string message)
                 {
-                    try { Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!); File.AppendAllText(path, new LogLine(0, DateTimeOffset.Now, LogLevel.Warn, LogSource.Player, message) + Environment.NewLine); }
+                    try { Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!); File.AppendAllText(path, new LogLine(0, DateTimeOffset.Now, level, LogSource.Player, message) + Environment.NewLine); }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException) { originalError.WriteLine(e.Message); }
                 }
+                void Diagnostic(string message) => Append(LogLevel.Warn, message);
                 if (restartWarning is not null) Diagnostic(restartWarning);
-                var game = new Win32Launcher(new(Diagnostic), ConsoleLocale.Create(), path, Diagnostic).Choose();
-                if (game == null) return 0;
+                var ui = ConsoleLocale.Create();
+                var game = new Win32Launcher(new(Diagnostic), ui, path, Diagnostic).Choose();
+                if (game == null) { data.ReportOnce(ui.Chinese, s => Append(LogLevel.Info, s), Diagnostic); return 0; }
                 args = [game];
             }
             bool retry = false;
@@ -69,6 +74,8 @@ public static class PlayerEntry
             catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
             finally
             {
+                // Help, offline probes and argument errors have no game settings/locale of their own.
+                PlayerDataPaths.Current.ReportOnce(ConsoleLocale.Create().Chinese, s => log.Write(LogLevel.Info, LogSource.Player, s), s => log.Write(LogLevel.Warn, LogSource.Player, s));
                 try { Console.Out.Flush(); Console.Error.Flush(); }
                 finally
                 {

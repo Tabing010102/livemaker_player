@@ -32,7 +32,7 @@ or run `.\LiveMaker.Player.exe 'D:\Games\MyGame'`. Double-clicking the Player op
 the launcher: choose **Open game…**, drop a game, or play a recent title. To switch
 games while playing, use the F3 File menu or drop the next game on the window. The [Chinese user guide](build/dist/readme.zh-CN.txt)
 ships as `使用说明.txt`. Translation/inspection commands are in `tools/lmplayer.exe`.
-Saves and the font cache live under `%LOCALAPPDATA%/LiveMakerPlayer/saves/<game-id>/`.
+Saves and the font cache live under `data/saves/<game-id>/` beside `LiveMaker.Player.exe`.
 
 `package-dist.ps1` writes to the workspace `dist/` (`artifacts/dist/` in a standalone
 checkout); `-OutputDirectory DIR -ScratchDirectory DIR` override the defaults. Ship the
@@ -53,7 +53,7 @@ are also included in the FFmpeg source ZIP.
 
 No .NET runtime installation is required. The Player is a
 Windows GUI executable; application output/errors go to
-`%LOCALAPPDATA%/LiveMakerPlayer/logs/player.log`, or `--log FILE`.
+`data/logs/player.log`, or `--log FILE`. See the [data directory and fallback rules](docs/design/release.md#data-paths).
 For a live Windows debug console, press **F3** or pass `--debug-console`.
 Its menu bar runs the common actions as console commands; the command line has history, Tab completion and live usage hints.
 Type `help` for commands and shortcuts, `help font` for examples, or `vars` (Ctrl+E) to open the variable inspector:
@@ -126,7 +126,7 @@ The options below use milliseconds and zero-based save slots/menu indices.
 | Automation | `--hidden`, `--virtual-time`, `--frame-ms N`, `--auto-click`, `--click-interval-ms N`, `--auto-click-after-ms N` |
 | Captures | `--captures DIR`, `--capture-at-ms N,N,...`, `--stop-after-pages N`, `--screenshot-ms N` |
 | Scenario/report | `--scenario FILE`, `--l10n-actions FILE.json`, `--report FILE`, `--coverage`, `--log FILE` |
-| Debug and logging | `--debug-console`, `--console-lang zh\|en` (default: system UI), `--log-level` (default info), `--file-log-level` (default trace; `LM_FILE_LOG_LEVEL`), `--raylib-log-level` (default info; `LM_RAYLIB_LOG_LEVEL`). All three accept `trace/debug/info/warn/error`. |
+| Debug and logging | `--debug-console`, `--console-lang zh\|en` (default: system UI), `--log-level` (default info), `--file-log-level` (default info; `LM_FILE_LOG_LEVEL`), `--raylib-log-level` (default info; `LM_RAYLIB_LOG_LEVEL`). All three accept `trace/debug/info/warn/error`. |
 | Performance | `--perf-title off\|1\|2\|3` (interactive only), `--perf-log FILE.jsonl`, `--perf-interval-ms N` (default 5000), `--font-cache DIR` |
 | Cache tier and idle time | `--cache-preset 32\|64\|128\|256\|512` (default 128); `--cache-idle-seconds N` (default 30; 0 disables, otherwise 5–3600) |
 | Individual budgets (MiB; override the tier) | `--image-cache-mb 128`, `--texture-cache-mb 128`, `--audio-cache-mb 64`, `--font-atlas-mb 16` |

@@ -24,7 +24,7 @@ $runs = foreach ($name in 'sample-start','sample-deep','mes-control') {
     $start.WorkingDirectory = $directory
     $start.Environment['TEMP'] = $directory
     $start.Environment['TMP'] = $directory
-    $start.Environment['DOTNET_BUNDLE_EXTRACT_BASE_DIR'] = Join-Path $OutputDirectory 'bundle'
+    $start.Environment['LM_DATA_DIR'] = $directory
     $arguments = @($game, '--hidden', '--auto-click', '--click-ms', '160', '--auto-click-after-ms', '3000',
         '--soundfont', $SoundFont, '--save-dir', $saves, '--timeout-ms', ($Seconds * 1000).ToString(),
         '--wall-timeout-ms', (($Seconds + 30) * 1000).ToString(), '--perf-log', (Join-Path $directory 'perf.jsonl'),

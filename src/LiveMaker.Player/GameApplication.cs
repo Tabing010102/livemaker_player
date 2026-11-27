@@ -100,6 +100,7 @@ public static class GameApplication
         var fontSettings = PlayerFontSettings.ForGame(options, saveDirectory, FontWarning, message => log.Write(LogLevel.Info, LogSource.Resource, message), consoleLocale);
         var settings = new PerformanceSettings(options, saveDirectory, fontSettings, s => log.Write(LogLevel.Warn, LogSource.Player, s), s => log.Write(LogLevel.Info, LogSource.Player, s), locale: consoleLocale);
         log.FileMinimum = settings.FileLevel.Value;
+        PlayerDataPaths.Current.ReportOnce(consoleLocale.Chinese, s => log.Write(LogLevel.Info, LogSource.Player, s), s => log.Write(LogLevel.Warn, LogSource.Player, s));
         using var rayLog = new RaylibLog(log, settings.RayLevel.Value);
         var totalClock = Stopwatch.StartNew();
         using var perf = options.PerfLog is null ? null : new PerformanceLog(options.PerfLog, options.PerfIntervalMs);

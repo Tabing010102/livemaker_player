@@ -75,7 +75,7 @@ RJ01017228 槽 22（内部 21）的尖峰在 `GameLoad` 恢复 caller，不是�
 
 **翻页后另有特效解码峰值。** 槽 12/22 后续脚本切换两套 20 帧 1280×960 的 JPEG-GAL 和多张约 3,238×3,785 的单帧图。原组合为看一帧即解完整动画，而且先把 JPEG RGBA 转 BGR，再还原 RGBA、复制到合成图。播放路径现只解请求的独立 JPEG 帧；常见单层全画幅直接在 RGBA 写入逐行解压的 alpha，保持色键及透明度。交叉引用块仍统一完整解码；离线 `Decode` 仍提供每层原始平面。缓存计压缩源和已解帧，末帧解完释放压缩源。相同槽 22、16ms 虚拟步长、相同连续推进至 11,744ms：特效段累计分配约 2,589→348 MiB，300ms 采样最高 731→191 MiB/s，末段固定图像 282→113 MiB。继续加载新的大图仍有首帧成本。实机在静候记录后另录一次推进到下一正文并停 5 秒，比较时不要混用两个区间。
 
-`build/perf-startup.ps1` 比较同一空白存档初始状态，只复用字体索引和 bundle；20s 播放/40s 墙钟。`StartupMs` 到初始空帧，`title-first-frame-total` 到标题菜单稳定帧（含脚本等待），`ProcessMs` 还含 CLR、解包、退出和整个游戏循环。应用缓存冷不是重启后的磁盘冷。
+`build/perf-startup.ps1` 比较同一空白存档初始状态，只复用字体索引；20s 播放/40s 墙钟。`StartupMs` 到初始空帧，`title-first-frame-total` 到标题菜单稳定帧（含脚本等待），`ProcessMs` 还含 CLR 启动、退出和整个游戏循环。现行发布不解包原生库。应用缓存冷不是重启后的磁盘冷。
 
 区分默认 R2R 与可选 AOT 的[发布方式](release.md)。深层 seek 同看 `midi-open-prefix/audio-open-prefix`、`underrunFrames` 与录音：无长帧不等于有声，乐谱空隙不等于欠载。[音频计费](audio.md)单列声库/压缩源与 PCM。分配率不是泄漏；结合 allocatedBytes、pinnedBytes、privateBytes 斜率与 GC 判断。长期真实设备压力/驱动占用仍须实测。
 

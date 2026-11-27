@@ -50,7 +50,7 @@ public sealed record GameOptions(string Game)
     public string? ConsoleLanguage { get; init; }
     internal LogLevel? FileLevelOverride { get; private init; }
     internal LogLevel? RayLevelOverride { get; private init; }
-    public LogLevel FileLevel { get => FileLevelOverride ?? PlayerLog.EnvironmentLevel("LM_FILE_LOG_LEVEL", LogLevel.Trace); init => FileLevelOverride = value; }
+    public LogLevel FileLevel { get => FileLevelOverride ?? PlayerLog.EnvironmentLevel("LM_FILE_LOG_LEVEL", PlayerLog.DefaultFileMinimum); init => FileLevelOverride = value; }
     public LogLevel RaylibLevel { get => RayLevelOverride ?? PlayerLog.EnvironmentLevel("LM_RAYLIB_LOG_LEVEL", LogLevel.Info); init => RayLevelOverride = value; }
     /// <summary>Optional command port for an embedding host. A supplied port is always headless.</summary>
     public DebugCommandQueue? DebugCommands { get; init; }
@@ -133,9 +133,9 @@ public static class PlayerCommandLine
         new("--debug-console", null, "Open the developer console (Windows, interactive only; F3, or LM_DEBUG_CONSOLE=1).", (o,_) => o with { DebugConsole = true }),
         new("--console-lang", "zh|en", "Console UI language (default: Chinese for zh UI, otherwise English; command: lang).", (o,v) => o with { ConsoleLanguage = v!.ToLowerInvariant() }),
         new("--log-level", "LEVEL", "Developer console minimum: trace, debug, info (default), warn, error; also adjustable in F3.", (o,v) => o with { ConsoleLevel = PlayerLog.ParseName<LogLevel>(v!) }),
-        new("--file-log-level", "LEVEL", "Player file minimum (LM_FILE_LOG_LEVEL, default trace; command: filelevel).", (o,v) => o with { FileLevel = PlayerLog.ParseName<LogLevel>(v!) }),
+        new("--file-log-level", "LEVEL", "Player file minimum (LM_FILE_LOG_LEVEL, default info; command: filelevel).", (o,v) => o with { FileLevel = PlayerLog.ParseName<LogLevel>(v!) }),
         new("--raylib-log-level", "LEVEL", "Native raylib minimum (LM_RAYLIB_LOG_LEVEL, default info; command: raylevel).", (o,v) => o with { RaylibLevel = PlayerLog.ParseName<LogLevel>(v!) }),
-        new("--log", "FILE", "UTF-8 application log; default in LocalAppData.", (o,v) => o with { Log = v })
+        new("--log", "FILE", @"UTF-8 application log; default data\logs\player.log beside the Player.", (o,v) => o with { Log = v })
     ];
     public static string Help => "LiveMaker.Player <Game.exe|directory> [options]\n" +
         string.Join('\n', Options.Select(o => $"  {o.Names} {o.Value}\n      {o.Description}")) +

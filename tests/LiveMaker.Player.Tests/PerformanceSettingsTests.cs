@@ -59,7 +59,7 @@ public sealed class PerformanceSettingsTests
     public void ExplicitEvenDefaultValuedArgumentsAreTemporaryAndResetReinstatesThem()
     {
         string root = Scratch(); var paths = Load(root);
-        File.WriteAllText(paths.GlobalPath, """{"cache":{"imageMb":192,"textureMb":64},"log":{"file":"info","raylib":"warn"}}""");
+        File.WriteAllText(paths.GlobalPath, """{"cache":{"imageMb":192,"textureMb":64},"log":{"file":"debug","raylib":"warn"}}""");
         File.WriteAllText(paths.GamePath, """{"version":2,"fonts":{},"windowScale":1.5}""");
         byte[] before = File.ReadAllBytes(paths.GlobalPath), gameBefore = File.ReadAllBytes(paths.GamePath);
         var cli = PlayerCommandLine.Parse(["game", "--scale", "1", "--image-cache-mb", "256", "--file-log-level", "trace"]);
@@ -69,7 +69,7 @@ public sealed class PerformanceSettingsTests
         Assert.Contains(s.GlobalPath, text, StringComparison.Ordinal); Assert.Contains(s.GamePath, text, StringComparison.Ordinal);
         Assert.Equal((LogLevel.Trace, UiText.PsCli, LogLevel.Warn), (s.FileLevel.Value, s.FileLevel.Source, s.RayLevel.Value));
         Assert.Equal(before, File.ReadAllBytes(s.GlobalPath)); Assert.Equal(gameBefore, File.ReadAllBytes(s.GamePath));
-        s.Vsync.Set(true); s.SaveGlobal(); Assert.Equal(192, (int)Json(s.GlobalPath)["cache"]!["imageMb"]!); Assert.Equal("info", (string?)Json(s.GlobalPath)["log"]!["file"]);
+        s.Vsync.Set(true); s.SaveGlobal(); Assert.Equal(192, (int)Json(s.GlobalPath)["cache"]!["imageMb"]!); Assert.Equal("debug", (string?)Json(s.GlobalPath)["log"]!["file"]);
         s.Image.Set(8 * MiB); s.SaveGlobal(); s.RememberScale(.5); Assert.Equal(8 * MiB, s.Image.Value); Assert.Equal(.5, Load(root).Scale.Value);
         s.Reset(); Assert.Equal((256 * MiB, UiText.PsCli, 1d, UiText.PsCli), (s.Image.Value, s.Image.Source, s.Scale.Value, s.Scale.Source));
         Assert.Equal(["version"], Json(s.GlobalPath).Select(k => k.Key)); Assert.False(Json(s.GamePath).ContainsKey("windowScale"));

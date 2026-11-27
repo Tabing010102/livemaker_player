@@ -23,7 +23,7 @@ public sealed class PerformanceSettingsIntegrationTests
         if (!OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable("LM_GPU_TESTS") != "1" || game is null || string.IsNullOrWhiteSpace(evidence))
             Assert.Skip("Set LM_PERF_SETTINGS_RUN_DIR for the offscreen interactive acceptance run, with Windows, LM_GPU_TESTS=1 and LM_SAMPLE_GAME.");
         string root = Directory.CreateDirectory(Path.Combine(evidence, Guid.NewGuid().ToString("N"))).FullName;
-        using var isolate = new PathTests.IsolateLocal(Path.Combine(root, "profile")); isolate.Enter();
+        using var isolate = new PathTests.IsolateData(Path.Combine(root, "data")); isolate.Enter();
         var saves = Directory.CreateDirectory(Path.Combine(root, "saves")); Directory.CreateDirectory(PlayerDataPaths.Root);
         var global = Path.Combine(PlayerDataPaths.Root, "settings.json"); var local = Path.Combine(saves.FullName, "player-settings.json");
         File.WriteAllText(global, """{"version":1,"frameCap":30,"minimizedCap":true,"cache":{"imageMb":192,"textureMb":160,"audioMb":48,"atlasMb":16},"log":{"file":"debug","raylib":"warn"}}""");

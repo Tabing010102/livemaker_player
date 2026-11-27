@@ -19,7 +19,7 @@ public sealed class UiSnapshotPathsTests
     [Fact]
     public void CaptureThreeRecentGamesAndEmptyLauncherWithoutActivation()
     {
-        var dir = Destination(); var root = PathTests.Scratch(); using var isolate = new PathTests.IsolateLocal(root); isolate.Enter();
+        var dir = Destination(); var root = PathTests.Scratch(); using var isolate = new PathTests.IsolateData(root); isolate.Enter();
         var store = new RecentGames(Assert.Fail); string log = Path.Combine(root, "launcher.log");
         void Capture(bool chinese, string name) => new Win32Launcher(store, new(chinese), log, Assert.Fail).Choose(activate: false, shown: hwnd =>
         {
