@@ -13,7 +13,7 @@ internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title
     {
         if (PlayerPathCommands.Handles(cmd.Name)) return paths.Execute(cmd, arg, ui, operand);
         string? option = arg?.ToLowerInvariant();
-        if (cmd.Name is "cache" or "gc" or "settings" || cmd.Name == "perf" && option == "record") return performance.Execute(cmd, option, operand, ui);
+        if (cmd.Name is "cache" or "gc" or "settings" or "memsaver" || cmd.Name == "perf" && option == "record") return performance.Execute(cmd, option, operand, ui);
         if (operand is not null) throw cmd.Invalid(ui);
         switch (cmd.Name)
         {
@@ -78,7 +78,7 @@ internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title
         title.Page, overlay.Visible, overlay.DebugLayout, overlay.Language,
         overlay.Languages.FirstOrDefault(l => l.Language.Equals(overlay.Language, StringComparison.OrdinalIgnoreCase))?.DisplayName,
         [.. overlay.Languages], overlay.FontOverride, actualFps, saveDirectory) { FontScale = overlay.FontScale, GameDirectory = overlay.GameDirectory, Recent = [.. recent],
-            MinimizedCap = tuning.MinimizedCap, Budgets = performance.Budgets, IdleSeconds = performance.IdleSeconds, RecordingLeft = performance.RecordingLeft };
+            MinimizedCap = tuning.MinimizedCap, MemorySaver = performance.MemorySaver, Budgets = performance.Budgets, IdleSeconds = performance.IdleSeconds, RecordingLeft = performance.RecordingLeft };
 
     public CacheDialogSnapshot CacheSnapshot() => performance.Snapshot();
 

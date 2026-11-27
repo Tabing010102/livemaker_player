@@ -8,15 +8,25 @@ namespace LiveMaker.Player;
 /// <summary>WinExe diagnostics also work without an attached terminal; no modal dialogs in automation.</summary>
 public static class PlayerEntry
 {
-    public static int Run(string[] args)
+    public static int Run(string[] args) => Run(args, standalone: false);
+
+    internal static int Run(string[] args, bool standalone)
     {
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         GameOpening.AwaitPredecessor();
+        bool launcher = args.Length == 0 && OperatingSystem.IsWindows() && Environment.UserInteractive;
+        string? restartWarning = null;
+        if (standalone)
+        {
+            using var child = MemorySaverLaunch.TryStart(args, launcher, out restartWarning);
+            if (child is not null) { child.WaitForExit(); return child.ExitCode; }
+            // A WinExe may be launched from an IDE/pipe with a non-UTF-8 legacy code page.
+            try { Console.OutputEncoding = new UTF8Encoding(false); } catch (IOException) { /* No terminal attached. */ }
+        }
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         int index = Array.IndexOf(args, "--log");
         string path = index >= 0 && index + 1 < args.Length ? args[index + 1] : Path.Combine(
             PlayerDataPaths.Root, "logs", "player.log");
         var originalOut = Console.Out; var originalError = Console.Error;
-        bool launcher = args.Length == 0 && OperatingSystem.IsWindows() && Environment.UserInteractive;
         do
         {
             if (launcher && OperatingSystem.IsWindows())
@@ -27,23 +37,26 @@ public static class PlayerEntry
                     try { Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!); File.AppendAllText(path, new LogLine(0, DateTimeOffset.Now, LogLevel.Warn, LogSource.Player, message) + Environment.NewLine); }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException) { originalError.WriteLine(e.Message); }
                 }
+                if (restartWarning is not null) Diagnostic(restartWarning);
                 var game = new Win32Launcher(new(Diagnostic), ConsoleLocale.Create(), path, Diagnostic).Choose();
                 if (game == null) return 0;
                 args = [game];
             }
             bool retry = false;
-            int code = Play(args, path, originalOut, originalError, () => retry = true);
+            int code = Play(args, path, originalOut, originalError, () => retry = true, restartWarning);
+            restartWarning = null;
             if (!launcher || !retry) return code;
         } while (true);
     }
 
-    private static int Play(string[] args, string path, TextWriter originalOut, TextWriter originalError, Action startupFailed)
+    private static int Play(string[] args, string path, TextWriter originalOut, TextWriter originalError, Action startupFailed, string? restartWarning)
     {
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
             using var writer = new StreamWriter(path, append: false, new UTF8Encoding(false)) { AutoFlush = true };
             var log = new PlayerLog(writer, originalOut, originalError);
+            if (restartWarning is not null) log.Write(LogLevel.Warn, LogSource.Player, restartWarning);
             Console.SetOut(log.Writer(LogLevel.Info, LogSource.Player)); Console.SetError(log.Writer(LogLevel.Error, LogSource.Player));
             try
             {

@@ -69,6 +69,7 @@ internal static class ConsoleMenu
                 Menu(UiText.CSpeed, [.. new[] { .25, .5, 1, 2, 4 }.Select(s => Radio(N(s) + "×", "speed " + N(s), p?.Speed == s, p is not null))]),
                 Menu(UiText.CCap, [.. caps]), Cmd(UiText.CVsync, p?.Vsync == true ? "vsync off" : "vsync on", p?.Vsync == true) with { Id = nameof(UiText.CVsync) },
                 Cmd(UiText.PsMinimized, p?.MinimizedCap == true ? "minimized off" : "minimized on", p?.MinimizedCap == true) with { Id = nameof(UiText.PsMinimized) },
+                Cmd(UiText.MemSaver, p?.MemorySaver == true ? "memsaver off" : "memsaver on", p?.MemorySaver == true) with { Id = nameof(UiText.MemSaver) },
                 Menu(UiText.PsCache, [.. cache, sep, Menu(UiText.CacheIdle, [.. idle]), sep, new("cache edit", ui[UiText.CacheEdit] + "\tcache edit", "cache edit", p is not null),
                      new("cache", ui[UiText.PsShowCache] + "\tcache", "cache", p is not null), Cmd(UiText.GcCollect, "gc")]),
                 Menu(UiText.CPerf, Radio(ui[UiText.COff], "perf off", p?.Perf == PerformancePage.Off, p is not null), Radio(ui[UiText.CFrames], "perf 1", p?.Perf == PerformancePage.Frames, p is not null),

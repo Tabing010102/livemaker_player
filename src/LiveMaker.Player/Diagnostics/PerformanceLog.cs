@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using LiveMaker.Media.Diagnostics;
+using LiveMaker.Player.Shell;
 
 namespace LiveMaker.Player.Diagnostics;
 
@@ -16,6 +17,8 @@ public sealed record PerformanceRecord(string Kind, double ElapsedMs)
     public long ManagedBytes { get; init; }
     public long HeapBytes { get; init; }
     public long GcCommittedBytes { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? GcConserveMemory { get; init; }
     public GenerationMemory[]? Generations { get; init; }
     public long AllocatedBytes { get; init; }
     public int[] Collections { get; init; } = [];
@@ -89,7 +92,7 @@ public sealed class PerformanceLog : IDisposable
             TimeMs = now, Instructions = instructions, Pages = pages, Location = location,
             WorkingSetBytes = process.WorkingSet64, PrivateBytes = process.PrivateMemorySize64,
             ManagedBytes = GC.GetTotalMemory(false), HeapBytes = memory.HeapSizeBytes,
-            GcCommittedBytes = memory.TotalCommittedBytes, Generations = generations,
+            GcCommittedBytes = memory.TotalCommittedBytes, GcConserveMemory = MemorySaverLaunch.CurrentLevel, Generations = generations,
             AllocatedBytes = GC.GetTotalAllocatedBytes(false), Collections = [GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2)],
             GcPauseMs = GC.GetTotalPauseDuration().TotalMilliseconds, Frames = Distribution(frames), Caches = caches()
         };

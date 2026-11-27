@@ -44,6 +44,7 @@ internal static class ConsoleHelp
             new("fps", "[15..360|unlimited]", 0, 1, "Show or set the target frame rate; unlimited removes the cap.", "查看或设置目标帧率；unlimited 不限帧率。", "fps 30"),
             new("vsync", "[on|off]", 0, 1, "Show or change VSync.", "查看或切换垂直同步。", "vsync on"),
             new("minimized", "on|off", 1, 1, "Limit to 10 FPS while minimized.", "最小化时降到 10 FPS。", "minimized on"),
+            new("memsaver", "[on|off]", 0, 1, "Show or change memory saver mode. Changes apply the next time the Player starts.", "查看或切换省内存模式。更改在下次启动 Player 时生效。", "memsaver on"),
             new("cache", "[32|64|128|256|512|default|image|texture|audio|atlas N|idle N|off|edit]", 0, 2, "Show cache statistics, choose a preset, set a budget (0–4096 MiB) or idle time (5–3600 s, 0/off), or open Cache Settings.", "查看缓存统计、选择预设、设置单项上限（0–4096 MiB）或闲置时间（5–3600 秒，0/off 关闭），或打开缓存设置。", "cache idle 60"),
             new("gc", "", 0, 0, "Pause between frames for one full compacting GC and release unused GC memory. Show memory before and after, and the time taken.", "在帧间暂停，执行一次完整压缩 GC 并归还空闲的托管堆内存。显示前后用量及耗时。", "gc"),
             new("settings", "[reset]", 0, 1, "Show effective performance settings and their sources, or restore defaults.", "查看生效的性能设置和来源，或恢复默认值。", "settings reset"),

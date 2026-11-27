@@ -41,7 +41,7 @@ internal enum UiText
     // Game text size (F8 and localization menu).
     SizeLabel, SizeMenu, SizeUp, SizeDown, SizeReset, SizeStatus, SizeOriginal, SizeHans, SizeHant,
     // P6-PERF-SETTINGS: performance preferences, cache statistics and timed recordings.
-    PsPowerSaving, PsMinimized, PsCache, PsRecommended, PsCustom, PsCustomCache, PsShowCache, PsRecord, PsStop, PsFolder,
+    PsPowerSaving, PsMinimized, MemSaver, MemSaverName, MemSaverPending, PsCache, PsRecommended, PsCustom, PsCustomCache, PsShowCache, PsRecord, PsStop, PsFolder,
     PsVolume, PsQuiet, PsCustomLog, PsCurrent, PsPinned, PsBudget, PsDeltas, PsImage, PsTexture, PsAudio, PsAtlas, PsPreset, PsCacheNote,
     PsRecordingStarted, PsAlreadyRecording, PsNotRecording, PsSummary, PsCli, PsSaved, PsDefault, PsSetting, PsGlobalPath, PsGamePath,
     PsInvalidField, PsSettingsError, PsExpectedObject,
@@ -232,6 +232,8 @@ internal sealed class ConsoleLocale(bool chinese)
 
         // P6-PERF-SETTINGS
         [UiText.PsPowerSaving] = ("30 (power saving)", "30（省电）"), [UiText.PsMinimized] = ("Limit to 10 FPS when minimized", "最小化时降到 10 FPS"),
+        [UiText.MemSaver] = ("Memory saver (after restart)", "省内存模式（重启后生效）"), [UiText.MemSaverName] = ("Memory saver", "省内存模式"),
+        [UiText.MemSaverPending] = (", takes effect after restarting the Player", "，重启 Player 后生效"),
         [UiText.PsCache] = ("Cache", "缓存"), [UiText.PsRecommended] = ("Standard (recommended)", "标准（推荐）"), [UiText.PsCustom] = ("Custom", "自定义"),
         [UiText.PsCustomCache] = ("Custom (image {0} / texture {1} / audio {2} / atlas {3} MiB)", "自定义（图片 {0} / 纹理 {1} / 音频 {2} / 字形 {3} MiB）"),
         [UiText.PsShowCache] = ("Show cache statistics", "显示缓存统计"), [UiText.PsRecord] = ("Record performance for 30 seconds", "记录 30 秒性能数据"),
