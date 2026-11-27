@@ -83,7 +83,11 @@ Ctrl+F 查找当前缓冲（忽略大小写、约150ms）；Enter/Shift+Enter �
 
 ## 会话快照
 
-`snapshot [save|list|restore ID|delete ID]`。本阶段不带参数的 `snapshot` 先等同于 `snapshot list`。示例：`snapshot save`。
+**F3 → 文件 → 会话快照…** 或 `snapshot` 打开非模态窗口；再打开会回到同一窗口。左侧按保存时间从新到旧列出快照、保存时的画面文字和不能恢复的原因；选中一行，右侧显示游戏画面预览。`before-restore` 在时间后标「（恢复前自动保存）」。
+
+点「保存新快照」保存当前游戏帧；选中可恢复的快照后，点「恢复」、双击该行或按 Enter 直接恢复。点「删除」或按 Delete，经确认后删除所选项。操作在控制台回显等价命令，窗口底部显示同一条回复；保存、恢复、删除后列表会刷新，在别处新建的快照也会出现。关闭此窗口可继续游玩。
+
+`snapshot [save|list|restore ID|delete ID]`。例如 `snapshot save` 保存，`snapshot list` 在控制台列出编号，再用 `snapshot restore ID` 恢复或 `snapshot delete ID` 删除。
 
 快照与游戏自己的存档分开保存。恢复后，游戏内存档、已读标记、CG/回想解锁等全局进度照常读写正常的存档，不被快照回退。每次恢复前，当前进度自动保存为编号 `before-restore` 的快照（每次覆盖；当前状态不能保存时跳过，不提示）。[格式与恢复边界](design/snapshot.md)。
 
