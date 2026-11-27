@@ -27,7 +27,11 @@ $arguments = @((Join-Path $Kit $settings.gameSource), '--inactive', $Inactive, '
     '--report', (Join-Path $Output 'player-report.json'), '--log', (Join-Path $Output 'player.log'))
 if ($SoundFont) { $arguments += @('--soundfont', $SoundFont) }
 $quoted = $arguments | ForEach-Object { '"' + $_.ToString().Replace('"', '\"') + '"' }
-$game = Start-Process -FilePath ([IO.Path]::GetFullPath($Player)) -ArgumentList $quoted -PassThru
+$previousData = $env:LM_DATA_DIR
+try {
+    $env:LM_DATA_DIR = $Output
+    $game = Start-Process -FilePath ([IO.Path]::GetFullPath($Player)) -ArgumentList $quoted -PassThru
+} finally { $env:LM_DATA_DIR = $previousData }
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $lastHash = ''
 $lastFrameFile = $null

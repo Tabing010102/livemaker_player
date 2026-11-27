@@ -11,6 +11,7 @@ using Raylib_cs;
 
 namespace LiveMaker.Player.Tests;
 
+[Collection("Player paths")]
 public sealed class PlayerUxTests
 {
     [Fact]
@@ -86,6 +87,10 @@ public sealed class PlayerUxTests
         string? oldFile = Environment.GetEnvironmentVariable("LM_FILE_LOG_LEVEL"), oldRay = Environment.GetEnvironmentVariable("LM_RAYLIB_LOG_LEVEL");
         try
         {
+            Environment.SetEnvironmentVariable("LM_FILE_LOG_LEVEL", null); Environment.SetEnvironmentVariable("LM_RAYLIB_LOG_LEVEL", null);
+            var defaults = new GameOptions("game");
+            Assert.Equal((LogLevel.Info, LogLevel.Info, LogLevel.Info), (defaults.ConsoleLevel, defaults.FileLevel, defaults.RaylibLevel));
+            Assert.Equal(LogLevel.Info, PerformanceSettingsTests.Load(PerformanceSettingsTests.Scratch()).FileLevel.Value);
             Environment.SetEnvironmentVariable("LM_FILE_LOG_LEVEL", "warn"); Environment.SetEnvironmentVariable("LM_RAYLIB_LOG_LEVEL", "debug");
             var options = PlayerCommandLine.Parse(["game", "--log-level", "trace"]);
             Assert.Equal((LogLevel.Warn, LogLevel.Debug), (options.FileLevel, options.RaylibLevel));

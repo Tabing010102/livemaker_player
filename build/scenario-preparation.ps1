@@ -147,7 +147,7 @@ function Start-ScenarioProcess([string] $Program, [string[]] $Arguments, [string
     $start.CreateNoWindow = $true
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
-    $start.Environment['DOTNET_BUNDLE_EXTRACT_BASE_DIR'] = Join-Path $TemporaryDirectory 'bundle-cache'
+    $start.Environment['LM_DATA_DIR'] = $Directory
     $start.Environment['TEMP'] = $TemporaryDirectory
     $start.Environment['TMP'] = $TemporaryDirectory
     foreach ($argument in $Arguments) { $start.ArgumentList.Add($argument) }

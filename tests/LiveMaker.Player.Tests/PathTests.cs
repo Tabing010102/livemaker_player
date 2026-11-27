@@ -28,11 +28,11 @@ public sealed class PathTests
         int code = new ExportVnttCommand().Execute(new(output, error, new Dictionary<string, ICliCommand>()), [game, dir, "--display-name", name, "--font", "Microsoft YaHei"]);
         Assert.True(code == 0, error.ToString());
     }
-    internal sealed class IsolateLocal(string root) : IDisposable
+    internal sealed class IsolateData(string root) : IDisposable
     {
-        private readonly string? before = Environment.GetEnvironmentVariable("LOCALAPPDATA");
-        internal void Enter() => Environment.SetEnvironmentVariable("LOCALAPPDATA", root);
-        public void Dispose() => Environment.SetEnvironmentVariable("LOCALAPPDATA", before);
+        private readonly string? before = Environment.GetEnvironmentVariable("LM_DATA_DIR");
+        internal void Enter() => Environment.SetEnvironmentVariable("LM_DATA_DIR", Directory.CreateDirectory(root).FullName);
+        public void Dispose() => Environment.SetEnvironmentVariable("LM_DATA_DIR", before);
     }
 
     [Fact]
@@ -86,14 +86,14 @@ public sealed class PathTests
     }
 
     [Fact]
-    public void RecentFilesArePerUserOrderedBoundedAndRemovalNeverDeletesTheGame()
+    public void RecentFilesUseTheDataDirectoryAreOrderedAndBoundedAndRemovalNeverDeletesTheGame()
     {
-        string root = Scratch(); using var isolate = new IsolateLocal(root); isolate.Enter(); var store = new RecentGames(Assert.Fail);
+        string root = Scratch(); using var isolate = new IsolateData(root); isolate.Enter(); var store = new RecentGames(Assert.Fail);
         var now = DateTimeOffset.Now;
         for (int n = 0; n < 24; n++) store.Started(Path.Combine(root, "Game" + n), "Title " + n, null, now.AddMinutes(n));
         string g = Path.Combine(root, "Game12"); File.WriteAllText(g, "data"); store.Started(g.ToUpperInvariant(), "Replay", "Translation", now.AddDays(1)); store.Finished(g, "New");
         var list = store.Read(); Assert.Equal(20, list.Length); Assert.Equal(("Replay", "New"), (list[0].Title, list[0].Translation));
-        Assert.Equal("Title 23", list[1].Title); Assert.Equal(Path.Combine(root, "LiveMakerPlayer"), PlayerDataPaths.Root); Assert.True(File.Exists(Path.Combine(PlayerDataPaths.Root, "recent-games.json")));
+        Assert.Equal("Title 23", list[1].Title); Assert.Equal(root, PlayerDataPaths.Root); Assert.True(File.Exists(Path.Combine(PlayerDataPaths.Root, "recent-games.json")));
         store.Remove(g); Assert.Equal(19, store.Read().Length); Assert.True(File.Exists(g));
     }
 

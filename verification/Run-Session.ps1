@@ -46,7 +46,7 @@ try {
         $start.UseShellExecute=$false; $start.WorkingDirectory=$Output
         $start.RedirectStandardOutput=$true; $start.RedirectStandardError=$true
         $start.Environment['TEMP']="$Kit/work"; $start.Environment['TMP']="$Kit/work"
-        $start.Environment['DOTNET_BUNDLE_EXTRACT_BASE_DIR']="$Kit/work/bundle"
+        $start.Environment['LM_DATA_DIR']=$Output
         $start.Environment.Remove('LM_SOUNDFONT') | Out-Null
         $start.Environment['LM_FFMPEG_DIR']=[IO.Path]::GetFullPath("$Kit/media")
         $arguments = @((Join-Path $Game $settings.gameSource), '--save-dir', "$Output/saves", '--timeout-ms', ($Seconds*1000).ToString(), '--wall-timeout-ms', ($wallSeconds*1000).ToString(),

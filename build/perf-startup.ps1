@@ -23,7 +23,7 @@ $results = foreach ($index in 1..$Runs) {
     $start.WorkingDirectory = $directory
     $start.Environment['TEMP'] = $directory
     $start.Environment['TMP'] = $directory
-    $start.Environment['DOTNET_BUNDLE_EXTRACT_BASE_DIR'] = Join-Path $OutputDirectory 'bundle'
+    $start.Environment['LM_DATA_DIR'] = $directory
     foreach ($argument in @($Game, '--hidden', '--soundfont', $SoundFont, '--timeout-ms', '20000', '--wall-timeout-ms', '40000',
         '--save-dir', $saves, '--perf-log', (Join-Path $directory 'perf.jsonl'),
         '--report', (Join-Path $directory 'result.json'), '--log', (Join-Path $directory 'player.log'))) { $start.ArgumentList.Add($argument) }
@@ -38,7 +38,7 @@ $results = foreach ($index in 1..$Runs) {
         foreach ($property in $record.stagesMs.PSObject.Properties) { $stages[$property.Name] = $property.Value }
     }
     [ordered]@{ Run = $index; ExitCode = $process.ExitCode; Watchdog = $watchdog; ProcessMs = $watch.Elapsed.TotalMilliseconds;
-        StartupMs = $report.startupMs; StagesMs = $stages; BundleCacheInitiallyEmpty = $index -eq 1 }
+        StartupMs = $report.startupMs; StagesMs = $stages; ReusedFontCache = $index -gt 1 }
     $process.Dispose()
 }
 $results | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $OutputDirectory 'startup.json') -Encoding utf8

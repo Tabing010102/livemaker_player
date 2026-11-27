@@ -16,6 +16,7 @@ public sealed class DebugConsoleTests
         using var stream = new StreamWriter(path, false, new UTF8Encoding(false));
         using var terminal = new StringWriter(); using var errors = new StringWriter();
         var log = new PlayerLog(stream, terminal, errors) { View = new(LogLevel.Warn, LogSource.Save) };
+        Assert.Equal(LogLevel.Info, log.FileMinimum);
         var stdout = log.Writer(LogLevel.Info, LogSource.Player); var stderr = log.Writer(LogLevel.Error, LogSource.Player);
         stdout.Write('日'); stdout.Write("本\r"); stdout.Write("\n中文"); stdout.Flush(); stderr.WriteLine("failure");
         var location = new ScriptLocation("日本語.lsb", 4, 17);
@@ -31,7 +32,7 @@ public sealed class DebugConsoleTests
         Assert.Equal([LogLevel.Trace, LogLevel.Info], log.Read(ref cursor, ref previous, out reset).Select(l => l.Level)); Assert.True(reset);
         stream.Close();
         var lines = File.ReadAllLines(path, new UTF8Encoding(false, true));
-        Assert.Equal(11, lines.Length); Assert.All(lines, line => Assert.Matches(@"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} [+-]\d\d:\d\d \[(ERROR|WARN|INFO|DEBUG|TRACE)\] \[\w+\] ", line));
+        Assert.Equal(9, lines.Length); Assert.All(lines, line => Assert.Matches(@"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} [+-]\d\d:\d\d \[(ERROR|WARN|INFO)\] \[\w+\] ", line));
         Assert.EndsWith("[INFO] [Player] 日本", lines[0], StringComparison.Ordinal); Assert.EndsWith("[INFO] [Player] 中文", lines[1], StringComparison.Ordinal);
         Assert.Contains("[WARN] [Save] Warning: Ignored VM save supplement key=abc at 日本語.lsb:17 [pc=4]", lines[3], StringComparison.Ordinal);
         Assert.Contains("[WARN] [Audio] unimpl:audio", lines[5], StringComparison.Ordinal); Assert.Contains("[ERROR] [VM] line at", lines[7], StringComparison.Ordinal);

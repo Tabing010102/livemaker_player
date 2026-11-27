@@ -106,6 +106,9 @@ public sealed class ConsoleInteractionTests
             Assert.Contains(offlineMenu, i => i.Command == "language zh-Hans#2" && !i.Enabled && i.Text.EndsWith(ui[UiText.PathMissing], StringComparison.Ordinal));
             Assert.Contains(offlineMenu, i => i.Command == "language remove" && i.Enabled);
             Assert.Contains(all, i => i.Command == "language zh-Hans" && i.Checked && i.Radio);
+            var standard = Walk(ConsoleMenu.Build(ui, s with { FileLevel = LogLevel.Info, RayLevel = LogLevel.Info }, true, false)).Single(i => i.Id == "log-standard");
+            Assert.Equal((true, "filelevel info", "raylevel info"), (standard.Checked, standard.Command, standard.SecondCommand));
+            Assert.False(all.Single(i => i.Id == "log-standard").Checked);
             Assert.Contains(all, i => i.Command == "vsync off" && i.Checked); Assert.Contains(all, i => i.Command == "trace off" && i.Checked);
             foreach (int n in new[] { 50, 100, 110, 200 })
             {

@@ -30,7 +30,8 @@ public sealed class PlayerLog(TextWriter? file = null, TextWriter? stdout = null
     private long sequence;
     private bool completed;
     private LogView view = new();
-    private LogLevel fileMinimum;
+    internal const LogLevel DefaultFileMinimum = LogLevel.Info;
+    private LogLevel fileMinimum = DefaultFileMinimum;
     public LogLevel FileMinimum { get { lock (gate) return fileMinimum; } set { lock (gate) fileMinimum = value; } }
     public LogView View { get { lock (gate) return view; } set { lock (gate) view = value; } }
     internal long LatestSequence { get { lock (gate) return sequence; } }

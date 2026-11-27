@@ -9,6 +9,11 @@ $Kit = [IO.Path]::GetFullPath($Kit)
 $Output = [IO.Path]::GetFullPath($Output)
 if ((Test-Path $Output) -and (Get-ChildItem -Force $Output)) { throw "Output must be empty: $Output" }
 New-Item -ItemType Directory -Force $Output | Out-Null
+function Invoke-Player {
+    $previousData = $env:LM_DATA_DIR
+    try { $env:LM_DATA_DIR = $Output; & dotnet @args }
+    finally { $env:LM_DATA_DIR = $previousData }
+}
 $repo = Split-Path $PSScriptRoot
 $player = Join-Path $repo "src/LiveMaker.Player/bin/$Configuration/net10.0/LiveMaker.Player.dll"
 $cli = Join-Path $repo "src/LiveMaker.Cli/bin/$Configuration/net10.0/lmplayer.dll"
@@ -19,7 +24,7 @@ $arguments = @($player, (Join-Path $Kit 'loose'), '--hidden', '--virtual-time', 
     '--log', (Join-Path $Output 'player-runtime.log'), '--report', (Join-Path $Output 'player-report.json'),
     '--coverage')
 if ($SoundFont) { $arguments += @('--soundfont', $SoundFont) }
-& dotnet @arguments > (Join-Path $Output 'player.log') 2>&1
+Invoke-Player @arguments > (Join-Path $Output 'player.log') 2>&1
 if ($LASTEXITCODE -ne 0) { throw 'Player failed; see player.log' }
 & dotnet $cli trace (Join-Path $Kit 'loose') --script automatic.lsb --steps 100000 --time-ms 180000 --save-dir (Join-Path $Output 'trace') --coverage (Join-Path $Output 'trace-coverage.json') > (Join-Path $Output 'trace.log') 2>&1
 if ($LASTEXITCODE -ne 0) { throw 'Trace failed; see trace.log' }
@@ -42,7 +47,7 @@ foreach ($case in @(
         '--report', (Join-Path $directory 'report.json'), '--log', (Join-Path $directory 'player.log'), '--coverage',
         '--frame-ms', '16', '--timeout-ms', '180000', '--wall-timeout-ms', '120000')
     if ($SoundFont) { $scenarioArgs += @('--soundfont', $SoundFont) }
-    & dotnet @scenarioArgs > (Join-Path $directory 'console.log') 2>&1
+    Invoke-Player @scenarioArgs > (Join-Path $directory 'console.log') 2>&1
     if ($LASTEXITCODE -ne 0) { throw "Scenario failed: $scenarioName (see $directory/report.json)" }
 }
 foreach ($mode in 'interop', 'cold', 'warm') {
@@ -57,7 +62,7 @@ foreach ($mode in 'interop', 'cold', 'warm') {
     elseif ($mode -eq 'cold') { $loadArgs += @('--hidden', '--virtual-time', '--load-slot', '29') }
     else { $loadArgs += @('--scenario', (Join-Path $PSScriptRoot 'scenarios/transient-warm.json')) }
     if ($SoundFont) { $loadArgs += @('--soundfont', $SoundFont) }
-    & dotnet @loadArgs > (Join-Path $directory 'console.log') 2>&1
+    Invoke-Player @loadArgs > (Join-Path $directory 'console.log') 2>&1
     if ($LASTEXITCODE -ne 0) { throw "$mode load failed; see $directory/report.json" }
     & dotnet $cli verify-compare (Join-Path $directory 'saves') (Join-Path $directory 'saves') --kit $Kit --slot $slot --output (Join-Path $directory 'observations') > (Join-Path $directory 'compare.log') 2>&1
     if ($LASTEXITCODE -ne 0) { throw "$mode result was incomplete." }
@@ -71,7 +76,7 @@ if (Test-Path (Join-Path $Kit 'official-mes-control')) {
             '--save-dir', (Join-Path $directory 'saves'), '--captures', (Join-Path $directory 'captures'),
             '--report', (Join-Path $directory 'report.json'), '--log', (Join-Path $directory 'player.log'), '--coverage', '--timeout-ms', '180000', '--wall-timeout-ms', '180000')
         if ($SoundFont) { $officialArgs += @('--soundfont', $SoundFont) }
-        & dotnet @officialArgs > (Join-Path $directory 'console.log') 2>&1
+        Invoke-Player @officialArgs > (Join-Path $directory 'console.log') 2>&1
         if ($LASTEXITCODE -ne 0) { throw "Official scenario failed: $name" }
     }
 }

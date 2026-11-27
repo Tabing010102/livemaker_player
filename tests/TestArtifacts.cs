@@ -2,6 +2,13 @@ namespace LiveMaker.Tests.TestSupport;
 
 internal static class TestArtifacts
 {
+    [System.Runtime.CompilerServices.ModuleInitializer]
+    internal static void IsolatePlayerData()
+    {
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("LM_DATA_DIR")))
+            Environment.SetEnvironmentVariable("LM_DATA_DIR", DirectoryFor("player-data"));
+    }
+
     internal static string DirectoryFor(string category)
     {
         string? root = Environment.GetEnvironmentVariable("LM_TEST_OUTPUT");
