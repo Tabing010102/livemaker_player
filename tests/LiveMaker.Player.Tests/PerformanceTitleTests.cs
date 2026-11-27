@@ -25,7 +25,7 @@ public sealed class PerformanceTitleTests
         public readonly Clock Clock = new();
         public readonly List<string> Titles = [];
         public VmTitleState Vm = new("物語・中文", 500, VmState.Running, null);
-        public RuntimeTotals Totals = new(4 * MiB, 2 * MiB, 2, 2, 1, 32 * MiB, 5, TimeSpan.Zero, 4);
+        public RuntimeTotals Totals = new(4 * MiB, 2 * MiB, 2, 2, 1, 32 * MiB, 5, TimeSpan.Zero);
         public int Reads;
         public readonly PerformanceTitle Title;
         public Session(PerformancePage page = PerformancePage.Off)
@@ -58,7 +58,7 @@ public sealed class PerformanceTitleTests
         s.Title.VmUpdated(); s.Present(260); s.Title.VmUpdated(); s.Present(510); s.Present(950);
         Assert.Single(s.Titles); Assert.Equal(1, s.Reads);
         s.Vm = s.Vm with { Instructions = 2500 };
-        s.Totals = new(12 * MiB, 12 * MiB, 7, 4, 2, 64 * MiB, 7, TimeSpan.FromSeconds(2.5), 4);
+        s.Totals = new(12 * MiB, 12 * MiB, 7, 4, 2, 64 * MiB, 7, TimeSpan.FromSeconds(2.5));
         s.Title.VmUpdated(); s.Present(1260);
         Assert.Equal("物語・中文 | [1/3] FPS 3.2 | 1% low - FPS | avg/max 333.3/440.0ms", s.Titles[^1]);
         Assert.Equal(2, s.Reads);
@@ -67,7 +67,7 @@ public sealed class PerformanceTitleTests
         s.NextPage(); Assert.Equal("物語・中文 | [2/3] VM 2.4 TPS | 1600 i/s | Waiting 分岐.lsb pc19 | cap 60, VSync off, speed 1×", s.Titles[^1]);
         s.Vm = s.Vm with { GameTitle = "第二章・夜" }; s.Present(1270);
         Assert.Equal("第二章・夜 | [2/3] VM 2.4 TPS | 1600 i/s | Waiting 分岐.lsb pc19 | cap 60, VSync off, speed 1×", s.Titles[^1]);
-        s.NextPage(); Assert.Equal("第二章・夜 | [3/3] Heap 12MiB Alloc 8.0MiB/s GC 5/2/1 | WS 64MiB T7 CPU 50% | Font map 24.0MiB (WS 0.5) managed 1.0MiB", s.Titles[^1]);
+        s.NextPage(); Assert.Equal("第二章・夜 | [3/3] Heap 12MiB Alloc 8.0MiB/s GC 5/2/1 | WS 64MiB T7 CPU 200% | Font map 24.0MiB (WS 0.5) managed 1.0MiB", s.Titles[^1]);
         Assert.Equal(2, s.Reads); // Switching pages does not manufacture a short measurement interval.
         s.Present(2259); Assert.Equal(2, s.Reads);
         s.Present(2260); Assert.Equal(3, s.Reads);
