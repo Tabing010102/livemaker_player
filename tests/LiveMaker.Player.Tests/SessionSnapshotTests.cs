@@ -1,0 +1,188 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using LiveMaker.Core.Archive;
+using LiveMaker.Core.Expressions;
+using LiveMaker.Core.Formats.Lsb;
+using LiveMaker.Core.Imaging;
+using LiveMaker.Core.Localization;
+using LiveMaker.Core.Vm;
+using LiveMaker.Media.Text;
+using LiveMaker.Player.Diagnostics;
+using LiveMaker.Player.Presentation;
+using LiveMaker.Player.Snapshots;
+using LiveMaker.Tests.TestSupport;
+
+namespace LiveMaker.Player.Tests;
+
+public sealed class SessionSnapshotTests
+{
+    [Fact]
+    public void ListExcerptUsesRevealedMessageGlyphsInsideTheDisplayedClip()
+    {
+        var fragment = new TextRun("", new TextStyle());
+        var glyphs = new[] { new PositionedTextElement(fragment, " A\t", null, new(0, 0), new(4, 4), 0),
+            new(fragment, "B", null, new(5, 0), new(4, 4), 1), new(fragment, "hidden", null, new(10, 0), new(4, 4), 2),
+            new(fragment, "clipped", null, new(40, 0), new(4, 4), 3) };
+        var item = new TextItem(new(glyphs, [], [], 1, new(30, 5)), default) { FromMessage = true, Opacities = [1, .5f, 0, 1] };
+        Assert.Equal("A B", GameWorld.MessageSummary(new([item]), new(0, 0, 30, 10)));
+        var text = new string('字', 41); glyphs[0] = glyphs[0] with { Text = text };
+        Assert.Equal(text[..40] + "…", GameWorld.MessageSummary(new([item]), new(0, 0, 30, 10)));
+    }
+    [Theory]
+    [InlineData(FlipEffect.Fade)]
+    [InlineData(FlipEffect.BlurBlack)]
+    public void InterruptedTransitionsAndThumbnailsRetainOnlyGamePixels(FlipEffect effect)
+    {
+        if (Environment.GetEnvironmentVariable("LM_GPU_TESTS") != "1") Assert.Skip("Set LM_GPU_TESTS=1.");
+        using var window = new PlayerWindow(96, 64, 96, 64, true);
+        using var fonts = new FontProvider(new()); using var origin = new PresentationRenderer(96, 64, 96, 64, fonts);
+        using var otherFonts = new FontProvider(new()); using var clean = new PresentationRenderer(96, 64, 96, 64, otherFonts);
+        PresentationList start = new([new SolidItem(new(0, 0, 40, 61), new(245, 12, 36))]);
+        PresentationList game = new([new SolidItem(new(33, 3, 60, 44), new(16, 220, 20))]);
+        PresentationList Announced(PresentationList scene) => scene with { Items = [.. scene.Items, new SolidItem(new(0, 0, 60, 12), TextColor.White)] };
+        origin.SetGameLayer(start, true, null, default, default, null); origin.SetScene(Announced(start)); origin.Render(TimeSpan.Zero, false); origin.RenderGameLayer(TimeSpan.Zero, true);
+        clean.SetScene(start); clean.Render(TimeSpan.Zero, false); Assert.Equal(clean.Capture().Pixels, origin.CaptureGameLayer().Pixels);
+        var length = TimeSpan.FromMilliseconds(400); var at = TimeSpan.FromMilliseconds(107); var next = new TransitionSettings(effect);
+        origin.SetGameLayer(game, true, next, length, TimeSpan.Zero, null); origin.TransitionTo(Announced(game), next, length, TimeSpan.Zero);
+        origin.Render(at, false); origin.RenderGameLayer(at, true); clean.TransitionTo(game, next, length, TimeSpan.Zero); clean.Render(at, false);
+        var expected = clean.Capture(); Assert.Equal(expected.Pixels, origin.CaptureGameLayer().Pixels);
+        Assert.NotEqual(expected.Pixels, origin.Capture().Pixels);
+        using var resumedFonts = new FontProvider(new()); using var resumed = new PresentationRenderer(96, 64, 96, 64, resumedFonts);
+        resumed.SetScene(game); resumed.RestoreTransition(origin.CaptureTransition()!); resumed.Render(at, false); Assert.Equal(expected.Pixels, resumed.Capture().Pixels);
+        var interrupted = TimeSpan.FromMilliseconds(201);
+        resumed.TransitionTo(start, FlipEffect.Fade, length, at); clean.TransitionTo(start, FlipEffect.Fade, length, at);
+        clean.Render(interrupted, false); resumed.Render(interrupted, false); Assert.Equal(clean.Capture().Pixels, resumed.Capture().Pixels);
+    }
+    [Fact]
+    public async Task ValidatesFullContentAndClassifiesVersionDamageAndSameSizeEdits()
+    {
+        string root = TestArtifacts.DirectoryFor("snapshot-files/" + Guid.NewGuid().ToString("N"));
+        string game = Path.Combine(root, "game"), save = Path.Combine(root, "save"), lang = Path.Combine(game, "translations", "zh");
+        Directory.CreateDirectory(lang);
+        string script = Path.Combine(game, "main.lsb"), catalog = Path.Combine(lang, "manifest.json");
+        File.WriteAllText(script, "lsb1"); File.WriteAllText(catalog, "abc");
+        using var files = GameFileSystem.Open(game, saveDirectory: save);
+        var options = new GameOptions(game) { MidiBank = "none" }; var fonts = new SystemFontCatalog();
+        var assets = new SnapshotAssets(options, files, fonts); AvailableLanguage[] packages = [new("zh", "zh", Directory: lang)];
+        var id = assets.Measure(new("zh", "Font", 110), packages); Assert.Null(assets.Check(id, packages));
+        var fresh = new SnapshotAssets(options, files, fonts); var stamp = File.GetLastWriteTimeUtc(script);
+        File.WriteAllText(script, "lsb2"); File.SetLastWriteTimeUtc(script, stamp); Assert.Equal(UiText.SnapWhyGame, fresh.Check(id, packages));
+        File.WriteAllText(script, "lsb1"); File.WriteAllText(catalog, "xyz"); Assert.Equal(UiText.SnapWhyLocale, fresh.Check(id, packages));
+        File.WriteAllText(catalog, "abc"); Assert.Null(fresh.Check(id, packages)); Assert.Equal(UiText.SnapWhyVersion, assets.Check(id with { Player = "other" }, packages));
+        var directory = Directory.CreateDirectory(Path.Combine(save, "snapshots")).FullName;
+        var path = Path.Combine(directory, "20261127-010203.lmsnap"); var now = DateTimeOffset.Now;
+        SnapshotFile.Write(path, new(now, "shown", new RgbaImage(1, 1, [1, 2, 3, 4]), id), new() { ["runtime"] = [1], ["supplement"] = [2], ["slot"] = [3] });
+        using var commands = new SnapshotCommands(save, assets, () => new(id.Locale, packages), () => null, () => false, () => throw new InvalidOperationException(),
+            (_, _) => throw new InvalidOperationException(), _ => { });
+        var listed = Assert.Single(commands.List(packages)); Assert.Null(listed.Reason); Assert.Equal("shown", listed.Text); Assert.Equal(new byte[] { 1, 2, 3, 4 }, listed.Preview!.Pixels);
+        var ui = new ConsoleLocale(false);
+        async Task CheckReply(UiText reason)
+        {
+            var reply = await commands.Execute("restore", listed.Id, ui, false); Assert.False(reply.Success);
+            Assert.Equal(ui.Format(UiText.SnapCannotRestore, listed.Id, ui[reason]), reply.Text);
+        }
+        File.WriteAllText(script, "changed"); await CheckReply(UiText.SnapWhyGame); File.WriteAllText(script, "lsb1");
+        File.WriteAllText(catalog, "changed"); await CheckReply(UiText.SnapWhyLocale); File.WriteAllText(catalog, "abc");
+        var data = File.ReadAllBytes(path);
+        File.WriteAllBytes(path, data[..^1]); await CheckReply(UiText.SnapWhyDamaged); Assert.Equal(UiText.SnapWhyDamaged, Assert.Single(commands.List(packages)).Reason);
+        data[52] ^= 1; File.WriteAllBytes(path, data); await CheckReply(UiText.SnapWhyDamaged); Assert.Equal(UiText.SnapWhyDamaged, Assert.Single(commands.List(packages)).Reason);
+        data[8]++; File.WriteAllBytes(path, data); await CheckReply(UiText.SnapWhyVersion); Assert.Equal(UiText.SnapWhyVersion, Assert.Single(commands.List(packages)).Reason);
+        Assert.False(File.Exists(Path.Combine(directory, "before-restore.lmsnap")));
+        Assert.Equal(new[] { "save", "list", "restore", "delete" }, CompletionWord.At("snapshot ", 9).Candidates());
+        Assert.True(CompletionWord.At("snapshot restore ", 17).IsDynamic);
+    }
+
+    [Fact]
+    public void RunningPlayerSwitchesLocaleAndLocksAndCanUndoRestoreWithLatestNormalProgress()
+    {
+        if (Environment.GetEnvironmentVariable("LM_GPU_TESTS") != "1") Assert.Skip("Set LM_GPU_TESTS=1.");
+        string root = TestArtifacts.DirectoryFor("snapshot-player/" + Guid.NewGuid().ToString("N"));
+        string game = Directory.CreateDirectory(Path.Combine(root, "game")).FullName, save = Path.Combine(root, "saves");
+        var script = new LsbScript(); for (int i = 0; i < 64; i++) script.CommandParameterMasks.Add([]);
+        var wait = new LsbCommand { Type = CommandType.Wait, NotUpdate = 1 };
+        foreach (var (key, value) in new[] { ("Calc", "TRUE"), ("Time", "999999"), ("StopEvent", "FALSE") }) wait.Arguments[key] = ExpressionParser.Parse(value);
+        script.Commands.Add(wait); var main = Path.Combine(game, "ゲームメイン.lsb"); File.WriteAllBytes(main, script.Write(LsbFileFormat.Utf8));
+        var package = Path.Combine(game, "translations", "zh"); Directory.CreateDirectory(package);
+        string manifest = Path.Combine(package, "manifest.json"); LocalizationJson.Write(manifest, new TranslationManifest { Language = "zh", DisplayName = "中文" }, LocalizationJson.Context.TranslationManifest);
+        string originalManifest = File.ReadAllText(manifest);
+        var port = new DebugCommandQueue(); int step = 0; string? id = null; Task<DebugReply>? task = null; LmVm? previous = null;
+        using var log = File.CreateText(Path.Combine(root, "player.log"));
+        var result = GameApplication.Execute(new GameOptions(game)
+        {
+            Hidden = true, NoAudio = true, VirtualTime = true, MidiBank = "none", ConsoleLanguage = "zh", SaveDirectory = save, DebugCommands = port, Language = "zh", Frames = 100,
+            FrameDriver = _ => { if (task is not null) task.GetAwaiter().GetResult(); },
+            Presented = probe =>
+            {
+                var f = probe.Frame; var vm = f.Vm;
+                if (task is not null && step is not (5 or 6 or 11 or 12 or 13 or 14)) Assert.True(task.Result.Success, task.Result.Text);
+                switch (step++)
+                {
+                    case 0:
+                        vm.Expressions.Variables.Declare("score", OperandType.Integer, VariableScope.Global, () => 1);
+                        vm.Expressions.Variables.Declare("unlock", OperandType.Integer, VariableScope.Status, () => 1);
+                        vm.Files!.WriteAllBytes("mem:temp", [1]); f.Localization.Perform("font", "Arial");
+                        task = port.Submit("lock global:score 7"); break;
+                    case 1: task = port.Submit("snapshot save"); break;
+                    case 2:
+                        id = Path.GetFileNameWithoutExtension(Assert.Single(Directory.GetFiles(Path.Combine(save, "snapshots"), "*.lmsnap")));
+                        Assert.Equal($"已保存会话快照 {id}。", task!.Result.Text); task = port.Submit("unlock all"); break;
+                    case 3:
+                        vm.Expressions.Variables.Find("score")!.Variable.SetScalar(22); vm.Expressions.Variables.Find("unlock")!.Variable.SetScalar(9);
+                        vm.Files!.WriteAllBytes("mem:temp", [2]); vm.SaveGame(5, "later"); f.Localization.Perform("language", "original"); f.Localization.Perform("font", null);
+                        File.AppendAllText(manifest, " "); previous = vm; task = port.Submit("snapshot list"); break;
+                    case 4:
+                        Assert.Contains("（不能恢复：译文或字体文件已改变或缺失）", task!.Result.Text, StringComparison.Ordinal); task = port.Submit("snapshot restore " + id); break;
+                    case 5:
+                        Assert.Equal($"无法恢复 {id}：译文或字体文件已改变或缺失。", task!.Result.Text); Assert.Same(previous, vm);
+                        File.WriteAllText(manifest, originalManifest); vm.Input.LeftDown = true; task = port.Submit("snapshot save"); break;
+                    case 6:
+                        Assert.Equal("现在不能保存：按键或鼠标按钮仍按着。", task!.Result.Text); vm.Input.LeftDown = false;
+                        task = port.Submit("snapshot restore " + id); break;
+                    case 7:
+                        Assert.True(probe.Restored); Assert.NotSame(previous, vm); Assert.Equal("zh", f.Localization.Language); Assert.Equal("Arial", f.Localization.FontOverride);
+                        Assert.Equal(9, vm.Expressions.Variables.Find("unlock")!.Variable.Get().AsInt()); Assert.Equal("later", vm.GetSaveCaption(5));
+                        vm.Expressions.Variables.Find("score")!.Variable.SetScalar(99); Assert.Equal(7, vm.Expressions.Variables.Find("score")!.Variable.Get().AsInt());
+                        Assert.Equal(new byte[] { 1 }, vm.Files!.ReadAllBytes("mem:temp")); vm.SaveGame(6, "after restore"); task = port.Submit("snapshot restore before-restore"); break;
+                    case 8:
+                        Assert.True(probe.Restored); Assert.Null(f.Localization.Language); Assert.Equal(22, vm.Expressions.Variables.Find("score")!.Variable.Get().AsInt());
+                        Assert.Equal("after restore", vm.GetSaveCaption(6)); Assert.Equal(new byte[] { 2 }, vm.Files!.ReadAllBytes("mem:temp"));
+                        task = port.Submit("snapshot restore before-restore"); break;
+                    case 9:
+                        Assert.Equal("zh", f.Localization.Language); Assert.Equal(7, vm.Expressions.Variables.Find("score")!.Variable.Get().AsInt());
+                        task = port.Submit("snapshot delete " + id); break;
+                    case 10:
+                        Assert.Equal($"已删除会话快照 {id}。", task!.Result.Text);
+                        Assert.True(f.Localization.Dialogs.Enter(Raise)); task = port.Submit("snapshot restore before-restore"); break;
+                    case 11:
+                        Assert.Equal("无法恢复 before-restore：游戏正在显示对话框。", task!.Result.Text); f.Localization.Dialogs.Leave(Raise);
+                        vm.Scene.Create("edit", SceneObjectKind.Edit); Assert.True(vm.FocusControl("edit")); vm.SetEditComposition("字", 1);
+                        task = port.Submit("snapshot save"); break;
+                    case 12:
+                        Assert.Equal("现在不能保存：输入法正在组字。", task!.Result.Text); vm.SetEditComposition("", 0);
+                        var good = Path.Combine(save, "snapshots", "before-restore.lmsnap");
+                        (SnapshotMetadata Metadata, Dictionary<string, byte[]> Blocks) payload;
+                        using (var stream = File.OpenRead(good)) payload = SnapshotFile.Read(stream, true);
+                        var node = JsonNode.Parse(payload.Blocks["runtime"])!; node["Audio"]!["Rate"] = -1;
+                        payload.Blocks["runtime"] = JsonSerializer.SerializeToUtf8Bytes(node);
+                        SnapshotFile.Write(Path.Combine(save, "snapshots", "20261127-000000.lmsnap"), payload.Metadata, payload.Blocks);
+                        previous = vm; task = port.Submit("snapshot restore 20261127-000000"); break;
+                    case 13:
+                        Assert.Equal("无法恢复 20261127-000000：文件已损坏。", task!.Result.Text); Assert.Same(previous, vm);
+                        Assert.Equal(7, vm.Expressions.Variables.Find("score")!.Variable.Get().AsInt());
+                        if (Environment.GetEnvironmentVariable("LM_TEST_MEDIA") is { } media && Environment.GetEnvironmentVariable("LM_FFMPEG_DIR") is not null)
+                        {
+                            vm.Files!.WriteAllBytes("mem:movie.avi", File.ReadAllBytes(Path.Combine(media, "movie.avi")));
+                            vm.Scene.Create("movie", SceneObjectKind.Movie); vm.SetProperty("movie", PropertyType.PR_SOURCE, "mem:movie.avi");
+                            vm.Video.Play("movie", false, vm.Now); task = port.Submit("snapshot save");
+                        }
+                        else f.Stop = true;
+                        break;
+                    case 14: Assert.Equal("现在不能保存：正在播放视频。", task!.Result.Text); f.Stop = true; break;
+                }
+            }
+        }, new PlayerLog(file: log));
+        Assert.Empty(result.Errors); Assert.InRange(step, 14, 15);
+        Assert.Equal("after restore", new VmSaveStore(new(), save, game).GetCaption(6));
+        static void Raise() { }
+    }
+}
