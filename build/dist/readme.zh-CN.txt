@@ -64,7 +64,7 @@ F3 调试控制台（交互游玩）
     正在使用的资源不会被淘汰，可以超过上限。选「缓存设置…」或输入 cache edit
     可查看用量、改各项上限和闲置时间；cache default 恢复默认，cache idle off
     关闭闲置淘汰。这些选择全局记住。
-    在此菜单选「执行完整 GC」或输入 gc，会暂停一帧压缩托管堆，并显示耗时及
+    在此菜单选「执行完整 GC」或输入 gc，会在帧间暂停并压缩托管堆，显示耗时及
     前后的 Heap、GC 已提交、工作集和私有提交。这是一次性操作。
   下拉框或 level 调整控制台级别，filelevel 调整之后写入 player.log 的下限，
     raylevel 调整 raylib 日志。均接受 trace、debug、info、warn、error。
