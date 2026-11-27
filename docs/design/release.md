@@ -25,7 +25,7 @@
 | 自动化场景、演示、离线媒体探针 | `--captures` 写 PNG（含失败帧），`--report` 写结果，场景 save 在存档目录写状态断言 JSON；demo 的 `--screenshot`、`--media-probe FILE OUTDIR` 使用指定目的地。FFmpeg 播放直接读 VFS；MIDI 转换、PCM/视频缓存、进程私有字体和 GPU 图集均不写临时媒体。 |
 | CLI 离线产物（不是 Player 运行数据） | `extract`、`script-map`、`export-vntt`、`render-names`、验证/冒烟/比较/选槽命令、trace 系列的覆盖/路线/探索报告都写命令选定的文件或目录。`gal2png` 省略输出时按输入推导相邻 PNG/`-png` 目录；`import-vntt` 省略 `--output` 时回填选定语言包。`help/version/info/list/dump-lsb/survey` 仅写标准流；重定向目标由调用者打开。 |
 
-首次创建数据根时只从旧位置复制 `settings.json`、`recent-games.json` 以及 `saves/*/` 的 `save.dat`、`player-settings.json`、`screenshots/`；日志、字体索引、导出物和临时文件不迁移。先在同级临时目录完成扫描与复制，再改名发布。单项不能读取时跳过并汇总；已有数据根（即使为空）不再导入。不可创建/不能写入时退回旧位置。原始文件始终保留。见[工程决策](../decisions.md#d-data-paths)。
+首次创建数据根时只从旧位置复制 `settings.json`、`recent-games.json` 以及 `saves/*/` 下除 `cache/` 和 `*.tmp` 以外的全部文件（`save.dat`、`player-settings.json`、`screenshots/`，以及游戏脚本自己写在存档目录里的备份、导出和壁纸图）；日志、字体索引和中断的临时文件不迁移。先在同级临时目录完成扫描与复制，再改名发布。单项不能读取时跳过并汇总；已有数据根（即使为空）不再导入。不可创建/不能写入时退回旧位置。原始文件始终保留。见[工程决策](../decisions.md#d-data-paths)。
 
 Windows 文件对话框/Explorer 的最近位置与 Recent 链接、桌面主题的壁纸缓存、输入法和显卡驱动的字体/着色器缓存由系统或驱动管理；`OpenUrl` 调用的浏览器也有自己的配置。这些不属于 Player 持久数据，不能用工作目录没有新文件推断整台机器没有系统写入。
 

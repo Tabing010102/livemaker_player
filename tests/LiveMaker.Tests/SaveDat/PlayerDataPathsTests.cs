@@ -37,8 +37,9 @@ public sealed class PlayerDataPathsTests
     public void CompetingFirstRunsPublishOneCopyOfOnlyThePersistentFiles()
     {
         string data = Path.Combine(root, "data"), legacy = Path.Combine(root, "legacy");
-        string[] selected = ["settings.json", "recent-games.json", "saves/game/save.dat", "saves/game/player-settings.json", "saves/game/screenshots/nested/a.png"];
-        string[] ignored = ["logs/player.log", "saves/game/cache/fonts-v2.json", "saves/game/wallpaper.bmp", "saves/game/save.dat.tmp", "unrelated.txt"];
+        string[] selected = ["settings.json", "recent-games.json", "saves/game/save.dat", "saves/game/player-settings.json", "saves/game/screenshots/nested/a.png",
+            "saves/game/SaveBackup/File1/save.dat", "saves/game/wallpaper.bmp", "saves/game/export/cache/kept.txt"];
+        string[] ignored = ["logs/player.log", "saves/game/cache/fonts-v2.json", "saves/game/save.dat.tmp", "unrelated.txt"];
         foreach (string path in selected.Concat(ignored)) Write(legacy, path, path);
         var attempts = new PlayerDataDirectory[4];
         Parallel.For(0, attempts.Length, i => attempts[i] = PlayerDataPaths.Open(data, legacy));
@@ -65,7 +66,7 @@ public sealed class PlayerDataPathsTests
         Assert.Equal(1, migrated.Skipped); Assert.False(migrated.Fallback);
         List<string> messages = [];
         migrated.ReportOnce(false, messages.Add, messages.Add); migrated.ReportOnce(false, Assert.Fail, Assert.Fail);
-        Assert.Equal(2, messages.Count); Assert.Equal($"Copied saves and settings from {legacy}.", messages[0]); Assert.Contains('1', messages[1]);
+        Assert.Equal(2, messages.Count); Assert.Equal($"Copied saves and settings from {legacy}.", messages[0]); Assert.Equal("Skipped 1 file(s) that could not be copied.", messages[1]);
         Assert.Equal("keep", File.ReadAllText(Path.Combine(data, "settings.json"))); Assert.Single(Directory.GetFileSystemEntries(data));
         Assert.Empty(Directory.GetFileSystemEntries(root, "*.tmp"));
     }

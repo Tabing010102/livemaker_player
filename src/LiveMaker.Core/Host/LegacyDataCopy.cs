@@ -1,6 +1,6 @@
 namespace LiveMaker.Core.Host;
 
-/// <summary>Copy only the old Player's persistent settings, saves and screenshots into fresh staging.</summary>
+/// <summary>Copy the old Player's preferences and per-game save directories (without caches) into fresh staging.</summary>
 internal sealed class LegacyDataCopy(string source, string staging)
 {
     internal int Skipped { get; private set; }
@@ -11,18 +11,20 @@ internal sealed class LegacyDataCopy(string source, string staging)
         CopyFile("recent-games.json");
         VisitDirectory("saves", game =>
         {
-            if (game is not DirectoryInfo) return;
-            string relative = Path.Combine("saves", game.Name);
-            CopyFile(Path.Combine(relative, "save.dat"));
-            CopyFile(Path.Combine(relative, "player-settings.json"));
-            CopyScreenshots(Path.Combine(relative, "screenshots"));
+            if (game is DirectoryInfo) CopyTree(Path.Combine("saves", game.Name), gameRoot: true);
         });
     }
 
-    private void CopyScreenshots(string directory) => VisitDirectory(directory, entry =>
+    // Games also write their own files (backups, exports) beside save.dat. The font index and
+    // decoded media under cache/ are rebuilt on demand; *.tmp are interrupted atomic writes.
+    private void CopyTree(string directory, bool gameRoot = false) => VisitDirectory(directory, entry =>
     {
         string relative = Path.Combine(directory, entry.Name);
-        if (entry is DirectoryInfo) CopyScreenshots(relative); else CopyFile(relative);
+        if (entry is DirectoryInfo)
+        {
+            if (!(gameRoot && entry.Name.Equals("cache", StringComparison.OrdinalIgnoreCase))) CopyTree(relative);
+        }
+        else if (!entry.Name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)) CopyFile(relative);
     });
 
     private void VisitDirectory(string relative, Action<FileSystemInfo> visit)

@@ -117,6 +117,10 @@ public sealed class PlayerDataDirectory
         if (Fallback) warn(chinese ? $"播放器目录不可写，改用 {Root}。" : $"The Player folder is not writable; using {Root}.");
         if (CopiedFrom is null) return;
         info(chinese ? $"已从 {CopiedFrom} 复制存档和设置。" : $"Copied saves and settings from {CopiedFrom}.");
-        if (Skipped != 0) warn(Skipped.ToString(CultureInfo.InvariantCulture));
+        if (Skipped != 0)
+        {
+            string count = Skipped.ToString(CultureInfo.InvariantCulture);
+            warn(chinese ? $"有 {count} 个文件无法复制，已跳过。" : $"Skipped {count} file(s) that could not be copied.");
+        }
     }
 }
