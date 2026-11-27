@@ -58,7 +58,7 @@ public sealed class UiSnapshotVarNamesTests
         SendMessageW(hwnd, 0x111, 215, H(215)); Until(() => Header(header, 1) == "字段" && Header(header, 2) == "译名", "field/alias list columns");
     }
 
-    private static string Header(nint header, int i)
+    internal static string Header(nint header, int i)
     {
         nint text = Marshal.AllocHGlobal(512);
         try { var item = new HeaderItem { Mask = 2, Text = text, Capacity = 256 }; return SendHeader(header, 0x120b, i, ref item) == 0 ? "" : Marshal.PtrToStringUni(text)!; }

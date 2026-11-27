@@ -27,7 +27,19 @@ public sealed class SessionSnapshotTests
         var item = new TextItem(new(glyphs, [], [], 1, new(30, 5)), default) { FromMessage = true, Opacities = [1, .5f, 0, 1] };
         Assert.Equal("A B", GameWorld.MessageSummary(new([item]), new(0, 0, 30, 10)));
         var text = new string('字', 41); glyphs[0] = glyphs[0] with { Text = text };
-        Assert.Equal(text[..40] + "…", GameWorld.MessageSummary(new([item]), new(0, 0, 30, 10)));
+        var saved = new DateTime(2026, 11, 27, 13, 24, 59, DateTimeKind.Local);
+        var row = new SnapshotRow("20261127-132459", saved, GameWorld.MessageSummary(new([item]), new(0, 0, 30, 10)), null, null);
+        Assert.Equal(text[..40] + "…", row.Text);
+        Assert.Equal("2026-11-27 13:24:59", row.TimeLabel(new(true))); Assert.Equal("", row.StatusLabel(new(false)));
+        var automatic = row with { Id = "before-restore", Reason = UiText.SnapWhyVersion };
+        Assert.Equal("2026-11-27 13:24:59（恢复前自动保存）", automatic.TimeLabel(new(true)));
+        Assert.Equal("2026-11-27 13:24:59 (auto, before restore)", automatic.TimeLabel(new(false)));
+        Assert.Equal("由其他版本的 Player 保存", automatic.StatusLabel(new(true)));
+        Assert.Equal("it was saved by a different Player version", automatic.StatusLabel(new(false)));
+        CheckButtons(new(null, false), true, false, false); CheckButtons(new(row, false), true, true, true);
+        CheckButtons(new(automatic, false), true, false, true); CheckButtons(new(row, true), false, false, false);
+        static void CheckButtons(SnapshotActions actions, bool save, bool restore, bool delete) =>
+            Assert.Equal((save, restore, delete), (actions.CanSave, actions.CanRestore, actions.CanDelete));
     }
     [Theory]
     [InlineData(FlipEffect.Fade)]
@@ -113,7 +125,15 @@ public sealed class SessionSnapshotTests
         using var commands = new SnapshotCommands(save, assets, () => selection, () => null, () => presented,
             () => throw new IOException("Drive {D}: full.\r\n"),
             (_, _) => failRebuild ? throw new InvalidOperationException("GPU 1.2 unavailable。\n") :
-                new(() => Assert.Fail("Unexpected Status flush"), () => Assert.Fail("Unexpected publish"), () => discarded = true), _ => { });
+                 new(() => Assert.Fail("Unexpected Status flush"), () => Assert.Fail("Unexpected publish"), () => discarded = true), _ => { });
+        using var vm = new LmVm(new MemoryScriptSource()); var port = new DebugCommandQueue { Locale = ui };
+        string? opened = null;
+        using var session = new DebugSession(vm, port, new()) { Snapshots = commands, OpenSnapshots = (path, _) => { opened = path; return Task.CompletedTask; } };
+        var opening = port.Submit("sNaPsHoT"); Assert.Null(opened); session.RunPending();
+        Assert.Equal(new DebugReply(true, chinese ? "已打开会话快照。" : "Opened Session Snapshots."), await opening); Assert.Equal(directory, opened);
+        var headless = new DebugCommandQueue { Locale = ui }; using var noWindows = new DebugSession(vm, headless, new()) { Snapshots = commands };
+        var unavailable = headless.Submit("snapshot"); noWindows.RunPending();
+        Assert.Equal(new DebugReply(false, ui.Format(UiText.Unavailable, "snapshot")), await unavailable);
         async Task Check(string op, string? target, string en, string zh) => Assert.Equal(
             new DebugReply(false, chinese ? zh : en), await commands.Execute(op, target, ui, false));
 
