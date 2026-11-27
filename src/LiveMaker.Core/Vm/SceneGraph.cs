@@ -138,6 +138,7 @@ public sealed class SceneGraph
     public const string BackSurface = "\x01";
     private readonly Dictionary<string, SceneObject> objects = new(StringComparer.OrdinalIgnoreCase);
     private long nextOrder;
+    internal long NextOrder { get => nextOrder; set => nextOrder = value; }
     public IReadOnlyCollection<SceneObject> Objects => objects.Values;
     public event Action<SceneObject>? Removed;
     public event Action<SceneObject>? Reparented;

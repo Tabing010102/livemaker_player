@@ -121,6 +121,12 @@ public sealed partial class LmVm
     public void SaveStatus()
     {
         if (Saves is null) return;
+        WriteStatus(Saves);
+        Saves.Flush();
+    }
+    // Staging a replacement session needs the current persistent state without committing either VM.
+    internal void WriteStatus(VmSaveStore destination)
+    {
         var m = Mapper; var r = statusTemplate is null ? SaveDataCodec.CreateStatus() : Clone(statusTemplate);
         WriteVariables(r, true);
         m.Set(r, "ReadScript", currentRead?.Script ?? ""); m.Set(r, "ReadCommand", currentRead?.Command ?? 0);
@@ -138,10 +144,9 @@ public sealed partial class LmVm
                     new("CommandIndices", SaveStorage.FixedBytes, commands, commands.Length), new("PageIndices", SaveStorage.FixedBytes, pages, pages.Length));
             }).ToList();
         r["Database"].Value = m.Database(Expressions.Database, true, r.Record("Database"));
-        Saves.Put("STATUSSAVEDATA", r);
-        var extra = CaptureSupplement(r, status: true, Saves.Find("STATUSSAVEDATA")!.GetBytes());
-        Saves.Put("LMPLAYER_STATUS", JsonSerializer.SerializeToUtf8Bytes(extra, VmSaveJson.Default.VmSaveSupplement));
-        Saves.Flush();
+        destination.Put("STATUSSAVEDATA", r);
+        var extra = CaptureSupplement(r, status: true, destination.Find("STATUSSAVEDATA")!.GetBytes());
+        destination.Put("LMPLAYER_STATUS", JsonSerializer.SerializeToUtf8Bytes(extra, VmSaveJson.Default.VmSaveSupplement));
     }
     /// <summary>Native v200 slot tree. VM-only details are kept separately in the hash-bound companion entry.</summary>
     public SaveRecord CaptureGame(string caption = "snapshot", string afterLoadScript = "", uint afterLoadLabel = 0)
