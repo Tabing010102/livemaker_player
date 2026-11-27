@@ -138,12 +138,14 @@ public sealed partial class PresentationRenderer : IDisposable
             phase, blur && phase >= 0 ? (phase < 320 ? blurredFrom.Texture : blurredTo.Texture) : default);
         Raylib.EndTextureMode();
         if (progress >= 1) { effect = FlipEffect.None; if (blur) ReleaseScreenBlur(); }
-        if (drawToWindow)
-        {
-            Raylib.BeginDrawing(); Raylib.ClearBackground(Color.Black);
-            Raylib.DrawTexturePro(final.Texture, new(0, 0, OutputWidth, -OutputHeight), new(0, 0, Raylib.GetScreenWidth(), Raylib.GetScreenHeight()), Vector2.Zero, 0, Color.White);
-            Shell.GameScreenshots.EndDrawing();
-        }
+        if (drawToWindow) Present();
+    }
+
+    internal void Present()
+    {
+        Raylib.BeginDrawing(); Raylib.ClearBackground(Color.Black);
+        Raylib.DrawTexturePro(final.Texture, new(0, 0, OutputWidth, -OutputHeight), new(0, 0, Raylib.GetScreenWidth(), Raylib.GetScreenHeight()), Vector2.Zero, 0, Color.White);
+        Shell.GameScreenshots.EndDrawing();
     }
 
     private void DrawItem(PresentationItem item)

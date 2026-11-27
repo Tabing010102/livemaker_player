@@ -7,7 +7,7 @@ public sealed record PlaybackState(TimeSpan Position, TimeSpan Duration, bool Pl
 /// Single output stream, float32 stereo. All control and render operations are serialized.
 /// Decode outside this object; Render performs no I/O, decoding, allocation or user callbacks.
 /// </summary>
-public sealed class AudioMixer : IDisposable
+public sealed partial class AudioMixer : IDisposable
 {
     private sealed class Voice(AudioClip clip, PlaybackOptions options)
     {
@@ -93,6 +93,10 @@ public sealed class AudioMixer : IDisposable
             cursor = v.Cursor;
             frame = (long)(((Int128)Math.Max(0, position.Ticks) * v.Clip.SampleRate + TimeSpan.TicksPerSecond - 1) / TimeSpan.TicksPerSecond);
         }
+        return await WaitForCursor(cursor, frame, timeout).ConfigureAwait(false);
+    }
+    private static async Task<bool> WaitForCursor(ProgressiveAudio.Cursor? cursor, long frame, TimeSpan timeout)
+    {
         if (cursor is null) return true;
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
         while (!cursor.IsReady(frame))

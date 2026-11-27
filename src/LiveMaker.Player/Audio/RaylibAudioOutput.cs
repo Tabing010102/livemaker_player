@@ -15,6 +15,7 @@ public sealed unsafe class RaylibAudioOutput : IDisposable
     private bool disposed;
     private bool suspended;
     public static long CallbackFailures => Interlocked.Read(ref callbackFailures);
+    internal void UseMixer(AudioMixer mixer) => Volatile.Write(ref activeMixer, mixer);
 
     public RaylibAudioOutput(AudioMixer mixer)
     {
