@@ -14,12 +14,15 @@ namespace LiveMaker.Media;
 public sealed class GameMediaCache
 {
     public const long DefaultBudgetBytes = 128L * 1024 * 1024;
+    private const int MaxRecentStills = 4;
+    private const int MinRecentStillBytes = 8 * 1024 * 1024;
     private sealed class ImageSet
     {
         private readonly RgbaImage? single;
         private readonly GalDisplayFrames? gal;
         public ImageSet(RgbaImage image) => single = image;
         public ImageSet(GalDisplayFrames frames) => gal = frames;
+        public RgbaImage? DecodedStill => single ?? gal?.DecodedStill;
         public RgbaImage Frame(int index) => gal?.GetFrame(index) ?? single!;
         public long FrameBytes => gal?.ResidentBytes ?? single!.Pixels.Length;
         public Dictionary<(RgbaImage Image, int Count, int Index), RgbaImage> Strips { get; } = [];
@@ -36,17 +39,34 @@ public sealed class GameMediaCache
     private readonly ImageSet placeholder = new(missingImage);
     private GameFileSystem.ReadBatch? activeReads;
     private long translationRevision;
+    // A cut-in can return several times before the next Gen2. Keep no strong reference to
+    // its LOH array (or its GL texture); collection always wins over a later cache miss.
+    private sealed record RecentStill(string Key, GameFileVersion Version, int Width, int Height, WeakReference<byte[]> Pixels);
+    private readonly List<RecentStill> recentStills = [];
+    /// <summary>For playback hosts that treat cached pixels as read-only. An evicted, immutable
+    /// archive still may reuse its uncollected RGBA buffer on the next load.</summary>
+    public bool ReuseReadOnlyArchiveStills { get; init; }
     internal long TranslationRevision => files.TranslationRevision;
     public GameMediaCache(GameFileSystem files, Encoding encoding, long budgetBytes = DefaultBudgetBytes, CacheLifetime? lifetime = null)
     {
         this.files = files; this.encoding = encoding; translationRevision = files.TranslationRevision;
         images = new(budgetBytes, StringComparer.OrdinalIgnoreCase, lifetime);
-        images.Removed = (key, set) => { revisions.Remove(key); foreach (var image in set.All) ImageInvalidated?.Invoke(image); };
+        images.Removed = (key, set) =>
+        {
+            revisions.Remove(key, out var old);
+            if (ReuseReadOnlyArchiveStills && old.Version is { Layer: GameFileLayer.Archive } archive &&
+                set.DecodedStill is { Pixels.Length: >= MinRecentStillBytes } still)
+            {
+                if (recentStills.Count == MaxRecentStills) recentStills.RemoveAt(0);
+                recentStills.Add(new(key, archive, still.Width, still.Height, new(still.Pixels)));
+            }
+            foreach (var image in set.All) ImageInvalidated?.Invoke(image);
+        };
     }
     private void CheckLanguage()
     {
         if (translationRevision == files.TranslationRevision) return;
-        images.Clear(); menus.Clear(); missing.Clear(); revisions.Clear(); translationRevision = files.TranslationRevision;
+        images.Clear(); menus.Clear(); missing.Clear(); revisions.Clear(); recentStills.Clear(); translationRevision = files.TranslationRevision;
     }
     public Action<string>? Diagnostic { get; set; }
     /// <summary>Called on the owner thread, after submitted GL batches have finished.</summary>
@@ -108,14 +128,32 @@ public sealed class GameMediaCache
             if (resolved is null) { if (missing.Add(source)) Diagnostic?.Invoke(source); return placeholder; }
             missing.Remove(source);
             long started = Stopwatch.GetTimestamp();
-            var data = current ?? files.ReadView(resolved);
-            if (data.Span.StartsWith("LiveCinema"u8) || data.Span.StartsWith("LiveMotion"u8)) return null;
-            set = data.Span.StartsWith("Gale"u8) ? new(GalDecoder.OpenForDisplay(data, encoding)) : new(StandardImageCodec.Decode(data));
-            images.Set(key, set, set.Bytes); DecodedImages++;
+            var reused = ReuseStill(key, version);
+            if (reused is not null) set = new(reused);
+            else
+            {
+                var data = current ?? files.ReadView(resolved);
+                if (data.Span.StartsWith("LiveCinema"u8) || data.Span.StartsWith("LiveMotion"u8)) return null;
+                set = data.Span.StartsWith("Gale"u8) ? new(GalDecoder.OpenForDisplay(data, encoding)) : new(StandardImageCodec.Decode(data));
+                DecodedImages++;
+            }
+            images.Set(key, set, set.Bytes);
             revisions[key] = (version, hash);
-            Operation?.Invoke(new("image-decode", source, Stopwatch.GetElapsedTime(started).TotalMilliseconds));
+            Operation?.Invoke(new(reused is null ? "image-decode" : "image-reuse", source, Stopwatch.GetElapsedTime(started).TotalMilliseconds));
         }
         return set;
+    }
+    private RgbaImage? ReuseStill(string key, GameFileVersion? version)
+    {
+        for (int i = 0; i < recentStills.Count; i++)
+        {
+            var still = recentStills[i];
+            if (!StringComparer.OrdinalIgnoreCase.Equals(still.Key, key)) continue;
+            recentStills.RemoveAt(i);
+            if (still.Version == version && still.Pixels.TryGetTarget(out var pixels)) return new(still.Width, still.Height, pixels);
+            break;
+        }
+        return null;
     }
     public LpmDocument? Menu(string source)
     {
@@ -147,5 +185,9 @@ public sealed class GameMediaCache
         => images.Trim((key, set) => sources.Contains(key) || set.All.Any(retained.Contains));
     public IEnumerable<RgbaImage> ReferencedImages(IReadOnlySet<string> sources)
         => images.Entries.Where(p => sources.Contains(p.Key)).SelectMany(p => p.Value.All);
-    public void Invalidate(string source) { images.Remove(GamePath.ParseReference(source).Path); menus.Remove(GamePath.ParseReference(source).Path); }
+    public void Invalidate(string source)
+    {
+        string key = GamePath.ParseReference(source).Path;
+        images.Remove(key); menus.Remove(key); recentStills.Clear();
+    }
 }

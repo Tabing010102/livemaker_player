@@ -141,7 +141,11 @@ public static class GameApplication
         var cacheLifetime = new CacheLifetime { FrameMilliseconds = 0, IdleSeconds = settings.IdleSeconds.Value };
         using var renderer = new PresentationRenderer(width, height, window.FramebufferWidth, window.FramebufferHeight, fonts, cacheLifetime)
             { TextureBudgetBytes = settings.Texture.Value, FontAtlasBudgetBytes = settings.Atlas.Value };
-        var media = new GameMediaCache(files, encoding.GameEncoding, settings.Image.Value, cacheLifetime);
+        var media = new GameMediaCache(files, encoding.GameEncoding, settings.Image.Value, cacheLifetime)
+        {
+            // An embedding host with a frame hook can access and mutate presented pixel arrays.
+            ReuseReadOnlyArchiveStills = options.FrameDriver is null && options.FrameObserver is null
+        };
         media.ImageInvalidated = renderer.Invalidate;
         var text = new VmTextMeasurer(fonts, media, options.Font ?? translations.Package?.Manifest.Fonts.FirstOrDefault()) { OutputScale = renderer.Viewport.Scale };
         var backend = new LiveMaker.Media.Video.FfmpegBackend(diagnostic: message => log.Write(LogLevel.Warn, LogSource.Media, message));
