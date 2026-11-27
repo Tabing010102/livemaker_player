@@ -26,16 +26,19 @@ internal sealed class PerformanceSetting<T>(T fallback, T? launch = null, T? env
 /// <summary>Game-thread preferences. Retain unknown JSON, including siblings of known nested fields.</summary>
 internal sealed class PerformanceSettings
 {
+    private const string MemorySaverKey = "memorySaver";
     private readonly PlayerFontSettings? game;
     private readonly Action<string> warn, info;
     private readonly ConsoleLocale ui;
     private readonly bool persistent;
+    private readonly bool memorySaverActive;
     private JsonObject document = new();
     internal string GlobalPath { get; }
     internal string GamePath { get; }
     internal PerformanceSetting<int> FrameCap { get; } = new(60);
     internal PerformanceSetting<bool> Vsync { get; } = new(false);
     internal PerformanceSetting<bool> Minimized { get; } = new(false);
+    internal PerformanceSetting<bool> MemorySaver { get; } = new(false);
     internal PerformanceSetting<long> Image { get; }
     internal PerformanceSetting<long> Texture { get; }
     internal PerformanceSetting<long> Audio { get; }
@@ -46,11 +49,12 @@ internal sealed class PerformanceSettings
     internal PerformanceSetting<double> Scale { get; }
     internal CacheBudgets Budgets => new(Image.Value, Texture.Value, Audio.Value, Atlas.Value);
 
-    internal PerformanceSettings(GameOptions options, string saveDirectory, PlayerFontSettings? game, Action<string> warn, Action<string> info, string? root = null, ConsoleLocale? locale = null)
+    internal PerformanceSettings(GameOptions options, string saveDirectory, PlayerFontSettings? game, Action<string> warn, Action<string> info, string? root = null, ConsoleLocale? locale = null, bool? memorySaverActive = null)
     {
         this.warn = warn; this.info = info; this.game = game; ui = locale ?? ConsoleLocale.Create(options.ConsoleLanguage);
         persistent = options.AllowsDeveloperWindows;
-        GlobalPath = Path.GetFullPath(Path.Combine(root ?? PlayerDataPaths.Root, "settings.json"));
+        this.memorySaverActive = memorySaverActive ?? MemorySaverLaunch.CurrentLevel > 0;
+        GlobalPath = GlobalFile(root);
         GamePath = Path.GetFullPath(Path.Combine(saveDirectory, "player-settings.json"));
         var defaults = CacheBudgets.Default; var preset = options.PresetOverride;
         Image = new(defaults.Image, options.ImageOverride ?? preset?.Image); Texture = new(defaults.Texture, options.TextureOverride ?? preset?.Texture);
@@ -63,11 +67,11 @@ internal sealed class PerformanceSettings
         Scale.Saved = game?.WindowScale;
         try
         {
-            if (!File.Exists(GlobalPath)) return;
-            document = JsonNode.Parse(File.ReadAllBytes(GlobalPath)) as JsonObject ?? throw new JsonException(ui[UiText.PsExpectedObject]);
+            document = ReadGlobal(GlobalPath) ?? throw new JsonException(ui[UiText.PsExpectedObject]);
             _ = Read<int>(document, "version", n => Integer(n) is 1 ? 1 : null);
             FrameCap.Saved = Read<int>(document, "frameCap", n => Integer(n) is int cap && cap is 0 or >= 15 and <= 360 ? cap : null);
             Vsync.Saved = Read<bool>(document, "vsync", Boolean); Minimized.Saved = Read<bool>(document, "minimizedCap", Boolean);
+            MemorySaver.Saved = Read<bool>(document, MemorySaverKey, Boolean);
             var cache = Group("cache");
             Image.Saved = Budget("imageMb"); Texture.Saved = Budget("textureMb"); Audio.Saved = Budget("audioMb"); Atlas.Saved = Budget("atlasMb");
             IdleSeconds.Saved = Read<int>(cache, "idleSeconds", n => Integer(n) is int s && CacheLifetime.ValidIdleSeconds(s) ? s : null);
@@ -76,6 +80,19 @@ internal sealed class PerformanceSettings
         }
         catch (Exception e) when (e is JsonException or ArgumentException or IOException or UnauthorizedAccessException) { Warn(e); }
     }
+
+    private static string GlobalFile(string? root) => Path.GetFullPath(Path.Combine(root ?? PlayerDataPaths.Root, "settings.json"));
+    private static JsonObject? ReadGlobal(string path) => File.Exists(path) ? JsonNode.Parse(File.ReadAllBytes(path)) as JsonObject : new();
+
+    // The relay has no game or log yet. Normal startup reports malformed settings to the game log.
+    internal static bool ReadMemorySaver(string? root = null)
+    {
+        try { return ReadGlobal(GlobalFile(root))?[MemorySaverKey] is JsonValue value && Boolean(value) == true; }
+        catch (Exception e) when (e is JsonException or ArgumentException or IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    internal string MemorySaverState(ConsoleLocale ui) => ui.State(MemorySaver.Value) +
+        (MemorySaver.Value != memorySaverActive ? ui[UiText.MemSaverPending] : "");
 
     private static PerformanceSetting<LogLevel> LogPreference(string variable, LogLevel fallback, LogLevel? launch)
     {
@@ -113,15 +130,17 @@ internal sealed class PerformanceSettings
     {
         FrameCap.Reset(); Vsync.Reset(); Minimized.Reset(); Image.Reset(); Texture.Reset(); Audio.Reset(); Atlas.Reset(); IdleSeconds.Reset(); FileLevel.Reset(); RayLevel.Reset(); Scale.Reset();
         if (persistent) game?.SetWindowScale(1);
-        SaveGlobal();
+        SaveGlobal(memorySaver: false);
     }
-    internal void SaveGlobal()
+    internal void SaveGlobal(bool? memorySaver = null)
     {
         if (!persistent) return;
         try
         {
             document["version"] = 1;
             Put(document, "frameCap", FrameCap.ForFile); Put(document, "vsync", Vsync.ForFile); Put(document, "minimizedCap", Minimized.ForFile);
+            bool enabled = memorySaver ?? MemorySaver.Value;
+            Put(document, MemorySaverKey, enabled ? true : null);
             var cache = document["cache"] as JsonObject ?? new();
             Put(cache, "imageMb", Image.ForFile / CacheBudgets.MiB); Put(cache, "textureMb", Texture.ForFile / CacheBudgets.MiB);
             Put(cache, "audioMb", Audio.ForFile / CacheBudgets.MiB); Put(cache, "atlasMb", Atlas.ForFile / CacheBudgets.MiB);
@@ -130,6 +149,7 @@ internal sealed class PerformanceSettings
             Put(log, "file", FileLevel.ForFile?.ToString().ToLowerInvariant()); Put(log, "raylib", RayLevel.ForFile?.ToString().ToLowerInvariant());
             Put(document, "cache", cache.Count == 0 ? null : cache); Put(document, "log", log.Count == 0 ? null : log);
             PlayerJsonFile.Replace(GlobalPath, document, PerformanceSettingsJson.Default.JsonObject);
+            MemorySaver.Set(enabled); // The menu represents what the next process can actually read.
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException) { Warn(e); }
         static void Put(JsonObject o, string name, JsonNode? n) { if (n is null) o.Remove(name); else o[name] = n; }
@@ -141,6 +161,7 @@ internal sealed class PerformanceSettings
         string Budget(UiText name, PerformanceSetting<long> b) => Row(name, MiBLabel(b.Value), b.Source);
         return string.Join('\n', Row(UiText.CCap, FrameCap.Value == 0 ? ui[UiText.CUnlimited] : FrameCap.Value, FrameCap.Source),
             Row(UiText.CVsync, ui.State(Vsync.Value), Vsync.Source), Row(UiText.PsMinimized, ui.State(Minimized.Value), Minimized.Source),
+            Row(UiText.MemSaverName, MemorySaverState(ui), MemorySaver.Source),
             Budget(UiText.PsImage, Image), Budget(UiText.PsTexture, Texture), Budget(UiText.PsAudio, Audio), Budget(UiText.PsAtlas, Atlas),
             Row(UiText.CacheIdle, CacheBudgets.IdleLabel(ui, IdleSeconds.Value), IdleSeconds.Source),
             Row(UiText.FileLevel, FileLevel.Value.ToString().ToLowerInvariant(), FileLevel.Source), Row(UiText.RayLevel, RayLevel.Value.ToString().ToLowerInvariant(), RayLevel.Source),

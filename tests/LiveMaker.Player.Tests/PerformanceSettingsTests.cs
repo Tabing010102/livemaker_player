@@ -121,7 +121,7 @@ public sealed class PerformanceSettingsTests
 
     internal sealed class Host(string root, PerformanceCommands commands) : IDebugPlayer
     {
-        public DebugPlayerStatus Status() => ConsoleInteractionTests.ExamplePlayer(root) with { Budgets = commands.Budgets, IdleSeconds = commands.IdleSeconds, RecordingLeft = commands.RecordingLeft };
+        public DebugPlayerStatus Status() => ConsoleInteractionTests.ExamplePlayer(root) with { MemorySaver = commands.MemorySaver, Budgets = commands.Budgets, IdleSeconds = commands.IdleSeconds, RecordingLeft = commands.RecordingLeft };
         public CacheDialogSnapshot CacheSnapshot() => commands.Snapshot();
         public IEnumerable<string> Candidates(string command) => [];
         public string Execute(CommandSpec c, string? a, ConsoleLocale ui, string? operand = null) => commands.Execute(c, a?.ToLowerInvariant(), operand, ui);

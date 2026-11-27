@@ -66,6 +66,9 @@ F3 调试控制台（交互游玩）
     关闭闲置淘汰。这些选择全局记住。
     在此菜单选「执行完整 GC」或输入 gc：立即做一次完整垃圾回收并把空闲内存还给
     系统，显示耗时及前后的 Heap、GC 已提交、工作集和私有提交。
+  「游戏 → 省内存模式（重启后生效）」或 memsaver on / memsaver off：让 .NET
+    更频繁地回收并归还内存，适合占内存多的游戏，代价是偶尔多一次短暂停顿。
+    下次启动 Player 时生效，对所有游戏有效。
   下拉框或 level 调整控制台级别，filelevel 调整之后写入 player.log 的下限，
     raylevel 调整 raylib 日志。均接受 trace、debug、info、warn、error。
     启动时可用 --log-level、--file-log-level、--raylib-log-level 分别指定，

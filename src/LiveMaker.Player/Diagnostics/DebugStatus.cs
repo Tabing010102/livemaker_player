@@ -18,6 +18,7 @@ public sealed record DebugPlayerStatus(bool Fullscreen, double Scale, double Spe
     internal int FontScale { get; init; } = 100;
     internal ImmutableArray<RecentGame> Recent { get; init; } = [];
     internal bool MinimizedCap { get; init; }
+    internal bool MemorySaver { get; init; }
     internal CacheBudgets Budgets { get; init; } = CacheBudgets.Default;
     internal int IdleSeconds { get; init; } = CacheLifetime.DefaultIdleSeconds;
     internal int? RecordingLeft { get; init; }

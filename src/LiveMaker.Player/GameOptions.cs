@@ -141,7 +141,9 @@ public static class PlayerCommandLine
         string.Join('\n', Options.Select(o => $"  {o.Names} {o.Value}\n      {o.Description}")) +
         "\n" + LocalizationPlayerOptions.Shortcuts + "\n--help / -h: show help. --demo: media demonstration. --media-probe FILE OUTDIR: decode PCM/RGBA evidence offline. Escape is delivered to the game.";
 
-    public static GameOptions Parse(string[] args)
+    public static GameOptions Parse(string[] args) => Parse(args, skipActionFile: false)!;
+
+    internal static GameOptions? Parse(string[] args, bool skipActionFile)
     {
         if (args.Length == 0 || args[0].StartsWith('-')) throw new ArgumentException("Expected a game path first.");
         var options = new GameOptions(args[0]);
@@ -149,6 +151,8 @@ public static class PlayerCommandLine
         {
             var option = Options.FirstOrDefault(o => o.Names.Split('|').Contains(args[i], StringComparer.Ordinal))
                 ?? throw new ArgumentException($"Unknown option: {args[i]}");
+            // A scripted launch never needs a GC relay. Open the action file only in the actual Player.
+            if (skipActionFile && option.Names == "--l10n-actions") return null;
             string? value = option.Value is null ? null : ++i < args.Length ? args[i] : throw new ArgumentException($"Missing value for {option.Names}.");
             options = option.Apply(options, value);
         }

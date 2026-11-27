@@ -12,6 +12,7 @@ internal sealed class PerformanceCommands(PerformanceSettings settings, Performa
     private Dictionary<string, CacheStatistics>? previous;
     internal CacheBudgets Budgets => settings.Budgets;
     internal int IdleSeconds => settings.IdleSeconds.Value;
+    internal bool MemorySaver => settings.MemorySaver.Value;
     internal CacheDialogSnapshot Snapshot()
     {
         var current = stats();
@@ -23,6 +24,10 @@ internal sealed class PerformanceCommands(PerformanceSettings settings, Performa
         switch (cmd.Name)
         {
             case "gc": return Collect(ui);
+            case "memsaver":
+                if (option is not null)
+                    settings.SaveGlobal(memorySaver: option switch { "on" => true, "off" => false, _ => throw cmd.Invalid(ui) });
+                return $"{ui[UiText.MemSaverName]}: {settings.MemorySaverState(ui)}";
             case "perf" when option == "record":
                 if (string.Equals(operand, "stop", StringComparison.OrdinalIgnoreCase)) return recording.Stop(ui);
                 int seconds = operand is null ? 30 : int.TryParse(operand, NumberStyles.None, CultureInfo.InvariantCulture, out int duration) && duration is >= 5 and <= 600 ? duration : throw cmd.Invalid(ui);
