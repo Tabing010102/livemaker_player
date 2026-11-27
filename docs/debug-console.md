@@ -81,6 +81,12 @@ F3 的「游戏 → 缓存」可选五档，闲置淘汰子菜单可选 10 秒�
 
 Ctrl+F 查找当前缓冲（忽略大小写、约150ms）；Enter/Shift+Enter 或 Ctrl+G/Ctrl+Shift+G 后/前查找并回绕，Esc 清查找。右键可查找选中词/复制/全选。Ctrl+L 只清窗口，改过滤不会找回旧行。自动滚动默认开，有选区/离开底部暂停；换行默认关。输入框中 Ctrl+C/L 留给编辑框。
 
+## 会话快照
+
+`snapshot [save|list|restore ID|delete ID]`。本阶段不带参数的 `snapshot` 先等同于 `snapshot list`。示例：`snapshot save`。
+
+快照与游戏自己的存档分开保存。恢复后，游戏内存档、已读标记、CG/回想解锁等全局进度照常读写正常的存档，不被快照回退。每次恢复前，当前进度自动保存为编号 `before-restore` 的快照（每次覆盖；当前状态不能保存时跳过，不提示）。[格式与恢复边界](design/snapshot.md)。
+
 ## 命令速查
 
 | 命令 | 菜单 | 行为 |
