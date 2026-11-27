@@ -79,6 +79,17 @@ F3 调试控制台（交互游玩）
     启动时可用 --log-level、--file-log-level、--raylib-log-level 分别指定，
     默认都是 info。后两项也读 LM_FILE_LOG_LEVEL、LM_RAYLIB_LOG_LEVEL。
 
+会话快照（F3 → 文件 → 会话快照…）
+  保存当前这一刻的完整游戏状态，恢复后从同一画面原样继续，包括正在显示的
+    文字、转场和动画。它与游戏自己的存档分开，随时可以保存，不受游戏是否
+    允许存档的限制。恢复后，游戏内的存档、已读和解锁进度照常使用正常存档，
+    不会被快照回退。
+  快照只能用同一版本的 Player 恢复；游戏、译文或字体文件改变后不能恢复。
+    游戏弹出对话框、正在播放视频、按住按键或输入法组字时不能保存。每次恢复
+    前，当前进度会自动另存一份「恢复前自动保存」。
+  也可在控制台输入 snapshot save、snapshot list、snapshot restore 编号。
+    快照文件在 data\saves\ 下对应游戏文件夹的 snapshots 子文件夹里。
+
 外置翻译（VNTT JSON）
   1. 导出：
        .\tools\lmplayer.exe export-vntt 'D:\我的游戏\My Game' 'D:\译文\zh-Hans' --lang zh-Hans --display-name 简体中文

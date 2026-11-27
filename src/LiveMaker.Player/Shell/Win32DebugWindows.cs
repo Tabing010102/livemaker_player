@@ -44,7 +44,11 @@ internal sealed unsafe partial class Win32DebugWindows : IDebugWindows
     public void OpenCache(CacheDialogSnapshot snapshot) => OpenCache(snapshot, activate: true);
     internal void OpenCache(CacheDialogSnapshot snapshot, bool activate) => (cacheDialog ??= new(commands, log, console, activate)).Show(snapshot);
     internal nint CacheHandle => cacheDialog?.Handle ?? 0;
-    public void Dispose() { shuttingDown = true; cacheDialog?.Dispose(); Win32PathDialogs.CancelModal(Volatile.Read(ref modalReceiver)); PostMessageW(console, Shutdown, 0, 0); thread.Join(); ready.Dispose(); }
+    private SnapshotDialog? snapshotDialog;
+    public Task OpenSnapshots(string directory, string reply) => OpenSnapshots(directory, reply, activate: true);
+    internal Task OpenSnapshots(string directory, string reply, bool activate) => (snapshotDialog ??= new(commands, log, console, activate, directory)).Show(reply);
+    internal nint SnapshotHandle => snapshotDialog?.Handle ?? 0;
+    public void Dispose() { shuttingDown = true; cacheDialog?.Dispose(); snapshotDialog?.Dispose(); Win32PathDialogs.CancelModal(Volatile.Read(ref modalReceiver)); PostMessageW(console, Shutdown, 0, 0); thread.Join(); ready.Dispose(); }
 
     private void Run()
     {

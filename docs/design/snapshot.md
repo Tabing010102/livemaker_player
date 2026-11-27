@@ -1,6 +1,12 @@
 # Player 会话快照
 
-F3 控制台的 `snapshot save` 保存最近一次已呈现的游戏帧；`snapshot restore ID` 在**当前窗口、当前进程**显示该帧，再恢复调度。`snapshot list` 列本游戏的快照，`snapshot delete ID` 删除。第一阶段单独输入 `snapshot` 也列出。入口及文字见[控制台](../debug-console.md#会话快照)。
+F3 控制台的 `snapshot save` 保存最近一次已呈现的游戏帧；`snapshot restore ID` 在**当前窗口、当前进程**显示该帧，再恢复调度。`snapshot list` 列本游戏的快照，`snapshot delete ID` 删除。F3「文件 → 会话快照…」和单独输入 `snapshot` 打开同一个[会话快照窗口](../debug-console.md#会话快照)。
+
+## 窗口与命令队列
+
+[会话快照窗口](../../src/LiveMaker.Player/Shell/Win32DebugWindows.Snapshots.cs)和缓存设置共用非模态窗口的创建、DPI 和退出处理，各自运行在专属 STA 上。窗口首次打开才创建，重复打开前置原窗口。按钮、列表双击和键盘操作都走 `DebugCommandQueue.Submit`；游戏在帧间执行，状态行显示返回的 `DebugReply.Text`。删除确认框仅属于工具窗口。
+
+列表只从 `DebugCommandQueue.SessionSnapshots()` 接收分离的行；打开、操作完成和快照目录的文件变化会触发更新。目录通知只用来提示重读，不读游戏对象；同一时间最多有一次列表读取。按快照编号保留选择，自动槽插到顶部不会改变恢复或删除的目标。列表所需的文件校验和缩略图读取，以及保存时从已取回的游戏画面生成缩略图（最长边 160 像素），均在工作线程；显示时的通道转换和等比缩放只在窗口线程。
 
 ## 会话与正常存档
 

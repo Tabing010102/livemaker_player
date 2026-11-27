@@ -101,6 +101,11 @@ public sealed class ConsoleInteractionTests
             Assert.Contains(all, i => i.Checked && !i.Enabled && i.Text == (zh ? "自定义（90）" : "Custom (90)"));
             Assert.Contains(all, i => i.Command == "language remove" && !i.Enabled);
             Assert.Contains(all, i => i.Command == "gc" && i.Enabled && i.Text == (zh ? "执行完整 GC" : "Run full GC"));
+            var file = ConsoleMenu.Build(ui, s, true, false)[0].Items!;
+            int recent = Array.FindIndex(file, i => i.Id == nameof(UiText.PathRecent));
+            var snapshots = file[recent + 1]; Assert.Equal("snapshot", snapshots.Command); Assert.True(snapshots.Enabled);
+            Assert.Equal(zh ? "会话快照(&N)…\tsnapshot" : "Session s&napshots…\tsnapshot", ConsoleMenu.Caption(snapshots));
+            Assert.Equal(ConsoleMenuItem.Separator, file[recent + 2]);
             var offline = s.Player! with { Language = "zh-Hans#2", Languages = [s.Player!.Languages[^1] with { Missing = true }] };
             var offlineMenu = Walk(ConsoleMenu.Build(ui, s with { Player = offline }, true, false)).ToArray();
             Assert.Contains(offlineMenu, i => i.Command == "language zh-Hans#2" && !i.Enabled && i.Text.EndsWith(ui[UiText.PathMissing], StringComparison.Ordinal));
@@ -118,7 +123,7 @@ public sealed class ConsoleInteractionTests
             }
         }
         var absent = Walk(ConsoleMenu.Build(new(false), s with { Player = null, RayLevel = null, CanInspect = false }, true, false)).ToArray();
-        Assert.All(absent.Where(i => i.Command is "full" or "vars" or "raylevel trace" or "font pick" or "gc"), i => Assert.False(i.Enabled));
+        Assert.All(absent.Where(i => i.Command is "full" or "vars" or "raylevel trace" or "font pick" or "gc" or "snapshot"), i => Assert.False(i.Enabled));
         Assert.Contains(absent, i => i.Command == "level error" && i.Enabled);
         Assert.False(absent.Single(i => i.Id == nameof(UiText.SizeMenu)).Enabled);
     }
