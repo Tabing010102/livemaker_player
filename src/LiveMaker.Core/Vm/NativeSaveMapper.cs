@@ -66,10 +66,12 @@ internal sealed class NativeSaveMapper(Encoding encoding)
         return new(r.Text("Name"), variable, scope, depth);
     }
     internal SaveRecord Database(MemoryDatabase database, bool status, SaveRecord? template = null)
+        => Database(database.Tables.Where(t => t.IsStatus == status), status ? null : database.Active?.Name ?? "", template);
+    internal SaveRecord Database(IEnumerable<MemoryTable> tables, string? selected, SaveRecord? template)
     {
-        var result = Record("Database", I("Version", 100), L("Tables", database.Tables.Where(t => t.IsStatus == status)
+        var result = Record("Database", I("Version", 100), L("Tables", tables
             .Select(t => Table(t, template?.Records("Tables").FirstOrDefault(r => r.Text("Name") == t.Name)))));
-        if (!status) result.Fields.Add(S("SelectedTable", database.Active?.Name ?? ""));
+        if (selected is not null) result.Fields.Add(S("SelectedTable", selected));
         return result;
     }
     private SaveRecord Table(MemoryTable table, SaveRecord? original)
@@ -147,6 +149,20 @@ internal sealed class NativeSaveMapper(Encoding encoding)
                 SaveRecord child => Clone(child), List<SaveRecord> list => list.Select(Clone).ToList(), byte[] bytes => bytes.ToArray(), _ => f.Value
             }, f.FixedLength));
         return result;
+    }
+    internal static SaveRecord CopyFields(SaveRecord source)
+    {
+        var result = new SaveRecord(source.Kind);
+        foreach (var f in source.Fields) result.Fields.Add(new(f.Name, f.Storage, f.Value, f.FixedLength));
+        return result;
+    }
+    // Native component data is mutable, but children are always rebuilt recursively. Deep
+    // cloning the old subtree at every ancestor made large nested scenes quadratic to freeze.
+    internal static SaveRecord CloneComponent(SaveRecord source)
+    {
+        var shell = CopyFields(source);
+        if (shell.Fields.FirstOrDefault(f => f.Name == "Children") is { } children) children.Value = new List<SaveRecord>();
+        return Clone(shell);
     }
     internal static IEnumerable<SaveField> StringFields(SaveRecord r)
     {
