@@ -68,7 +68,8 @@ public sealed class TranslationPackage
         bool NeedsMetadata(string data, string meta) => layout.HasData(data) && !layout.HasMeta(meta);
         bool needLiterals = NeedsMetadata(LiteralCatalog.DataFile, LiteralCatalog.MetaFile), needVariables = NeedsMetadata(VariableNameCatalog.DataFile, VariableNameCatalog.MetaFile);
         var stems = layout.ScriptStems().ToArray();
-        var missing = stems.Where(s => NeedsMetadata("scripts/" + s + ".json", "scripts/" + s + TranslationLayout.Sidecar)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var missing = stems.Where(s => NeedsMetadata("scripts/" + s + ".json", "scripts/" + s + TranslationLayout.Sidecar))
+            .Select(GamePath.LogicalSpelling).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var anchors = new Dictionary<string, TranslationMetadata>(StringComparer.OrdinalIgnoreCase);
         (LiteralCatalog? Literals, VariableNameCatalog? Variables) roots = default;
         string? scanError = null;
@@ -94,7 +95,7 @@ public sealed class TranslationPackage
         foreach (string stem in stems)
         {
             var catalog = Read("scripts/" + stem + ".json", "scripts/" + stem + TranslationLayout.Sidecar, LocalizationJson.Context.TranslationMetadata,
-                anchors.GetValueOrDefault(stem), m => m.Entries.Count, (m, entries) =>
+                anchors.GetValueOrDefault(GamePath.LogicalSpelling(stem)), m => m.Entries.Count, (m, entries) =>
                 {
                     ValidateCatalog(m, entries);
                     return new TranslationCatalog(entries, m);

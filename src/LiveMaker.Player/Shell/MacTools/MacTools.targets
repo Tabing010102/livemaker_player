@@ -1,0 +1,21 @@
+<Project>
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('OSX')) and ('$(RuntimeIdentifier)' == '' or $(RuntimeIdentifier.StartsWith('osx-')))">
+    <MacTools>true</MacTools>
+    <DefineConstants>$(DefineConstants);MAC_TOOLS</DefineConstants>
+    <MacToolLibrary>$(BaseIntermediateOutputPath)$(Configuration)/$(TargetFramework)/$(RuntimeIdentifier)/libLiveMakerTools.dylib</MacToolLibrary>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(MacTools)' == 'true'">
+    <EmbeddedResource Include="Shell/MacTools/*.html;Shell/MacTools/*.js;Shell/MacTools/*.css">
+      <LogicalName>MacTools.%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+    <None Include="$(MacToolLibrary)" Link="libLiveMakerTools.dylib" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(MacTools)' != 'true'">
+    <Compile Remove="Shell/MacTools/**/*.cs" />
+  </ItemGroup>
+  <Target Name="BuildMacTools" BeforeTargets="PrepareForBuild" Condition="'$(MacTools)' == 'true'"
+          Inputs="Shell/MacTools/ToolWindow.m;$(MSBuildThisFileFullPath)" Outputs="$(MacToolLibrary)">
+    <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(MacToolLibrary)'))" />
+    <Exec Command="xcrun clang -fobjc-arc -fmodules -fmodules-cache-path=&quot;$(BaseIntermediateOutputPath)clang-modules&quot; -arch arm64 -arch x86_64 -mmacosx-version-min=12.0 -dynamiclib -framework AppKit -framework WebKit Shell/MacTools/ToolWindow.m -o &quot;$(MacToolLibrary)&quot;" />
+  </Target>
+</Project>

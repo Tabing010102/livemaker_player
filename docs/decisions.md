@@ -37,7 +37,7 @@
 <a id="d001"></a><a id="d001工程基线2026-11-14已采用"></a>
 ### D001：工程基线
 
-- `global.json` 固定 .NET SDK 10.0.404、rollForward=latestFeature；slnx、net10.0、Nullable/ImplicitUsings、TreatWarningsAsErrors，分析器 10.0/Default。CLI/Player invariant globalization，框架 `CodePagesEncodingProvider`，UTF-8 无 BOM 控制台。Core 无设备依赖、Media 引 Core、应用引二者；unsafe 仅在原生边界。不额外引入 CodePages 包。项目 GPL-3.0-or-later。
+- `global.json` 固定 .NET SDK 10.0.404、rollForward=latestFeature；slnx、net10.0、Nullable/ImplicitUsings、TreatWarningsAsErrors，分析器 10.0/Default。CLI/Player 在 Windows 使用 invariant globalization，在 macOS 使用系统 Unicode 规范化，让解压到磁盘的分解形式文件名与 CP932 资源名匹配。框架 `CodePagesEncodingProvider`，UTF-8 无 BOM 控制台。Core 无设备依赖、Media 引 Core、应用引二者；unsafe 仅在原生边界。不额外引入 CodePages 包。项目 GPL-3.0-or-later。
 
 <a id="d002"></a><a id="d002区域无关规则的构建验证2026-11-14已验证"></a>
 ### D002：区域无关规则的构建验证
@@ -323,7 +323,7 @@
 <a id="d-data-paths"></a>
 ### D-DATA-PATHS：程序旁放数据与原生库，保留旧位置的存档
 
-- 便携发行的 Player 与 `tools/lmplayer.exe trace` 共用 Player 旁的 `data/`。`LM_DATA_DIR` 供开发者指定绝对根目录；只读安装退回 `%LOCALAPPDATA%\LiveMakerPlayer`。可写性以实际创建文件探测。首次迁移在同卷临时目录中复制偏好、最近列表和各游戏存档目录（含游戏脚本写的备份与导出，不含 `cache/` 和 `*.tmp`），改名才发布，输掉并发发布的副本丢弃。已有目录不再合并；不删原件，不复制可重建的缓存或日志。[写入点与例外](design/release.md#data-paths)。
+- 便携发行的 Player 与 `tools/lmplayer.exe trace` 共用 Player 旁的 `data/`。`LM_DATA_DIR` 供开发者指定绝对根目录；只读安装退回 `%LOCALAPPDATA%\LiveMakerPlayer`。可写性以实际创建文件探测。首次迁移在同卷临时目录中复制偏好、最近列表和各游戏存档目录（含游戏脚本写的备份与导出，不含 `cache/` 和 `*.tmp`），改名才发布，输掉并发发布的副本丢弃。已有目录不再合并；不删原件，不复制可重建的缓存或日志。macOS 的 app bundle 带签名且更新时整体替换，Player 与 CLI 固定使用 `~/Library/Application Support/LiveMakerPlayer`（`LM_DATA_DIR` 仍可覆盖），不做迁移。[写入点与例外](design/release.md#data-paths)。
 - 保留自包含托管单文件和 ReadyToRun，将唯一额外原生依赖 `raylib.dll` 放在 Player EXE 旁，用 SDK/系统正常装载，无需额外 DLL 解析器或写 `%TEMP%\.net`。CLI 无需该 DLL；五个 FFmpeg DLL 仍放 `media/`。打包按发布白名单收件，核对旁置 DLL 与许可审计输入的 SHA-256。
 - 文件和 F3 标准预设均改为 info；显式 CLI、保存的阈值、环境覆盖及会话 `filelevel` 仍可保留细节。VM `save`/`load` 是 info，资源警告、真正的异常可见，逐指令与正文页调试不进入默认文件。
 

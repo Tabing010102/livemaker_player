@@ -12,7 +12,8 @@ public sealed record MidiBankResult(SoundFont? Font, string? Path, string Source
 public static class MidiBank
 {
     public static string? SystemDlsPath => OperatingSystem.IsWindows()
-        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "drivers", "gm.dls") : null;
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "drivers", "gm.dls")
+        : OperatingSystem.IsMacOS() ? "/System/Library/Components/CoreAudio.component/Contents/Resources/gs_instruments.dls" : null;
 
     /// <summary>Overlap a likely bank load with window startup. A MIDI with an unexpected name can still request the bank once.</summary>
     public static Lazy<SoundFont?> ForGame(MidiBankOptions options, GameFileSystem files, Action<string>? log = null, Action<string>? warning = null)
@@ -73,7 +74,7 @@ public static class MidiBank
             { warning?.Invoke($"MIDI bank unavailable: '{candidate.Path}': {ex.Message}"); }
         }
         if (options.Mode == "none") log?.Invoke("MIDI is silent: bank source disabled (--midi-bank none); playback clock remains active.");
-        else warning?.Invoke("MIDI is silent: no usable bank. Set --soundfont FILE.sf2 / LM_SOUNDFONT, install soundfonts/*.sf2, or use Windows gm.dls. Playback clock remains active.");
+        else warning?.Invoke("MIDI is silent: no usable bank. Set --soundfont FILE.sf2 / LM_SOUNDFONT or install soundfonts/*.sf2. Playback clock remains active.");
         return new(null, null, "none", Stopwatch.GetElapsedTime(started).TotalMilliseconds);
     }
 }

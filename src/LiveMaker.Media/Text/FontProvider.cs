@@ -11,7 +11,8 @@ namespace LiveMaker.Media.Text;
 /// <summary>Render-thread owned font systems. Glyphs are rasterized at output pixel size.</summary>
 public sealed class FontProvider(SystemFontCatalog catalog, IEnumerable<string>? fallbackNames = null) : IDisposable, ITextMetrics
 {
-    private static readonly string[] Defaults = ["Microsoft YaHei", "MS Gothic", "Noto Sans CJK SC", "Segoe UI", "Arial", "DejaVu Sans"];
+    private static readonly string[] Defaults = OperatingSystem.IsMacOS()
+        ? ["Hiragino Sans GB", "Hiragino Sans", "Arial"] : ["Microsoft YaHei", "MS Gothic", "Noto Sans CJK SC", "Segoe UI", "Arial", "DejaVu Sans"];
     private string[] fallbacks = (fallbackNames ?? []).Concat(Defaults).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     // Keep references to the actual rasterizer sources (owned/disposed by FontSystem).
     // FontStash chooses the first drawable glyph's ascent, including for fallback glyphs.

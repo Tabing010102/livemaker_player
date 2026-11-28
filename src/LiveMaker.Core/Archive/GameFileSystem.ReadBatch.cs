@@ -68,7 +68,8 @@ public sealed partial class GameFileSystem
                     !files.selectedFiles.ContainsKey(reference) && string.Equals(GamePath.ParseReference(reference).Path, result.Path, StringComparison.OrdinalIgnoreCase))
                 {
                     var parent = result.Layer == GameFileLayer.Loose ? files.GameDirectory : files.TranslationFilesDirectory!;
-                    var names = result.Path.Split('\\'); var steps = new (string, string, string)[names.Length];
+                    var names = System.IO.Path.GetRelativePath(parent, result.PhysicalPath).Split(System.IO.Path.DirectorySeparatorChar);
+                    var steps = new (string, string, string)[names.Length];
                     for (int i = 0; i < names.Length; i++)
                     {
                         var full = System.IO.Path.Combine(parent, names[i]); steps[i] = (parent, names[i], full); parent = full;

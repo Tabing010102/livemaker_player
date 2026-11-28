@@ -21,11 +21,18 @@ internal static class GameOpening
     }
 
     internal static bool Confirm(nint owner, string name, ConsoleLocale ui) =>
-        PathNative.MessageBoxW(owner, ui.Format(UiText.PathConfirmOpen, name), "LiveMaker Player", 0x124) == 6; // Yes/No, default No
+        OperatingSystem.IsMacOS() ? MacDialogs.Confirm(ui.Format(UiText.PathConfirmOpen, name), ui) :
+            PathNative.MessageBoxW(owner, ui.Format(UiText.PathConfirmOpen, name), "LiveMaker Player", 0x124) == 6; // Yes/No, default No
 
-    internal static void Fault(GameOptions options, Exception error, string? logPath, Action<string, string> show)
+    internal static void Fault(GameOptions options, Exception error, string? logPath, Action<string, string>? show = null)
     {
-        if (!OperatingSystem.IsWindows() || !Environment.UserInteractive || !options.AllowsFaultDialog) return;
+        if (!Environment.UserInteractive || !options.AllowsFaultDialog) return;
+        if (show is null)
+        {
+            if (OperatingSystem.IsMacOS()) show = MacDialogs.Alert;
+            else if (OperatingSystem.IsWindows()) show = (title, text) => PathNative.MessageBoxW(0, text, title, 0x10);
+            else return;
+        }
         var ui = ConsoleLocale.Create(options.ConsoleLanguage);
         string path = options.Game;
         try { path = Path.GetFullPath(path); } catch (ArgumentException) { }

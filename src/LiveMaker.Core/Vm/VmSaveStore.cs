@@ -36,6 +36,7 @@ public sealed class VmSaveStore
     {
         var identity = System.IO.Path.GetFullPath(Directory.Exists(game) ? game : System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(game))!);
         if (OperatingSystem.IsWindows()) identity = identity.ToUpperInvariant();
+        else if (OperatingSystem.IsMacOS()) identity = identity.Normalize();
         var hash = Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(identity)))[..20];
         return System.IO.Path.Combine(playerDirectory ?? AppContext.BaseDirectory, "saves", hash);
     }

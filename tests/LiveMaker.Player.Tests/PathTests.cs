@@ -100,7 +100,7 @@ public sealed class PathTests
     [Fact]
     public void FailedStartupUsesTheActualLogAndOnlyShowsAMessageInInteractiveMode()
     {
-        if (!OperatingSystem.IsWindows() || !Environment.UserInteractive) Assert.Skip("Requires a Windows interactive session; no real dialog is displayed.");
+        if (!(OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()) || !Environment.UserInteractive) Assert.Skip("Requires an interactive desktop; no real dialog is displayed.");
         string root = Scratch(), path = Path.Combine(root, "bad.exe"), logPath = Path.Combine(root, "startup.log");
         File.WriteAllBytes(path, new byte[32]); using var writer = File.CreateText(logPath); var log = new PlayerLog(writer);
         List<(string Title, string Body)> messages = []; string[] args = [path, "--console-lang", "en", "--save-dir", Path.Combine(root, "saves"), "--log", logPath];

@@ -51,11 +51,13 @@ public static partial class VerificationKitBuilder
             if (File.Exists(raw)) payload.Add("timecode.rgb.avi", File.ReadAllBytes(raw));
         }
         using var archive = VfArchive.Open(Path.Combine(options.SampleGame, "Game.exe"));
-        var ogg = archive.Entries.Single(e => Path.GetFileName(e.Name).Equals("DS-ba12o.ogg", StringComparison.OrdinalIgnoreCase));
+        VfEntry ByFileName(string name) => archive.Entries.Single(e =>
+            Path.GetFileName(e.Name.Replace('\\', '/')).Equals(name, StringComparison.OrdinalIgnoreCase));
+        var ogg = ByFileName("DS-ba12o.ogg");
         var cursor = archive.Entries.First(e => e.Name.EndsWith(".cur", StringComparison.OrdinalIgnoreCase));
         payload.Add("tail.ogg", archive.Read(ogg)); payload.Add("probe.cur", archive.Read(cursor));
         foreach (var (name, sourceName) in new[] { ("listen-ds.mid", "DS-ba04.mid"), ("listen-deep.mid", "bgm_mysterious_fountain_in_Am.mid") })
-            payload.Add(name, archive.Read(archive.Entries.Single(e => Path.GetFileName(e.Name).Equals(sourceName, StringComparison.OrdinalIgnoreCase))));
+            payload.Add(name, archive.Read(ByFileName(sourceName)));
         var install = source.ReadAllBytes("INSTALL.DAT");
         ValidateInstall(install); payload.Add("INSTALL.DAT", install);
         Directory.CreateDirectory(output);

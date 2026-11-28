@@ -1,5 +1,6 @@
 using FFmpeg.AutoGen;
 using LiveMaker.Media.Audio;
+using System.Runtime.InteropServices;
 
 namespace LiveMaker.Media.Video;
 
@@ -29,9 +30,17 @@ public sealed class FfmpegBackend
     public FfmpegBackend(string? directory = null, Action<string>? diagnostic = null)
     {
         Diagnostic = diagnostic;
-        LastError = FfmpegLibraries.Initialize(directory ?? Environment.GetEnvironmentVariable("LM_FFMPEG_DIR") ?? Path.Combine(AppContext.BaseDirectory, "media"));
+        LastError = FfmpegLibraries.Initialize(directory ?? Environment.GetEnvironmentVariable("LM_FFMPEG_DIR") ?? DefaultDirectory());
         Available = LastError is null;
         if (LastError is not null) Diagnostic?.Invoke(LastError);
+    }
+
+    private static string DefaultDirectory()
+    {
+        var bundled = Path.Combine(AppContext.BaseDirectory, "media");
+        if (!OperatingSystem.IsMacOS() || Directory.Exists(bundled)) return bundled;
+        var prefix = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "/opt/homebrew" : "/usr/local";
+        return Path.Combine(prefix, "opt/ffmpeg/lib");
     }
 
     public unsafe FfmpegAsset? Prepare(ReadOnlyMemory<byte> bytes)

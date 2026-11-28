@@ -5,13 +5,51 @@ C# / .NET 10. The project aims to read original CP932 resources, render Unicode
 text without a Japanese system locale, and support VNTT JSON translation
 catalogs and resource overrides.
 
-**Status:** working Windows x64 player, format/translation CLI, script VM,
-original save import, Cinema/Motion, text/history and controls. Windows x64 release
-packaging and bounded two-game scenario automation are available. Start with the
+**Status:** working Windows x64 and macOS player, format/translation CLI, script VM,
+original save import, Cinema/Motion, text/history and controls. The repository
+includes Windows distribution packaging, a macOS app build and two-game scenario automation. Start with the
 [documentation index / 开发文档索引](docs/README.md) to find a format, a verified
 compatibility finding, or the instructions for your subsystem.
 
 ## Run and publish
+
+### macOS
+
+Build from the repository root with the .NET 10 SDK selected by `global.json` and Apple's Command Line Tools.
+
+```sh
+dotnet run --project src/LiveMaker.Player -- "/path/to/Game.exe"
+./build/publish-macos.sh
+```
+
+Double-click `artifacts/osx-arm64/LiveMaker Player.app` on Apple Silicon or
+`artifacts/osx-x64/LiveMaker Player.app` on Intel and choose the game folder or EXE.
+The script builds a self-contained app for the current Mac. Pass `osx-arm64` or
+`osx-x64` to build for the other architecture. The app uses a local ad-hoc signature.
+
+Extract a translation package before loading it. Drop its folder on the game window
+or press **F6** and choose **Load a translation from another folder…**. For a terminal
+launch, point `--translations` at the parent of the language folder:
+
+```sh
+dotnet run --project src/LiveMaker.Player -- "/path/to/Game.exe" \
+  --translations "/path/to/translations" --lang zh-Hans
+```
+
+The player renders at Retina resolution, reads fonts from the system and user font
+directories, and uses the Core Audio General MIDI bank when available. For video,
+MP3 and WMA, install a compatible FFmpeg 8.1 shared build. The player checks its
+`media/` directory, then the standard Homebrew `opt/ffmpeg/lib` location if there
+is no bundled directory. Set `LM_FFMPEG_DIR` to select another library directory.
+Saves, settings and logs live under `~/Library/Application Support/LiveMakerPlayer/`
+rather than inside the app bundle; set `LM_DATA_DIR` to use another directory.
+Press **F3** for the debug console. Open the variable inspector with `vars` or
+**Tools → Variable inspector**, cache settings with `cache edit`, and session
+snapshots with `snapshot` or **File → Session snapshots…**. **F8** opens
+the font and text size window with live game preview. On Mac keyboards configured
+for media keys, hold **Fn** with the function key.
+
+### Windows
 
 ```powershell
 dotnet run --project src/LiveMaker.Player -- 'D:/Games/MyGame/Game.exe' `
@@ -54,7 +92,7 @@ are also included in the FFmpeg source ZIP.
 No .NET runtime installation is required. The Player is a
 Windows GUI executable; application output/errors go to
 `data/logs/player.log`, or `--log FILE`. See the [data directory and fallback rules](docs/design/release.md#data-paths).
-For a live Windows debug console, press **F3** or pass `--debug-console`.
+For a live Windows or macOS debug console, press **F3** or pass `--debug-console`.
 Its menu bar runs the common actions as console commands; the command line has history, Tab completion and live usage hints.
 Type `help` for commands and shortcuts, `help font` for examples, or `vars` (Ctrl+E) to open the variable inspector:
 it browses by category, searches names or values (including array elements and, with a translation, original or translated text),
@@ -188,7 +226,8 @@ centralized in `Directory.Packages.props`.
 All projects target `net10.0`, enable nullable reference types and implicit
 usings, and treat warnings as errors. Culture-sensitive API analyzer rules
 CA1304, CA1305, CA1307, CA1309, CA1310, and CA1311 are errors during builds.
-Both application entry points use invariant globalization. The CLI uses UTF-8
+The CLI and Player use system globalization on macOS for Unicode filename normalization
+and invariant globalization on Windows. The CLI uses UTF-8
 console output; the GUI writes UTF-8 logs. CP932 support uses the framework's
 `CodePagesEncodingProvider`.
 

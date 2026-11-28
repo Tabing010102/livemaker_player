@@ -49,7 +49,7 @@ internal sealed class GameWorld : IDisposable
         LmEncoding encoding, PlayerWindow window, SystemFontCatalog catalog, CacheLifetime cache, PerformanceSettings settings,
         Lazy<MeltySynth.SoundFont?> bank, PlayerLog log, PerformanceLog? perf, Action<string> resourceWarning, Action<string> fontWarning,
         PlayerFontSettings? fontSettings, ConsoleLocale locale, DialogSlot dialogs, Win32PathDialogs? paths, bool scenarioPanel,
-        Action<LmVm> initialize, SnapshotLocale? selection = null, SessionScheduler? scheduler = null)
+        Action<LmVm> initialize, SnapshotLocale? selection = null, SessionScheduler? scheduler = null, Action? toggleConsole = null)
     {
         Files = Own(files); Scripts = scripts; Translations = translations;
         try
@@ -80,8 +80,14 @@ internal sealed class GameWorld : IDisposable
             Presenter = new(Vm, Media, Text, Fonts); capture.Presenter = Presenter;
             Input = new(Vm, Presenter) { ReadClipboard = Raylib.GetClipboardText_, WriteClipboard = Raylib.SetClipboardText };
             Overlay = Own(new LocalizationOverlay(translations, files, Vm, Fonts, Text, catalog, selection?.Font ?? options.Font,
-                selection is null ? options.LocalizationActions : null, fontWarning, fontSettings, OperatingSystem.IsWindows() && options.AllowsDeveloperWindows ? Win32FontDialog.ForWindow(window.Handle) : null,
-                selection?.Scale ?? options.FontScale) { PickerLocale = locale, Dialogs = dialogs, PathDialogs = paths, ShowToasts = options.AllowsDeveloperWindows || options.ForceToasts,
+                selection is null ? options.LocalizationActions : null, fontWarning, fontSettings, OperatingSystem.IsWindows() && options.AllowsDeveloperWindows ? Win32FontDialog.ForWindow(window.Handle) :
+#if MAC_TOOLS
+                    OperatingSystem.IsMacOS() && options.AllowsDeveloperWindows ? events => new MacFontDialog(events, () => toggleConsole?.Invoke()) :
+#endif
+                    null,
+                selection?.Scale ?? options.FontScale) { PickerLocale = locale, Dialogs = dialogs, PathDialogs = paths,
+                ChooseTranslation = OperatingSystem.IsMacOS() && options.AllowsDeveloperWindows ? MacDialogs.ChooseTranslation : null,
+                ShowToasts = options.AllowsDeveloperWindows || options.ForceToasts,
                 FeedbackTime = options.FeedbackTime, ScenarioPanelV1 = scenarioPanel, FeedbackLog = (s, error) => log.Write(error ? LogLevel.Warn : LogLevel.Info, LogSource.Console, s) });
             if (selection is not null) Overlay.UseSnapshotFont(selection.Font, selection.Scale);
             Media.Diagnostic = Vm.ReportMissingResource;

@@ -8,6 +8,8 @@ namespace LiveMaker.Player.Diagnostics;
 /// <summary>Platform port. A backend gets only a command queue and structured logs, never a live VM.</summary>
 internal interface IDebugWindows : IDisposable
 {
+    bool ConsoleVisible { get; }
+    void Poll() { }
     void ToggleConsole();
     void OpenInspector();
     void OpenCache(CacheDialogSnapshot snapshot);
@@ -28,7 +30,7 @@ internal sealed class GameDebugger : IDisposable
     private readonly DialogSlot? dialogs;
     private readonly SnapshotCommands? snapshots;
     private bool GameDialogOpen() => vm.SystemHost is PlayerSystemHost { DialogOpen: true } || dialogs?.Busy == true;
-    internal bool ConsoleVisible => OperatingSystem.IsWindows() && windows is Win32DebugWindows w && w.ConsoleVisible;
+    internal bool ConsoleVisible => windows?.ConsoleVisible == true;
 
     public GameDebugger(GameOptions options, LmVm vm, PlayerLog log, Win32ConsoleShortcut? shortcut, PlayerCommands? player, RaylibLog rayLog, ConsoleLocale locale, DialogSlot? dialogs = null, PlayerPathCommands? paths = null,
         PerformanceSettings? settings = null, DebugCommandQueue? offscreenConsole = null, SnapshotCommands? snapshots = null)
@@ -38,16 +40,22 @@ internal sealed class GameDebugger : IDisposable
         this.locale = locale; this.dialogs = dialogs; this.settings = settings;
         log.View = new(options.ConsoleLevel);
         if ((offscreenConsole ?? options.DebugCommands) is { } port) { port.Locale = locale; port.GameDialogOpen = GameDialogOpen; session = new(vm, port, log) { Player = player, RayLog = rayLog, Paths = paths, Settings = settings, Snapshots = snapshots }; }
-        else if (options.DebugConsole && shortcut is not null) Toggle();
+        else if (options.DebugConsole && options.AllowsDeveloperWindows) Toggle();
     }
 
-    private void Toggle()
+    internal void Toggle()
     {
-        if (!OperatingSystem.IsWindows()) return;
         if (windows is null)
         {
             var queue = new DebugCommandQueue { Locale = locale, GameDialogOpen = GameDialogOpen };
-            try { windows = new Win32DebugWindows(queue, log, dialogs); }
+            try
+            {
+                if (OperatingSystem.IsWindows()) windows = new Win32DebugWindows(queue, log, dialogs);
+#if MAC_TOOLS
+                else if (OperatingSystem.IsMacOS()) windows = new MacDebugWindows(queue, log, dialogs);
+#endif
+                else return;
+            }
             catch (InvalidOperationException ex) { log.Write(LogLevel.Error, LogSource.Player, ex.Message); return; }
             session = new(vm, queue, log, windows.OpenInspector) { ToggleConsole = windows.ToggleConsole, OpenCache = windows.OpenCache, OpenSnapshots = windows.OpenSnapshots,
                 Player = player, RayLog = rayLog, Settings = settings, Snapshots = snapshots };
@@ -60,6 +68,8 @@ internal sealed class GameDebugger : IDisposable
     {
         while (shortcut?.TakePress() == true) Toggle();
         if (session is not null) session.Variables.Package = InspectorTranslations?.Package;
+        // Native tool windows only enqueue work here; a snapshot request still runs first in the frame.
+        windows?.Poll();
         if (session is { AtPresentedFrame: true })
         {
             var previous = vm; session.RunPending();

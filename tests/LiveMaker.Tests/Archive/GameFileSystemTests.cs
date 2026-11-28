@@ -7,6 +7,26 @@ namespace LiveMaker.Tests.Archive;
 public sealed class GameFileSystemTests
 {
     [Fact]
+    public void MacTranslationOverridesResolveDecomposedKana()
+    {
+        if (!OperatingSystem.IsMacOS()) Assert.Skip("macOS disk spelling");
+        using var directory = new ArchiveTemporaryDirectory();
+        using var files = GameFileSystem.Open(directory.Path, language: "zh-Hans");
+        var folder = Directory.CreateDirectory(Path.Combine(files.TranslationFilesDirectory!, "ク\u3099ラフィック"));
+        File.WriteAllBytes(Path.Combine(folder.FullName, "ホ\u3099タン.png"), [42]);
+
+        const string logical = @"グラフィック\ボタン.png";
+        Assert.Contains(logical, files.EnumerateResourcePaths());
+        for (int frame = 0; frame < 2; frame++)
+        {
+            var resolved = files.BeginReadBatch().Resolve(logical)!;
+            Assert.Equal(GameFileLayer.Translation, resolved.Layer);
+            Assert.Equal(logical, resolved.Path);
+            Assert.Equal(new byte[] { 42 }, files.ReadAllBytes(resolved));
+        }
+    }
+
+    [Fact]
     public void PhysicalHintsRecheckLinksAndHigherExtensionCandidatesOnTheNextBuild()
     {
         using var temp = new ArchiveTemporaryDirectory(); string game = Directory.CreateDirectory(temp.File("game")).FullName;

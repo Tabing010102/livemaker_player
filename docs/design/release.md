@@ -12,7 +12,7 @@
 <a id="data-paths"></a>
 ### 数据目录与文件写入点
 
-以下 `data/` 原为 `%LOCALAPPDATA%\LiveMakerPlayer\`，现以 `LiveMaker.Player.exe` 所在目录为准，不随工作目录变化。只有 `lmplayer` 位于 `tools/` 且上一级有 Player EXE 时才与其共用 `data/`；单独放置的 CLI 使用自己旁边的 `data/`。开发/测试可用 `LM_DATA_DIR` **直接指定数据根的绝对路径**（不再追加 `data`）。测试和场景运行器使用自己的证据目录。
+以下 `data/` 原为 `%LOCALAPPDATA%\LiveMakerPlayer\`，现以 `LiveMaker.Player.exe` 所在目录为准，不随工作目录变化。只有 `lmplayer` 位于 `tools/` 且上一级有 Player EXE 时才与其共用 `data/`；单独放置的 CLI 使用自己旁边的 `data/`。macOS 的 Player 与 CLI 不写入程序目录（app bundle 带签名，更新时整体替换），`data/` 即 `~/Library/Application Support/LiveMakerPlayer/`。开发/测试可用 `LM_DATA_DIR` **直接指定数据根的绝对路径**（不再追加 `data`）。测试和场景运行器使用自己的证据目录。
 
 | 写入者与时机 | 默认位置、内容与覆盖方式 |
 |---|---|

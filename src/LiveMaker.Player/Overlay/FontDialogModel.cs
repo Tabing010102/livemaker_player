@@ -10,6 +10,7 @@ internal enum FontDialogAction { Preview, RevertPreview, Commit, Cancel, NextLan
 internal sealed record FontDialogEvent(int Session, FontDialogAction Action, string? Value = null, int Scale = 100);
 internal interface IFontDialog : IDisposable
 {
+    void Poll() { }
     void Show(FontDialogModel model);
     void Relabel(FontDialogModel model);
     void Raise();

@@ -82,7 +82,7 @@ public static class GameApplication
             if (log is null) Console.Error.WriteLine(ex); else log.Write(LogLevel.Error, LogSource.Player, ex.ToString());
             if (options != null && !started)
             {
-                GameOpening.Fault(options, ex, log?.FilePath, showFault ?? ((title, text) => PathNative.MessageBoxW(0, text, title, 0x10)));
+                GameOpening.Fault(options, ex, log?.FilePath, showFault);
                 startupFailed?.Invoke();
             }
             return 1;
@@ -143,9 +143,10 @@ public static class GameApplication
         var cacheLifetime = new CacheLifetime { FrameMilliseconds = 0, IdleSeconds = settings.IdleSeconds.Value };
         var dialogs = new DialogSlot();
         using var paths = OperatingSystem.IsWindows() && options.AllowsDeveloperWindows ? new Win32PathDialogs(window.Handle, dialogs) : null;
+        GameDebugger? debugHost = null;
         GameWorld CreateWorld(GameFileSystem mount, VfsScriptSource source, TranslationSession translation, Action<LmVm> initialize, SnapshotLocale? selection = null, SessionScheduler? scheduler = null) =>
             new(options, mount, source, translation, encoding, window, fontCatalog, cacheLifetime, settings, midiBank, log, perf, ResourceWarning,
-                FontWarning, fontSettings, consoleLocale, dialogs, paths, scenarioDocument?.Version == 1, initialize, selection, scheduler);
+                FontWarning, fontSettings, consoleLocale, dialogs, paths, scenarioDocument?.Version == 1, initialize, selection, scheduler, () => debugHost?.Toggle());
         StartupPresentation startup = null!;
         using var owner = new GameWorldOwner(CreateWorld(files, scripts, translations, initial =>
         {
@@ -206,7 +207,6 @@ public static class GameApplication
         var recent = options.AllowsDeveloperWindows ? new RecentGames(s => log.Write(LogLevel.Warn, LogSource.Player, s)) : null;
         recent?.Started(options.Game, project?.ProjectName.Text, translations.Package?.Manifest.DisplayName, DateTimeOffset.Now);
         var screenshots = new GameScreenshots(saveDirectory, path => renderer.SavePng(path), name => localization.Notify(consoleLocale.Format(UiText.Shot, name)));
-        GameDebugger? debugHost = null;
         void OpenGame(string path)
         {
             try { GameOpening.Open(path, debugHost?.ConsoleVisible == true, info => (Process.Start(info) ?? throw new IOException("Could not start Player.")).Dispose(), window.RequestClose); }
@@ -340,14 +340,21 @@ public static class GameApplication
             if (tuning is not null) tuning.WindowMinimized(tuning.MinimizedCap && Raylib.IsWindowMinimized());
             renderer.BeginFrame();
             var actual = window.ReadInput();
-            if (options.AllowsDeveloperWindows && OperatingSystem.IsWindows() && Raylib.IsFileDropped())
+#if MAC_TOOLS
+            if (options.AllowsDeveloperWindows && (actual.PressedKeys.Contains((int)KeyboardKey.F3) || actual.DownKeys.Contains((int)KeyboardKey.F3) || actual.ReleasedKeys.Contains((int)KeyboardKey.F3)))
+            {
+                if (actual.PressedKeys.Contains((int)KeyboardKey.F3)) debugger.Toggle();
+                actual = actual with { PressedKeys = Without(actual.PressedKeys, KeyboardKey.F3), DownKeys = Without(actual.DownKeys, KeyboardKey.F3), ReleasedKeys = Without(actual.ReleasedKeys, KeyboardKey.F3) };
+            }
+#endif
+            if (options.AllowsDeveloperWindows && (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()) && Raylib.IsFileDropped())
                 HandleDrop(Raylib.GetDroppedFiles(), localization, path => GameOpening.Confirm(window.Handle, Path.GetFileName(path), consoleLocale), OpenGame);
             if (actual.PressedKeys.Contains((int)KeyboardKey.F12) && !localization.DialogOpen)
             {
                 try { screenshots.Save(null); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { localization.Notify(consoleLocale.Format(UiText.Failure, e.Message), true); }
             }
             if (actual.PressedKeys.Contains((int)KeyboardKey.F12) || actual.DownKeys.Contains((int)KeyboardKey.F12) || actual.ReleasedKeys.Contains((int)KeyboardKey.F12))
-                actual = actual with { PressedKeys = WithoutShot(actual.PressedKeys), DownKeys = WithoutShot(actual.DownKeys), ReleasedKeys = WithoutShot(actual.ReleasedKeys) };
+                actual = actual with { PressedKeys = Without(actual.PressedKeys, KeyboardKey.F12), DownKeys = Without(actual.DownKeys, KeyboardKey.F12), ReleasedKeys = Without(actual.ReleasedKeys, KeyboardKey.F12) };
             if (perfTitle is not null) actual = perfTitle.FilterInput(actual);
             bool wasFullscreen = window.Fullscreen;
             if (!localization.ChoosingPath) actual = window.ApplyShortcuts(actual);
@@ -491,12 +498,15 @@ public static class GameApplication
         };
         if (options.Report is not null) PlayerReports.Write(options.Report, result);
         recent?.Finished(options.Game, translations.Package?.Manifest.DisplayName);
-        if (OperatingSystem.IsWindows() && Environment.UserInteractive && options.AllowsFaultDialog && offscreenConsole is null &&
+        if (Environment.UserInteractive && options.AllowsFaultDialog && offscreenConsole is null &&
             vm.State == VmState.Faulted && vm.Diagnostics.Errors.LastOrDefault() is { } fault)
-            NativeSystemDialogs.ScriptError(window.Handle, FormatScriptFault(fault, log.FilePath));
+        {
+            if (OperatingSystem.IsWindows()) NativeSystemDialogs.ScriptError(window.Handle, FormatScriptFault(fault, log.FilePath));
+            else if (OperatingSystem.IsMacOS()) MacDialogs.Alert("LiveMaker Player — Script error", FormatScriptFault(fault, log.FilePath));
+        }
         return result;
 
-        static int[] WithoutShot(IReadOnlyList<int> keys) => keys.Where(k => k != (int)KeyboardKey.F12).ToArray();
+        static int[] Without(IReadOnlyList<int> keys, KeyboardKey key) => keys.Where(k => k != (int)key).ToArray();
     }
 
     internal static void HandleDrop(string[] paths, LocalizationOverlay overlay, Func<string, bool> confirm, Action<string> open)

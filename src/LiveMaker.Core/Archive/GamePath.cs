@@ -3,7 +3,11 @@ namespace LiveMaker.Core.Archive;
 /// <summary>Host-independent game paths; comparison uses StringComparer.OrdinalIgnoreCase.</summary>
 public static class GamePath
 {
-    public static string Normalize(string path)
+    public static string Normalize(string path) => LogicalSpelling(NormalizeSegments(path));
+
+    internal static string LogicalSpelling(string path) => OperatingSystem.IsMacOS() ? path.Normalize() : path;
+
+    private static string NormalizeSegments(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
         path = path.Replace('/', '\\');
@@ -61,7 +65,8 @@ public static class GamePath
     public static string GetContainedPath(string directory, string relativePath)
     {
         var root = Path.GetFullPath(directory);
-        var normalized = Normalize(relativePath);
+        // Preserve the spelling of physical entries, including when checking links on an external volume.
+        var normalized = NormalizeSegments(relativePath);
         if (normalized.Length == 0)
         {
             throw new ArgumentException("A file path cannot be empty.", nameof(relativePath));

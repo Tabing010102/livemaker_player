@@ -3,7 +3,7 @@ using LiveMaker.Core.Vm;
 
 namespace LiveMaker.Core.Host;
 
-/// <summary>Portable storage shared by the Player and the packaged trace command.</summary>
+/// <summary>Portable storage shared by the Player and the packaged trace command (per user on macOS).</summary>
 public static class PlayerDataPaths
 {
     private static readonly Lock Gate = new();
@@ -41,8 +41,10 @@ public static class PlayerDataPaths
         }
     }
 
-    private static string PreferredRoot(string? data) => PreferredRoot(AppContext.BaseDirectory,
-        AppDomain.CurrentDomain.FriendlyName.Equals("lmplayer", StringComparison.OrdinalIgnoreCase), data);
+    // A signed app bundle is replaced as a whole on update, so macOS keeps data in Application Support.
+    private static string PreferredRoot(string? data) =>
+        string.IsNullOrEmpty(data) && OperatingSystem.IsMacOS() && LegacyRoot(Environment.GetEnvironmentVariable("LOCALAPPDATA")) is { } user ? user :
+        PreferredRoot(AppContext.BaseDirectory, AppDomain.CurrentDomain.FriendlyName.Equals("lmplayer", StringComparison.OrdinalIgnoreCase), data);
 
     internal static string PreferredRoot(string appDirectory, bool cli, string? data)
     {

@@ -13,7 +13,7 @@ public static class PlayerEntry
     internal static int Run(string[] args, bool standalone)
     {
         GameOpening.AwaitPredecessor();
-        bool launcher = args.Length == 0 && OperatingSystem.IsWindows() && Environment.UserInteractive;
+        bool launcher = args.Length == 0 && (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()) && Environment.UserInteractive;
         string? restartWarning = null;
         if (standalone)
         {
@@ -30,20 +30,22 @@ public static class PlayerEntry
         string path = index >= 0 && index + 1 < args.Length ? args[index + 1] : Path.Combine(
             data.Root, "logs", "player.log");
         var originalOut = Console.Out; var originalError = Console.Error;
+        // Opening and dismissing the launcher must not truncate the previous session's log.
+        void Append(LogLevel level, string message)
+        {
+            try { Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!); File.AppendAllText(path, new LogLine(0, DateTimeOffset.Now, level, LogSource.Player, message) + Environment.NewLine); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { originalError.WriteLine(e.Message); }
+        }
+        void Diagnostic(string message) => Append(LogLevel.Warn, message);
         do
         {
-            if (launcher && OperatingSystem.IsWindows())
+            if (launcher)
             {
-                // Opening and dismissing the launcher must not truncate the previous session's log.
-                void Append(LogLevel level, string message)
-                {
-                    try { Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!); File.AppendAllText(path, new LogLine(0, DateTimeOffset.Now, level, LogSource.Player, message) + Environment.NewLine); }
-                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { originalError.WriteLine(e.Message); }
-                }
-                void Diagnostic(string message) => Append(LogLevel.Warn, message);
                 if (restartWarning is not null) Diagnostic(restartWarning);
                 var ui = ConsoleLocale.Create();
-                var game = new Win32Launcher(new(Diagnostic), ui, path, Diagnostic).Choose();
+                string? game = null;
+                if (OperatingSystem.IsWindows()) game = new Win32Launcher(new(Diagnostic), ui, path, Diagnostic).Choose();
+                else if (OperatingSystem.IsMacOS()) game = MacDialogs.ChooseGame(ui);
                 if (game == null) { data.ReportOnce(ui.Chinese, s => Append(LogLevel.Info, s), Diagnostic); return 0; }
                 args = [game];
             }
@@ -91,7 +93,7 @@ public static class PlayerEntry
             {
                 GameOptions options;
                 try { options = PlayerCommandLine.Parse(args); } catch (Exception) { return 1; }
-                GameOpening.Fault(options, ex, path, (title, text) => PathNative.MessageBoxW(0, text, title, 0x10)); startupFailed();
+                GameOpening.Fault(options, ex, path); startupFailed();
             }
             return 1;
         }

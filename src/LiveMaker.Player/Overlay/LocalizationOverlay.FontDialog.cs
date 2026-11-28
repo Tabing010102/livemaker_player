@@ -75,6 +75,7 @@ public sealed partial class LocalizationOverlay
 
     private void DrainDialogEvents()
     {
+        nativeDialog?.Poll();
         while (dialogEvents.TryDequeue(out var e))
         {
             // A language switch, command, or second opening may have overtaken a pending UI timer.

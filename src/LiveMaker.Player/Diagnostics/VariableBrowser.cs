@@ -68,12 +68,12 @@ internal sealed partial class VariableInspector
     internal const int ElementBudget = 200_000;
     private static (VarCategory Category, string Name, int Depth) SplitAddress(string address)
     {
-        int colon = address.IndexOf(':');
+        int colon = address.IndexOf(':', StringComparison.Ordinal);
         if (colon < 0) return (VarCategory.All, address, -1);
         var category = address[..colon].ToLowerInvariant() switch { "global" => VarCategory.Global, "status" => VarCategory.Status,
             "local" => VarCategory.Local, "auto" => VarCategory.Auto, "system" => VarCategory.System, "frame" => VarCategory.Frame, "table" => VarCategory.Table, _ => VarCategory.All };
         var name = address[(colon + 1)..]; int depth = -1;
-        if (category is VarCategory.Auto or VarCategory.Frame or VarCategory.Local && name.IndexOf(':') is var next && next >= 0 &&
+        if (category is VarCategory.Auto or VarCategory.Frame or VarCategory.Local && name.IndexOf(':', StringComparison.Ordinal) is var next && next >= 0 &&
             int.TryParse(name.AsSpan(0, next), NumberStyles.None, CultureInfo.InvariantCulture, out var parsed)) { depth = parsed; name = name[(next + 1)..]; }
         return (category, name, depth);
     }
