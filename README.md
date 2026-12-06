@@ -1,9 +1,15 @@
 # LiveMaker 3 Player
 
+**This project is developed with AI assistance and is still in alpha.**
+
 An open-source, cross-locale reimplementation of the LiveMaker 3 player in
 C# / .NET 10. The project aims to read original CP932 resources, render Unicode
 text without a Japanese system locale, and support VNTT JSON translation
 catalogs and resource overrides.
+
+**Disclaimer:** This is an independent project with no affiliation with the LiveMaker
+developers. It includes no assets from any game. Use the player only with games
+you have legally obtained.
 
 **Status:** working Windows x64 and macOS player, format/translation CLI, script VM,
 original save import, Cinema/Motion, text/history and controls. The repository
