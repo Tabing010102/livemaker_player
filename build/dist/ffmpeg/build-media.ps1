@@ -17,7 +17,13 @@ function Get-InputFile([string] $Name) {
         $part = "$file.$([guid]::NewGuid().ToString('N')).partial"
         try {
             Write-Host "Downloading $Name"
-            Invoke-WebRequest -Uri $url -OutFile $part
+            if (([uri]$url).Host -eq 'downloads.sourceforge.net') {
+                # SourceForge serves an HTML landing page to Invoke-WebRequest, but redirects curl to the archive.
+                & curl.exe --fail --location --silent --show-error --output $part $url
+                if ($LASTEXITCODE) { throw "Could not download $Name (curl exit $LASTEXITCODE)." }
+            } else {
+                Invoke-WebRequest -Uri $url -OutFile $part
+            }
             Confirm-Hash $part $sha
             [IO.File]::Move($part, $file)
         } finally { [IO.File]::Delete($part) }
