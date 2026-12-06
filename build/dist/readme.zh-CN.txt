@@ -3,7 +3,7 @@ LiveMaker 3 Player @VERSION@ — Windows x64 使用说明
 开始游戏
   1. 需要 Windows 10 或 11（x64）、可用的 OpenGL 3.3 显卡驱动，以及能显示
      游戏文字的系统字体。无需安装 .NET，无需日文系统区域或 Locale Emulator。
-  2. 在资源管理器对发行 ZIP 选择「全部提取」。播放器与游戏可以放在不同目录。
+  2. 完整解压下载的 win-x64 压缩包（ZIP 或 7z）。播放器与游戏可以放在不同目录。
   3. 把自己的 LiveMaker 3 游戏 EXE 或游戏文件夹拖到 LiveMaker.Player.exe
      的图标上即可游玩。双击播放器会显示启动器，可打开游戏或从最近列表开始。
      可以拖含 Game.exe / 数据归档的目录，也可以拖含 live.lpb 或 live.lpr 和
@@ -121,7 +121,7 @@ F3 调试控制台（交互游玩）
   指向 FFmpeg 8.1 系列兼容的 DLL 目录。清除变量并重启即可恢复随包组件。
   也可整套替换 media 文件夹。
   FFmpeg 许可为 LGPL 2.1 或更高版本；全文、构建配置和内含组件声明在 licenses\ffmpeg。
-  对应源码和构建脚本见同一下载位置的 @FFMPEG_SOURCE@。
+  对应源码和构建脚本：开发版 7z 见包内 SOURCE-URLS.txt；ZIP 发行见同一下载位置的 @FFMPEG_SOURCE@。
 
 遇到问题
   遇到方框字，可安装对应的系统 CJK 字体。
@@ -132,7 +132,8 @@ F3 调试控制台（交互游玩）
 源码、许可与校验
   本播放器为开源项目，许可 GPL-3.0-or-later（GPL 第 3 版或任何后续版本）。
   全文见 LICENSE；随包组件及对应源码出处见 THIRD-PARTY-NOTICES.txt 和 licenses。
-  同一下载位置的 @SOURCE@ 是本次提交的项目源码，含构建脚本。build-info.json
-  记录提交、构建信息和可执行文件内的依赖。下载页的 SHA256SUMS.txt 列出三个
+  build-info.json 记录提交、构建信息和可执行文件内的依赖。开发版 7z 的准确源码链接
+  见 SOURCE-URLS.txt。对于 ZIP 发行，同一下载位置的 @SOURCE@ 是本次提交的项目源码，
+  含构建脚本。下载页的 SHA256SUMS.txt 列出三个
   ZIP 的 SHA-256；可用 PowerShell 的 Get-FileHash -Algorithm SHA256 '文件.zip'
-  核对。玩游戏只需下载并解压 win-x64 的 ZIP。
+  核对。

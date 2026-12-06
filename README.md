@@ -57,6 +57,10 @@ for media keys, hold **Fn** with the function key.
 
 ### Windows
 
+For a development build, download the win-x64 `.7z` from the `latest` prerelease.
+It contains the Player, CLI and FFmpeg. Maintainers can refresh it manually under
+**Actions → Publish Windows dev prerelease → Run workflow**.
+
 ```powershell
 dotnet run --project src/LiveMaker.Player -- 'D:/Games/MyGame/Game.exe' `
   --timeout-ms 0

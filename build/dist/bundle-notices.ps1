@@ -73,7 +73,7 @@ function Write-BundleNotices([string] $Audit, [string] $Release, $Ffmpeg, [strin
         "FFmpeg $($Ffmpeg.Version) (libavcodec, libavformat, libavutil, libswscale, libswresample)",
         '  Copyright (c) the FFmpeg developers; LGPL-2.1-or-later, without warranty. See licenses/ffmpeg/COPYING.LGPLv2.1.',
         "  Source: https://ffmpeg.org/releases/ffmpeg-$($Ffmpeg.Version).tar.xz ($($Ffmpeg.Tag), $($Ffmpeg.Commit))",
-        "  Corresponding source, toolchain runtime sources, patches and build scripts: $FfmpegSource at the same download location.",
+        "  Corresponding source, toolchain runtime sources, patches and build scripts: see SOURCE-URLS.txt in the dev 7z, or $FfmpegSource alongside the release ZIP.",
         '  Replaceable shared libraries loaded in-process from media/. No external codec libraries; GPL, nonfree and version3 disabled.',
         '  Exact library versions and configure switches: licenses/ffmpeg/build.txt. Upstream licensing summary: licenses/ffmpeg/LICENSE.md.',
         '  This software is based in part on the work of the Independent JPEG Group. No local modifications to FFmpeg or its IJG sources.',

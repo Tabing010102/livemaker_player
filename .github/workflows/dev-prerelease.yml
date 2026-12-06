@@ -1,0 +1,84 @@
+name: Publish Windows dev prerelease
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: dev-prerelease-latest
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: Cache verified FFmpeg inputs and libraries
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ffmpeg-cache
+          key: win-x64-ffmpeg-${{ hashFiles('build/dist/ffmpeg/**') }}
+
+      - name: Build the full Windows distribution
+        run: |
+          ./build/package-dist.ps1 -OutputDirectory "$env:RUNNER_TEMP/dist" `
+            -ScratchDirectory "$env:RUNNER_TEMP/pkg" -FfmpegCacheDirectory "$env:RUNNER_TEMP/ffmpeg-cache"
+
+      - name: Archive and verify the binary package
+        working-directory: ${{ runner.temp }}/dist
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $manifest = Get-Content -Path 'LiveMakerPlayer-*-win-x64.manifest.json' -Raw | ConvertFrom-Json
+          $package = "LiveMakerPlayer-$($manifest.version)-win-x64"
+
+          # The 7z is the only release attachment. Include permanent source locations
+          # for this exact build instead of referring users to unpublished sidecar ZIPs.
+          $repo = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY"
+          $lock = Import-PowerShellDataFile "$env:GITHUB_WORKSPACE/build/dist/ffmpeg/lock.psd1"
+          @(
+            "Project source: $repo/archive/$($manifest.commit).zip"
+            "FFmpeg build scripts and checksums: $repo/tree/$($manifest.commit)/build/dist/ffmpeg"
+            foreach ($file in $lock.Sources) { "$file : $($lock.Inputs[$file][0])" }
+          ) | Set-Content -LiteralPath "$package/SOURCE-URLS.txt" -Encoding utf8
+
+          # Unique even on a rerun: an interrupted upload cannot overwrite the previous build.
+          $asset = "$package-build$env:GITHUB_RUN_NUMBER.$env:GITHUB_RUN_ATTEMPT.7z"
+          $sevenZip = Join-Path $env:ProgramFiles '7-Zip/7z.exe'
+          & $sevenZip a -t7z $asset $package
+          & $sevenZip t $asset
+          "DEV_ARCHIVE=$((Get-Item -LiteralPath $asset).FullName)" >> $env:GITHUB_ENV
+
+      - name: Publish the rolling latest prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $state = gh api --paginate 'repos/{owner}/{repo}/releases?per_page=100' --jq '.[] | select(.tag_name == "latest") | .prerelease'
+          if ($state -eq 'false') { throw 'The latest tag belongs to a non-prerelease.' }
+
+          if ($state -eq 'true') {
+            gh release upload latest $env:DEV_ARCHIVE
+            gh release edit latest --title latest --prerelease --draft=false --latest=false
+          } else {
+            gh release create latest $env:DEV_ARCHIVE --target $env:GITHUB_SHA --title latest --prerelease --latest=false --notes ''
+          }
+          gh api --method PATCH 'repos/{owner}/{repo}/git/refs/tags/latest' -f "sha=$env:GITHUB_SHA" -F force=true --silent
+
+          $current = Split-Path $env:DEV_ARCHIVE -Leaf
+          $assets = gh release view latest --json assets --jq '.assets[].name'
+          if ($current -cnotin $assets) { throw "Release is missing $current" }
+          foreach ($old in $assets) {
+            if ($old -cne $current) { gh release delete-asset latest $old --yes }
+          }
