@@ -130,7 +130,11 @@ public static class GameApplication
         using var initialFiles = GameFileSystem.Open(options.Game, saveDirectory: resourceSaveDirectory, encoding: encoding.GameEncoding,
             translationsDirectory: options.TranslationsDirectory, dataDirectory: dataDirectory);
         var files = initialFiles;
-        bool snapshotLayers = options.AllowsDeveloperWindows || options.DebugCommands is not null || offscreenConsole is not null || options.ControlEnabled == true || options.McpEnabled == true;
+        string agentSettingsPath = LiveMaker.Core.Control.AgentControlSettingsStore.PathFor(Core.Host.PlayerDataPaths.Root);
+        bool persistedAgentControl = File.Exists(agentSettingsPath) && LiveMaker.Core.Control.AgentControlSettingsStore.Load(Core.Host.PlayerDataPaths.Root) is { } persisted &&
+            (persisted.CliEnabled || persisted.McpEnabled || persisted.HttpEnabled);
+        bool snapshotLayers = options.AllowsDeveloperWindows || options.DebugCommands is not null || offscreenConsole is not null ||
+            options.ControlEnabled == true || options.McpEnabled == true || options.McpHttpEnabled == true || persistedAgentControl;
         var scripts = new VfsScriptSource(files, encoding, deferText: true, trackContent: snapshotLayers);
         var translations = new TranslationSession(files, scripts, encoding);
         string? language = fontSettings is null ? options.Language : fontSettings.Restore(translations, options.Language);
