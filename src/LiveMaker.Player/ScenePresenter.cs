@@ -76,8 +76,10 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
         var items = new List<PresentationItem>();
         var overlays = new List<PresentationItem>();
         using var reads = media.BeginBuild();
+        var fileReads = reads.For(vm.Files);
+        bool IsMediaOverride(string source) => fileReads?.Resolve(source) is { Layer: GameFileLayer.Translation or GameFileLayer.AssetPack };
         LmVm.ControlMeasurePass? measurements = null;
-        LmVm.ControlMeasurePass Controls() => measurements ??= new(reads.For(vm.Files));
+        LmVm.ControlMeasurePass Controls() => measurements ??= new(fileReads);
         if (updateHits) { hits.Clear(); inputOrigins.Clear(); }
         if (updateHits) EditCaret = null;
         Visit(backSurface ? SceneGraph.BackSurface : "", Vector2.Zero, null, null);
@@ -126,7 +128,7 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                     hitImage = image;
                     var rect = destination ?? new(position.X, position.Y, (width > 0 ? width : image.Width) * zoom.X, (height > 0 ? height : image.Height) * zoom.Y);
                     if (destination is null) bounds = rect;
-                    var fit = vm.Files?.IsMediaOverride(source) == true ? MediaFit.Compute(rect, image.Width, image.Height, vm.Files.GetMediaFit(source)) : new MediaFitResult(rect, new(0, 0, image.Width, image.Height));
+                    var fit = IsMediaOverride(source) ? MediaFit.Compute(rect, image.Width, image.Height, vm.Files!.GetMediaFit(source)) : new MediaFitResult(rect, new(0, 0, image.Width, image.Height));
                     if (destination is null) bounds = fit.Destination;
                     var sourceRect = fit.Source with { Width = N(PropertyType.PR_FLIPH) != 0 ? -fit.Source.Width : fit.Source.Width,
                         Height = N(PropertyType.PR_FLIPV) != 0 ? -fit.Source.Height : fit.Source.Height };
@@ -196,9 +198,12 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                             // Queued page captures may be drawn after the next Build. Live scenes are drawn on
                             // this thread before the next pull; Flip freezes its outgoing scene in a GPU target.
                             if (retainMovieFrames) movie = new(movie.Width, movie.Height, (byte[])movie.Pixels.Clone());
-                            bounds = new(position.X, position.Y, (width > 0 ? width : movie.Width) * zoom.X, (height > 0 ? height : movie.Height) * zoom.Y);
-                            var fit = vm.Files?.IsMediaOverride(source) == true ? MediaFit.Compute(bounds, movie.Width, movie.Height, vm.Files.GetMediaFit(source)) : new MediaFitResult(bounds, new(0, 0, movie.Width, movie.Height));
+                            var originalBounds = new RectF(position.X, position.Y, (width > 0 ? width : movie.Width) * zoom.X, (height > 0 ? height : movie.Height) * zoom.Y);
+                            bounds = originalBounds;
+                            var fit = IsMediaOverride(source) ? MediaFit.Compute(bounds, movie.Width, movie.Height, vm.Files!.GetMediaFit(source)) : new MediaFitResult(bounds, new(0, 0, movie.Width, movie.Height));
                             bounds = fit.Destination;
+                            if (IsMediaOverride(source) && vm.Files!.GetMediaFit(source) == MediaFitMode.Contain)
+                                Add(new SolidItem(originalBounds, new(0, 0, 0, 255)));
                             if (obj.Get(PropertyType.PR_OVERLAY).AsBool()) overlays.Add(new SpriteItem(movie, bounds, fit.Source) { TextureRevision = revision });
                             else Add(new SpriteItem(movie, bounds, fit.Source with { Width = N(PropertyType.PR_FLIPH) != 0 ? -fit.Source.Width : fit.Source.Width, Height = N(PropertyType.PR_FLIPV) != 0 ? -fit.Source.Height : fit.Source.Height })
                                 { TextureRevision = revision, Rotation = (float)obj.Get(PropertyType.PR_FLOATANGLE).AsFloat(), RotationOrigin = new Vector2(N(PropertyType.PR_OFFSETX), N(PropertyType.PR_OFFSETY)) * zoom });

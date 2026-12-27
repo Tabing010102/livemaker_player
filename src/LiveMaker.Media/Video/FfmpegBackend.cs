@@ -43,7 +43,7 @@ public sealed class FfmpegBackend
         return Path.Combine(prefix, "opt/ffmpeg/lib");
     }
 
-    public unsafe FfmpegAsset? Prepare(ReadOnlyMemory<byte> bytes)
+    public unsafe FfmpegAsset? Prepare(ReadOnlyMemory<byte> bytes, bool allowUnknownDuration = false)
     {
         if (!Available) return null;
         try
@@ -63,7 +63,12 @@ public sealed class FfmpegBackend
                     if (width <= 0 || height <= 0 || (long)width * height > 16_777_216) throw new InvalidDataException("Unsupported video dimensions.");
                 }
             }
-            if (!double.IsFinite(ms) || ms is <= 0 or > 86_400_000) throw new InvalidDataException("Unsupported media duration.");
+            if (!double.IsFinite(ms) || ms <= 0)
+            {
+                if (!allowUnknownDuration) throw new InvalidDataException("Unsupported media duration.");
+                ms = 0;
+            }
+            if (ms > 86_400_000) throw new InvalidDataException("Unsupported media duration.");
             LastError = null;
             return new(bytes, new(ms, width, height, audio >= 0, mono), audio, video);
         }

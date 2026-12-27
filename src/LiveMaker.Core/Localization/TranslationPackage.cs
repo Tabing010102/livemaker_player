@@ -23,7 +23,8 @@ public sealed class TranslationPackage
     internal static TranslationManifest ReadManifest(string languageDirectory)
     {
         string path = GamePath.GetContainedPath(languageDirectory, "manifest.json");
-        if (!File.Exists(path) && TranslationLayout.Read(languageDirectory).HasMessages())
+        if (!File.Exists(path) && (TranslationLayout.Read(languageDirectory).HasMessages() || File.Exists(Path.Combine(languageDirectory, "assets.json")) ||
+            Directory.Exists(Path.Combine(languageDirectory, "files"))))
         {
             string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(languageDirectory)));
             return new() { Language = name, DisplayName = name };

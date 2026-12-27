@@ -34,7 +34,7 @@ public sealed record MediaOverrideManifest(int FormatVersion, MediaFitMode Defau
 {
     public static MediaOverrideManifest Read(string path)
     {
-        using var document = JsonDocument.Parse(File.ReadAllBytes(path));
+        using var document = JsonDocument.Parse(File.ReadAllText(path));
         var root = document.RootElement;
         int version = root.TryGetProperty("formatVersion", out var v) ? v.GetInt32() : 1;
         if (version != 1) throw new InvalidDataException("Unsupported media override manifest version.");
@@ -88,8 +88,8 @@ public sealed class MediaOverrideIndex
             string relative = GamePath.Normalize(Path.GetRelativePath(Root, path));
             string withoutFrames = relative[..^7];
             if (Category(Path.GetExtension(withoutFrames)) is not { } category) category = MediaCategory.Image;
-            string directory = Path.GetDirectoryName(withoutFrames)?.Replace('/', '\\') ?? "";
-            string stem = Path.GetFileNameWithoutExtension(withoutFrames);
+            string directory = KeyPart(Path.GetDirectoryName(withoutFrames)?.Replace('/', '\\') ?? "");
+            string stem = KeyPart(Path.GetFileNameWithoutExtension(withoutFrames));
             frameDirectories[(directory, stem, category)] = path;
         }
     }
@@ -99,8 +99,8 @@ public sealed class MediaOverrideIndex
         string path = GamePath.ParseReference(requested).Path;
         if (exact.TryGetValue(path, out var physical) && Category(Path.GetExtension(path)) == category)
         { result = (path, physical, false); return true; }
-        string directory = Path.GetDirectoryName(path)?.Replace('/', '\\') ?? "";
-        string stem = Path.GetFileNameWithoutExtension(path);
+        string directory = KeyPart(Path.GetDirectoryName(path)?.Replace('/', '\\') ?? "");
+        string stem = KeyPart(Path.GetFileNameWithoutExtension(path));
         foreach (var extension in Extensions(category))
         {
             string relative = string.IsNullOrEmpty(directory) ? stem + extension : directory + "\\" + stem + extension;
@@ -120,7 +120,7 @@ public sealed class MediaOverrideIndex
 
     public static MediaCategory? Category(string extension) => extension.ToLowerInvariant() switch
     {
-        ".gal" or ".png" or ".jpg" or ".jpeg" or ".bmp" or ".cur" or ".webp" or ".gif" or ".tga" or ".tif" or ".tiff" => MediaCategory.Image,
+        ".gal" or ".png" or ".jpg" or ".jpeg" or ".bmp" or ".webp" or ".gif" or ".tga" or ".tif" or ".tiff" => MediaCategory.Image,
         ".wav" or ".ogg" or ".mp3" or ".wma" or ".mid" or ".flac" or ".aac" or ".m4a" or ".opus" => MediaCategory.Audio,
         ".mpg" or ".mpeg" or ".avi" or ".wmv" or ".mp4" or ".ogv" or ".mov" or ".mkv" or ".webm" => MediaCategory.Video,
         _ => null,
@@ -135,8 +135,8 @@ public sealed class MediaOverrideIndex
     };
     private void AddStem(string relative, string physical, MediaCategory category)
     {
-        string directory = Path.GetDirectoryName(relative)?.Replace('/', '\\') ?? "";
-        string stem = Path.GetFileNameWithoutExtension(relative);
+        string directory = KeyPart(Path.GetDirectoryName(relative)?.Replace('/', '\\') ?? "");
+        string stem = KeyPart(Path.GetFileNameWithoutExtension(relative));
         var key = (directory, stem, category);
         if (!stems.ContainsKey(key)) stems[key] = physical;
         else
@@ -145,4 +145,6 @@ public sealed class MediaOverrideIndex
             if (Array.IndexOf(Extensions(category), Path.GetExtension(physical)) < Array.IndexOf(Extensions(category), current)) stems[key] = physical;
         }
     }
+
+    private static string KeyPart(string value) => value.ToUpperInvariant();
 }

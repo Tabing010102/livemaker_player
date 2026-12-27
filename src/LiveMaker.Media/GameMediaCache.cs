@@ -136,7 +136,7 @@ public sealed class GameMediaCache
         ReadOnlyMemory<byte>? current = null; string? hash = null;
         // Legacy callback mounts and external physical save: files have no owned revision.
         // Keep content detection there, including same-size edits with a preserved timestamp.
-        if (resolved is not null && version is not { CompareContent: false })
+        if (resolved is not null && !resolved.IsFrameSequence && version is not { CompareContent: false })
         { current = files.ReadView(resolved); hash = Convert.ToHexString(SHA256.HashData(current.Value.Span)); }
         if (revisions.TryGetValue(key, out var old) && (resolved is null || old != (version, hash))) images.Remove(key);
         if (!images.TryGet(key, out var set))

@@ -192,6 +192,7 @@ public sealed partial class LmVm
     }
     private void LoadObjectSource(SceneObject item, string source, bool restoredSource = false, string[]? previewNames = null)
     {
+        CheckMediaRevisions();
         StopCinemaSounds(item); item.Cinema = null;
         item.ImageAnimation = null;
         if (item.Kind == SceneObjectKind.PreviewMenu)
@@ -213,10 +214,6 @@ public sealed partial class LmVm
         var version = item.Kind is SceneObjectKind.Sound or SceneObjectKind.Movie or SceneObjectKind.PreviewMenu ? null : Files!.VersionOf(resolved);
         if (version is { CompareContent: false } && imageSizes.TryGetValue(source, out var cached) && cached.Version == version)
         { SetImageSize(item, cached.Size); ResetImageAnimation(item, source, cached.Size.Count); return; }
-        MediaFrameInfo? suppliedInfo = MediaFrameInfoProvider?.Invoke(source);
-        if (suppliedInfo is { } replacementInfo && Files?.Resolve(source) is { Layer: GameFileLayer.Translation or GameFileLayer.AssetPack } &&
-            Files.GetMediaFit(source) != MediaFitMode.Native && Files.ResolveOriginal(source) is { } original && Files.ReadImageInfo(original, Expressions.Encoding.GameEncoding) is { } originalInfo)
-            suppliedInfo = replacementInfo with { Width = originalInfo.Width, Height = originalInfo.Height };
         var bytes = resolved.IsFrameSequence ? null : Files!.ReadAllBytes(resolved);
         if (item.Kind == SceneObjectKind.Movie) { LoadMovie(item, source, bytes!); return; }
         if (item.Kind == SceneObjectKind.Sound)
@@ -244,18 +241,29 @@ public sealed partial class LmVm
         {
             LoadCinema(item, source, bytes); return;
         }
+        MediaFrameInfo? suppliedInfo = null;
+        if (item.Kind is SceneObjectKind.Image or SceneObjectKind.Tile or SceneObjectKind.Button or SceneObjectKind.Box or
+            SceneObjectKind.CgCaption or SceneObjectKind.Particle or SceneObjectKind.MapImage)
+        {
+            suppliedInfo = MediaFrameInfoProvider?.Invoke(source);
+            if (suppliedInfo is null && resolved.IsFrameSequence)
+                suppliedInfo = Files!.ReadImageInfo(resolved, Expressions.Encoding.GameEncoding);
+            if (suppliedInfo is { } replacementInfo && (resolved.Layer is GameFileLayer.Translation or GameFileLayer.AssetPack) &&
+                Files!.GetMediaFit(source) != MediaFitMode.Native && Files.ResolveOriginal(source) is { } original && Files.ReadImageInfo(original, Expressions.Encoding.GameEncoding) is { } originalInfo)
+                suppliedInfo = replacementInfo with { Width = originalInfo.Width, Height = originalInfo.Height };
+        }
         (int Width, int Height, int Count) size;
         if (suppliedInfo is { } providerInfo)
         {
             size = (providerInfo.Width, providerInfo.Height, providerInfo.Count);
         }
-        else if (bytes!.AsSpan().StartsWith("Gale"u8))
+        else if (bytes is { } payload && payload.AsSpan().StartsWith("Gale"u8))
         {
-            var gal = GalDecoder.ReadMetadata(bytes, Expressions.Encoding.GameEncoding); size = (gal.Width, gal.Height, gal.Frames.Count);
+            var gal = GalDecoder.ReadMetadata(payload, Expressions.Encoding.GameEncoding); size = (gal.Width, gal.Height, gal.Frames.Count);
         }
-        else if (item.Kind is SceneObjectKind.Image or SceneObjectKind.Tile or SceneObjectKind.Button or SceneObjectKind.Box or SceneObjectKind.CgCaption or SceneObjectKind.Particle or SceneObjectKind.MapImage)
+        else if (bytes is { } standard && item.Kind is (SceneObjectKind.Image or SceneObjectKind.Tile or SceneObjectKind.Button or SceneObjectKind.Box or SceneObjectKind.CgCaption or SceneObjectKind.Particle or SceneObjectKind.MapImage))
         {
-            var image = StandardImageCodec.Decode(bytes!); size = (image.Width, image.Height, 1);
+            var image = StandardImageCodec.Decode(standard); size = (image.Width, image.Height, 1);
         }
         else { ReportUnimplemented("media", source); return; }
         if (version is { CompareContent: false } known) imageSizes[source] = (known, size);

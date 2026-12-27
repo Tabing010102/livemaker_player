@@ -20,7 +20,8 @@ internal static class MediaCommandSupport
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         return string.Equals(fullRoot, fullPath, comparison) || fullPath.StartsWith(fullRoot + Path.DirectorySeparatorChar, comparison);
     }
-    internal static MediaCategory? Category(string path) => MediaOverrideIndex.Category(Path.GetExtension(path));
+    internal static MediaCategory? Category(string path) => Path.GetExtension(path).Equals(".cur", StringComparison.OrdinalIgnoreCase)
+        ? MediaCategory.Image : MediaOverrideIndex.Category(Path.GetExtension(path));
     internal static string Stem(string path)
     {
         string normalized = GamePath.Normalize(path);

@@ -44,6 +44,8 @@ public sealed partial class LmVm : IDisposable
     private readonly Queue<QueuedEvent> events = new();
     private readonly HashSet<string> activeEvents = new(StringComparer.Ordinal);
     private readonly Dictionary<string, LmValue> systemValues = new(StringComparer.OrdinalIgnoreCase);
+    private long mediaRevision = long.MinValue;
+    private long translationRevision = long.MinValue;
     private Frame? Current => frames.LastOrDefault();
     public LmVm(IScriptSource scripts, VmOptions? options = null, LmEncoding? encoding = null,
         ITextMeasurer? textMeasurer = null, IAudioHost? audio = null, IScreenCapture? screenCapture = null, ISystemHost? system = null, IVideoHost? video = null)
@@ -73,6 +75,13 @@ public sealed partial class LmVm : IDisposable
     public ISystemHost SystemHost { get; }
     public GameFileSystem? Files { get => Expressions.Files; set => Expressions.Files = value; }
     public Func<string, MediaFrameInfo?>? MediaFrameInfoProvider { get; set; }
+    private void CheckMediaRevisions()
+    {
+        if (Files is not { } files) return;
+        if (mediaRevision == files.MediaRevision && translationRevision == files.TranslationRevision) return;
+        imageSizes.Clear(); controlFrameDurations.Clear();
+        mediaRevision = files.MediaRevision; translationRevision = files.TranslationRevision;
+    }
     public LpbProject? Project { get; private set; }
     public int Width { get; private set; } = 800;
     public int Height { get; private set; } = 600;

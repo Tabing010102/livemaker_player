@@ -8,7 +8,7 @@ public static class FfmpegImageDecoder
     public static bool TryDecode(FfmpegBackend backend, ReadOnlyMemory<byte> data, out RgbaImage[] frames, out int[] delaysMs)
     {
         frames = []; delaysMs = [];
-        if (!backend.Available || backend.Prepare(data) is not { Info.HasVideo: true } asset) return false;
+        if (!backend.Available || backend.Prepare(data, allowUnknownDuration: true) is not { Info.HasVideo: true } asset) return false;
         try
         {
             using var picture = new FfmpegPicture(asset);

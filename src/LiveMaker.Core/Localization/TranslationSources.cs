@@ -23,7 +23,9 @@ public sealed class TranslationSources(string builtIn)
     public AvailableLanguage? Find(string? source, string name) => packages.Find(p => Paths.Equals(p.Source, source) && Paths.Equals(p.Name, name));
     private static string Canonical(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 
-    public static bool IsPackage(string directory) => Directory.Exists(directory) && (File.Exists(Path.Combine(directory, "manifest.json")) || TranslationLayout.Read(directory).HasMessages());
+    public static bool IsPackage(string directory) => Directory.Exists(directory) &&
+        (File.Exists(Path.Combine(directory, "manifest.json")) || File.Exists(Path.Combine(directory, "assets.json")) ||
+         Directory.Exists(Path.Combine(directory, "files")) || TranslationLayout.Read(directory).HasMessages());
 
     private static string[] Children(string root) => !Directory.Exists(root) ? [] : Directory.EnumerateDirectories(root, "*", new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint })
         .Where(IsPackage).Order(StringComparer.Ordinal).ToArray();

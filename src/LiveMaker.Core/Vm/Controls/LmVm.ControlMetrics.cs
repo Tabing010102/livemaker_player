@@ -17,6 +17,7 @@ public sealed partial class LmVm
 
     public (int Width, int Height) GetControlSize(SceneObject item, ControlMeasurePass? pass, out (int Left, int Top, int Right, int Bottom) border)
     {
+        CheckMediaRevisions();
         border = default;
         int N(PropertyType p) => item.Get(p).AsInt();
         if (item.Kind == SceneObjectKind.Menu)
@@ -70,14 +71,12 @@ public sealed partial class LmVm
                 dimensions = (old.Size.Width, old.Size.Height);
             else
             {
-                var bytes = files.ReadView(resolved);
                 (int Width, int Height, int Count) size = default;
-                if (bytes.Span.StartsWith("Gale"u8))
+                if (files.ReadImageInfo(resolved, Expressions.Encoding.GameEncoding) is { } info)
                 {
-                    var gal = GalDecoder.ReadMetadata(bytes, Expressions.Encoding.GameEncoding); size = (gal.Width, gal.Height, gal.Frames.Count);
-                    controlFrameDurations[source] = gal.Frames.Select(f => Math.Max(1, f.DelayMilliseconds)).ToArray();
+                    size = (info.Width, info.Height, info.Count);
+                    controlFrameDurations[source] = info.DelaysMs.Select(d => Math.Max(1, d)).ToArray();
                 }
-                else if (!bytes.Span.StartsWith("Live"u8)) { var image = StandardImageCodec.Decode(bytes); size = (image.Width, image.Height, 1); }
                 if (version is { CompareContent: false } known && size.Count > 0) imageSizes[source] = (known, size);
                 dimensions = (size.Width, size.Height);
             }

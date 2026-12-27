@@ -127,7 +127,9 @@ public sealed partial class GameFileSystem : IDisposable
     /// <summary>Switches the read-only mount and discards generated overrides, including the previous name table.</summary>
     public void SetLanguage(string? language)
     {
-        var directory = language is null ? null : GamePath.GetContainedPath(LanguageDirectory(language), "files");
+        string? package = language is null ? null : LanguageDirectory(language);
+        var directory = package is null ? null : File.Exists(Path.Combine(package, "assets.json")) && !File.Exists(Path.Combine(package, "manifest.json")) && !Directory.Exists(Path.Combine(package, "files"))
+            ? Path.GetFullPath(package) : GamePath.GetContainedPath(package, "files");
         Language = language; TranslationFilesDirectory = directory;
         translationMediaIndex = directory is null ? null : new MediaOverrideIndex(directory);
         translationMediaManifest = ReadMediaManifest(language is null ? null : Path.GetDirectoryName(directory));
@@ -517,7 +519,7 @@ public sealed partial class GameFileSystem : IDisposable
         if (!File.Exists(manifest)) return MediaOverrideManifest.Default;
         try
         {
-            using var json = JsonDocument.Parse(File.ReadAllBytes(manifest));
+            using var json = JsonDocument.Parse(File.ReadAllText(manifest));
             var root = json.RootElement;
             var mode = MediaFitModeParser.Parse(root.TryGetProperty("defaultFit", out var fit) ? fit.GetString() : null);
             var overrides = new Dictionary<string, MediaFitMode>(StringComparer.OrdinalIgnoreCase);

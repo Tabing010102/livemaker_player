@@ -3,7 +3,13 @@ using System.Text.Json;
 using LiveMaker.Cli;
 using LiveMaker.Core.Archive;
 using LiveMaker.Core.Formats.Image;
+using LiveMaker.Core.Formats.Lsb;
+using LiveMaker.Core.Host;
+using LiveMaker.Core.Localization;
+using LiveMaker.Core.Text;
+using LiveMaker.Core.Vm;
 using LiveMaker.Media;
+using LiveMaker.Media.Text;
 using LiveMaker.Media.Video;
 using LiveMaker.Tests.TestSupport;
 using LiveMaker.Tests.Archive;
@@ -41,13 +47,126 @@ public sealed class MediaAssetsTests
         File.Copy(TestResources.FixturePath("render", "pic.gal"), Path.Combine(game, "anim.gal"));
         string pack = Directory.CreateDirectory(temp.File("pack")).FullName;
         string frames = Directory.CreateDirectory(Path.Combine(pack, "files", "anim.gal.frames")).FullName;
-        File.Copy(TestResources.FixturePath("render", "pic.gal"), Path.Combine(frames, "0000.png"));
+        using (var output = File.Create(Path.Combine(frames, "0000.png"))) StandardImageCodec.WritePng(new(16, 8, new byte[16 * 8 * 4]), output);
         MediaCommandSupportForTest.WriteSequence(frames, "anim.gal", 16, 8, [("0000.png", 237)]);
         using var files = GameFileSystem.Open(game); files.MountAssetPack(pack);
         var resolved = files.Resolve("anim.gal")!;
         Assert.True(resolved.IsFrameSequence);
         var sequence = files.ReadFrameSequence(resolved);
         Assert.Equal(237, sequence.Frames.Single().DelayMs);
+        var cache = new GameMediaCache(files, LmEncoding.Cp932);
+        Assert.Equal((16, 8), (cache.Image("anim.gal")!.Width, cache.Image("anim.gal")!.Height));
+        Assert.Equal(237, cache.FrameInfo("anim.gal")!.DelaysMs.Single());
+
+        using var vm = new LmVm(new MemoryScriptSource()) { Files = files };
+        var image = vm.Scene.Create("image", SceneObjectKind.Image);
+        vm.SetProperty(image.Name, PropertyType.PR_SOURCE, "anim.gal");
+        Assert.Equal(1, vm.GetProperty(image.Name, PropertyType.PR_COUNT).AsInt());
+    }
+
+    [Fact]
+    public void MediaSourcesCanBeLoadedTogetherWithoutCallingImageDecoderForNonImages()
+    {
+        using var temp = new ArchiveTemporaryDirectory();
+        string game = Directory.CreateDirectory(temp.File("game")).FullName;
+        File.Copy(TestResources.FixturePath("se.wav"), Path.Combine(game, "sound.wav"));
+        File.WriteAllBytes(Path.Combine(game, "movie.mp4"), [1, 2, 3]);
+        File.Copy(TestResources.FixturePath("render", "pic.gal"), Path.Combine(game, "frame.gal"));
+        string pack = Directory.CreateDirectory(temp.File("pack")).FullName;
+        string frames = Directory.CreateDirectory(Path.Combine(pack, "files", "frame.gal.frames")).FullName;
+        using (var output = File.Create(Path.Combine(frames, "0000.png"))) StandardImageCodec.WritePng(new(16, 8, new byte[16 * 8 * 4]), output);
+        WriteSequence(frames, "frame.gal", [25]);
+        File.WriteAllText(Path.Combine(pack, "assets.json"), "{\"formatVersion\":1}");
+        using var files = GameFileSystem.Open(game);
+        files.MountAssetPack(pack);
+        files.WriteAllBytes("mem:menu.lpm", "<PrevMenu><Button><Item><Name>item</Name></Item></Button></PrevMenu>"u8);
+        var cache = new GameMediaCache(files, LmEncoding.Cp932);
+        using var vm = new LmVm(new MemoryScriptSource(), video: new NullVideoHost()) { Files = files };
+        vm.MediaFrameInfoProvider = source => cache.FrameInfo(source);
+        var sound = vm.Scene.Create("sound", SceneObjectKind.Sound);
+        var movie = vm.Scene.Create("movie", SceneObjectKind.Movie);
+        var preview = vm.Scene.Create("preview", SceneObjectKind.PreviewMenu);
+        var image = vm.Scene.Create("image", SceneObjectKind.Image);
+        vm.SetProperty(sound.Name, PropertyType.PR_SOURCE, "sound.wav");
+        vm.SetProperty(movie.Name, PropertyType.PR_SOURCE, "movie.mp4");
+        vm.SetProperty(preview.Name, PropertyType.PR_SOURCE, "mem:menu.lpm");
+        vm.SetProperty(image.Name, PropertyType.PR_SOURCE, "frame.gal");
+        Assert.NotNull(preview.PreviewMenu);
+        Assert.Equal(1, vm.GetProperty(image.Name, PropertyType.PR_COUNT).AsInt());
+    }
+
+    [Fact]
+    public void MediaRevisionClearsVmFrameDurationCache()
+    {
+        using var temp = new ArchiveTemporaryDirectory();
+        string game = Directory.CreateDirectory(temp.File("game")).FullName;
+        File.Copy(TestResources.FixturePath("render", "pic.gal"), Path.Combine(game, "anim.gal"));
+        string pack = MakeFramePack(temp.File("pack"), "anim.gal", [10, 20]);
+        using var files = GameFileSystem.Open(game); files.MountAssetPack(pack);
+        var cache = new GameMediaCache(files, LmEncoding.Cp932);
+        using var vm = new LmVm(new MemoryScriptSource()) { Files = files, MediaFrameInfoProvider = cache.FrameInfo };
+        Assert.Equal(1, vm.VisualFrameIndex("anim.gal", 15));
+        WriteSequence(Path.Combine(pack, "files", "anim.gal.frames"), "anim.gal", [100, 200]);
+        files.ReloadAssetPacks();
+        Assert.Equal(0, vm.VisualFrameIndex("anim.gal", 15));
+    }
+
+    [Fact]
+    public void FrameSequenceAndCursorMatchingAreCaseInsensitiveWithoutCurCrossReplacement()
+    {
+        using var temp = new ArchiveTemporaryDirectory();
+        string game = Directory.CreateDirectory(temp.File("game")).FullName;
+        File.WriteAllBytes(Path.Combine(game, "cursor.cur"), [1, 2, 3]);
+        File.Copy(TestResources.FixturePath("render", "pic.gal"), Path.Combine(game, "magic.gal"));
+        string pack = Directory.CreateDirectory(temp.File("pack")).FullName;
+        string frames = Directory.CreateDirectory(Path.Combine(pack, "files", "Graphic", "MAGIC.GAL.frames")).FullName;
+        using (var output = File.Create(Path.Combine(frames, "0000.png"))) StandardImageCodec.WritePng(new(4, 2, new byte[4 * 2 * 4]), output);
+        WriteSequence(frames, "Graphic/MAGIC.GAL", [33]);
+        File.WriteAllBytes(Path.Combine(pack, "files", "cursor.png"), [9, 9, 9]);
+        using var files = GameFileSystem.Open(game); files.MountAssetPack(pack);
+        Assert.True(files.Resolve(@"graphic\magic.gal")!.IsFrameSequence);
+        Assert.Equal(GameFileLayer.Loose, files.Resolve("cursor.cur")!.Layer);
+        Assert.Equal(new byte[] { 1, 2, 3 }, files.ReadAllBytes("cursor.cur"));
+    }
+
+    [Fact]
+    public void PureResourcePacksAreRecognizedByTranslationSourceDiscovery()
+    {
+        using var temp = new ArchiveTemporaryDirectory();
+        string pack = Directory.CreateDirectory(temp.File("pure-assets")).FullName;
+        string filesDirectory = Directory.CreateDirectory(Path.Combine(pack, "files")).FullName;
+        File.WriteAllBytes(Path.Combine(filesDirectory, "sprite.png"), [4, 5, 6]);
+        File.WriteAllText(Path.Combine(pack, "assets.json"), "{\"formatVersion\":1}");
+        var identified = TranslationSources.Identify(pack);
+        Assert.Single(identified.Packages);
+        Assert.True(TranslationSources.IsPackage(pack));
+        string game = Directory.CreateDirectory(temp.File("game")).FullName;
+        using var files = GameFileSystem.Open(game);
+        var addition = files.TranslationSources.Add(pack);
+        Assert.NotNull(addition);
+        files.SetLanguage(addition!.First.Language);
+        Assert.Equal(GameFileLayer.Translation, files.Resolve("sprite.png")!.Layer);
+        Assert.Equal(new byte[] { 4, 5, 6 }, files.ReadAllBytes("sprite.png"));
+    }
+
+    [Fact]
+    public void StaticWebpAndTiffDecodeThroughFfmpegWhenTheBundleIsAvailable()
+    {
+        string? directory = Environment.GetEnvironmentVariable("LM_FFMPEG_DIR");
+        if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory)) Assert.Skip("Set LM_FFMPEG_DIR to the bundled FFmpeg directory.");
+        var backend = new FfmpegBackend(directory);
+        if (!backend.Available) Assert.Skip(backend.LastError!);
+        var samples = new[]
+        {
+            ("webp", Convert.FromBase64String("UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoQAAgAAgA0JaACdLoB+AADsAD+8Oj3/yC5YXXI1/8gP+QH/ID/+PIAAAA="), 16, 8),
+            ("tiff", Convert.FromBase64String("SUkqAAgAAAAIAAABAwABAAAAAQAAAAEBAwABAAAAAQAAAAIBAwABAAAACAAAAAMBAwABAAAAAQAAAAYBAwABAAAAAQAAABEBBAABAAAAbgAAABYBBAABAAAAAQAAABcBBAABAAAAAQAAAAAAAAB/"), 1, 1),
+        };
+        foreach (var (_, bytes, width, height) in samples)
+        {
+            Assert.True(FfmpegImageDecoder.TryDecode(backend, bytes, out var frames, out var delays));
+            Assert.NotEmpty(frames); Assert.Equal(frames.Length, delays.Length);
+            Assert.All(frames, frame => Assert.Equal((width, height), (frame.Width, frame.Height)));
+        }
     }
 
     [Fact]
@@ -105,6 +224,20 @@ public sealed class MediaAssetsTests
         File.WriteAllBytes(Path.Combine(files, "sprite.png"), Encoding.UTF8.GetBytes(value));
         File.WriteAllText(Path.Combine(root, "assets.json"), "{\"formatVersion\":1,\"defaultFit\":\"contain\"}");
         return root;
+    }
+
+    private static string MakeFramePack(string root, string source, int[] delays)
+    {
+        string frames = Directory.CreateDirectory(Path.Combine(root, "files", "anim.gal.frames")).FullName;
+        for (int i = 0; i < delays.Length; i++)
+            using (var output = File.Create(Path.Combine(frames, $"{i:D4}.png"))) StandardImageCodec.WritePng(new(16, 8, new byte[16 * 8 * 4]), output);
+        WriteSequence(frames, source, delays); File.WriteAllText(Path.Combine(root, "assets.json"), "{\"formatVersion\":1}"); return root;
+    }
+
+    private static void WriteSequence(string directory, string source, int[] delays)
+    {
+        File.WriteAllText(Path.Combine(directory, "frames.json"), JsonSerializer.Serialize(new { version = 1, source, width = 16, height = 8,
+            frames = delays.Select((delay, i) => new { file = $"{i:D4}.png", delayMs = delay }) }));
     }
 
     private static class MediaCommandSupportForTest

@@ -111,6 +111,14 @@ public sealed partial class GameFileSystem
         object mountIdForLayer = file.Layer == GameFileLayer.Translation ? translationMount : mountId;
         if (file.Data is { } data) return new(file.SaveMount ?? mountIdForLayer, file.Layer, file.Path, data.Revision);
         if (file.ArchiveEntry is not null) return new(mountId, file.Layer, file.Path, 0);
+        if (file.IsFrameSequence && file.PhysicalPath is { } sequence)
+        {
+            string manifest = Path.Combine(sequence, "frames.json");
+            var info = new FileInfo(manifest);
+            if (!info.Exists) return null;
+            long revision = info.LastWriteTimeUtc.Ticks ^ MediaRevision;
+            return new(mountIdForLayer, file.Layer, manifest, revision, info.Length, CompareContent: false);
+        }
         if (file.PhysicalPath is { } path)
         {
             var info = new FileInfo(path);

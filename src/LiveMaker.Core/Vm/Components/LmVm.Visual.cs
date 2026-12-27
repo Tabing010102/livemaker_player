@@ -81,6 +81,7 @@ public sealed partial class LmVm
     }
     private int[] VisualFrameDurations(string source)
     {
+        CheckMediaRevisions();
         if (controlFrameDurations.TryGetValue(source, out var durations)) return durations;
         if (MediaFrameInfoProvider?.Invoke(source) is { } supplied)
         {
