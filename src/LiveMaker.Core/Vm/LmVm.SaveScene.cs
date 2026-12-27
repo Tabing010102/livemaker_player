@@ -151,6 +151,8 @@ public sealed partial class LmVm
                 Scene.RestoreOrder(item, detail.Order); item.Origin = detail.Origin;
             }
             var properties = item.Properties.ToArray();
+            if (r.Fields.FirstOrDefault(f => f.Name == "AnimationExpression")?.Value is LiveParser animationExpression)
+                item.ImageDelayExpression = animationExpression;
             LoadObjectSource(item, item.Get(PropertyType.PR_SOURCE).AsString(), restoredSource: true, previewNames: detail?.PreviewChildNames);
             foreach (var (key, value) in properties) item.Set(key, value);
             if (detail is not null)
@@ -191,6 +193,7 @@ public sealed partial class LmVm
             RestoreCinema(item, detail?.Cinema);
             RestorePropertyMotion(item, r, detail?.PropertyMotion);
             RestoreVisual(item, r, detail?.Visual);
+            RestoreImageAnimation(item, detail?.ImageAnimation);
             if (detail?.PreviewSelection is { } selection && (uint)selection.Index < item.MenuItems.Count)
             {
                 StartPreviewSelection(item, selection.Index, restoring: true);

@@ -9,6 +9,20 @@ internal sealed record SavedVisual(uint Seed, long ElapsedMs, SavedParticles? Pa
 
 public sealed partial class LmVm
 {
+    private static SavedImageAnimation? CaptureImageAnimation(ImageAnimationState? animation) => animation is null ? null
+        : new(animation.Source, animation.ElapsedMs, animation.Frame, animation.Finished, animation.EndRaised,
+            animation.RepeatDelayMs, animation.RepeatDelayEvaluated,
+            animation.DelayExpression is { } expression ? ParserBytes(expression) : null);
+    private void RestoreImageAnimation(SceneObject item, SavedImageAnimation? saved)
+    {
+        if (item.ImageAnimation is not { } animation || saved is null || !string.Equals(animation.Source, saved.Source, StringComparison.OrdinalIgnoreCase)) return;
+        animation.ElapsedMs = Math.Max(0, saved.ElapsedMs); animation.LastUpdate = Now; animation.Frame = saved.Frame;
+        animation.Finished = saved.Finished; animation.EndRaised = saved.EndRaised;
+        animation.RepeatDelayMs = Math.Max(0, saved.RepeatDelayMs); animation.RepeatDelayEvaluated = saved.RepeatDelayEvaluated;
+        animation.DelayExpression = saved.DelayExpression is { Length: > 0 } bytes ? LiveParser.Read(new(bytes, Encoding.UTF8)) : animation.DelayExpression;
+        item.ImageDelayExpression = animation.DelayExpression;
+        item.Set(PropertyType.PR_INDEX, Math.Clamp(saved.Frame, 0, Math.Max(0, item.Get(PropertyType.PR_COUNT).AsInt() - 1)));
+    }
     private static SavedVisual? CaptureVisual(SceneVisual? v) => v is null ? null : new(v.Seed, v.ElapsedMs,
         v.Particles?.Capture(), v.Fire?.Capture(), v.Expressions.ToDictionary(p => p.Key, p => ParserBytes(p.Value)), v.Trail.ToArray(), v.Initialized);
     private static byte[] ParserBytes(LiveParser parser)

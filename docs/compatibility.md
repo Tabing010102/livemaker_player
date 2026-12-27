@@ -117,6 +117,14 @@
 - **确认于目标脚本与原生调用约定**（官方 `calc.html`、目标 `■開始.lsb`、2007 运行时的数组写入路径）：`StringToArray("", arr)` 写入一个空字符串元素，因此 `GetArraySize(arr)==1` 且 `arr[0]==""`。指定非空分隔符时空输入保持零项；指定空分隔符时非空文本保持一项。默认换行拆分仍保留内部空行并删除终端换行产生的最后空项，例如 `x\n\ny\n` 为 `x`、空、`y`。
 - **Player 边界**：只改变 `StringToArray` 的数组拆分器；`EventGlyph.SplitParameters` 继续复现 `TStrings.SetTextStr`，空事件参数仍为零项。该区别是目标回想脚本用空 `tags` / `ss` 建立背景和 LPM 索引所必需的。
 
+<a id="comp-rj266066-02"></a>
+### COMP-RJ266066-02：普通 ImgNew 多帧 GAL 的时钟与完成状态
+
+- **确认范围**（官方 `graphic.html`、目标 GAL 元数据、目标 PE 字符串、`tmp/Game_runtime.exe` 的原生例程与 `docs/research/ida/media.md`）：GAL 帧按文件中的 `Delay` 毫秒推进；目标 `グラフィック\UI\battle\戦闘アニメ\魔法陣_記憶操作.gal` 为 640×640、25 帧、每帧 50 ms，总时长 1,250 ms。目标 PE 前缀和参考运行时都包含 `TLiveImage`、`TLiveImages`、`TImageFrameList`；参考 PE 的普通图像更新例程先扣减剩余帧时间，切换 `PR_INDEX` 时装入新帧延时，最后一帧将动画表达式加入尾部等待，循环时才回到帧0。现有地标把资源帧读取、总周期和帧选择定位到 `TImageFrameList_LoadImageFrames`、`TCustomImageFrameList_SelectImageFrame` / `TImageFrame_GetDelay60Hz`。这与手册中 `PR_PLAYING`、`PR_ONPLAYEND`、`PR_DELAY` 的定义一致。
+- **Player 实现约定，按上述原生可观测结果闭合**：`PR_PLAYING` 在多帧、未完成、未暂停且不在 Cabinet 时为真；非循环动画到达最后一帧后保持最后一帧并只排一次 `PR_ONPLAYEND`，`PR_AUTOSCRAP` 则删除对象；循环动画在最后一帧后等待当前 `PR_DELAY`，再从帧0开始，并在每个循环边界重新求值。`PR_ANIPAUSED`、`PR_PAUSED` 和 Cabinet 冻结动画时钟；`PR_INDEX` 直接定位帧并重置该帧的累计时钟；`MediaPlay` 从帧0重播；VM 补充存档和会话快照保存累计时钟、帧、完成 latch、循环等待状态及 `PR_DELAY` parser。普通 Image、Tile 和 MapImage 的绘制路径保持分离，MapImage 原有索引更新不改动。
+- **目标音频关联证据**：`サウンド\SE3\魔法_光_コオォ～.ogg` 可解码为 44.1 kHz、双声道、521,819 帧（约 11,832.63 ms）。离线 PCM 以 100 ms 分段测量时 0–300 ms RMS/peak 为0，400 ms 起出现非零信号；目标事件在图片等待立即返回时约 176 ms 后执行 `STOPSND SE 2000`，因此“无声”由等待根因造成。未观察到独立的 VFS 或 OGG 解码错误。
+- **Player 时序与音频证据**：`tmp/fix-rj266066/trace-choice3-after-animation.txt` 记录目标事件在 `4672 ms` 创建魔法阵、`5952 ms` 停止 SE、`6000 ms` 执行标题 `CHANGECG`；`opening-series-captures/` 和 `opening-series-quarter-captures/` 分别保存 1.0× 与 `--frame-ms 4` 四分之一时钟步长的早期、中段、末帧截图。`audio-mixer-output-prerolled.log` 是 `AudioMixer.Render` 的实际 48 kHz 双声道 PCM 输出：0–300 ms 保持源文件的静音段，400–1200 ms 每个 100 ms 区间均有非零 RMS/peak，证明播放链路在魔法阵动画持续期间没有提前静音。
+
 <a id="comp-func-01"></a>
 ### COMP-FUNC-01：171 项函数与值栈的独立生命周期
 

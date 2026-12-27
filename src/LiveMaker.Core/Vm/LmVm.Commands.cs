@@ -124,6 +124,7 @@ public sealed partial class LmVm
                 return;
             case CommandType.MediaPlay:
                 var playTarget = Evaluate(command, "Target").AsString();
+                if (Scene.Find(playTarget) is { Kind: SceneObjectKind.Image } imageTarget) { RestartImageAnimation(imageTarget); return; }
                 if (Scene.Find(playTarget) is { Cinema: not null } cinemaTarget) { RestartCinema(cinemaTarget); return; }
                 MediaHost(playTarget).Seek(playTarget, 0, Now); MediaHost(playTarget).Play(playTarget, Scene.Find(playTarget)?.Get(PropertyType.PR_REPEAT).AsBool() ?? false, Now);
                 if (Scene.Find(playTarget) is { } playingSound) playingSound.MediaWasPlaying = MediaHost(playTarget).GetPlayback(playTarget).Playing;

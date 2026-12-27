@@ -410,6 +410,7 @@ public sealed partial class LmVm
             Cinema = CaptureCinema(o.Cinema),
             PropertyMotion = CapturePropertyMotion(o.PropertyMotion),
             Visual = CaptureVisual(o.Visual),
+            ImageAnimation = CaptureImageAnimation(o.ImageAnimation),
             PreviewSelection = o.PreviewSelection is { } selection ? new(selection.Index, selection.ElapsedMs, selection.Complete, CaptureCinema(selection.Image?.Cinema), CaptureCinema(selection.Overlay?.Cinema)) : null,
             PreviewChildNames = o.PreviewChildNames.Length > 0 ? o.PreviewChildNames : null
         }).ToList();

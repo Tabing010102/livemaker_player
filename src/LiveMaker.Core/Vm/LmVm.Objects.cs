@@ -27,6 +27,13 @@ public sealed partial class LmVm
         foreach (var parameter in command.Components)
         {
             if (parameter.Property == PropertyType.PR_NAME || parameter.Expression.Operations.Count == 0) continue;
+            if (kind == SceneObjectKind.Image && parameter.Property == PropertyType.PR_DELAY)
+            {
+                SetProperty(name, parameter.Property, Expressions.Evaluator.Evaluate(parameter.Expression));
+                item.ImageDelayExpression = parameter.Expression;
+                if (item.ImageAnimation is { } imageAnimation) imageAnimation.DelayExpression = parameter.Expression;
+                continue;
+            }
             if (kind == SceneObjectKind.Particle && IsEmissionExpression(parameter.Property))
             { item.Visual!.Expressions[parameter.Property] = parameter.Expression; continue; }
             SetProperty(name, parameter.Property, Expressions.Evaluator.Evaluate(parameter.Expression));
@@ -71,6 +78,8 @@ public sealed partial class LmVm
         }
         if (item.Kind == SceneObjectKind.Button && property == PropertyType.PR_PLAYING)
             return !item.Control.Animation.Finished && ControlVisual.ButtonSource(item).Length > 0 && !CinemaPaused(item);
+        if (item.ImageAnimation is { } imageAnimation && property == PropertyType.PR_PLAYING)
+            return !imageAnimation.Finished && !AnimationPaused(item);
         if (property == PropertyType.PR_COUNT && item.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu) return item.MenuItems.Count;
         if (item.Cinema is { } cinema)
         {
@@ -144,6 +153,8 @@ public sealed partial class LmVm
             return;
         }
         item.Set(property, value);
+        if (item.ImageAnimation is { } pausedImage && property is PropertyType.PR_PAUSED or PropertyType.PR_ANIPAUSED)
+            pausedImage.LastUpdate = Now;
         SetVisualProperty(item, property, value);
         SetControlProperty(item, property, value);
         if (property == PropertyType.PR_ZOOMX) item.Set(PropertyType.PR_FLOATZOOMX, value.AsFloat() / 256);
@@ -153,6 +164,8 @@ public sealed partial class LmVm
         if (property == PropertyType.PR_ANGLE) item.Set(PropertyType.PR_FLOATANGLE, value.AsFloat() * Math.Tau / 256);
         if (property == PropertyType.PR_FLOATANGLE) item.Set(PropertyType.PR_ANGLE, (int)Math.Round(value.AsFloat() * 256 / Math.Tau));
         if (property == PropertyType.PR_SOURCE) LoadObjectSource(item, value.AsString());
+        if (property == PropertyType.PR_INDEX && item.ImageAnimation is { } imageAnimation)
+            SetImageAnimationIndex(item, imageAnimation, value.AsInt());
         if (property == PropertyType.PR_TEXT && item.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu)
         {
             UnbindPreviewChildren(item);
@@ -180,6 +193,7 @@ public sealed partial class LmVm
     private void LoadObjectSource(SceneObject item, string source, bool restoredSource = false, string[]? previewNames = null)
     {
         StopCinemaSounds(item); item.Cinema = null;
+        item.ImageAnimation = null;
         if (item.Kind == SceneObjectKind.PreviewMenu)
         {
             UnbindPreviewChildren(item); StopControlAnimations(item);
@@ -198,7 +212,7 @@ public sealed partial class LmVm
         }
         var version = item.Kind is SceneObjectKind.Sound or SceneObjectKind.Movie or SceneObjectKind.PreviewMenu ? null : Files!.VersionOf(resolved);
         if (version is { CompareContent: false } && imageSizes.TryGetValue(source, out var cached) && cached.Version == version)
-        { SetImageSize(item, cached.Size); return; }
+        { SetImageSize(item, cached.Size); ResetImageAnimation(item, source, cached.Size.Count); return; }
         var bytes = Files!.ReadAllBytes(resolved);
         if (item.Kind == SceneObjectKind.Movie) { LoadMovie(item, source, bytes); return; }
         if (item.Kind == SceneObjectKind.Sound)
@@ -238,6 +252,7 @@ public sealed partial class LmVm
         else { ReportUnimplemented("media", source); return; }
         if (version is { CompareContent: false } known) imageSizes[source] = (known, size);
         SetImageSize(item, size);
+        ResetImageAnimation(item, source, size.Count);
     }
     private static void SetImageSize(SceneObject item, (int Width, int Height, int Count) size)
     {
@@ -246,11 +261,86 @@ public sealed partial class LmVm
         { item.Set(PropertyType.PR_WIDTH, size.Width); item.Set(PropertyType.PR_HEIGHT, size.Height); }
         item.Set(PropertyType.PR_COUNT, size.Count);
     }
+    private bool AnimationPaused(SceneObject item) => item.Get(PropertyType.PR_PAUSED).AsBool()
+        || item.Get(PropertyType.PR_ANIPAUSED).AsBool() || Scene.InCabinet(item);
+    private void ResetImageAnimation(SceneObject item, string source, int count)
+    {
+        if (item.Kind != SceneObjectKind.Image)
+        {
+            item.ImageAnimation = null;
+            return;
+        }
+        item.ImageAnimation = count > 1 ? new ImageAnimationState(source, Now, item.ImageDelayExpression) : null;
+        if (item.ImageAnimation is null) item.Set(PropertyType.PR_INDEX, 0);
+    }
+    private void UpdateImageAnimation(SceneObject item)
+    {
+        if (item.ImageAnimation is not { } animation) return;
+        long delta = Math.Max(0, Now - animation.LastUpdate); animation.LastUpdate = Now;
+        if (AnimationPaused(item) || animation.Finished) return;
+        var durations = VisualFrameDurations(animation.Source);
+        if (durations.Length < 2) return;
+        long total = durations.Sum(d => (long)d);
+        long position = animation.ElapsedMs += delta;
+        if (!item.Get(PropertyType.PR_REPEAT).AsBool())
+        {
+            if (position >= total)
+            {
+                item.Set(PropertyType.PR_INDEX, durations.Length - 1); animation.Frame = durations.Length - 1; animation.Finished = true;
+                if (item.Get(PropertyType.PR_AUTOSCRAP).AsBool()) Scene.Delete(item.Name);
+                else if (!animation.EndRaised)
+                { animation.EndRaised = true; QueueObjectEvent(item, PropertyType.PR_ONPLAYEND); }
+                return;
+            }
+        }
+        else
+        {
+            if (position >= total && !animation.RepeatDelayEvaluated)
+            {
+                animation.RepeatDelayMs = Math.Max(0, animation.DelayExpression is { Operations.Count: > 0 } expression
+                    ? Expressions.Evaluator.Evaluate(expression).AsInt() : item.Get(PropertyType.PR_DELAY).AsInt());
+                animation.RepeatDelayEvaluated = true;
+            }
+            long cycle = total + animation.RepeatDelayMs;
+            if (position >= cycle)
+            {
+                position %= Math.Max(1, cycle); animation.ElapsedMs = position; animation.RepeatDelayEvaluated = false; animation.RepeatDelayMs = 0;
+                if (position >= total)
+                { item.Set(PropertyType.PR_INDEX, durations.Length - 1); animation.Frame = durations.Length - 1; return; }
+            }
+            else if (position >= total)
+            { item.Set(PropertyType.PR_INDEX, durations.Length - 1); animation.Frame = durations.Length - 1; return; }
+        }
+        int frame = 0; long within = position;
+        while (frame < durations.Length - 1 && within >= durations[frame]) within -= durations[frame++];
+        animation.Frame = frame; item.Set(PropertyType.PR_INDEX, frame);
+    }
+    private void SetImageAnimationIndex(SceneObject item, ImageAnimationState animation, int value)
+    {
+        var durations = VisualFrameDurations(animation.Source);
+        int frame = Math.Clamp(value, 0, Math.Max(0, durations.Length - 1));
+        animation.Frame = frame; animation.ElapsedMs = durations.Take(frame).Sum(d => (long)d); animation.LastUpdate = Now;
+        animation.Finished = !item.Get(PropertyType.PR_REPEAT).AsBool() && frame == durations.Length - 1;
+        animation.EndRaised = false; animation.RepeatDelayEvaluated = false; animation.RepeatDelayMs = 0;
+    }
+    private void RestartImageAnimation(SceneObject item)
+    {
+        if (item.ImageAnimation is not { } animation)
+        {
+            if (item.Kind == SceneObjectKind.Image) item.Set(PropertyType.PR_INDEX, 0);
+            return;
+        }
+        animation.ElapsedMs = 0; animation.LastUpdate = Now; animation.Frame = 0; animation.Finished = false;
+        animation.EndRaised = false; animation.RepeatDelayEvaluated = false; animation.RepeatDelayMs = 0;
+        item.Set(PropertyType.PR_ANIPAUSED, false); item.Set(PropertyType.PR_INDEX, 0);
+    }
     private void UpdateObjects()
     {
         foreach (var stopped in mediaStops.Where(p => p.Value <= Now && (Scene.Find(p.Key) is not { } item || !Scene.InCabinet(item))).Select(p => p.Key).ToArray()) { Scene.Delete(stopped); mediaStops.Remove(stopped); }
         foreach (var item in Scene.Objects.OrderBy(o => o.Order).ToArray())
         {
+            if (Scene.Find(item.Name) != item) continue;
+            UpdateImageAnimation(item);
             if (Scene.Find(item.Name) != item) continue;
             UpdateVisual(item);
             if (Scene.Find(item.Name) != item) continue;
