@@ -1,5 +1,8 @@
 using System.Collections.Concurrent;
 using System.Text;
+using System.Text.Json;
+using LiveMaker.Core.Formats.Gal;
+using LiveMaker.Core.Formats.Image;
 using LiveMaker.Core.Localization;
 
 namespace LiveMaker.Core.Archive;
@@ -7,6 +10,7 @@ namespace LiveMaker.Core.Archive;
 public enum GameFileLayer
 {
     Translation,
+    AssetPack,
     Loose,
     Archive,
     Memory,
@@ -18,6 +22,7 @@ public sealed record ResolvedGameFile(string Path, string? Label, GameFileLayer 
 {
     internal GameFileData? Data { get; init; }
     internal object? SaveMount { get; init; }
+    public bool IsFrameSequence { get; init; }
 }
 
 /// <summary>Translation files, loose files and VF data, plus isolated mem: and save: mounts.</summary>
@@ -26,6 +31,10 @@ public sealed partial class GameFileSystem : IDisposable
     private readonly ConcurrentDictionary<string, GameFileData> memory = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, GameFileData> translations = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> selectedFiles = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<AssetPackMount> assetPacks = [];
+    private readonly List<(AssetPackMount Mount, MediaOverrideIndex Index)> assetIndexes = [];
+    private MediaOverrideIndex? translationMediaIndex;
+    private MediaOverrideManifest translationMediaManifest = MediaOverrideManifest.Default;
     private Func<string, byte[]?>? readSave;
     private Func<string, SaveResource?>? lookupSave;
     internal readonly record struct SaveResource(GameFileData? Data);
@@ -62,11 +71,13 @@ public sealed partial class GameFileSystem : IDisposable
     public string? Language { get; private set; }
     public string? TranslationFilesDirectory { get; private set; }
     public long TranslationRevision { get; private set; }
+    public long MediaRevision { get; private set; }
     public string? SaveDirectory { get; }
     public string? DataDirectory { get; }
     private string[] ExcludedDirectories { get; }
     internal string[] SelectedPaths => selectedFiles.Keys.Order(StringComparer.Ordinal).ToArray();
     public VfArchive? Archive { get; }
+    public IReadOnlyList<AssetPackMount> AssetPacks => assetPacks.AsReadOnly();
 
     /// <summary>Owns any opened archive. A directory with only loose files is also supported.</summary>
     public static GameFileSystem Open(string source, string? language = null, string? saveDirectory = null,
@@ -118,7 +129,9 @@ public sealed partial class GameFileSystem : IDisposable
     {
         var directory = language is null ? null : GamePath.GetContainedPath(LanguageDirectory(language), "files");
         Language = language; TranslationFilesDirectory = directory;
-        translations.Clear(); archiveHints.Clear(); physicalHints.Clear(); translationMount = new(); TranslationRevision++;
+        translationMediaIndex = directory is null ? null : new MediaOverrideIndex(directory);
+        translationMediaManifest = ReadMediaManifest(language is null ? null : Path.GetDirectoryName(directory));
+        translations.Clear(); archiveHints.Clear(); physicalHints.Clear(); translationMount = new(); TranslationRevision++; MediaRevision++;
     }
 
     public void MountSaveResources(Func<string, byte[]?> read, Action<string, byte[]> write)
@@ -135,6 +148,96 @@ public sealed partial class GameFileSystem : IDisposable
     public void SetTranslationOverride(string reference, byte[] data)
     {
         translations[GamePath.Normalize(reference)] = new(data.ToArray()); archiveHints.Clear(); physicalHints.Clear(); TranslationRevision++;
+    }
+
+    public string MountAssetPack(string directory)
+    {
+        string root = Path.GetFullPath(directory);
+        if (!Directory.Exists(root)) throw new DirectoryNotFoundException(root);
+        string files = Directory.Exists(Path.Combine(root, "files")) ? Path.Combine(root, "files") : root;
+        bool hasManifest = File.Exists(Path.Combine(root, "assets.json"));
+        bool hasMedia = Directory.EnumerateFiles(files, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint })
+            .Any(path => MediaOverrideIndex.Category(Path.GetExtension(path)) is not null);
+        if (!hasManifest && !hasMedia) throw new InvalidDataException($"Not a valid media pack folder: {root}");
+        var existing = assetPacks.FirstOrDefault(p => string.Equals(p.Directory, root, PathComparison));
+        if (existing is not null) return existing.Id;
+        var manifest = hasManifest ? MediaOverrideManifest.Read(GamePath.GetContainedPath(root, "assets.json")) : MediaOverrideManifest.Default;
+        string id = Path.GetFileName(Path.TrimEndingDirectorySeparator(root));
+        for (int n = 2; assetPacks.Any(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase)); n++) id = Path.GetFileName(root) + "#" + n;
+        var mount = new AssetPackMount(id, root, files, manifest);
+        assetPacks.Add(mount); assetIndexes.Add((mount, new MediaOverrideIndex(files))); archiveHints.Clear(); physicalHints.Clear(); MediaRevision++;
+        return id;
+    }
+
+    public bool UnmountAssetPack(string id)
+    {
+        int index = assetPacks.FindIndex(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase));
+        if (index < 0) return false;
+        assetPacks.RemoveAt(index); assetIndexes.RemoveAt(index); archiveHints.Clear(); physicalHints.Clear(); MediaRevision++; return true;
+    }
+
+    public void ClearAssetPacks()
+    {
+        if (assetPacks.Count == 0) return;
+        assetPacks.Clear(); assetIndexes.Clear(); archiveHints.Clear(); physicalHints.Clear(); MediaRevision++;
+    }
+
+    public void ReloadAssetPacks()
+    {
+        for (int i = 0; i < assetIndexes.Count; i++) assetIndexes[i] = (assetIndexes[i].Mount, new MediaOverrideIndex(assetIndexes[i].Mount.FilesDirectory));
+        translationMediaIndex = TranslationFilesDirectory is null ? null : new MediaOverrideIndex(TranslationFilesDirectory);
+        archiveHints.Clear(); physicalHints.Clear(); MediaRevision++;
+    }
+
+    public MediaFitMode GetMediaFit(string reference)
+    {
+        string path = GamePath.ParseReference(reference).Path;
+        if (MediaOverrideIndex.Category(Path.GetExtension(path)) is { } category)
+            foreach (var (mount, index) in assetIndexes)
+                if (index.TryResolve(path, category, out _)) return mount.Manifest.Overrides.GetValueOrDefault(path, mount.Manifest.DefaultFit);
+        return translationMediaManifest.Overrides.GetValueOrDefault(path, translationMediaManifest.DefaultFit);
+    }
+
+    public bool IsMediaOverride(string reference) => Resolve(reference) is { Layer: GameFileLayer.Translation or GameFileLayer.AssetPack };
+
+    public ResolvedGameFile? ResolveOriginal(string reference)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        var parsed = GamePath.ParseReference(reference);
+        var (prefix, path) = SplitPrefix(parsed.Path);
+        if (prefix is not "") return null;
+        foreach (var candidate in Candidates(path))
+            if (FindPhysical(GameDirectory, [candidate], parsed.Label, GameFileLayer.Loose, excluded: ExcludedDirectories) is { } physical) return physical;
+        foreach (var candidate in Candidates(path))
+            if (Archive?.FindEntry(candidate) is { } entry) return new(entry.Name, parsed.Label, GameFileLayer.Archive, ArchiveEntry: entry);
+        return null;
+    }
+
+    public FrameSequenceDocument ReadFrameSequence(ResolvedGameFile resolved)
+    {
+        if (!resolved.IsFrameSequence || resolved.PhysicalPath is null) throw new InvalidDataException("Resource is not a frame sequence.");
+        return FrameSequenceFormat.Read(resolved.PhysicalPath);
+    }
+
+    public MediaFrameInfo? ReadImageInfo(ResolvedGameFile resolved, Encoding encoding)
+    {
+        if (resolved.IsFrameSequence)
+        {
+            var sequence = ReadFrameSequence(resolved);
+            return new(sequence.Width, sequence.Height, sequence.Frames.Count, sequence.Frames.Select(f => Math.Max(1, f.DelayMs)).ToArray());
+        }
+        byte[] data = ReadAllBytes(resolved);
+        if (data.AsSpan().StartsWith("Gale"u8))
+        {
+            var metadata = GalDecoder.ReadMetadata(data, encoding);
+            return new(metadata.Width, metadata.Height, metadata.Frames.Count, metadata.Frames.Select(f => Math.Max(1, f.DelayMilliseconds)).ToArray());
+        }
+        try
+        {
+            var image = StandardImageCodec.Decode(data);
+            return MediaFrameInfo.Still(image.Width, image.Height);
+        }
+        catch (InvalidDataException) { return null; }
     }
 
     public ResolvedGameFile? Resolve(string reference) => Resolve(reference, null);
@@ -167,6 +270,14 @@ public sealed partial class GameFileSystem : IDisposable
         }
         foreach (var candidate in candidates)
             if (translations.TryGetValue(candidate, out var data)) return new(candidate, parsed.Label, GameFileLayer.Translation) { Data = data };
+        if (prefix == "" && MediaOverrideIndex.Category(Path.GetExtension(path)) is { } category)
+        {
+            foreach (var (mount, index) in assetIndexes)
+                if (index.TryResolve(path, category, out var replacement))
+                    return new(replacement.Relative, parsed.Label, GameFileLayer.AssetPack, replacement.Physical) { IsFrameSequence = replacement.Frames };
+            if (translationMediaIndex?.TryResolve(path, category, out var translated) == true)
+                return new(translated.Relative, parsed.Label, GameFileLayer.Translation, translated.Physical) { IsFrameSequence = translated.Frames };
+        }
         var physical = FindPhysical(TranslationFilesDirectory, candidates, parsed.Label, GameFileLayer.Translation, batch: batch) ??
             FindPhysical(GameDirectory, candidates, parsed.Label, GameFileLayer.Loose, batch: batch, excluded: ExcludedDirectories);
         if (physical != null)
@@ -194,6 +305,7 @@ public sealed partial class GameFileSystem : IDisposable
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (resolved.Data is { } data) return data.View.ToArray();
+        if (resolved.IsFrameSequence) throw new InvalidDataException("A frame sequence directory must be read with ReadFrameSequence().");
         return resolved.Layer switch
         {
             GameFileLayer.Memory => memory[SplitPrefix(resolved.Path).Path].View.ToArray(),
@@ -215,6 +327,7 @@ public sealed partial class GameFileSystem : IDisposable
     {
         var resolved = Resolve(reference) ?? throw new FileNotFoundException("Game resource not found.", reference);
         if (resolved.Data is { } data) return data.OpenRead();
+        if (resolved.IsFrameSequence) throw new InvalidDataException("A frame sequence directory cannot be opened as a stream.");
         return resolved.Layer switch
         {
             GameFileLayer.Archive => new MemoryStream(Archive!.Read(resolved.ArchiveEntry!), writable: false),
@@ -389,6 +502,30 @@ public sealed partial class GameFileSystem : IDisposable
             yield return path[..^4] + ".jpg";
             yield return path[..^4] + ".bmp";
         }
+    }
+
+    private static MediaOverrideManifest ReadMediaManifest(string? packageDirectory)
+    {
+        if (packageDirectory is null) return MediaOverrideManifest.Default;
+        string assets = Path.Combine(packageDirectory, "assets.json");
+        if (File.Exists(assets))
+        {
+            try { return MediaOverrideManifest.Read(assets); }
+            catch (Exception e) when (e is IOException or JsonException or InvalidDataException or ArgumentException) { return MediaOverrideManifest.Default; }
+        }
+        string manifest = Path.Combine(packageDirectory, "manifest.json");
+        if (!File.Exists(manifest)) return MediaOverrideManifest.Default;
+        try
+        {
+            using var json = JsonDocument.Parse(File.ReadAllBytes(manifest));
+            var root = json.RootElement;
+            var mode = MediaFitModeParser.Parse(root.TryGetProperty("defaultFit", out var fit) ? fit.GetString() : null);
+            var overrides = new Dictionary<string, MediaFitMode>(StringComparer.OrdinalIgnoreCase);
+            if (root.TryGetProperty("overrides", out var values) && values.ValueKind == JsonValueKind.Object)
+                foreach (var item in values.EnumerateObject()) overrides[GamePath.Normalize(item.Name)] = MediaFitModeParser.Parse(item.Value.GetString(), mode);
+            return new(1, mode, overrides);
+        }
+        catch (Exception e) when (e is IOException or JsonException or InvalidDataException or ArgumentException) { return MediaOverrideManifest.Default; }
     }
 
     private static (string Prefix, string Path) SplitPrefix(string path)

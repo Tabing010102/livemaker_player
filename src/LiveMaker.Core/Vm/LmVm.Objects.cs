@@ -213,41 +213,49 @@ public sealed partial class LmVm
         var version = item.Kind is SceneObjectKind.Sound or SceneObjectKind.Movie or SceneObjectKind.PreviewMenu ? null : Files!.VersionOf(resolved);
         if (version is { CompareContent: false } && imageSizes.TryGetValue(source, out var cached) && cached.Version == version)
         { SetImageSize(item, cached.Size); ResetImageAnimation(item, source, cached.Size.Count); return; }
-        var bytes = Files!.ReadAllBytes(resolved);
-        if (item.Kind == SceneObjectKind.Movie) { LoadMovie(item, source, bytes); return; }
+        MediaFrameInfo? suppliedInfo = MediaFrameInfoProvider?.Invoke(source);
+        if (suppliedInfo is { } replacementInfo && Files?.Resolve(source) is { Layer: GameFileLayer.Translation or GameFileLayer.AssetPack } &&
+            Files.GetMediaFit(source) != MediaFitMode.Native && Files.ResolveOriginal(source) is { } original && Files.ReadImageInfo(original, Expressions.Encoding.GameEncoding) is { } originalInfo)
+            suppliedInfo = replacementInfo with { Width = originalInfo.Width, Height = originalInfo.Height };
+        var bytes = resolved.IsFrameSequence ? null : Files!.ReadAllBytes(resolved);
+        if (item.Kind == SceneObjectKind.Movie) { LoadMovie(item, source, bytes!); return; }
         if (item.Kind == SceneObjectKind.Sound)
         {
-            item.MidiSound = bytes.AsSpan().StartsWith("MThd"u8);
+            item.MidiSound = bytes!.AsSpan().StartsWith("MThd"u8);
             Audio.Load(item.Name, source, bytes, Now); return;
         }
         if (item.Kind == SceneObjectKind.PreviewMenu)
         {
-            var menu = LpmReader.Read(bytes, Expressions.Encoding.GameEncoding);
+            var menu = LpmReader.Read(bytes!, Expressions.Encoding.GameEncoding);
             var groups = new HashSet<int>();
             item.MenuItems.AddRange(menu.Buttons.Select((b, i) => new MenuItem(b.Name, b.Group, i)
             { Selected = b.Group > 0 && groups.Add(b.Group), ImagePhase = b.Group != 0 ? PreviewImagePhase.GroupChange : PreviewImagePhase.Base }));
             item.PreviewMenu = menu; BindPreviewChildren(item, previewNames);
             item.Set(PropertyType.PR_WIDTH, menu.Width); item.Set(PropertyType.PR_HEIGHT, menu.Height); return;
         }
-        if (item.Kind == SceneObjectKind.Particle && bytes.AsSpan().StartsWith("LiveMotion"u8))
+        if (item.Kind == SceneObjectKind.Particle && bytes!.AsSpan().StartsWith("LiveMotion"u8))
         {
             InitializeVisual(item);
             item.Visual!.ParticleMotionSource = new(LiveMaker.Core.Formats.Lmt.LmtReader.Read(bytes, Expressions.Encoding.GameEncoding),
                 path => CinemaImageMetadata(SceneCinema.ResolveResource(source, path)));
             return;
         }
-        if (bytes.AsSpan().StartsWith("LiveCinema"u8) || bytes.AsSpan().StartsWith("LiveMotion"u8))
+        if (bytes is not null && (bytes.AsSpan().StartsWith("LiveCinema"u8) || bytes.AsSpan().StartsWith("LiveMotion"u8)))
         {
             LoadCinema(item, source, bytes); return;
         }
         (int Width, int Height, int Count) size;
-        if (bytes.AsSpan().StartsWith("Gale"u8))
+        if (suppliedInfo is { } providerInfo)
+        {
+            size = (providerInfo.Width, providerInfo.Height, providerInfo.Count);
+        }
+        else if (bytes!.AsSpan().StartsWith("Gale"u8))
         {
             var gal = GalDecoder.ReadMetadata(bytes, Expressions.Encoding.GameEncoding); size = (gal.Width, gal.Height, gal.Frames.Count);
         }
         else if (item.Kind is SceneObjectKind.Image or SceneObjectKind.Tile or SceneObjectKind.Button or SceneObjectKind.Box or SceneObjectKind.CgCaption or SceneObjectKind.Particle or SceneObjectKind.MapImage)
         {
-            var image = StandardImageCodec.Decode(bytes); size = (image.Width, image.Height, 1);
+            var image = StandardImageCodec.Decode(bytes!); size = (image.Width, image.Height, 1);
         }
         else { ReportUnimplemented("media", source); return; }
         if (version is { CompareContent: false } known) imageSizes[source] = (known, size);

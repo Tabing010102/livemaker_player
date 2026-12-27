@@ -34,4 +34,12 @@ public static class StandardImageCodec
         new StbImageWriteSharp.ImageWriter().WritePng(image.Pixels, image.Width, image.Height,
             StbImageWriteSharp.ColorComponents.RedGreenBlueAlpha, destination);
     }
+
+    public static void WriteBmp(RgbaImage image, Stream destination)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        ArgumentNullException.ThrowIfNull(destination);
+        new StbImageWriteSharp.ImageWriter().WriteBmp(image.Pixels, image.Width, image.Height,
+            StbImageWriteSharp.ColorComponents.RedGreenBlueAlpha, destination);
+    }
 }

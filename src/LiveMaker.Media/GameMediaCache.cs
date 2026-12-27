@@ -7,6 +7,7 @@ using LiveMaker.Core.Formats.Image;
 using LiveMaker.Core.Formats.Lpm;
 using LiveMaker.Core.Imaging;
 using LiveMaker.Media.Diagnostics;
+using LiveMaker.Media.Video;
 
 namespace LiveMaker.Media;
 
@@ -20,10 +21,14 @@ public sealed class GameMediaCache
     {
         private readonly RgbaImage? single;
         private readonly GalDisplayFrames? gal;
-        public ImageSet(RgbaImage image) => single = image;
-        public ImageSet(GalDisplayFrames frames) => gal = frames;
+        private readonly int[] delays;
+        public ImageSet(RgbaImage image) : this(image, [0]) { }
+        public ImageSet(RgbaImage image, int[] delays) => (single, this.delays) = (image, delays);
+        public ImageSet(GalDisplayFrames frames, int[] delays) => (gal, this.delays) = (frames, delays);
         public RgbaImage? DecodedStill => single ?? gal?.DecodedStill;
         public RgbaImage Frame(int index) => gal?.GetFrame(index) ?? single!;
+        public int FrameCount => gal is null ? 1 : delays.Length;
+        public IReadOnlyList<int> Delays => delays;
         public long FrameBytes => gal?.ResidentBytes ?? single!.Pixels.Length;
         public Dictionary<(RgbaImage Image, int Count, int Index), RgbaImage> Strips { get; } = [];
         public IEnumerable<RgbaImage> All => (gal?.Decoded ?? [single!]).Concat(Strips.Values);
@@ -37,8 +42,10 @@ public sealed class GameMediaCache
     private readonly HashSet<string> missing = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (GameFileVersion? Version, string? Hash)> revisions = new(StringComparer.OrdinalIgnoreCase);
     private readonly ImageSet placeholder = new(missingImage);
+    private readonly FfmpegBackend? ffmpeg;
     private GameFileSystem.ReadBatch? activeReads;
     private long translationRevision;
+    private long mediaRevision;
     // A cut-in can return several times before the next Gen2. Keep no strong reference to
     // its LOH array (or its GL texture); collection always wins over a later cache miss.
     private sealed record RecentStill(string Key, GameFileVersion Version, int Width, int Height, WeakReference<byte[]> Pixels);
@@ -47,9 +54,9 @@ public sealed class GameMediaCache
     /// archive still may reuse its uncollected RGBA buffer on the next load.</summary>
     public bool ReuseReadOnlyArchiveStills { get; init; }
     internal long TranslationRevision => files.TranslationRevision;
-    public GameMediaCache(GameFileSystem files, Encoding encoding, long budgetBytes = DefaultBudgetBytes, CacheLifetime? lifetime = null)
+    public GameMediaCache(GameFileSystem files, Encoding encoding, long budgetBytes = DefaultBudgetBytes, CacheLifetime? lifetime = null, FfmpegBackend? ffmpeg = null)
     {
-        this.files = files; this.encoding = encoding; translationRevision = files.TranslationRevision;
+        this.files = files; this.encoding = encoding; this.ffmpeg = ffmpeg; translationRevision = files.TranslationRevision; mediaRevision = files.MediaRevision;
         images = new(budgetBytes, StringComparer.OrdinalIgnoreCase, lifetime);
         images.Removed = (key, set) =>
         {
@@ -65,8 +72,9 @@ public sealed class GameMediaCache
     }
     private void CheckLanguage()
     {
-        if (translationRevision == files.TranslationRevision) return;
+        if (translationRevision == files.TranslationRevision && mediaRevision == files.MediaRevision) return;
         images.Clear(); menus.Clear(); missing.Clear(); revisions.Clear(); recentStills.Clear(); translationRevision = files.TranslationRevision;
+        mediaRevision = files.MediaRevision;
     }
     public Action<string>? Diagnostic { get; set; }
     /// <summary>Called on the owner thread, after submitted GL batches have finished.</summary>
@@ -99,6 +107,14 @@ public sealed class GameMediaCache
         var set = Load(source);
         return set is null ? null : Frame(set, source, index);
     }
+    public MediaFrameInfo? FrameInfo(string source)
+    {
+        var set = Load(source);
+        if (set is null || ReferenceEquals(set, placeholder)) return null;
+        var image = set.DecodedStill ?? set.Frame(0);
+        return new(image.Width, image.Height, set.FrameCount, set.Delays);
+    }
+    public IReadOnlyList<int> FrameDurations(string source) => FrameInfo(source)?.DelaysMs ?? [0];
     private RgbaImage Frame(ImageSet set, string source, int index)
     {
         long size = set.FrameBytes, started = Operation is null ? 0 : Stopwatch.GetTimestamp();
@@ -132,9 +148,26 @@ public sealed class GameMediaCache
             if (reused is not null) set = new(reused);
             else
             {
-                var data = current ?? files.ReadView(resolved);
-                if (data.Span.StartsWith("LiveCinema"u8) || data.Span.StartsWith("LiveMotion"u8)) return null;
-                set = data.Span.StartsWith("Gale"u8) ? new(GalDecoder.OpenForDisplay(data, encoding)) : new(StandardImageCodec.Decode(data));
+                if (resolved.IsFrameSequence)
+                {
+                    var sequence = files.ReadFrameSequence(resolved);
+                    var frames = sequence.Frames.Select(frame => StandardImageCodec.Decode(File.ReadAllBytes(FrameSequenceFormat.FramePath(resolved.PhysicalPath!, frame)))).ToArray();
+                    set = new(new GalDisplayFrames(frames), sequence.Frames.Select(f => Math.Max(1, f.DelayMs)).ToArray());
+                }
+                else
+                {
+                    var data = current ?? files.ReadView(resolved);
+                    if (data.Span.StartsWith("LiveCinema"u8) || data.Span.StartsWith("LiveMotion"u8)) return null;
+                    if (data.Span.StartsWith("Gale"u8))
+                    {
+                        var metadata = GalDecoder.ReadMetadata(data, encoding);
+                        set = new(GalDecoder.OpenForDisplay(data, encoding), metadata.Frames.Select(f => Math.Max(1, f.DelayMilliseconds)).ToArray());
+                    }
+                    else
+                    {
+                        set = DecodeStandardOrFfmpeg(data, resolved.Path);
+                    }
+                }
                 DecodedImages++;
             }
             images.Set(key, set, set.Bytes);
@@ -142,6 +175,17 @@ public sealed class GameMediaCache
             Operation?.Invoke(new(reused is null ? "image-decode" : "image-reuse", source, Stopwatch.GetElapsedTime(started).TotalMilliseconds));
         }
         return set;
+    }
+
+    private ImageSet DecodeStandardOrFfmpeg(ReadOnlyMemory<byte> data, string path)
+    {
+        string extension = System.IO.Path.GetExtension(path);
+        if (ffmpeg is not null && (extension.Equals(".gif", StringComparison.OrdinalIgnoreCase) || extension.Equals(".webp", StringComparison.OrdinalIgnoreCase) ||
+            extension.Equals(".tif", StringComparison.OrdinalIgnoreCase) || extension.Equals(".tiff", StringComparison.OrdinalIgnoreCase) || extension.Equals(".apng", StringComparison.OrdinalIgnoreCase)))
+            if (FfmpegImageDecoder.TryDecode(ffmpeg!, data, out var frames, out var delays)) return new(new GalDisplayFrames(frames), delays);
+        try { return new(StandardImageCodec.Decode(data)); }
+        catch (InvalidDataException) when (ffmpeg is not null && FfmpegImageDecoder.TryDecode(ffmpeg, data, out var frames, out var delays))
+        { return new(new GalDisplayFrames(frames), delays); }
     }
     private RgbaImage? ReuseStill(string key, GameFileVersion? version)
     {

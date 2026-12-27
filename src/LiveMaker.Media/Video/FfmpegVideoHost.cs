@@ -62,6 +62,7 @@ public sealed class FfmpegVideoHost(FfmpegBackend backend, MixerAudioHost audio)
     public AudioPlayback GetPlayback(string name) => audio.GetPlayback(Key(name));
     public void Update(long now) => audio.Update(now);
     public VideoSize GetSize(string name) => tracks.TryGetValue(name, out var track) ? new(track.Asset.Info.Width, track.Asset.Info.Height) : default;
+    public VideoSize ProbeSize(ReadOnlyMemory<byte> data) => backend.Prepare(data) is { Info.HasVideo: true } asset ? new(asset.Info.Width, asset.Info.Height) : default;
     public RgbaImage? GetFrame(string name) => GetFrame(name, out _);
     public RgbaImage? GetFrame(string name, out long revision)
     {

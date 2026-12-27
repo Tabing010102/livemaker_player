@@ -82,6 +82,11 @@ public sealed partial class LmVm
     private int[] VisualFrameDurations(string source)
     {
         if (controlFrameDurations.TryGetValue(source, out var durations)) return durations;
+        if (MediaFrameInfoProvider?.Invoke(source) is { } supplied)
+        {
+            durations = supplied.DelaysMs.Count == supplied.Count ? supplied.DelaysMs.ToArray() : Enumerable.Repeat(100, supplied.Count).ToArray();
+            controlFrameDurations[source] = durations; return durations;
+        }
         durations = [1];
         if (source.Length > 0 && Files?.Exists(source) == true)
         {

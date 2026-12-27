@@ -79,10 +79,10 @@ public sealed class GalDisplayFrames
     public long ResidentBytes { get; private set; }
     public IEnumerable<RgbaImage> Decoded => frames.OfType<RgbaImage>();
 
-    internal GalDisplayFrames(RgbaImage[] decoded)
+    public GalDisplayFrames(RgbaImage[] decoded)
     { frames = decoded; ResidentBytes = decoded.Sum(f => (long)f.Pixels.Length); }
 
-    internal GalDisplayFrames(int count, int sourceBytes, Func<int, RgbaImage> decode)
+    public GalDisplayFrames(int count, int sourceBytes, Func<int, RgbaImage> decode)
     {
         frames = new RgbaImage?[count]; remaining = count; this.decode = decode;
         this.sourceBytes = sourceBytes; ResidentBytes = sourceBytes;

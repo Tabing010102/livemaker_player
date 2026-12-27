@@ -1,6 +1,7 @@
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Formats.SaveDat;
 using LiveMaker.Core.Host;
+using LiveMaker.Core.Archive;
 
 namespace LiveMaker.Core.Vm;
 
@@ -21,6 +22,12 @@ public sealed partial class LmVm
     {
         Video.Load(item.Name, source, bytes, Now);
         var size = Video.GetSize(item.Name);
+        if (Files?.Resolve(source) is { Layer: GameFileLayer.Translation or GameFileLayer.AssetPack } &&
+            Files.GetMediaFit(source) != MediaFitMode.Native && Files.ResolveOriginal(source) is { } original && !original.IsFrameSequence)
+        {
+            var originalSize = Video.ProbeSize(Files.ReadView(original));
+            if (originalSize.Width > 0 && originalSize.Height > 0) size = originalSize;
+        }
         item.Set(PropertyType.PR_ORIGWIDTH, size.Width); item.Set(PropertyType.PR_ORIGHEIGHT, size.Height);
         item.Set(PropertyType.PR_WIDTH, size.Width); item.Set(PropertyType.PR_HEIGHT, size.Height);
     }

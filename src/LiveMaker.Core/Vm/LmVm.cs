@@ -72,6 +72,7 @@ public sealed partial class LmVm : IDisposable
     public IScreenCapture ScreenCapture { get; }
     public ISystemHost SystemHost { get; }
     public GameFileSystem? Files { get => Expressions.Files; set => Expressions.Files = value; }
+    public Func<string, MediaFrameInfo?>? MediaFrameInfoProvider { get; set; }
     public LpbProject? Project { get; private set; }
     public int Width { get; private set; } = 800;
     public int Height { get; private set; } = 600;
