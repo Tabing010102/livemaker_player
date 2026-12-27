@@ -38,6 +38,7 @@ internal sealed class GameDebugger : IDisposable
     private bool GameDialogOpen() => vm.SystemHost is PlayerSystemHost { DialogOpen: true } || dialogs?.Busy == true;
     internal bool ConsoleVisible => windows?.ConsoleVisible == true;
     internal AgentControlHost? AgentControl => session?.AgentControl;
+    internal DebugSession? Session => session;
 
     public GameDebugger(GameOptions options, LmVm vm, PlayerLog log, Win32ConsoleShortcut? shortcut, PlayerCommands? player, RaylibLog rayLog, ConsoleLocale locale, DialogSlot? dialogs = null, PlayerPathCommands? paths = null,
         PerformanceSettings? settings = null, DebugCommandQueue? offscreenConsole = null, SnapshotCommands? snapshots = null, SaveLocationController? saveLocations = null)
@@ -90,6 +91,11 @@ internal sealed class GameDebugger : IDisposable
 
     internal void AttachAgentControl(AgentControlHost host)
     {
+        if (session is null)
+        {
+            var queue = new DebugCommandQueue { Locale = locale, GameDialogOpen = GameDialogOpen };
+            session = new(vm, queue, log) { Player = player, RayLog = rayLog, Settings = settings, Snapshots = snapshots, SaveLocations = saveLocations };
+        }
         session?.AgentControl = host;
         windows?.AttachAgentControl(host);
         host.AttachWindow(() => windows?.OpenAgentControl(host));

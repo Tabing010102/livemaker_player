@@ -43,15 +43,31 @@ public sealed class AgentControlEndToEndTests
             request.Content = new StringContent("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{}}", Encoding.UTF8, "application/json");
             using var response = await http.SendAsync(request, TestContext.Current.CancellationToken); string httpBody = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken); Assert.True(response.IsSuccessStatusCode, httpBody);
             Assert.Contains("lm_screenshot", httpBody, StringComparison.Ordinal);
+            using var utf8Request = new HttpRequestMessage(HttpMethod.Post, instance.HttpUrl);
+            utf8Request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", instance.Token); utf8Request.Headers.Add("Origin", "http://localhost:43123");
+            utf8Request.Content = new StringContent("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"lm_observe\",\"arguments\":{\"view\":\"scene\",\"note\":\"中文\"}}}", Encoding.UTF8, "application/json");
+            using var utf8Response = await http.SendAsync(utf8Request, TestContext.Current.CancellationToken); Assert.True(utf8Response.IsSuccessStatusCode, await utf8Response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
 
             var cliOutput = new StringWriter(); Assert.Equal(0, new CtlCommand().Execute(new CommandContext(cliOutput, new StringWriter(), new Dictionary<string, ICliCommand>()), ["status", "--pid", instance.Pid.ToString(CultureInfo.InvariantCulture), "--json"])); Assert.Contains("state", cliOutput.ToString(), StringComparison.OrdinalIgnoreCase);
             string mcpInput = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{}}\n";
             var mcpOutput = new StringWriter(); Assert.Equal(0, new McpCommand().Execute(new CommandContext(mcpOutput, new StringWriter(), new Dictionary<string, ICliCommand>(), new StringReader(mcpInput)), [])); Assert.Contains("lm_screenshot", mcpOutput.ToString(), StringComparison.Ordinal);
 
-            var shot = mcpClient.Request("screenshot", cancellationToken: TestContext.Current.CancellationToken); Assert.Null(shot.Error);
+            var wait = mcpClient.Request("wait", new { ms = 20, timeoutMs = 2000 }, TestContext.Current.CancellationToken); Assert.Null(wait.Error);
+            var shot = mcpClient.Request("screenshot", new { maxWidth = 100 }, TestContext.Current.CancellationToken); Assert.Null(shot.Error);
             byte[] png = Convert.FromBase64String(shot.Result!.Value.GetProperty("base64").GetString()!); Assert.True(StandardImageCodec.Decode(png).Width > 0);
+            Assert.InRange(shot.Result.Value.GetProperty("width").GetInt32(), 1, 100);
+            Assert.True(mcpClient.Request("logs", new { limit = 10 }, TestContext.Current.CancellationToken).Result!.Value.TryGetProperty("entries", out _));
+            Assert.True(mcpClient.Request("slots", new { maxSlot = 8 }, TestContext.Current.CancellationToken).Result!.Value.TryGetProperty("slots", out _));
+            Assert.True(mcpClient.Request("vars_locks", cancellationToken: TestContext.Current.CancellationToken).Result!.Value.TryGetProperty("locks", out _));
+            Assert.True(mcpClient.Request("snapshots_list", cancellationToken: TestContext.Current.CancellationToken).Result!.Value.TryGetProperty("snapshots", out _));
+            var timedOut = mcpClient.Request("wait", new { text = "__agent_control_text_that_does_not_exist__", timeoutMs = 0 }, TestContext.Current.CancellationToken);
+            Assert.Null(timedOut.Error); Assert.True(timedOut.Result!.Value.GetProperty("timedOut").GetBoolean()); Assert.True(timedOut.Result.Value.TryGetProperty("state", out _));
             var readOnly = await queue.Submit("agent readonly on"); Assert.True(readOnly.Success); Assert.Equal("read_only", mcpClient.Request("click", new { x = 1, y = 1 }, TestContext.Current.CancellationToken).Error?.Code);
-            await queue.Submit("agent readonly off"); Assert.Null(mcpClient.Request("pause", cancellationToken: TestContext.Current.CancellationToken).Error); Assert.Equal("paused", mcpClient.Request("click", new { x = 1, y = 1 }, TestContext.Current.CancellationToken).Error?.Code); Assert.Null(mcpClient.Request("resume", cancellationToken: TestContext.Current.CancellationToken).Error);
+            await queue.Submit("agent readonly off"); Assert.Null(mcpClient.Request("pause", cancellationToken: TestContext.Current.CancellationToken).Error); Assert.Equal("paused", mcpClient.Request("click", new { x = 1, y = 1 }, TestContext.Current.CancellationToken).Error?.Code);
+            Assert.Null(mcpClient.Request("step", new { frames = 1 }, TestContext.Current.CancellationToken).Error);
+            await Task.Delay(30, TestContext.Current.CancellationToken);
+            var stepped = mcpClient.Request("status", cancellationToken: TestContext.Current.CancellationToken); Assert.Null(stepped.Error); Assert.True(stepped.Result!.Value.GetProperty("paused").GetBoolean());
+            Assert.Null(mcpClient.Request("resume", cancellationToken: TestContext.Current.CancellationToken).Error);
             Assert.Null(mcpClient.Request("quit", cancellationToken: TestContext.Current.CancellationToken).Error);
             await run.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         }

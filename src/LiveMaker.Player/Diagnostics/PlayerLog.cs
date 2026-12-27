@@ -65,6 +65,15 @@ public sealed class PlayerLog(TextWriter? file = null, TextWriter? stdout = null
     /// <summary>UI cursor. A filter change or falling behind the ring replaces the visible tail.</summary>
     public LogLine[] Read(ref long cursor, ref LogView? previous, out bool reset) => Read(ref cursor, ref previous, out reset, 0);
 
+    public LogLine[] Recent(int limit = 200, LogLevel? level = null, LogSource? source = null)
+    {
+        lock (gate)
+        {
+            return history.Where(line => (!level.HasValue || line.Level >= level.Value) && (!source.HasValue || line.Source == source.Value))
+                .TakeLast(Math.Clamp(limit, 0, HistoryLimit)).ToArray();
+        }
+    }
+
     internal LogLine[] Read(ref long cursor, ref LogView? previous, out bool reset, long clearedThrough)
     {
         lock (gate)

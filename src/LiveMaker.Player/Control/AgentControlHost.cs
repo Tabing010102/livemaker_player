@@ -5,11 +5,14 @@ using System.Text.Json;
 using LiveMaker.Core.Control;
 using LiveMaker.Core.Expressions;
 using LiveMaker.Core.Formats.Image;
+using LiveMaker.Core.Formats.Lsb;
+using LiveMaker.Core.Imaging;
 using LiveMaker.Core.Vm;
 using LiveMaker.Player.Diagnostics;
 using LiveMaker.Player.Automation;
 using LiveMaker.Player.Input;
 using LiveMaker.Player.Presentation;
+using LiveMaker.Player.Snapshots;
 
 namespace LiveMaker.Player.Control;
 
@@ -38,13 +41,16 @@ internal sealed class AgentControlHost : IDisposable
     private AgentControlSnapshot snapshot = AgentControlSnapshot.Empty;
     private Action? openWindow;
     private bool disposed;
+    private bool controlSuspended;
+    private bool vmPausedByAgent;
+    private int stepFrames;
 
     internal AgentControlHost(GameOptions options, string gamePath, string? title, string dataRoot, PlayerLog log,
         Func<string, DebugReply?>? command = null)
     {
         this.gamePath = gamePath; this.title = title ?? Path.GetFileNameWithoutExtension(gamePath); this.dataRoot = dataRoot; this.log = log;
         settings = Resolve(options);
-        runtime = new(() => Settings.ReadOnly, () => Snapshot().Paused, command);
+        runtime = new(() => Settings.ReadOnly, () => controlSuspended, command, () => vmPausedByAgent, SetVmPaused, StepVm, log);
         instance = ControlInstanceRegistry.Create(gamePath, this.title, settings.CliEnabled, settings.McpEnabled, settings.HttpEnabled, null, settings.ReadOnly);
     }
 
@@ -53,7 +59,9 @@ internal sealed class AgentControlHost : IDisposable
     internal AgentControlSnapshot Snapshot() => Volatile.Read(ref snapshot);
     internal void SetSnapshotForTesting(AgentControlSnapshot value) => Volatile.Write(ref snapshot, value);
     internal bool Paused => Snapshot().Paused;
+    internal bool VmPausedByAgent => Volatile.Read(ref vmPausedByAgent);
     internal void AttachWindow(Action open) => openWindow = open;
+    internal void AttachSession(DebugSession session, SnapshotCommands? snapshots) => runtime.AttachSession(session.Variables, snapshots);
 
     internal void Start()
     {
@@ -69,7 +77,12 @@ internal sealed class AgentControlHost : IDisposable
     internal void Drain(GameFrame frame, PresentationRenderer renderer)
     {
         runtime.Drain(frame, renderer);
-        UpdateSnapshot(runtime.Paused);
+        UpdateSnapshot(controlSuspended);
+    }
+
+    internal void AfterFrame()
+    {
+        if (stepFrames > 0 && Interlocked.Decrement(ref stepFrames) <= 0) SetVmPaused(true);
     }
 
     internal string ExecuteConsole(string[] args)
@@ -102,9 +115,9 @@ internal sealed class AgentControlHost : IDisposable
     internal void SetCli(bool enabled) => Change(s => s with { CliEnabled = enabled });
     internal void SetMcp(bool enabled) => Change(s => s with { McpEnabled = enabled, HttpEnabled = enabled && s.HttpEnabled });
     internal void SetReadOnly(bool enabled) => Change(s => s with { ReadOnly = enabled });
-    internal void SetPaused(bool paused) { runtime.SetPaused(paused); UpdateSnapshot(paused); }
+    internal void SetPaused(bool paused) { Volatile.Write(ref controlSuspended, paused); UpdateSnapshot(paused); }
     internal void TogglePaused() => SetPaused(!Snapshot().Paused);
-    internal void ClearAudit() { lock (gate) { audit.Clear(); UpdateSnapshotLocked(runtime.Paused); } }
+    internal void ClearAudit() { lock (gate) { audit.Clear(); UpdateSnapshotLocked(controlSuspended); } }
     internal void SetHttp(bool enabled, int port)
     {
         if (port is not 0 and < 1024 or > 65535) throw new FormatException("Port must be 0 (auto) or 1024–65535.");
@@ -136,7 +149,7 @@ internal sealed class AgentControlHost : IDisposable
         if (request.Client == "cli" && !current.CliEnabled) return Task.FromResult(Failure(request, "disabled", "CLI control is disabled."));
         if (request.Client.StartsWith("mcp", StringComparison.Ordinal) && !current.McpEnabled)
             return Task.FromResult(Failure(request, "disabled", "MCP is disabled. Enable it in Agent control or launch with --mcp."));
-        if (Snapshot().Paused && request.Method is not ("status" or "scene" or "vars_find" or "vars_get" or "logs" or "screenshot" or "resume"))
+        if (controlSuspended && request.Method is not ("status" or "scene" or "vars_find" or "vars_get" or "logs" or "screenshot" or "resume"))
             return Task.FromResult(Failure(request, "paused", "External control is paused by the user."));
         return RunAndAuditAsync(request, source, cancellationToken);
     }
@@ -153,7 +166,7 @@ internal sealed class AgentControlHost : IDisposable
         {
             if (audit.Count == 200) audit.Dequeue();
             audit.Enqueue(new(DateTimeOffset.Now, source, request.Method, timer.Elapsed.TotalMilliseconds, result));
-            UpdateSnapshotLocked(runtime.Paused);
+            UpdateSnapshotLocked(controlSuspended);
         }
         return response;
     }
@@ -169,7 +182,18 @@ internal sealed class AgentControlHost : IDisposable
         if (McpToolCatalog.Find(name) is null) return new("2.0", request.Id, Error: new(-32602, "Unknown MCP tool."));
         JsonElement args = request.Params.TryGetProperty("arguments", out var argumentNode) ? argumentNode : EmptyObject();
         if (name == "lm_instances") return Ok(request, new { content = new[] { new McpContentBlock("text", JsonSerializer.Serialize(ControlInstanceRegistry.List(), ControlJsonContext.Default.ControlInstanceArray)) } });
-        if (name == "lm_launch") return new("2.0", request.Id, Error: new(-32000, "Launching is available through lmplayer ctl launch."));
+        if (name == "lm_launch")
+        {
+            string game = args.GetProperty("game").GetString() ?? throw new InvalidOperationException("lm_launch requires game.");
+            bool hidden = args.TryGetProperty("hidden", out var hiddenNode) && hiddenNode.ValueKind == JsonValueKind.True;
+            var psi = new ProcessStartInfo(Environment.ProcessPath ?? throw new InvalidOperationException("Player path is unavailable.")) { UseShellExecute = false, CreateNoWindow = hidden };
+            psi.ArgumentList.Add(Path.GetFullPath(game)); psi.ArgumentList.Add("--control"); psi.ArgumentList.Add("--mcp"); if (hidden) psi.ArgumentList.Add("--hidden");
+            using var process = Process.Start(psi) ?? throw new InvalidOperationException("Could not start the Player.");
+            ControlInstance? launched = null; long deadline = Environment.TickCount64 + 10000;
+            while (launched is null && Environment.TickCount64 < deadline) { launched = ControlInstanceRegistry.List().FirstOrDefault(item => item.Pid == process.Id); if (launched is null) await Task.Delay(25).ConfigureAwait(false); }
+            if (launched is null) return new("2.0", request.Id, Error: new(-32000, "Timed out waiting for the launched Player."));
+            return Ok(request, new { content = new[] { new McpContentBlock("text", JsonSerializer.Serialize(launched, ControlJsonContext.Default.ControlInstance)) } });
+        }
         string method = name switch
         {
             "lm_observe" => args.TryGetProperty("view", out var view) && view.GetString() is "scene" or "targets" ? "scene" : "status",
@@ -193,10 +217,19 @@ internal sealed class AgentControlHost : IDisposable
         instance = instance with { HttpEnabled = true, HttpUrl = http.Url };
     }
     private void StopHttpLocked() { http?.Dispose(); http = null; instance = instance with { HttpEnabled = false, HttpUrl = null }; }
-    private void PublishLocked() { instance = instance with { CliEnabled = settings.CliEnabled, McpEnabled = settings.McpEnabled, HttpEnabled = http is not null, HttpUrl = http?.Url, ReadOnly = settings.ReadOnly }; ControlInstanceRegistry.Publish(instance); UpdateSnapshotLocked(runtime.Paused); }
+    private void PublishLocked() { instance = instance with { CliEnabled = settings.CliEnabled, McpEnabled = settings.McpEnabled, HttpEnabled = http is not null, HttpUrl = http?.Url, ReadOnly = settings.ReadOnly }; ControlInstanceRegistry.Publish(instance); UpdateSnapshotLocked(controlSuspended); }
     private void SaveLocked() { try { AgentControlSettingsStore.Save(Core.Host.PlayerDataPaths.Root, settings); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { log.Write(LogLevel.Warn, LogSource.Player, e.Message); } }
     private void UpdateSnapshot(bool paused) { lock (gate) UpdateSnapshotLocked(paused); }
     private void UpdateSnapshotLocked(bool paused) => Volatile.Write(ref snapshot, new(instance.Pid, instance.Endpoint, instance.HttpUrl, settings.CliEnabled, settings.McpEnabled, http is not null, http?.Port ?? settings.HttpPort, settings.ReadOnly, paused, audit.ToArray()));
+    private void SetVmPaused(bool value) { Volatile.Write(ref vmPausedByAgent, value); }
+    private void StepVm(int frames)
+    {
+        // The request is drained before the paused frame's VM stage. Keep that
+        // boundary and run the requested number of complete following frames.
+        int boundary = vmPausedByAgent ? 1 : 0;
+        Interlocked.Exchange(ref stepFrames, Math.Max(1, frames) + boundary);
+        SetVmPaused(false);
+    }
     private string SnapshotLine() { var s = Snapshot(); return string.Create(CultureInfo.InvariantCulture, $"CLI={(s.CliEnabled ? "on" : "off")} MCP={(s.McpEnabled ? "on" : "off")} HTTP={(s.HttpEnabled ? s.HttpUrl : "off")} Readonly={(s.ReadOnly ? "on" : "off")} Paused={(s.Paused ? "yes" : "no")}"); }
     private AgentControlSettings Resolve(GameOptions options)
     {
@@ -228,16 +261,25 @@ internal sealed class AgentControlRuntime
     private sealed record Pending(ControlIpcRequest Request, TaskCompletionSource<ControlIpcResponse> Reply, long EnqueuedTick);
     private readonly Queue<Pending> pending = new();
     private readonly Lock gate = new();
-    private bool isPaused;
     private GameFrame? frame;
     private PresentationRenderer? renderer;
     private long startedAt;
-    internal bool Paused => Volatile.Read(ref isPaused);
+    internal bool Paused => vmPaused();
     private readonly Func<bool> readOnly;
-    private readonly Func<bool> paused;
+    private readonly Func<bool> controlSuspended;
+    private readonly Func<bool> vmPaused;
     private readonly Func<string, DebugReply?>? command;
-    internal AgentControlRuntime(Func<bool> readOnly, Func<bool> paused, Func<string, DebugReply?>? command) =>
-        (this.readOnly, this.paused, this.command) = (readOnly, paused, command);
+    private readonly Action<bool> setVmPaused;
+    private readonly Action<int> stepVm;
+    private readonly PlayerLog log;
+    private VariableInspector? inspector;
+    private SnapshotCommands? snapshots;
+    private ActiveInput? activeInput;
+    private sealed record ActiveInput(Pending Pending, Vector2 Start, Vector2 End, int[] Keys, bool Right);
+    internal AgentControlRuntime(Func<bool> readOnly, Func<bool> controlSuspended, Func<string, DebugReply?>? command,
+        Func<bool> vmPaused, Action<bool> setVmPaused, Action<int> stepVm, PlayerLog log) =>
+        (this.readOnly, this.controlSuspended, this.command, this.vmPaused, this.setVmPaused, this.stepVm, this.log) =
+        (readOnly, controlSuspended, command, vmPaused, setVmPaused, stepVm, log);
 
     internal Task<ControlIpcResponse> Enqueue(ControlIpcRequest request, CancellationToken cancellationToken)
     {
@@ -246,21 +288,31 @@ internal sealed class AgentControlRuntime
         if (cancellationToken.CanBeCanceled) cancellationToken.Register(() => tcs.TrySetResult(new(request.Jsonrpc, request.Id, Error: new("timeout", "The request timed out."))));
         return tcs.Task;
     }
-    internal void SetPaused(bool value) => Volatile.Write(ref isPaused, value);
+    internal void AttachSession(VariableInspector variables, SnapshotCommands? snapshots) { inspector = variables; this.snapshots = snapshots; }
     internal void Drain(GameFrame current, PresentationRenderer currentRenderer)
     {
         frame = current; renderer = currentRenderer; startedAt = current.Now;
+        CompleteInput();
         for (int i = 0; i < 32; i++)
         {
             Pending? item; lock (gate) { if (!pending.TryDequeue(out item)) break; }
             if (item.Reply.Task.IsCompleted) continue;
+            if (readOnly() && item.Request.Method is "click" or "drag" or "key") { item.Reply.TrySetResult(Failure(item.Request, "read_only", "The Player is in read-only mode.")); continue; }
+            if (vmPaused() && item.Request.Method is "click" or "drag" or "key") { item.Reply.TrySetResult(Failure(item.Request, "paused", "The VM is paused by the Agent.")); continue; }
+            if (IsCrossFrameInput(item.Request))
+            {
+                BeginInput(item); break;
+            }
             if (item.Request.Method == "wait")
             {
                 int timeout = item.Request.Params.TryGetProperty("timeoutMs", out var timeoutValue) && timeoutValue.TryGetInt32(out int timeoutMs) ? timeoutMs : 10000;
-                int duration = item.Request.Params.TryGetProperty("ms", out var durationValue) && durationValue.TryGetInt32(out int durationMs) ? durationMs : 0;
-                bool elapsed = Environment.TickCount64 - item.EnqueuedTick >= duration;
-                if (elapsed || WaitCondition(item.Request)) item.Reply.TrySetResult(Ok(item.Request, Status()));
-                else if (Environment.TickCount64 - item.EnqueuedTick >= timeout) item.Reply.TrySetResult(Failure(item.Request, "timeout", "The wait condition timed out."));
+                int durationMs = 0; bool hasMs = item.Request.Params.TryGetProperty("ms", out var durationValue) && durationValue.TryGetInt32(out durationMs);
+                bool hasPredicate = item.Request.Params.EnumerateObject().Any(property => property.Name is "text" or "target" or "menu" or "page" or "waitingForInput" or "idle" or "flipDone");
+                bool hasCondition = hasMs || hasPredicate;
+                bool elapsed = hasMs && Environment.TickCount64 - item.EnqueuedTick >= Math.Max(0, durationMs);
+                if (!hasCondition || hasMs && elapsed && (!hasPredicate || WaitCondition(item.Request)) || !hasMs && hasPredicate && WaitCondition(item.Request)) item.Reply.TrySetResult(Ok(item.Request, Status()));
+                else if (Environment.TickCount64 - item.EnqueuedTick >= Math.Max(0, timeout))
+                    item.Reply.TrySetResult(Ok(item.Request, Status(timedOut: true)));
                 else { lock (gate) pending.Enqueue(item); break; }
                 continue;
             }
@@ -271,39 +323,68 @@ internal sealed class AgentControlRuntime
     private bool WaitCondition(ControlIpcRequest request)
     {
         if (frame is null) return false;
-        if (request.Params.TryGetProperty("text", out var text) && text.GetString() is { Length: > 0 } needle)
-            return frame.Vm.Scene.DrawOrder().Any(o => o.TextPlayback?.VisibleText.Contains(needle, StringComparison.Ordinal) == true);
-        if (request.Params.TryGetProperty("target", out var target) && target.GetString() is { Length: > 0 } name)
-            return frame.Presenter.Hits.Any(h => h.Owner.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-        if (request.Params.TryGetProperty("waitingForInput", out var waiting) && waiting.ValueKind == JsonValueKind.True) return frame.Vm.State == VmState.Waiting;
-        if (request.Params.TryGetProperty("idle", out var idle) && idle.ValueKind == JsonValueKind.True) return frame.Vm.State != VmState.Running;
-        return false;
+        bool matched = false;
+        if (request.Params.TryGetProperty("text", out var text) && text.GetString() is { Length: > 0 } needle) { matched = true; if (!frame.Vm.Scene.DrawOrder().Any(o => o.TextPlayback?.VisibleText.Contains(needle, StringComparison.Ordinal) == true)) return false; }
+        if (request.Params.TryGetProperty("target", out var target) && target.GetString() is { Length: > 0 } name) { matched = true; if (!frame.Presenter.Hits.Any(h => h.Owner.Name.Equals(name, StringComparison.OrdinalIgnoreCase) || h.MenuIndex >= 0 && h.MenuIndex < h.Owner.MenuItems.Count && h.Owner.MenuItems[h.MenuIndex].Name.Equals(name, StringComparison.OrdinalIgnoreCase))) return false; }
+        if (request.Params.TryGetProperty("menu", out var menu)) { matched = true; if (!frame.Vm.Scene.Objects.Any(o => o.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu && frame.Vm.IsInputAvailable(o) && (menu.ValueKind != JsonValueKind.String || o.Name.Equals(menu.GetString(), StringComparison.OrdinalIgnoreCase)))) return false; }
+        if (request.Params.TryGetProperty("page", out var page) && page.TryGetInt32(out int pageNumber)) { matched = true; if (frame.Vm.PageCount < pageNumber) return false; }
+        if (request.Params.TryGetProperty("waitingForInput", out var waiting)) { matched = true; if (frame.Vm.State == VmState.Waiting != (waiting.ValueKind == JsonValueKind.True)) return false; }
+        if (request.Params.TryGetProperty("idle", out var idle)) { matched = true; if ((frame.Vm.State != VmState.Running) != (idle.ValueKind == JsonValueKind.True)) return false; }
+        if (request.Params.TryGetProperty("flipDone", out var flipDone)) { matched = true; bool done = frame.Vm.Flip is null || frame.Vm.Flip.Progress(frame.GameTime) >= 1; if (done != (flipDone.ValueKind == JsonValueKind.True)) return false; }
+        return matched;
     }
 
     private ControlIpcResponse Handle(ControlIpcRequest request)
     {
         string method = request.Method;
-        if (method is "pause") { SetPaused(true); return Ok(request, new { paused = true }); }
-        if (method is "resume") { SetPaused(false); return Ok(request, new { paused = false }); }
-        if (Paused && method is not ("status" or "scene" or "vars_find" or "vars_get" or "logs" or "screenshot")) return Failure(request, "paused", "External control is paused by the user.");
-        if (readOnly() && method is "click" or "move" or "drag" or "key" or "text" or "advance" or "pause" or "resume" or "step" or "var_set" or "var_lock" or "var_unlock" or "cmd" or "snapshot_restore" or "snapshot_save" or "snapshot_delete")
+        if (method is "pause") { setVmPaused(true); return Ok(request, new { paused = true }); }
+        if (method is "resume") { setVmPaused(false); return Ok(request, new { paused = false }); }
+        if (Paused && method is not ("status" or "scene" or "vars_find" or "vars_get" or "logs" or "screenshot" or "resume" or "step")) return Failure(request, "paused", "The VM is paused by the Agent.");
+        if (readOnly() && method is "click" or "move" or "drag" or "key" or "text" or "advance" or "pause" or "resume" or "step" or "var_set" or "var_lock" or "var_unlock" or "cmd" or "snapshot_restore" or "snapshot_save" or "snapshot_delete" or "snapshots_restore" or "snapshots_save" or "snapshots_delete")
             return Failure(request, "read_only", "The Player is in read-only mode.");
         return method switch
         {
             "ping" => Ok(request, new { ok = true }), "status" => Ok(request, Status()), "scene" => Ok(request, Scene()),
-            "vars_find" or "vars_get" => Ok(request, Variables(request)), "vars_locks" => Ok(request, new { locks = Array.Empty<object>() }),
-            "logs" => Ok(request, new { entries = Array.Empty<object>() }), "history" => Ok(request, new { entries = frame?.Vm.History ?? [] }),
-            "slots" => Ok(request, new { slots = Array.Empty<object>() }), "snapshot_list" or "snapshots_list" => Ok(request, new { snapshots = Array.Empty<object>() }),
-            "snapshot_save" or "snapshot_restore" or "snapshot_delete" => Ok(request, new { ok = true }),
+            "vars_find" or "vars_get" => Ok(request, Variables(request)), "vars_locks" => Ok(request, Locks()),
+            "logs" => Ok(request, Logs(request)), "history" => Ok(request, new { entries = frame?.Vm.History ?? [] }),
+            "slots" => Ok(request, Slots(request)), "snapshot_list" or "snapshots_list" => Ok(request, Snapshots("list", request)),
+            "snapshot_save" or "snapshot_restore" or "snapshot_delete" or "snapshots_save" or "snapshots_restore" or "snapshots_delete" =>
+                Ok(request, Snapshots(method.StartsWith("snapshots_", StringComparison.Ordinal) ? method[10..] : method[9..], request)),
             "screenshot" => Ok(request, Screenshot(request)), "click" or "move" or "drag" or "key" or "text" or "advance" => Input(request),
             "wait" => Ok(request, Status()), "step" => Step(request), "var_set" => VariableSet(request), "cmd" => Command(request),
             "quit" => Quit(request), _ => Failure(request, "method_not_found", "Unknown control method: " + method)
         };
     }
 
-    private object Status() => new
+    private bool IsCrossFrameInput(ControlIpcRequest request) => request.Method is "click" or "key" or "drag";
+    private void BeginInput(Pending item)
     {
-        state = frame?.Vm.State.ToString() ?? "Starting", location = frame?.Vm.Location?.ToString(), gameTimeMs = frame?.GameTime ?? 0,
+        if (frame is null) { item.Reply.TrySetResult(Failure(item.Request, "failed", "Player is still starting.")); return; }
+        frame.Presenter.Build(updateHits: true); Vector2 start = Point(item.Request); Vector2 end = DragEnd(item.Request, start);
+        bool right = item.Request.Params.TryGetProperty("button", out var button) && button.GetString()?.Equals("right", StringComparison.OrdinalIgnoreCase) == true;
+        int[] keys = [];
+        if (item.Request.Method == "key" && item.Request.Params.TryGetProperty("key", out var key))
+        {
+            if (key.TryGetInt32(out int number)) keys = [number];
+            else if (key.ValueKind == JsonValueKind.String && ScenarioKeys.TryGet(key.GetString()!, out var named)) keys = named;
+        }
+        if (item.Request.Method == "click") frame.Input.Apply(Mouse(start, down: true, rightDown: right), frame.Now);
+        else if (item.Request.Method == "drag") frame.Input.Apply(Mouse(start, down: true), frame.Now);
+        else frame.Input.Apply(Mouse(start) with { PressedKeys = keys, DownKeys = keys }, frame.Now);
+        activeInput = new(item, start, end, keys, right);
+    }
+    private void CompleteInput()
+    {
+        if (activeInput is not { } active || frame is null) return;
+        if (active.Pending.Request.Method == "click") frame.Input.Apply(Mouse(active.End, up: true, rightUp: active.Right), frame.Now);
+        else if (active.Pending.Request.Method == "drag") { frame.Input.Apply(Mouse(active.End), frame.Now); frame.Input.Apply(Mouse(active.End, up: true), frame.Now); }
+        else frame.Input.Apply(Mouse(active.End) with { ReleasedKeys = active.Keys }, frame.Now);
+        active.Pending.Reply.TrySetResult(Ok(active.Pending.Request, new { ok = true, scene = Scene() })); activeInput = null;
+    }
+
+    private object Status(bool timedOut = false) => new
+    {
+        timedOut, state = frame?.Vm.State.ToString() ?? "Starting", location = frame?.Vm.Location?.ToString(), gameTimeMs = frame?.GameTime ?? 0,
         waitingForInput = frame?.Vm.State == VmState.Waiting, paused = Paused, readOnly = readOnly(), pid = Environment.ProcessId,
         title = Process.GetCurrentProcess().MainWindowTitle, width = frame?.Window?.LogicalWidth ?? 0, height = frame?.Window?.LogicalHeight ?? 0,
         instructionCount = frame?.Vm.InstructionCount ?? 0
@@ -313,15 +394,19 @@ internal sealed class AgentControlRuntime
         if (frame is null) return new { text = Array.Empty<string>(), targets = Array.Empty<object>() };
         frame.Presenter.Build(updateHits: true);
         var texts = frame.Vm.Scene.DrawOrder().Select(o => o.TextPlayback?.VisibleText).Where(s => !string.IsNullOrEmpty(s)).ToArray();
-        var targets = frame.Presenter.Hits.Select(h => new { name = h.Owner.Name, type = h.Owner.Kind.ToString(), index = h.MenuIndex, enabled = frame.Vm.IsInputAvailable(h.Owner), x = h.Bounds.X, y = h.Bounds.Y, w = h.Bounds.Width, h = h.Bounds.Height }).ToArray();
-        return new { text = texts, targets };
+        var targets = frame.Presenter.Hits.Select(h => new { name = h.Owner.Name, type = h.Owner.Kind.ToString(), index = h.MenuIndex,
+            menuItemName = h.MenuIndex >= 0 && h.MenuIndex < h.Owner.MenuItems.Count ? h.Owner.MenuItems[h.MenuIndex].Name : null,
+            enabled = frame.Vm.IsInputAvailable(h.Owner), x = h.Bounds.X, y = h.Bounds.Y, w = h.Bounds.Width, h = h.Bounds.Height }).ToArray();
+        var messages = frame.Vm.Scene.DrawOrder().Where(o => o.TextPlayback is not null).Select(o => new { component = o.Name, text = o.TextPlayback!.VisibleText,
+            page = o.TextPlayback.PageIndex, revealing = !o.TextPlayback.AtPageBoundary, boundary = o.TextPlayback.AtPageBoundary, paused = o.Get(PropertyType.PR_PAUSED).AsBool() }).ToArray();
+        return new { text = texts, messages, controls = GameScenarioHost.CaptureControls(frame.Vm), targets };
     }
     private object Variables(ControlIpcRequest request)
     {
         var vm = frame?.Vm ?? throw new InvalidOperationException("Player is still starting.");
         var query = request.Params.TryGetProperty("search", out var search) ? search.GetString() ?? "" : "";
         int offset = request.Params.TryGetProperty("offset", out var off) && off.TryGetInt32(out int n) ? n : 0;
-        var view = new VariableInspector(vm, ConsoleLocale.Create());
+        var view = inspector ?? throw new InvalidOperationException("The debug variable session is unavailable.");
         VariablePage page = view.Inspect(new(query, request.Params.TryGetProperty("address", out var address) ? address.GetString() : null, offset));
         return new { total = page.Total, offset = page.Offset, rows = page.Rows.Select(r => new { r.Address, r.Context, r.Type, r.Value, r.Writable, r.Expandable }).ToArray() };
     }
@@ -329,15 +414,47 @@ internal sealed class AgentControlRuntime
     {
         var vm = frame?.Vm ?? throw new InvalidOperationException("Player is still starting."); string address = request.Params.GetProperty("address").GetString()!;
         JsonElement valueNode = request.Params.GetProperty("value"); string value = valueNode.ValueKind == JsonValueKind.String ? valueNode.GetString() ?? "" : valueNode.GetRawText();
-        string result = new VariableInspector(vm, ConsoleLocale.Create()).Set(address, value); return Ok(request, new { address, value, result });
+        string result = (inspector ?? throw new InvalidOperationException("The debug variable session is unavailable.")).Set(address, value); return Ok(request, new { address, value, result });
+    }
+    private object Locks() => new { locks = (inspector ?? throw new InvalidOperationException("The debug variable session is unavailable.")).CaptureLocks().Select(lockInfo => new { lockInfo.Address, lockInfo.Context, type = lockInfo.Value.Type.ToString(), value = lockInfo.Value.Text }).ToArray() };
+    private object Logs(ControlIpcRequest request)
+    {
+        LogLevel? level = request.Params.TryGetProperty("level", out var levelNode) && Enum.TryParse<LogLevel>(levelNode.GetString(), true, out var parsedLevel) ? parsedLevel : null;
+        LogSource? source = request.Params.TryGetProperty("source", out var sourceNode) && Enum.TryParse<LogSource>(sourceNode.GetString(), true, out var parsedSource) ? parsedSource : null;
+        int limit = request.Params.TryGetProperty("limit", out var limitNode) && limitNode.TryGetInt32(out int requested) ? requested : 100;
+        return new { entries = log.Recent(limit, level, source).Select(line => new { line.Sequence, line.Time, level = line.Level.ToString(), source = line.Source.ToString(), line.Message }).ToArray() };
+    }
+    private object Slots(ControlIpcRequest request)
+    {
+        var vm = frame?.Vm ?? throw new InvalidOperationException("Player is still starting."); int max = request.Params.TryGetProperty("maxSlot", out var maxNode) && maxNode.TryGetInt32(out int requested) ? Math.Clamp(requested, 1, 10000) : 100;
+        var slots = Enumerable.Range(0, max).Select(slot => (slot, Caption: vm.GetSaveCaption(slot))).Where(item => item.Caption.Length > 0).Select(item => new { slot = item.slot, title = item.Caption }).ToArray();
+        return new { slots };
+    }
+    private object Snapshots(string operation, ControlIpcRequest request)
+    {
+        if (snapshots is null) return new { success = false, message = "Session snapshots are unavailable." };
+        string? id = request.Params.TryGetProperty("id", out var idNode) ? idNode.GetString() : null;
+        if (operation == "list") return new { snapshots = snapshots.Rows().GetAwaiter().GetResult().Select(row => new { row.Id, row.Saved, row.Text, reason = row.Reason?.ToString() }).ToArray() };
+        DebugReply reply = snapshots.Execute(operation, id, ConsoleLocale.Create(), false).GetAwaiter().GetResult();
+        return new { success = reply.Success, message = reply.Text };
     }
     private object Screenshot(ControlIpcRequest request)
     {
         if (renderer is null) throw new InvalidOperationException("Player is still starting.");
-        using var stream = new MemoryStream(); StandardImageCodec.WritePng(renderer.Capture(), stream);
+        var image = renderer.Capture();
+        if (request.Params.TryGetProperty("maxWidth", out var maxWidthNode) && maxWidthNode.TryGetInt32(out int maxWidth) && maxWidth > 0 && image.Width > maxWidth)
+            image = Resize(image, maxWidth);
+        using var stream = new MemoryStream(); StandardImageCodec.WritePng(image, stream);
         string base64 = Convert.ToBase64String(stream.ToArray());
         if (request.Params.TryGetProperty("path", out var path) && path.GetString() is { Length: > 0 } file) File.WriteAllBytes(file, stream.ToArray());
-        return new { mimeType = "image/png", base64, width = renderer.OutputWidth, height = renderer.OutputHeight };
+        return new { mimeType = "image/png", base64, width = image.Width, height = image.Height };
+    }
+    private static RgbaImage Resize(RgbaImage source, int width)
+    {
+        int height = Math.Max(1, (int)Math.Round(source.Height * (double)width / source.Width)); byte[] pixels = new byte[width * height * 4];
+        for (int y = 0; y < height; y++) for (int x = 0; x < width; x++)
+        { int sx = Math.Min(source.Width - 1, x * source.Width / width), sy = Math.Min(source.Height - 1, y * source.Height / height); source.Pixels.AsSpan((sy * source.Width + sx) * 4, 4).CopyTo(pixels.AsSpan((y * width + x) * 4, 4)); }
+        return new(width, height, pixels);
     }
     private ControlIpcResponse Input(ControlIpcRequest request)
     {
@@ -356,11 +473,41 @@ internal sealed class AgentControlRuntime
         else if (action == "drag") { frame.Input.Apply(Mouse(point, down: true), frame.Now); frame.Input.Apply(Mouse(point) with { LeftReleased = true }, frame.Now); }
         return Ok(request, new { ok = true, scene = Scene() });
     }
-    private ControlIpcResponse Step(ControlIpcRequest request) { SetPaused(true); return Ok(request, new { paused = true, stepped = request.Params.TryGetProperty("frames", out var f) ? f.GetInt32() : 1 }); }
+    private ControlIpcResponse Step(ControlIpcRequest request) { stepVm(request.Params.TryGetProperty("frames", out var f) ? f.GetInt32() : 1); return Ok(request, new { paused = false, stepped = request.Params.TryGetProperty("frames", out var count) ? count.GetInt32() : 1 }); }
     private ControlIpcResponse Command(ControlIpcRequest request) => command?.Invoke(request.Params.GetProperty("command").GetString() ?? "") is { } reply ? (reply.Success ? Ok(request, new { reply = reply.Text }) : Failure(request, "failed", reply.Text)) : Failure(request, "unavailable", "The console command port is unavailable.");
     private ControlIpcResponse Quit(ControlIpcRequest request) { if (frame is not null) frame.Stop = true; return Ok(request, new { quitting = true }); }
-    private Vector2 Point(ControlIpcRequest request) { if (request.Params.TryGetProperty("x", out var x) && request.Params.TryGetProperty("y", out var y)) return new(x.GetSingle(), y.GetSingle()); if (request.Params.TryGetProperty("target", out var target)) { string name = target.GetString() ?? ""; return frame!.Presenter.Hits.LastOrDefault(h => h.Owner.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } hit ? new(hit.Bounds.X + hit.Bounds.Width / 2, hit.Bounds.Y + hit.Bounds.Height / 2) : throw new InvalidOperationException("Target not found: " + name); } return new(frame?.Vm.Input.MouseX ?? 0, frame?.Vm.Input.MouseY ?? 0); }
-    private static PlayerInput Mouse(Vector2 point, bool down = false, bool up = false) => new(point, true, down, up, false, 0, [], [], [], "", "", 0);
+    private Vector2 Point(ControlIpcRequest request)
+    {
+        if (request.Params.TryGetProperty("x", out var x) && request.Params.TryGetProperty("y", out var y)) return new(x.GetSingle(), y.GetSingle());
+        if (request.Params.TryGetProperty("target", out var target))
+        {
+            string name = target.GetString() ?? ""; int? index = request.Params.TryGetProperty("index", out var indexNode) && indexNode.TryGetInt32(out int parsed) ? parsed : null;
+            string? prefix = request.Params.TryGetProperty("prefix", out var prefixNode) ? prefixNode.GetString() : null;
+            var hit = frame!.Presenter.Hits.LastOrDefault(h =>
+                (h.Owner.Name.Equals(name, StringComparison.OrdinalIgnoreCase) || h.MenuIndex >= 0 && h.MenuIndex < h.Owner.MenuItems.Count &&
+                    (h.Owner.MenuItems[h.MenuIndex].Name.Equals(name, StringComparison.OrdinalIgnoreCase) || prefix is not null && h.Owner.MenuItems[h.MenuIndex].Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) ||
+                 name.Length == 0 && (index.HasValue && h.MenuIndex == index.Value || prefix is not null && h.MenuIndex >= 0 && h.MenuIndex < h.Owner.MenuItems.Count &&
+                    h.Owner.MenuItems[h.MenuIndex].Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))) &&
+                (!index.HasValue || h.MenuIndex == index.Value));
+            if (hit is not null) return new(hit.Bounds.X + hit.Bounds.Width / 2, hit.Bounds.Y + hit.Bounds.Height / 2);
+            throw new InvalidOperationException("Target not found: " + name);
+        }
+        return new(frame?.Vm.Input.MouseX ?? 0, frame?.Vm.Input.MouseY ?? 0);
+    }
+    private Vector2 DragEnd(ControlIpcRequest request, Vector2 start)
+    {
+        if (request.Params.TryGetProperty("toX", out var toX) && request.Params.TryGetProperty("toY", out var toY)) return new(toX.GetSingle(), toY.GetSingle());
+        if (request.Params.TryGetProperty("fraction", out var fractionNode) && fractionNode.TryGetDouble(out double fraction) && frame is not null)
+        {
+            var hit = frame.Presenter.Hits.LastOrDefault(h => h.Contains(start)); fraction = Math.Clamp(fraction, 0, 1);
+            if (hit?.Track is { } track) return hit.Owner.Get(PropertyType.PR_ORIENTATION).AsInt() == 1
+                ? new(track.X + track.Width / 2, track.Y + hit.ThumbLength / 2 + (track.Height - hit.ThumbLength) * (float)fraction)
+                : new(track.X + hit.ThumbLength / 2 + (track.Width - hit.ThumbLength) * (float)fraction, track.Y + track.Height / 2);
+        }
+        return start;
+    }
+    private static PlayerInput Mouse(Vector2 point, bool down = false, bool up = false, bool rightDown = false, bool rightUp = false) =>
+        new(point, true, down && !rightDown, up && !rightUp, down && rightDown, 0, [], [], [], "", "", 0, rightDown, rightUp);
     private static ControlIpcResponse Ok(ControlIpcRequest request, object result) => new(request.Jsonrpc, request.Id, JsonSerializer.SerializeToElement(result));
     private static ControlIpcResponse Failure(ControlIpcRequest request, string code, string message) => new(request.Jsonrpc, request.Id, Error: new(code, message));
 }

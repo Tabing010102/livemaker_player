@@ -72,6 +72,14 @@ public sealed class CtlCommand : ICliCommand
                 default: throw new CtlUsageException("Unknown launch option: " + arguments[i]);
             }
         }
+        ControlInstance found = LaunchInstance(game, hidden, readOnly, mcp, http, port, timeout);
+        if (json) context.Output.WriteLine(JsonSerializer.Serialize(found, ControlJsonContext.Default.ControlInstance));
+        else context.Output.WriteLine($"PID {found.Pid}\nEndpoint {found.Endpoint}\nTitle {found.Title}");
+        return 0;
+    }
+
+    internal static ControlInstance LaunchInstance(string game, bool hidden, bool readOnly, bool mcp, bool http, int port, int timeout)
+    {
         string? player = FindPlayer();
         if (player is null) throw new FileNotFoundException("Could not locate LiveMaker.Player.exe beside lmplayer.");
         var psi = new ProcessStartInfo(player) { UseShellExecute = false, CreateNoWindow = hidden };
@@ -82,10 +90,7 @@ public sealed class CtlCommand : ICliCommand
         using Process process = Process.Start(psi) ?? throw new InvalidOperationException("Could not start the Player.");
         var wait = Stopwatch.StartNew(); ControlInstance? found;
         do { found = ControlInstanceRegistry.List().FirstOrDefault(i => i.Pid == process.Id); if (found is null) Thread.Sleep(50); } while (found is null && wait.ElapsedMilliseconds < timeout);
-        if (found is null) throw new TimeoutException("Timed out waiting for the Player to publish its control endpoint.");
-        if (json) context.Output.WriteLine(JsonSerializer.Serialize(found, ControlJsonContext.Default.ControlInstance));
-        else context.Output.WriteLine($"PID {found.Pid}\nEndpoint {found.Endpoint}\nTitle {found.Title}");
-        return 0;
+        return found ?? throw new TimeoutException("Timed out waiting for the Player to publish its control endpoint.");
     }
 
     private static JsonElement Parameters(string command, ParsedOptions options)

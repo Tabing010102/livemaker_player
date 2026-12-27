@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using LiveMaker.Player.Control;
 using LiveMaker.Player.Diagnostics;
 
@@ -16,7 +17,7 @@ internal sealed unsafe partial class Win32DebugWindows
         private readonly AgentControlHost host;
         private nint status, pause, readOnly, cliGroup, cliEnable, cliCommand, cliCopy, mcpGroup, mcpEnable, httpEnable, portLabel, apply,
             httpStatus, address, stdio, httpCopy, logTitle, clear, list, feedback, close, portEdit;
-        private bool updating, columnsCreated;
+        private bool updating, columnsCreated, feedbackError;
         private string? displayedLanguage;
         private int displayedRequestCount = -1;
 
@@ -66,8 +67,8 @@ internal sealed unsafe partial class Win32DebugWindows
                 case Timer: Refresh(); return 0;
                 case Size: Layout(); return 0;
                 case Command when !updating: CommandFor((int)(w & 0xffff), (int)(w >> 16)); return 0;
-                case 0x138 when l is var control && control != 0 && (control == status || control == httpStatus || control == feedback):
-                    SetTextColor((nint)w, (int)GetSysColor(8)); SetBkColor((nint)w, (int)GetSysColor(5)); return GetSysColorBrush(5);
+                 case 0x138 when l is var control && control != 0 && (control == status || control == httpStatus || control == feedback):
+                     SetAgentStaticColor((nint)w, control); return GetSysColorBrush(15);
                 case 0x111 when (int)(w & 0xffff) == ListId: return 0;
             }
             return null;
@@ -82,8 +83,8 @@ internal sealed unsafe partial class Win32DebugWindows
                 case ReadOnlyId: host.SetReadOnly(Check(readOnly)); break;
                 case CliEnableId: host.SetCli(Check(cliEnable)); break;
                 case CliCopyId: Copy(Text(cliCommand)); break;
-                case McpEnableId: try { host.SetMcp(Check(mcpEnable)); } catch (Exception e) { SetWindowTextW(feedback, e.Message); } break;
-                case HttpEnableId: try { host.SetHttp(Check(httpEnable), ParsePort()); } catch (Exception e) { SetWindowTextW(feedback, e.Message); } break;
+                 case McpEnableId: try { host.SetMcp(Check(mcpEnable)); } catch (Exception e) { Feedback(e.Message, true); } break;
+                 case HttpEnableId: try { host.SetHttp(Check(httpEnable), ParsePort()); } catch (Exception e) { Feedback(e.Message, true); } break;
                 case ApplyId: ApplyPort(); break;
                 case StdioId: Copy(StdioConfiguration()); break;
                 case HttpCopyId: Copy(HttpConfiguration()); break;
@@ -97,12 +98,13 @@ internal sealed unsafe partial class Win32DebugWindows
         {
             var snapshot = host.Snapshot();
             if (force || displayedLanguage != Ui.Code) Translate();
-            SetWindowTextW(status, snapshot.Paused ? "○ " + Ui.Format(UiText.AgentPaused, snapshot.Pid) : snapshot.CliEnabled || snapshot.McpEnabled ? "● " + Ui.Format(UiText.AgentRunning, snapshot.Pid) : "○ " + Ui.Format(UiText.AgentStopped, snapshot.Pid));
+             SetWindowTextW(status, snapshot.Paused ? "○ " + Ui.Format(UiText.AgentPaused, snapshot.Pid) : snapshot.CliEnabled || snapshot.McpEnabled ? "● " + Ui.Format(UiText.AgentRunning, snapshot.Pid) : "○ " + Ui.Format(UiText.AgentStopped, snapshot.Pid));
+             SetWindowTextW(pause, snapshot.Paused ? Ui[UiText.AgentResumeBtn] : Ui[UiText.AgentPauseBtn]);
             updating = true;
             try
             {
                 SetCheck(cliEnable, snapshot.CliEnabled); SetCheck(mcpEnable, snapshot.McpEnabled); SetCheck(httpEnable, snapshot.HttpEnabled); SetCheck(readOnly, snapshot.ReadOnly);
-                SetWindowTextW(cliCommand, snapshot.CliEnabled ? $"lmplayer ctl --pid {snapshot.Pid} status" : "未启用");
+                 SetWindowTextW(cliCommand, snapshot.CliEnabled ? $"lmplayer ctl --pid {snapshot.Pid} status" : Ui[UiText.AgentHttpOff]);
                 if (GetFocus() != portEdit) SetWindowTextW(portEdit, snapshot.HttpPort.ToString(CultureInfo.InvariantCulture)); SetWindowTextW(httpStatus, snapshot.HttpEnabled ? Ui[UiText.AgentHttpListening] : Ui[UiText.AgentHttpOff]);
                 SetWindowTextW(address, snapshot.HttpEnabled ? snapshot.HttpUrl ?? "" : $"lmplayer mcp --pid {snapshot.Pid}");
                 EnableWindow(httpEnable, snapshot.McpEnabled); EnableWindow(apply, snapshot.McpEnabled); EnableWindow(httpCopy, snapshot.HttpEnabled);
@@ -118,7 +120,7 @@ internal sealed unsafe partial class Win32DebugWindows
             SetWindowTextW(readOnly, Ui[UiText.AgentReadOnly]); SetWindowTextW(cliGroup, Ui[UiText.AgentCliGroup]); SetWindowTextW(cliEnable, Ui[UiText.AgentCliEnable]); SetWindowTextW(cliCopy, Ui[UiText.AgentCopyCmd]);
             SetWindowTextW(mcpGroup, Ui[UiText.AgentMcpGroup]); SetWindowTextW(mcpEnable, Ui[UiText.AgentMcpEnable]); SetWindowTextW(httpEnable, Ui[UiText.AgentHttpEnable]); SetWindowTextW(portLabel, Ui[UiText.AgentHttpPort]); SetWindowTextW(apply, Ui[UiText.AgentHttpApply]);
             SetWindowTextW(stdio, Ui[UiText.AgentCopyStdio]); SetWindowTextW(httpCopy, Ui[UiText.AgentCopyHttp]); SetWindowTextW(clear, Ui[UiText.AgentLogClear]); SetWindowTextW(close, Ui[UiText.SnapClose]);
-            SetWindowTextW(feedback, ""); AddColumns();
+             feedbackError = false; SetWindowTextW(feedback, ""); AddColumns();
         }
 
         private void FillRows(IReadOnlyList<AgentRequestLog> requests)
@@ -141,8 +143,8 @@ internal sealed unsafe partial class Win32DebugWindows
         {
             if (list == 0) return;
             string[] headers = [Ui[UiText.AgentColTime], Ui[UiText.AgentColSource], Ui[UiText.AgentColAction], Ui[UiText.AgentColDuration], Ui[UiText.AgentColResult]];
-            int[] widths = [72, 78, 250, 68, 110];
-            for (int i = 0; i < headers.Length; i++) { var column = new ListViewColumn { Mask = 1 | 2, Fmt = i == 3 ? 1 : 0, Width = S(widths[i]), Text = Marshal.StringToCoTaskMemUni(headers[i]) }; try { SendMessageW(list, (uint)(columnsCreated ? 0x101A : 0x1061), (nint)i, (nint)(&column)); } finally { Marshal.FreeCoTaskMem(column.Text); } }
+             int[] widths = [72, 96, 250, 68, 110];
+             for (int i = 0; i < headers.Length; i++) { var column = new ListViewColumn { Mask = 7, Fmt = i == 3 ? 1 : 0, Width = S(widths[i]), Text = Marshal.StringToCoTaskMemUni(headers[i]) }; try { SendMessageW(list, columnsCreated ? 0x1060u : 0x1061u, (nint)i, (nint)(&column)); } finally { Marshal.FreeCoTaskMem(column.Text); } }
             columnsCreated = true;
         }
 
@@ -164,14 +166,26 @@ internal sealed unsafe partial class Win32DebugWindows
 
         private void ApplyPort()
         {
-            try { host.SetHttp(Check(httpEnable), ParsePort()); SetWindowTextW(feedback, Ui[UiText.AgentCopied]); } catch (Exception e) { SetWindowTextW(feedback, e.Message); }
+             try { int selected = ParsePort(); host.SetHttp(Check(httpEnable), selected); Feedback($"{Ui[UiText.AgentHttpListening]}: {selected}", false); } catch (Exception e) { Feedback(e.Message, true); }
             Refresh(force: true);
         }
         private int ParsePort() => int.TryParse(Text(portEdit), NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) && value is >= 0 and <= 65535 ? value : throw new FormatException(Ui[UiText.AgentPortError]);
-        private string StdioConfiguration() => "{\"mcpServers\":{\"livemaker\":{\"command\":\"lmplayer\",\"args\":[\"mcp\",\"--pid\",\"" + host.Snapshot().Pid.ToString(CultureInfo.InvariantCulture) + "\"]}}}";
-        private string HttpConfiguration() => "{\"mcpServers\":{\"livemaker\":{\"type\":\"streamable-http\",\"url\":\"" + (host.Snapshot().HttpUrl ?? "") + "\",\"headers\":{\"Authorization\":\"Bearer <token>\"}}}}";
-        private void CopySelection() { Copy("Agent control request details"); }
-        private void Copy(string text) { if (!OpenClipboard(hwnd)) return; nint memory = 0, locked = 0; try { EmptyClipboard(); memory = GlobalAlloc(0x42, (nuint)((text.Length + 1) * 2)); locked = GlobalLock(memory); Marshal.Copy(text.ToCharArray(), 0, locked, text.Length); Marshal.WriteInt16(locked, text.Length * 2, 0); GlobalUnlock(memory); locked = 0; SetClipboardData(13, memory); memory = 0; SetWindowTextW(feedback, Ui[UiText.AgentCopied]); } finally { if (locked != 0) GlobalUnlock(memory); if (memory != 0) GlobalFree(memory); CloseClipboard(); } }
+        private string StdioConfiguration()
+        {
+            string command = FindCliPath() ?? "lmplayer";
+            return JsonSerializer.Serialize(new { mcpServers = new { livemaker = new { command, args = new[] { "mcp", "--pid", host.Snapshot().Pid.ToString(CultureInfo.InvariantCulture) } } } });
+        }
+        private string HttpConfiguration() => JsonSerializer.Serialize(new { mcpServers = new { livemaker = new { type = "streamable-http", url = host.Snapshot().HttpUrl ?? "", headers = new { Authorization = "Bearer " + host.Instance.Token } } } });
+        private void CopySelection()
+        {
+             int selected = (int)SendMessageW(list, 0x100C, -1, 2); // LVM_GETNEXTITEM/LVNI_SELECTED
+            if (selected < 0) { SetWindowTextW(feedback, Ui[UiText.AgentCopied]); return; }
+            var request = host.Snapshot().Requests.Reverse().ElementAtOrDefault(selected);
+            Copy(request is null ? "" : string.Join("\r\n", request.Time.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture), request.Source, request.Action,
+                request.DurationMs.ToString("0.0", CultureInfo.InvariantCulture) + " ms", ResultLabel(request.Result)));
+        }
+        private void Copy(string text) { if (!OpenClipboard(hwnd)) return; nint memory = 0, locked = 0; try { EmptyClipboard(); memory = GlobalAlloc(0x42, (nuint)((text.Length + 1) * 2)); locked = GlobalLock(memory); Marshal.Copy(text.ToCharArray(), 0, locked, text.Length); Marshal.WriteInt16(locked, text.Length * 2, 0); GlobalUnlock(memory); locked = 0; SetClipboardData(13, memory); memory = 0; Feedback(Ui[UiText.AgentCopied], false); } finally { if (locked != 0) GlobalUnlock(memory); if (memory != 0) GlobalFree(memory); CloseClipboard(); } }
+        private void Feedback(string text, bool error) { feedbackError = error; SetWindowTextW(feedback, text); InvalidateRect(feedback, 0, true); }
         private void Hide() => ShowWindow(hwnd, 0);
         private static bool Check(nint control) => SendMessageW(control, 0xf0, 0, 0) != 0;
         private static void SetCheck(nint control, bool value) => SendMessageW(control, 0xf1, value ? 1 : 0, 0);
@@ -180,12 +194,27 @@ internal sealed unsafe partial class Win32DebugWindows
         protected override void Layout()
         {
             if (close == 0) return; GetClientRect(hwnd, out var r); int w = r.Right, h = r.Bottom; void Put(nint c, int x, int y, int cw, int ch = 26) => Move(c, S(x), S(y), S(cw), S(ch));
-            Put(status, 10, 10, 480); Put(pause, 500, 8, 120); Put(readOnly, 10, 42, 600);
-            Put(cliGroup, 10, 76, 620, 88); Put(cliEnable, 20, 101, 240); Put(cliCommand, 20, 132, 480); Put(cliCopy, 510, 132, 110);
-            Put(mcpGroup, 10, 174, 620, 130); Put(mcpEnable, 20, 199, 240); Put(httpEnable, 20, 231, 210); Put(portLabel, 238, 231, 45); Put(portEdit, 285, 231, 72); Put(apply, 363, 231, 64); Put(httpStatus, 435, 231, 170);
-            Put(address, 20, 267, 330); Put(stdio, 360, 267, 125); Put(httpCopy, 490, 267, 130);
-            Put(logTitle, 10, 314, 300); Put(clear, 540, 310, 90);
-            int logicalWidth = (int)Math.Round(w * 96d / dpi), logicalHeight = (int)Math.Round(h * 96d / dpi); Put(list, 10, 344, Math.Max(1, logicalWidth - 20), Math.Max(1, logicalHeight - 344 - 46)); Put(feedback, 10, logicalHeight - 36, 450); Put(close, logicalWidth - 90, logicalHeight - 40, 80);
+             int logicalWidth = (int)Math.Round(w * 96d / dpi), logicalHeight = (int)Math.Round(h * 96d / dpi);
+             int right = logicalWidth - 10, buttonW = Math.Max(124, MeasureButton(Ui[UiText.AgentCopyCmd]));
+             Put(status, 10, 10, Math.Max(1, logicalWidth - 170)); Put(pause, logicalWidth - 130, 8, 120); Put(readOnly, 10, 42, Math.Max(1, logicalWidth - 20));
+             Put(cliGroup, 10, 76, Math.Max(1, logicalWidth - 20), 88); Put(cliEnable, 20, 101, 260); Put(cliCommand, 20, 132, Math.Max(1, right - 20 - buttonW - 6)); Put(cliCopy, right - buttonW, 132, buttonW);
+             Put(mcpGroup, 10, 174, Math.Max(1, logicalWidth - 20), 130); Put(mcpEnable, 20, 199, 260); Put(httpEnable, 20, 231, 210); Put(portLabel, 238, 231, 45); Put(portEdit, 285, 231, 72); Put(apply, 363, 231, 64); Put(httpStatus, 435, 231, Math.Max(1, right - 435));
+             int copyW = 125; Put(address, 20, 267, Math.Max(1, right - 20 - copyW * 2 - 12)); Put(stdio, right - copyW * 2 - 6, 267, copyW); Put(httpCopy, right - copyW, 267, copyW);
+             Put(logTitle, 10, 314, Math.Max(1, logicalWidth - 130)); Put(clear, right - 90, 310, 90);
+             Put(list, 10, 344, Math.Max(1, logicalWidth - 20), Math.Max(1, logicalHeight - 344 - 46)); Put(feedback, 10, logicalHeight - 36, Math.Max(1, logicalWidth - 120)); Put(close, logicalWidth - 90, logicalHeight - 40, 80);
+        }
+
+        private int MeasureButton(string text) => Math.Max(80, text.Replace("&", "", StringComparison.Ordinal).Length * S(8) / Math.Max(1, S(1)) + S(24));
+        private void SetAgentStaticColor(nint dc, nint control)
+        {
+            int color = control == status ? (host.Snapshot().Paused || !host.Snapshot().CliEnabled && !host.Snapshot().McpEnabled ? (int)GetSysColor(17) : Rgb(16, 124, 16)) :
+                control == httpStatus ? (host.Snapshot().HttpEnabled ? Rgb(16, 124, 16) : (int)GetSysColor(17)) : feedbackError ? Rgb(196, 43, 28) : (int)GetSysColor(17);
+            SetTextColor(dc, color); SetBkColor(dc, (int)GetSysColor(15));
+        }
+        private string? FindCliPath()
+        {
+            string[] candidates = [Path.Combine(AppContext.BaseDirectory, "lmplayer.exe"), Path.Combine(AppContext.BaseDirectory, "tools", "lmplayer.exe")];
+            return candidates.FirstOrDefault(File.Exists);
         }
 
         [StructLayout(LayoutKind.Sequential)] private struct ListViewColumn { public uint Mask; public int Fmt; public int Width; public nint Text; public int TextMax; public int SubItem; public int Image; public int Order; }

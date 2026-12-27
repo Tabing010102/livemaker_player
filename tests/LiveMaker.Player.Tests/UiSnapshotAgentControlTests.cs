@@ -49,6 +49,12 @@ public sealed class UiSnapshotAgentControlTests
         var wait = Stopwatch.StartNew();
         while ((hwnd = windows.AgentControlHandle) == 0 && wait.ElapsedMilliseconds < 5000) Thread.Sleep(10);
         Assert.NotEqual(0, hwnd);
+        nint header = SendMessageW(GetDlgItem(hwnd, 319), 0x101f, 0, 0);
+        int columnCount = (int)SendMessageW(header, 0x1200, 0, 0); Assert.Equal(5, columnCount);
+        for (int i = 0; i < columnCount; i++)
+        {
+            nint text = Marshal.AllocHGlobal(256), itemPtr = Marshal.AllocHGlobal(Marshal.SizeOf<HeaderItem>()); try { var item = new HeaderItem { Mask = 2, Text = text, TextMax = 128 }; Marshal.StructureToPtr(item, itemPtr, false); Assert.NotEqual(0, SendMessageW(header, 0x120b, i, itemPtr)); Assert.False(string.IsNullOrWhiteSpace(Marshal.PtrToStringUni(text))); } finally { Marshal.FreeHGlobal(itemPtr); Marshal.FreeHGlobal(text); }
+        }
         Thread.Sleep(650); // one refresh tick and the first layout pass
         Assert.True(GetWindowRect(hwnd, out var rect)); Assert.True(rect.Right < 0, "Agent Control must stay off-screen.");
         Print(hwnd, rect.Right - rect.Left, rect.Bottom - rect.Top, Path.Combine(output, name + ".png"));
@@ -86,7 +92,9 @@ public sealed class UiSnapshotAgentControlTests
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] private struct Point { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] private struct BitmapInfo { public uint Size; public int Width, Height; public ushort Planes, Bits; public uint Compression, ImageSize; public int XPels, YPels; public uint Used, Important, Color; }
+    [StructLayout(LayoutKind.Sequential)] private struct HeaderItem { public uint Mask; public int Width; public nint Text; public nint Bitmap; public int TextMax; public int Format; public nint Param; public int Image; public int Order; public int Type; public nint Filter; public int State; }
     [DllImport("user32")] private static extern bool GetWindowRect(nint hwnd, out Rect rect);
+    [DllImport("user32")] private static extern nint GetDlgItem(nint hwnd, int id);
     [DllImport("user32")] private static extern bool PrintWindow(nint hwnd, nint dc, uint flags);
     [DllImport("user32")] private static extern bool RedrawWindow(nint hwnd, nint rect, nint region, uint flags);
     [DllImport("user32")] private static extern bool GetClientRect(nint hwnd, out Rect rect);

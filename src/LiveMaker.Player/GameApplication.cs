@@ -130,7 +130,7 @@ public static class GameApplication
         using var initialFiles = GameFileSystem.Open(options.Game, saveDirectory: resourceSaveDirectory, encoding: encoding.GameEncoding,
             translationsDirectory: options.TranslationsDirectory, dataDirectory: dataDirectory);
         var files = initialFiles;
-        bool snapshotLayers = options.AllowsDeveloperWindows || options.DebugCommands is not null || offscreenConsole is not null;
+        bool snapshotLayers = options.AllowsDeveloperWindows || options.DebugCommands is not null || offscreenConsole is not null || options.ControlEnabled == true || options.McpEnabled == true;
         var scripts = new VfsScriptSource(files, encoding, deferText: true, trackContent: snapshotLayers);
         var translations = new TranslationSession(files, scripts, encoding);
         string? language = fontSettings is null ? options.Language : fontSettings.Restore(translations, options.Language);
@@ -339,6 +339,7 @@ public static class GameApplication
         {
             agentControl.Start();
             debugger.AttachAgentControl(agentControl);
+            if (debugger.Session is { } agentSession) agentControl.AttachSession(agentSession, snapshots);
         }
         started?.Invoke();
         for (int frame = 0; frame < options.Frames && !window.ShouldClose; frame++)
@@ -347,7 +348,7 @@ public static class GameApplication
             var stages = perf is null ? null : new Dictionary<string, double>();
             long stageTick = frameStart;
             void Stage(string name) { long tick = Stopwatch.GetTimestamp(); if (stages is not null) stages[name] = Stopwatch.GetElapsedTime(stageTick, tick).TotalMilliseconds; stageTick = tick; }
-            bool paused = agentControl.Paused || pauseInactive && !window.Focused && !localization.ChoosingPath;
+            bool paused = agentControl.VmPausedByAgent || pauseInactive && !window.Focused && !localization.ChoosingPath;
             output?.SetSuspended(paused);
             frameTime = options.VirtualTime ? (long)frame * options.FrameMs : clock.ElapsedMilliseconds;
             cacheLifetime.FrameMilliseconds = frameTime; // Real time continues while paused/minimized; virtual time is the frame clock itself.
@@ -531,6 +532,7 @@ public static class GameApplication
             SceneResources.TrimIfNeeded(frame, vm.Scene, media, renderer, audio);
             Stage("cache-maintenance");
             renderer.EndFrame();
+            agentControl.AfterFrame();
             if (presented) options.Presented?.Invoke(new(scripted, renderer, false));
             perf?.Frame(Stopwatch.GetElapsedTime(frameStart).TotalMilliseconds, now, stages!);
             perf?.Sample(now, vm.InstructionCount, visiblePages, vm.Location?.ToString(), CacheStats);

@@ -47,17 +47,20 @@ internal sealed class PlayerMcpHttpServer : IDisposable
     {
         using var ownedClient = client;
         await using NetworkStream stream = client.GetStream();
-        using var reader = new StreamReader(stream, new UTF8Encoding(false), false, 16 * 1024, leaveOpen: true);
         try
         {
-            string? requestLine = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
-            if (requestLine is null) return;
+            var headerRead = await ReadHeadersAsync(stream, cancellationToken).ConfigureAwait(false);
+            byte[] headerBytes = headerRead.Headers;
+            if (headerBytes.Length == 0) return;
+            string headerText = Encoding.ASCII.GetString(headerBytes);
+            string[] headerLines = headerText.Split("\r\n", StringSplitOptions.None);
+            string requestLine = headerLines[0];
             string[] lineParts = requestLine.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
             if (lineParts.Length != 3) { await Reply(stream, 400, "Invalid HTTP request.", null, cancellationToken); return; }
             var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            string? header;
-            while (!string.IsNullOrEmpty(header = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false)))
+            for (int i = 1; i < headerLines.Length; i++)
             {
+                string header = headerLines[i]; if (header.Length == 0) continue;
                 int split = header.IndexOf(':'); if (split <= 0) continue;
                 headers[header[..split].Trim()] = header[(split + 1)..].Trim();
             }
@@ -68,13 +71,15 @@ internal sealed class PlayerMcpHttpServer : IDisposable
             if (!lineParts[0].Equals("POST", StringComparison.OrdinalIgnoreCase)) { await Reply(stream, 405, "Method not allowed.", null, cancellationToken); return; }
             if (!int.TryParse(headers.GetValueOrDefault("Content-Length"), out int length) || length is < 0 or > 2_000_000)
             { await Reply(stream, 400, "Invalid Content-Length.", null, cancellationToken); return; }
-            char[] buffer = new char[length]; int offset = 0;
-            while (offset < buffer.Length)
+            byte[] body = new byte[length]; int offset = Math.Min(length, headerRead.Remainder.Length);
+            headerRead.Remainder.AsSpan(0, offset).CopyTo(body);
+            while (offset < body.Length)
             {
-                int read = await reader.ReadAsync(buffer.AsMemory(offset), cancellationToken).ConfigureAwait(false);
+                int read = await stream.ReadAsync(body.AsMemory(offset), cancellationToken).ConfigureAwait(false);
                 if (read == 0) break; offset += read;
             }
-            var request = JsonSerializer.Deserialize(new string(buffer, 0, offset), ControlJsonContext.Default.McpJsonRpcRequest);
+            if (offset != length) { await Reply(stream, 400, "Incomplete request body.", null, cancellationToken); return; }
+            var request = JsonSerializer.Deserialize(Encoding.UTF8.GetString(body), ControlJsonContext.Default.McpJsonRpcRequest);
             if (request is null) { await Reply(stream, 400, "Invalid MCP JSON.", null, cancellationToken); return; }
             var response = await handler(request).ConfigureAwait(false);
             await Reply(stream, 200, JsonSerializer.Serialize(response, ControlJsonContext.Default.McpJsonRpcResponse),
@@ -99,7 +104,22 @@ internal sealed class PlayerMcpHttpServer : IDisposable
     }
 
     private static bool IsAllowedOrigin(IReadOnlyDictionary<string, string> headers) => !headers.TryGetValue("Origin", out string? origin) ||
-        origin.Equals("http://127.0.0.1", StringComparison.OrdinalIgnoreCase) || origin.Equals("http://localhost", StringComparison.OrdinalIgnoreCase) || origin.Equals("http://[::1]", StringComparison.OrdinalIgnoreCase);
+        Uri.TryCreate(origin, UriKind.Absolute, out var uri) && uri.Scheme.Equals("http", StringComparison.OrdinalIgnoreCase) && uri.IsLoopback;
+
+    private static async Task<(byte[] Headers, byte[] Remainder)> ReadHeadersAsync(NetworkStream stream, CancellationToken cancellationToken)
+    {
+        var bytes = new List<byte>(4096); byte[] chunk = new byte[4096];
+        while (bytes.Count <= 64 * 1024)
+        {
+            int read = await stream.ReadAsync(chunk.AsMemory(), cancellationToken).ConfigureAwait(false);
+            if (read == 0) return ([], []);
+            bytes.AddRange(chunk.AsSpan(0, read).ToArray());
+            for (int i = 3; i < bytes.Count; i++)
+                if (bytes[i - 3] == '\r' && bytes[i - 2] == '\n' && bytes[i - 1] == '\r' && bytes[i] == '\n')
+                    return (bytes.Take(i - 3).ToArray(), bytes.Skip(i + 1).ToArray());
+        }
+        throw new InvalidDataException("HTTP headers are too large.");
+    }
 
     private static async Task Reply(NetworkStream stream, int status, string body, string? session, CancellationToken cancellationToken)
     {

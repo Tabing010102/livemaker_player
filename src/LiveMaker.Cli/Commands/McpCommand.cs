@@ -46,7 +46,13 @@ public sealed class McpCommand : ICliCommand
         try
         {
             if (name == "lm_instances") return Ok(request, new { content = new[] { Text(JsonSerializer.Serialize(ControlInstanceRegistry.List(), ControlJsonContext.Default.ControlInstanceArray)) } });
-            if (name == "lm_launch") return Error(request, -32000, "Use lmplayer ctl launch from the command line to start a new Player.");
+            if (name == "lm_launch")
+            {
+                string game = toolArguments.GetProperty("game").GetString() ?? throw new InvalidOperationException("lm_launch requires game.");
+                bool hidden = toolArguments.TryGetProperty("hidden", out var hiddenNode) && hiddenNode.ValueKind == JsonValueKind.True;
+                var launched = CtlCommand.LaunchInstance(game, hidden, false, true, false, 0, 10000);
+                return Ok(request, new { content = new[] { Text(JsonSerializer.Serialize(launched, ControlJsonContext.Default.ControlInstance)) } });
+            }
             ControlInstance instance = Select(toolArguments, pid);
             var client = new ControlIpcClient(instance, "mcp-stdio");
             string method = name switch
@@ -54,7 +60,7 @@ public sealed class McpCommand : ICliCommand
                 "lm_observe" => toolArguments.TryGetProperty("view", out var view) ? view.GetString() switch { "scene" or "targets" => "scene", "vars" => "vars_find", "logs" => "logs", _ => "status" } : "status",
                 "lm_screenshot" => "screenshot", "lm_input" => toolArguments.GetProperty("action").GetString() ?? "click",
                 "lm_wait" => "wait", "lm_flow" => toolArguments.GetProperty("action").GetString() ?? "status", "lm_vars" => toolArguments.GetProperty("action").GetString() ?? "vars_find",
-                "lm_snapshot" => "snapshot_" + (toolArguments.TryGetProperty("action", out var action) ? action.GetString() : "list"),
+                "lm_snapshot" => "snapshots_" + (toolArguments.TryGetProperty("action", out var action) ? action.GetString() : "list"),
                 "lm_command" => "cmd", _ => name
             };
             var response = client.Request(method, toolArguments);
