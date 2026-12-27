@@ -19,6 +19,7 @@ internal sealed class PlayerFontSettings
     private Dictionary<string, JsonElement>? extra;
     internal double? WindowScale { get; private set; }
     private Dictionary<string, Dictionary<string, string>> packages = new(StringComparer.OrdinalIgnoreCase);
+    private string[] assetPacks = [];
 
     internal static PlayerFontSettings? ForGame(GameOptions options, string directory, Action<string> warn, Action<string> info, ConsoleLocale? ui = null) =>
         options.AllowsDeveloperWindows ? new(directory, warn, info, ui ?? ConsoleLocale.Create(options.ConsoleLanguage)) : null;
@@ -48,6 +49,7 @@ internal sealed class PlayerFontSettings
                 sources = (saved.TranslationSources ?? []).Where(s => !string.IsNullOrWhiteSpace(s) && Path.IsPathFullyQualified(s)).Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
                 selected = string.IsNullOrWhiteSpace(saved.Language?.Name) ? null : saved.Language;
                 if (saved.SourcePackages is not null) packages = new(saved.SourcePackages, StringComparer.OrdinalIgnoreCase);
+                assetPacks = (saved.AssetPacks ?? []).Where(Path.IsPathFullyQualified).Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException) { ReportError(e); }
@@ -118,11 +120,14 @@ internal sealed class PlayerFontSettings
         else if (selected?.Source is { } removed && !sources.Contains(removed, StringComparer.OrdinalIgnoreCase)) selected = null;
         Save();
     }
+    internal IReadOnlyList<string> RestoreAssetPacks() => assetPacks;
+    internal void RememberAssetPacks(IEnumerable<string> paths) { assetPacks = paths.Where(Path.IsPathFullyQualified).Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(); Save(); }
     private void Save()
     {
         try { PlayerJsonFile.Replace(path, new FontPreferences(2, fonts, sources, selected, packages.Count == 0 ? null : packages)
             { FontScales = scales.Count == 0 ? default : JsonSerializer.SerializeToElement(scales, FontSettingsJson.Default.DictionaryStringInt32),
-                WindowScale = WindowScale is double s && s != 1 ? JsonSerializer.SerializeToElement(s, FontSettingsJson.Default.Double) : default, Extra = extra }, FontSettingsJson.Default.FontPreferences); }
+                WindowScale = WindowScale is double s && s != 1 ? JsonSerializer.SerializeToElement(s, FontSettingsJson.Default.Double) : default,
+                AssetPacks = assetPacks.Length == 0 ? null : assetPacks, Extra = extra }, FontSettingsJson.Default.FontPreferences); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { ReportError(e); }
     }
     private void ReportError(Exception e) => warn(ui.Format(UiText.PsSettingsError, path, e.Message));
@@ -132,6 +137,7 @@ internal sealed record SavedLanguage(string? Source, string Name);
 internal sealed record FontPreferences(int Version, Dictionary<string, string> Fonts, string[]? TranslationSources, SavedLanguage? Language,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, Dictionary<string, string>>? SourcePackages)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string[]? AssetPacks { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public JsonElement FontScales { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public JsonElement WindowScale { get; init; }
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }

@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using LiveMaker.Core.Localization;
+using LiveMaker.Core.Archive;
 using LiveMaker.Core.Vm;
 using LiveMaker.Media.Diagnostics;
 using LiveMaker.Player.Shell;
@@ -28,6 +29,7 @@ public sealed record DebugPlayerStatus(bool Fullscreen, double Scale, double Spe
     internal CacheBudgets Budgets { get; init; } = CacheBudgets.Default;
     internal int IdleSeconds { get; init; } = CacheLifetime.DefaultIdleSeconds;
     internal int? RecordingLeft { get; init; }
+    internal ImmutableArray<AssetPackMount> AssetPacks { get; init; } = [];
 }
 
 /// <summary>Interactive game-thread operations. A headless command session needs none of these.</summary>

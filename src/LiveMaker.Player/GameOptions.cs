@@ -11,6 +11,7 @@ public sealed record GameOptions(string Game)
 {
     public string? Language { get; init; }
     public string? TranslationsDirectory { get; init; }
+    public IReadOnlyList<string> AssetPacks { get; init; } = [];
     public IReadOnlyList<LocalizationAction> LocalizationActions { get; init; } = [];
     public string? SaveDirectory { get; init; }
     public SaveLocationMode? SaveMode { get; init; }
@@ -112,6 +113,7 @@ public static class PlayerCommandLine
     [
         .. LocalizationPlayerOptions.Definitions,
         new("--encoding", "NAME", "Game encoding (default cp932).", (o,v) => o with { Encoding = v! }),
+        new("--asset-pack", "DIR", "Independent media override pack; repeat for priority order.", (o,v) => o with { AssetPacks = [..o.AssetPacks, Path.GetFullPath(v!)] }),
         new("--soundfont", "FILE", "MIDI SoundFont (or LM_SOUNDFONT).", (o,v) => o with { SoundFont = v }),
         new("--midi-bank", "auto|system|none|FILE", "MIDI bank source (default auto); explicit source overrides --soundfont / LM_SOUNDFONT.", (o,v) => o with { MidiBank = v! }),
         new("--no-audio", null, "Offline audio clock, no device.", (o,_) => o with { NoAudio = true }),

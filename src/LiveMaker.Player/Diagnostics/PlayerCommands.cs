@@ -1,4 +1,5 @@
 using System.Globalization;
+using LiveMaker.Core.Archive;
 using LiveMaker.Core.Vm;
 using LiveMaker.Player.Overlay;
 using LiveMaker.Player.Shell;
@@ -8,16 +9,17 @@ namespace LiveMaker.Player.Diagnostics;
 /// <summary>Only constructed for interactive games. Effects run at the same frame boundary as VM inspection.</summary>
 internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title, LocalizationOverlay overlay, LmVm vm,
     PlaybackTuning tuning, string saveDirectory, PlayerPathCommands paths, RecentGame[] recent, PerformanceCommands performance,
-    string? dataDirectory = null, SaveLocationController? saveLocations = null) : IDebugPlayer
+    string? dataDirectory = null, SaveLocationController? saveLocations = null, GameFileSystem? files = null, PlayerFontSettings? fontSettings = null) : IDebugPlayer
 {
     internal Action<SpeedDialogSnapshot>? OpenSpeedDialog { get; set; }
-    internal void Rebind(GameWorld world) { overlay = world.Overlay; vm = world.Vm; fontFamilies = null; }
+    internal void Rebind(GameWorld world) { overlay = world.Overlay; vm = world.Vm; files = world.Files; fontFamilies = null; }
     public string Execute(CommandSpec cmd, string? arg, ConsoleLocale ui, string? operand = null)
     {
         if (PlayerPathCommands.Handles(cmd.Name)) return paths.Execute(cmd, arg, ui, operand);
         if (cmd.Name == "savedir") return saveLocations?.Execute(arg, operand, ui) ?? throw new FormatException(ui.Format(UiText.Unavailable, cmd.Name));
         string? option = arg?.ToLowerInvariant();
         if (cmd.Name is "cache" or "gc" or "settings" or "memsaver" || cmd.Name == "perf" && option == "record") return performance.Execute(cmd, option, operand, ui);
+        if (cmd.Name == "assets") return Assets(arg, operand, cmd, ui);
         if (operand is not null) throw cmd.Invalid(ui);
         switch (cmd.Name)
         {
@@ -71,6 +73,32 @@ internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title
     private long? sampleStart;
     private string[]? fontFamilies;
 
+    private string Assets(string? arg, string? operand, CommandSpec cmd, ConsoleLocale ui)
+    {
+        if (files is null) throw new FormatException(ui.Format(UiText.Unavailable, "assets"));
+        string action = arg?.ToLowerInvariant() ?? "list";
+        switch (action)
+        {
+            case "list":
+                if (operand is not null) throw cmd.Invalid(ui);
+                return files.AssetPacks.Count == 0 ? ui[UiText.AssetsNoneActive] : string.Join('\n', files.AssetPacks.Select((p, i) => $"{i + 1}: {p.Id} = {p.Directory}"));
+            case "add":
+                if (operand is null) throw cmd.Invalid(ui);
+                if (!Directory.Exists(operand)) throw new FormatException(ui.Format(UiText.AssetsNotFound, operand));
+                string added;
+                try { added = files.MountAssetPack(operand); }
+                catch (InvalidDataException) { throw new FormatException(ui.Format(UiText.AssetsInvalid, operand)); }
+                fontSettings?.RememberAssetPacks(files.AssetPacks.Select(p => p.Directory)); return ui.Format(UiText.AssetsAdded, added);
+            case "remove":
+                if (operand is null || !files.UnmountAssetPack(operand)) throw new FormatException(ui.Format(UiText.AssetsNotFound, operand ?? ""));
+                fontSettings?.RememberAssetPacks(files.AssetPacks.Select(p => p.Directory)); return ui.Format(UiText.AssetsRemoved, operand);
+            case "clear":
+                if (operand is not null) throw cmd.Invalid(ui);
+                files.ClearAssetPacks(); fontSettings?.RememberAssetPacks([]); return ui[UiText.AssetsCleared];
+            default: throw cmd.Invalid(ui);
+        }
+    }
+
     internal void CountFrame()
     {
         long now = Environment.TickCount64;
@@ -85,15 +113,17 @@ internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title
         title.Page, overlay.Visible, overlay.DebugLayout, overlay.Language,
         overlay.Languages.FirstOrDefault(l => l.Language.Equals(overlay.Language, StringComparison.OrdinalIgnoreCase))?.DisplayName,
         [.. overlay.Languages], overlay.FontOverride, actualFps, saveDirectory) { SpeedIsMax = tuning.IsMax, ActualSpeed = tuning.ActualSpeed, SpeedStationary = tuning.SpeedStationary,
-            FontScale = overlay.FontScale, GameDirectory = overlay.GameDirectory,
-            DataDirectory = dataDirectory ?? saveDirectory, Recent = [.. recent],
-            MinimizedCap = tuning.MinimizedCap, MemorySaver = performance.MemorySaver, Budgets = performance.Budgets, IdleSeconds = performance.IdleSeconds, RecordingLeft = performance.RecordingLeft };
+        FontScale = overlay.FontScale, GameDirectory = overlay.GameDirectory,
+        DataDirectory = dataDirectory ?? saveDirectory, Recent = [.. recent],
+            MinimizedCap = tuning.MinimizedCap, MemorySaver = performance.MemorySaver, Budgets = performance.Budgets, IdleSeconds = performance.IdleSeconds, RecordingLeft = performance.RecordingLeft,
+            AssetPacks = files is null ? [] : [.. files.AssetPacks] };
 
     public CacheDialogSnapshot CacheSnapshot() => performance.Snapshot();
 
     public IEnumerable<string> Candidates(string command) => command switch
     {
         "language" => paths.LanguageIds,
+        "assets" => files?.AssetPacks.Select(p => p.Id) ?? [],
         "font" => fontFamilies ??= OperatingSystem.IsWindows() ? Win32ConsoleFontNames.EnglishFamilies().Where(overlay.HasFont).ToArray()
             : overlay.FontChoices().OfType<string>().ToArray(),
         _ => []

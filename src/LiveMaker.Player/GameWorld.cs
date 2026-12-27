@@ -58,13 +58,13 @@ internal sealed class GameWorld : IDisposable
             Fonts.LoadPixelFonts(files, encoding.GameEncoding, resourceWarning);
             Renderer = Own(new PresentationRenderer(window.LogicalWidth, window.LogicalHeight, window.FramebufferWidth, window.FramebufferHeight, Fonts, cache)
                 { TextureBudgetBytes = settings.Texture.Value, FontAtlasBudgetBytes = settings.Atlas.Value });
-            Media = new(files, encoding.GameEncoding, settings.Image.Value, cache)
+            var backend = new FfmpegBackend(diagnostic: message => log.Write(LogLevel.Warn, LogSource.Media, message));
+            Media = new(files, encoding.GameEncoding, settings.Image.Value, cache, backend)
             {
                 ReuseReadOnlyArchiveStills = options.FrameDriver is null && options.FrameObserver is null,
                 ImageInvalidated = Renderer.Invalidate
             };
             Text = new(Fonts, Media, options.Font ?? translations.Package?.Manifest.Fonts.FirstOrDefault()) { OutputScale = Renderer.Viewport.Scale };
-            var backend = new FfmpegBackend(diagnostic: message => log.Write(LogLevel.Warn, LogSource.Media, message));
             Audio = Own(new MixerAudioHost(new AudioMixer(), options.VirtualTime || options.NoAudio, bank, settings.Audio.Value, backend, cache));
             var video = Own(new FfmpegVideoHost(backend, Audio) { ImageInvalidated = Renderer.Invalidate, DebugDiagnostic = message => log.Write(LogLevel.Debug, LogSource.Media, message) });
             if (perf is not null) { Media.Operation = perf.Operation; Audio.Operation = perf.Operation; Fonts.Operation = perf.Operation; Renderer.Operation = perf.Operation; }
@@ -75,6 +75,7 @@ internal sealed class GameWorld : IDisposable
                     InstantText = scheduler.InstantText, CalendarEpoch = scheduler.CalendarEpoch, CalendarClock = scheduler.WallCalendar ? TimeProvider.System : null };
             Vm = Own(new LmVm(scripts, vmOptions,
                 encoding, Text, Audio, capture, system, video) { Files = files });
+            Vm.MediaFrameInfoProvider = source => Media.FrameInfo(source);
             Vm.Diagnostics.Trace += entry => { if (entry.Kind is not ("dispatch" or "batch") || Vm.Options.TraceInstructions) log.VmEntry(entry); };
             initialize(Vm);
             Presenter = new(Vm, Media, Text, Fonts); capture.Presenter = Presenter;

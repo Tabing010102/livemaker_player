@@ -126,6 +126,9 @@ internal sealed unsafe partial class Win32DebugWindows
             case nameof(UiText.PathAddMenu):
                 if (Choose(new(PathPurpose.Translation, Ui.Chinese, snapshot?.Player?.GameDirectory)) is { } folder)
                     SubmitConsoleCommand("language add " + CompletionWord.Quote(folder, true)); break;
+            case nameof(UiText.AssetsAddMenu):
+                if (Choose(new(PathPurpose.AssetPack, Ui.Chinese, snapshot?.Player?.GameDirectory)) is { } pack)
+                    SubmitConsoleCommand("assets add " + CompletionWord.Quote(pack, true)); break;
             case nameof(UiText.PathShotAs):
                 if (!CanOpenDialog()) break;
                 var shots = Directory.CreateDirectory(Path.Combine(snapshot!.Player!.DataDirectory, "screenshots"));

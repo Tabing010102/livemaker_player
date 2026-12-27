@@ -39,6 +39,7 @@ internal static class ConsoleHelp
         new("Translation", "本地化",
             new("overlay", "[on|off]", 0, 1, "Toggle, show or hide the localization panel.", "切换、显示或隐藏本地化面板。", "overlay off", "F6"),
             new("language", "[list|next|prev|original|add PATH|remove [ID]|sources|ID]", 0, 2, "List or select translations; add a folder, remove an external source, or list sources.", "查看或切换游戏译文；添加译文文件夹、移除指定语言的外部来源，或列出来源。", "language add \"D:\\Games\\Translations\"", "F7"),
+            new("assets", "[list|add PATH|remove ID|clear]", 0, 2, "List, add, remove or clear independent media override packs (layered over translations).", "查看、添加、移除或清空独立多媒体替换包（叠加在译文包之上）。", "assets add \"D:\\Mods\\HD-Sprites\""),
             new("font", "[pick|cancel|list|next|prev|default|NAME]", 0, 1, "Open the font dialog (pick), or list, cycle or select fonts by name; default restores the default font. The choice is remembered per game language.", "打开字体窗口（pick），或列出、循环、按名称选择字体；default 恢复默认字体。所选字体按游戏语言记住。", "font \"Microsoft YaHei\"", "F8 / Shift+F8"),
             new("fontscale", "[50..200|+N|-N|reset]", 0, 1, "Show or change the game text size for this language (50–200%).", "查看或更改当前游戏语言的字号（50%–200%）。", "fontscale +5"),
             new("reload", "", 0, 0, "Reload translations and reflow current text.", "重载译文并重新排版当前文字。", "reload", "F9"),

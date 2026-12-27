@@ -171,7 +171,7 @@ public sealed partial class LocalizationOverlay : IDisposable
                 session.Select(string.IsNullOrEmpty(value) || value == "original" ? null : value, vm);
                 if (!string.Equals(previousLanguage, session.Language, StringComparison.OrdinalIgnoreCase)) launchFont = null;
                 ApplyFont(); settings?.Remember(session, true); if (!RowEnabled(row)) MoveRow(-1); break;
-            case "reload": CloseFontPicker(); session.Reload(vm); languages = session.Discover(); ApplyFont(reloadFiles: true); break;
+            case "reload": CloseFontPicker(); files.ReloadAssetPacks(); session.Reload(vm); languages = session.Discover(); ApplyFont(reloadFiles: true); break;
             case "font":
                 if (value is not null && !HasFont(value)) throw new ArgumentException("Font was not found: " + value);
                 CommitFont(value, null); break;
@@ -261,11 +261,16 @@ public sealed partial class LocalizationOverlay : IDisposable
     }
     private string Signature()
     {
-        if (session.Language is null) return "";
-        var directory = files.LanguageDirectory(session.Language);
-        if (!Directory.Exists(directory)) return "missing";
-        return string.Join('|', Directory.EnumerateFiles(directory, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint })
-            .Where(p => !Path.GetFileName(p).EndsWith("-report.json", StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal)
+        var paths = new List<string>();
+        if (session.Language is not null)
+        {
+            var directory = files.LanguageDirectory(session.Language);
+            if (!Directory.Exists(directory)) return "missing";
+            paths.AddRange(Directory.EnumerateFiles(directory, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }));
+        }
+        foreach (var pack in files.AssetPacks)
+            if (Directory.Exists(pack.Directory)) paths.AddRange(Directory.EnumerateFiles(pack.Directory, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }));
+        return string.Join('|', paths.Where(p => !Path.GetFileName(p).EndsWith("-report.json", StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal)
             .Select(p => { var info = new FileInfo(p); return FormattableString.Invariant($"{p}:{info.Length}:{info.LastWriteTimeUtc.Ticks}"); }));
     }
 

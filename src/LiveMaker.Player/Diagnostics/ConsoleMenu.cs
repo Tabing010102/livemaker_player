@@ -45,6 +45,9 @@ internal static class ConsoleMenu
         if (p is not null) languages.AddRange(p.Languages.Select(l => Radio(LocalizationOverlay.LanguageLabel(l, ui, true).Replace("&", "&&", StringComparison.Ordinal),
             "language " + CompletionWord.Quote(l.Language), string.Equals(p.Language, l.Language, StringComparison.OrdinalIgnoreCase), !l.Missing)));
         var recent = p?.Recent.Take(10).Select(g => new ConsoleMenuItem("recent:" + g.Path, g.Title.Replace("&", "&&", StringComparison.Ordinal), "open " + CompletionWord.Quote(g.Path, true)) { OpenTitle = g.Title }).ToArray();
+        var assets = p?.AssetPacks.Length > 0
+            ? p.AssetPacks.Select((pack, i) => new ConsoleMenuItem("asset:" + pack.Id, $"{i + 1}: {pack.Id}", "assets remove " + CompletionWord.Quote(pack.Id), Checked: true)).ToArray()
+            : [Local(UiText.AssetsEmpty, false)];
         bool external = p?.Languages.Any(l => StringComparer.OrdinalIgnoreCase.Equals(l.Language, p.Language) && l.Source != null) == true;
         var cache = CacheBudgets.Tiers.Select(n => Radio(CacheBudgets.Label(ui, n, true), "cache " + N(n), p?.Budgets.Tier == n, p is not null)).ToList();
         if (p?.Budgets is { Tier: null } b)
@@ -84,10 +87,13 @@ internal static class ConsoleMenu
                     sep, record, Local(UiText.PsFolder, p is not null))),
             Menu(UiText.CLocalization, Cmd(UiText.COverlay, "overlay", p?.Overlay == true), Menu(UiText.CLanguage, [.. languages, sep, Cmd(UiText.CNextLanguage, "language next")]),
                 Local(UiText.PathAddMenu, p is not null), Cmd(UiText.PathRemoveMenu, "language remove", enabled: external), sep,
+                Menu(UiText.AssetsMenu, [..assets, ConsoleMenuItem.Separator,
+                    new(nameof(UiText.AssetsAddMenu), ui[UiText.AssetsAddMenu], Enabled: p is not null),
+                    Cmd(UiText.AssetsClearMenu, "assets clear", enabled: p is { AssetPacks.Length: > 0 })]), sep,
                 Cmd(UiText.CFont, "font pick"), Cmd(UiText.CNextFont, "font next"), Cmd(UiText.CDefaultFont, "font default"),
                 Menu(UiText.SizeMenu, Cmd(UiText.SizeUp, "fontscale +5", enabled: p is { FontScale: < 200 }), Cmd(UiText.SizeDown, "fontscale -5", enabled: p is { FontScale: > 50 }),
                     Cmd(UiText.SizeReset, "fontscale reset", enabled: p is { FontScale: not 100 })) with { Text = ui.Format(UiText.SizeMenu, p?.FontScale ?? 100) },
-                Cmd(UiText.CReload, "reload"), Cmd(UiText.CLayout, "layout", p?.Layout == true)),
+                 Cmd(UiText.CReload, "reload"), Cmd(UiText.CLayout, "layout", p?.Layout == true)),
             Menu(UiText.CLog, Menu(UiText.PsVolume, [.. volume]), Levels(UiText.CDisplayLevel, "level", snapshot?.View.Minimum),
                 Menu(UiText.CSource, [Radio(ui[UiText.CAll], "filter all", snapshot is { View.Source: null }, snapshot is not null), .. Enum.GetValues<LogSource>().Select(s =>
                     Radio(s.ToString(), "filter " + s, snapshot?.View.Source == s, snapshot is not null))]), Levels(UiText.CFileLevel, "filelevel", snapshot?.FileLevel), Levels(UiText.CRayLevel, "raylevel", snapshot?.RayLevel),

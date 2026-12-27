@@ -96,6 +96,11 @@ internal sealed class SnapshotAssets(GameOptions options, GameFileSystem files, 
             foreach (var path in Tree(package.Directory)) { writer.Write(Path.GetRelativePath(package.Directory, path)); writer.Write(Content(path)); }
         }
         foreach (var path in fonts) { writer.Write(Path.GetFileName(path)); writer.Write(Content(path)); }
+        foreach (var pack in files.AssetPacks)
+        {
+            writer.Write("asset-pack:"); writer.Write(pack.Directory);
+            foreach (var path in Tree(pack.Directory)) { writer.Write(Path.GetRelativePath(pack.Directory, path)); writer.Write(Content(path)); }
+        }
     });
     private static IEnumerable<string> Tree(string directory, Func<string, bool>? skip = null)
     {

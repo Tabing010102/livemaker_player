@@ -160,6 +160,10 @@ internal sealed class MacDebugWindows(DebugCommandQueue port, PlayerLog log, Dia
                 if (!Busy() && MacDialogs.ChooseTranslation(Ui, p!.GameDirectory!) is { } folder)
                     return session.Command("language add " + CompletionWord.Quote(folder, true));
                 break;
+            case nameof(UiText.AssetsAddMenu):
+                if (!Busy() && MacDialogs.ChooseDirectory(p!.GameDirectory) is { } pack)
+                    return session.Command("assets add " + CompletionWord.Quote(pack, true));
+                break;
             case nameof(UiText.PathShotAs):
                 if (!Busy() && MacDialogs.Select(PathDialogKind.SaveFile, GameScreenshots.NextName(), "PNG|*.png",
                     Directory.CreateDirectory(Path.Combine(p!.DataDirectory, "screenshots")).FullName) is { } file)

@@ -76,6 +76,8 @@ internal enum UiText
     AgentCliGroup, AgentCliEnable, AgentCopyCmd, AgentMcpGroup, AgentMcpEnable, AgentHttpEnable, AgentHttpPort, AgentHttpApply,
     AgentHttpListening, AgentHttpOff, AgentCopyStdio, AgentCopyHttp, AgentLogTitle, AgentLogClear, AgentColTime, AgentColSource,
     AgentColAction, AgentColDuration, AgentColResult, AgentCopied, AgentPortError, AgentResultOk, AgentResultDenied, AgentResultPaused,
+    // MEDIA-ASSETS: independent media override packs.
+    AssetsMenu, AssetsAddMenu, AssetsClearMenu, AssetsEmpty, AssetsAdded, AssetsRemoved, AssetsCleared, AssetsNotFound, AssetsInvalid, AssetsNoneActive,
 }
 
 /// <summary>One game/UI-thread language choice; no CultureInfo construction or satellite resources in invariant/AOT builds.</summary>
@@ -390,5 +392,11 @@ internal sealed class ConsoleLocale(bool chinese)
         [UiText.AgentColDuration] = ("Duration", "耗时"), [UiText.AgentColResult] = ("Result", "结果"), [UiText.AgentCopied] = ("Copied to clipboard.", "已复制到剪贴板。"),
         [UiText.AgentPortError] = ("Port must be 0 (auto) or 1024–65535.", "端口须为 0（自动）或 1024–65535。"),
         [UiText.AgentResultOk] = ("OK", "成功"), [UiText.AgentResultDenied] = ("Blocked (read-only)", "已拒绝（只读）"), [UiText.AgentResultPaused] = ("Blocked (paused)", "已拒绝（已暂停）"),
+        // MEDIA-ASSETS
+        [UiText.AssetsMenu] = ("&Media packs", "多媒体替换包(&M)"), [UiText.AssetsAddMenu] = ("&Add media pack…", "添加替换包(&A)…"),
+        [UiText.AssetsClearMenu] = ("&Clear media packs", "清空替换包(&C)"), [UiText.AssetsEmpty] = ("(none)", "（无）"),
+        [UiText.AssetsAdded] = ("Added media pack: {0}", "已添加多媒体替换包：{0}"), [UiText.AssetsRemoved] = ("Removed media pack: {0}", "已移除多媒体替换包：{0}"),
+        [UiText.AssetsCleared] = ("Cleared all media packs.", "已清空多媒体替换包。"), [UiText.AssetsNotFound] = ("Media pack not found: {0}", "找不到多媒体替换包：{0}"),
+        [UiText.AssetsInvalid] = ("Not a valid media pack folder: {0}", "不是有效的多媒体替换包目录：{0}"), [UiText.AssetsNoneActive] = ("No independent media packs active.", "当前没有启用的独立多媒体替换包。"),
     };
 }

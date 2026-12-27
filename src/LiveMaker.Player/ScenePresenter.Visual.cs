@@ -72,8 +72,12 @@ public sealed partial class ScenePresenter
     {
         var image = media.Image(obj.Get(PropertyType.PR_SOURCE).AsString(), obj.Get(PropertyType.PR_INDEX).AsInt());
         if (image is null) return;
-        var bounds = new RectF(position.X, position.Y, image.Width, image.Height);
-        items.Add(new SpriteItem(image, bounds) { Clip = clip, Alpha = alpha, Brightness = brightness });
+        string source = obj.Get(PropertyType.PR_SOURCE).AsString();
+        var logical = new RectF(position.X, position.Y, Math.Max(1, obj.Get(PropertyType.PR_WIDTH).AsInt()), Math.Max(1, obj.Get(PropertyType.PR_HEIGHT).AsInt()));
+        if (logical.Width <= 1 || logical.Height <= 1) logical = new(position.X, position.Y, image.Width, image.Height);
+        var fit = vm.Files?.IsMediaOverride(source) == true ? MediaFit.Compute(logical, image.Width, image.Height, vm.Files.GetMediaFit(source)) : new MediaFitResult(logical, new(0, 0, image.Width, image.Height));
+        var bounds = fit.Destination;
+        items.Add(new SpriteItem(image, bounds, fit.Source) { Clip = clip, Alpha = alpha, Brightness = brightness });
         if (obj.ImageMap is not { } map) return;
         int active = obj.Control.ActiveIndex;
         if ((uint)active < map.Regions.Count && media.Image(obj.Get(PropertyType.PR_HOVERSOURCE).AsString(), obj.Get(PropertyType.PR_INDEX).AsInt()) is { } hover)
@@ -86,7 +90,7 @@ public sealed partial class ScenePresenter
                     if (!region.Contains(x, y)) pixels[(y * hover.Width + x) * 4 + 3] = 0;
                 masks[region] = masked = new(hover.Width, hover.Height, pixels);
             }
-            items.Add(new SpriteItem(masked, bounds) { Clip = clip, Alpha = alpha, Brightness = brightness });
+            items.Add(new SpriteItem(masked, bounds, fit.Source) { Clip = clip, Alpha = alpha, Brightness = brightness });
         }
         if (updateHits && vm.IsInputAvailable(obj))
         {

@@ -126,8 +126,11 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                     hitImage = image;
                     var rect = destination ?? new(position.X, position.Y, (width > 0 ? width : image.Width) * zoom.X, (height > 0 ? height : image.Height) * zoom.Y);
                     if (destination is null) bounds = rect;
-                    var sourceRect = new RectF(0, 0, N(PropertyType.PR_FLIPH) != 0 ? -image.Width : image.Width, N(PropertyType.PR_FLIPV) != 0 ? -image.Height : image.Height);
-                    Add(new SpriteItem(image, rect, sourceRect) { Rotation = (float)obj.Get(PropertyType.PR_FLOATANGLE).AsFloat(), RotationOrigin = new Vector2(N(PropertyType.PR_OFFSETX), N(PropertyType.PR_OFFSETY)) * zoom });
+                    var fit = vm.Files?.IsMediaOverride(source) == true ? MediaFit.Compute(rect, image.Width, image.Height, vm.Files.GetMediaFit(source)) : new MediaFitResult(rect, new(0, 0, image.Width, image.Height));
+                    if (destination is null) bounds = fit.Destination;
+                    var sourceRect = fit.Source with { Width = N(PropertyType.PR_FLIPH) != 0 ? -fit.Source.Width : fit.Source.Width,
+                        Height = N(PropertyType.PR_FLIPV) != 0 ? -fit.Source.Height : fit.Source.Height };
+                    Add(new SpriteItem(image, fit.Destination, sourceRect) { Rotation = (float)obj.Get(PropertyType.PR_FLOATANGLE).AsFloat(), RotationOrigin = new Vector2(N(PropertyType.PR_OFFSETX), N(PropertyType.PR_OFFSETY)) * zoom });
                 }
                 void Hit(RectF rect, int index = -1, TextLayoutResult? layout = null, Vector2 textOrigin = default)
                 {
@@ -194,8 +197,10 @@ public sealed partial class ScenePresenter(LmVm vm, GameMediaCache media, VmText
                             // this thread before the next pull; Flip freezes its outgoing scene in a GPU target.
                             if (retainMovieFrames) movie = new(movie.Width, movie.Height, (byte[])movie.Pixels.Clone());
                             bounds = new(position.X, position.Y, (width > 0 ? width : movie.Width) * zoom.X, (height > 0 ? height : movie.Height) * zoom.Y);
-                            if (obj.Get(PropertyType.PR_OVERLAY).AsBool()) overlays.Add(new SpriteItem(movie, bounds) { TextureRevision = revision });
-                            else Add(new SpriteItem(movie, bounds, new(0, 0, N(PropertyType.PR_FLIPH) != 0 ? -movie.Width : movie.Width, N(PropertyType.PR_FLIPV) != 0 ? -movie.Height : movie.Height))
+                            var fit = vm.Files?.IsMediaOverride(source) == true ? MediaFit.Compute(bounds, movie.Width, movie.Height, vm.Files.GetMediaFit(source)) : new MediaFitResult(bounds, new(0, 0, movie.Width, movie.Height));
+                            bounds = fit.Destination;
+                            if (obj.Get(PropertyType.PR_OVERLAY).AsBool()) overlays.Add(new SpriteItem(movie, bounds, fit.Source) { TextureRevision = revision });
+                            else Add(new SpriteItem(movie, bounds, fit.Source with { Width = N(PropertyType.PR_FLIPH) != 0 ? -fit.Source.Width : fit.Source.Width, Height = N(PropertyType.PR_FLIPV) != 0 ? -fit.Source.Height : fit.Source.Height })
                                 { TextureRevision = revision, Rotation = (float)obj.Get(PropertyType.PR_FLOATANGLE).AsFloat(), RotationOrigin = new Vector2(N(PropertyType.PR_OFFSETX), N(PropertyType.PR_OFFSETY)) * zoom });
                         }
                         if (HasMouseEvents(obj)) Hit(bounds);

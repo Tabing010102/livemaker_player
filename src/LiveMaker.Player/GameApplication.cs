@@ -129,6 +129,15 @@ public static class GameApplication
         var encoding = new LmEncoding(options.Encoding);
         using var initialFiles = GameFileSystem.Open(options.Game, saveDirectory: resourceSaveDirectory, encoding: encoding.GameEncoding,
             translationsDirectory: options.TranslationsDirectory, dataDirectory: dataDirectory);
+        foreach (string pack in options.AssetPacks.Concat(fontSettings?.RestoreAssetPacks() ?? []).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (!Directory.Exists(pack))
+            {
+                if (options.AssetPacks.Contains(pack, StringComparer.OrdinalIgnoreCase)) throw new DirectoryNotFoundException(pack);
+                log.Write(LogLevel.Warn, LogSource.Resource, $"Saved media pack not found: {pack}"); continue;
+            }
+            initialFiles.MountAssetPack(pack);
+        }
         var files = initialFiles;
         string agentSettingsPath = LiveMaker.Core.Control.AgentControlSettingsStore.PathFor(Core.Host.PlayerDataPaths.Root);
         bool persistedAgentControl = File.Exists(agentSettingsPath) && LiveMaker.Core.Control.AgentControlSettingsStore.Load(Core.Host.PlayerDataPaths.Root) is { } persisted &&
@@ -260,7 +269,7 @@ public static class GameApplication
                 log.FileMinimum = settings.FileLevel.Value; rayLog.Minimum = settings.RayLevel.Value;
                 tuning.Restore(); window.RestoreSize(options, settings.Scale, initial: false);
             });
-            controls = new(window, perfTitle, localization, vm, tuning, saveDirectory, pathCommands, recent?.Read() ?? [], commands, dataDirectory, saveLocations);
+            controls = new(window, perfTitle, localization, vm, tuning, saveDirectory, pathCommands, recent?.Read() ?? [], commands, dataDirectory, saveLocations, files, fontSettings);
         }
         bool presented = false, replaced = false, historicalDisplay = false;
         (int Width, int Height)? restoreWindow = null;
@@ -287,6 +296,8 @@ public static class GameApplication
             GameWorld? next = null;
             try
             {
+                foreach (string pack in options.AssetPacks.Concat(fontSettings?.RestoreAssetPacks() ?? []).Distinct(StringComparer.OrdinalIgnoreCase))
+                    if (Directory.Exists(pack)) mount.MountAssetPack(pack);
                 foreach (var path in identity.SelectedFiles) mount.MountSelectedFile(path);
                 var source = new VfsScriptSource(mount, encoding, deferText: true, trackContent: true); var translation = new TranslationSession(mount, source, encoding);
                 translation.Discover();
@@ -382,7 +393,11 @@ public static class GameApplication
             }
 #endif
             if (options.AllowsDeveloperWindows && (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()) && Raylib.IsFileDropped())
-                HandleDrop(Raylib.GetDroppedFiles(), localization, path => GameOpening.Confirm(window.Handle, Path.GetFileName(path), consoleLocale), OpenGame);
+                HandleDrop(Raylib.GetDroppedFiles(), localization, path => GameOpening.Confirm(window.Handle, Path.GetFileName(path), consoleLocale), OpenGame, pack =>
+                {
+                    try { files.MountAssetPack(pack); fontSettings?.RememberAssetPacks(files.AssetPacks.Select(p => p.Directory)); }
+                    catch (Exception e) { log.Write(LogLevel.Warn, LogSource.Resource, e.Message); }
+                });
             if (actual.PressedKeys.Contains((int)KeyboardKey.F12) && !localization.DialogOpen)
             {
                 try { screenshots.Save(null); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { localization.Notify(consoleLocale.Format(UiText.Failure, e.Message), true); }
@@ -598,19 +613,27 @@ public static class GameApplication
         static int[] Without(IReadOnlyList<int> keys, KeyboardKey key) => keys.Where(k => k != (int)key).ToArray();
     }
 
-    internal static void HandleDrop(string[] paths, LocalizationOverlay overlay, Func<string, bool> confirm, Action<string> open)
+    internal static void HandleDrop(string[] paths, LocalizationOverlay overlay, Func<string, bool> confirm, Action<string> open, Action<string>? addAssetPack = null)
     {
         if (paths.Length == 0 || overlay.DialogOpen) return;
         var path = paths[0]; var ui = overlay.PickerLocale;
         try
         {
             if (Directory.Exists(path) && TranslationSources.Identify(path).Packages.Length > 0) overlay.TryAddTranslation(path);
+            else if (Directory.Exists(path) && IsMediaPack(path) && addAssetPack is not null) addAssetPack(path);
             else if (GameOpening.GameExtension(path) && File.Exists(path) || Directory.Exists(path) && IsGameDirectory()) { if (confirm(path)) open(path); }
             else overlay.Notify(ui.Format(UiText.PathBadDrop, Path.GetFileName(Path.TrimEndingDirectorySeparator(path))), true);
         }
         catch (Exception e) { overlay.Notify(e is FormatException ? e.Message : ui.Format(UiText.Failure, e.Message), true); }
         if (paths.Length > 1) overlay.Notify(ui[UiText.PathOneDrop]);
         bool IsGameDirectory() { try { GameOpening.Probe(path); return true; } catch (Exception) { return false; } }
+        static bool IsMediaPack(string root)
+        {
+            if (File.Exists(Path.Combine(root, "assets.json"))) return true;
+            string files = Directory.Exists(Path.Combine(root, "files")) ? Path.Combine(root, "files") : root;
+            return Directory.EnumerateFiles(files, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint })
+                .Any(p => LiveMaker.Core.Archive.MediaOverrideIndex.Category(Path.GetExtension(p)) is not null);
+        }
     }
 
     internal static string FormatScriptFault(VmTraceEntry fault, string? logPath) =>
