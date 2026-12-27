@@ -25,6 +25,7 @@
 - 前景空串、裏 `\x01`（旧 Player `\x02` 别名）。SaveCabinet 从裏移选中/反选的根，保身份及子树，可复用同名柜，空选择不建空柜。柜内冻结文本/Timer/媒体期限，无更新、idle 或输入；LoadCabinet 移回裏并补偿时钟，移出/删除最后孩子即销毁。原生 type27 递归入 slot。
 - 存档位置有三种模式。`game-data` 将每游戏数据放在 `<游戏目录>/lmplayer_data/`，原生档和脚本导出位于 `lmplayer_data/save/`；`player-data` 使用 `data/saves/<游戏目录绝对路径 SHA-256 前20位>/`；`game-native` 直接读写 `<游戏目录>/save.dat`，其 Player 专属数据和导出位于 `lmplayer_data/`。`--save-dir` 是显式自定义目录，允许位于游戏目录的子目录，但不能等于游戏目录或其祖先。只用同目录唯一临时文件替换 Player 自己的档。
 - `game-data` 首次启动会从旧集中目录复制 `save.dat` 和 `player-settings.json`，原件保留；没有集中档时才只读导入游戏根目录的 `save.dat`。`--fresh` 跳过迁移和导入。`game-native` 第一次覆盖已有原版档前，在 `lmplayer_data/save.dat.orig.bak` 原子保存原档，后续写入不覆盖备份。
+- 解析优先级为命令行 `--save-dir`、命令行 `--save-mode`、设置 `LM_DATA_DIR` 时的 `player-data` 隔离、当前游戏覆盖、全局默认。默认模式为 `game-data`；设置文件保留未知字段，默认模式和空的游戏覆盖省略。游戏目录内的数据目录和存档目录从 loose VFS、资源枚举和快照哈希中排除。
 - `save:` 完整键挂原生 VF；SaveScreen/CopyFile 后立即可读。width/height 分别以 0 取对应屏幕尺寸，非正结果失败。deleteMode=1 正常退出删除，=2 卸载未实现并报告。GetSaveCaption 返回脚本原 caption（含补充 Unicode）。`mem:` 不自动持久化，普通资源不写游戏目录。
 - **P4-S01、P4-S02**：`calc.html` 与 `185D49..1860C0` 确认 SaveScreen 重绘逻辑表/裏，24bpp GaleX200、原始平面 CompType=1/Level=70，非 JPEG，滤核未知。Player 最近邻、zlib+独立 alpha。样例先拍正文再建菜单，全屏与双轴 0.25 缩略图先在 mem:，保存时显式复制到 save:。
 - Q6 的 UTF-8 BOM 名字表覆盖在 DB 加载前生成，物理 `files/` 优先。仅 TSV 数据行反转义一次（再按 TAB 分列），DBDirectGetStr/HistChar 不再解，名字图独立。见[译包](localization.md)。

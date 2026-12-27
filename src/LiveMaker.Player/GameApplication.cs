@@ -104,7 +104,7 @@ public static class GameApplication
         var resourceSaveDirectory = location.ResourceSaveDirectory;
         if (location.IsFallback && Environment.UserInteractive && options.AllowsDeveloperWindows && offscreenConsole is null)
         {
-            string message = consoleLocale.Format(UiText.SaveLocFallbackMsg, location.FallbackReason ?? "unknown", dataDirectory);
+            string message = consoleLocale.Format(UiText.SaveLocFallbackMsg, location.RequestedSaveDirectory, location.SaveDirectory);
             if (OperatingSystem.IsWindows()) NativeSystemDialogs.Message(0, message, consoleLocale[UiText.SaveLocFallbackTitle]);
 #if MAC_TOOLS
             else if (OperatingSystem.IsMacOS()) MacDialogs.Alert(consoleLocale[UiText.SaveLocFallbackTitle], message);

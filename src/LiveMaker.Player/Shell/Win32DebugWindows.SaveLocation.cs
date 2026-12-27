@@ -30,8 +30,8 @@ internal sealed unsafe partial class Win32DebugWindows
         {
             defaultLabel = ChildWindow("STATIC", 80, 0x200); gameLabel = ChildWindow("STATIC", 81, 0x200); pathLabel = ChildWindow("STATIC", 82, 0x200);
             defaultCombo = ChildWindow("COMBOBOX", DefaultId, TabStop | VScroll | 3); gameCombo = ChildWindow("COMBOBOX", GameId, TabStop | VScroll | 3);
-            pathEdit = ChildWindow("EDIT", PathId, TabStop | 0x2000 | 2, 0x200); browse = ChildWindow("BUTTON", BrowseId, TabStop);
-            active = ChildWindow("STATIC", ActiveId, 0x4280); cli = ChildWindow("STATIC", CliId, 0x4280); warning = ChildWindow("STATIC", WarningId, 0x2000);
+            pathEdit = ChildWindow("EDIT", PathId, TabStop | 0x80, 0x200); browse = ChildWindow("BUTTON", BrowseId, TabStop);
+            active = ChildWindow("STATIC", ActiveId, 0xc280); cli = ChildWindow("STATIC", CliId, 0x4280); warning = ChildWindow("STATIC", WarningId, 0x2000);
             error = ChildWindow("STATIC", ErrorId, 0x2000); ok = ChildWindow("BUTTON", 1, TabStop | 1); cancel = ChildWindow("BUTTON", 2, TabStop);
         }
 
@@ -57,8 +57,8 @@ internal sealed unsafe partial class Win32DebugWindows
                     CompleteCommit(); return 0;
                 case Command when draft is not null && !updating:
                     CommandFor((int)(w & 0xffff), (int)(w >> 16)); return 0;
-                case 0x138 when l == warning || l == error || l == cli:
-                    SetTextColor((nint)w, l == error ? Rgb(196, 43, 28) : l == warning ? Rgb(202, 80, 16) : (int)GetSysColor(17));
+                case 0x138 when l == warning || l == error || l == cli || l == active:
+                    SetTextColor((nint)w, l == error ? Rgb(196, 43, 28) : l == warning && NativeSelected() ? Rgb(202, 80, 16) : (int)GetSysColor(17));
                     SetBkColor((nint)w, (int)GetSysColor(15)); return GetSysColorBrush(15);
             }
             return null;
@@ -138,16 +138,26 @@ internal sealed unsafe partial class Win32DebugWindows
             chinese = Ui.Chinese; SetWindowTextW(hwnd, Ui[UiText.SaveLocTitle]); SetWindowTextW(defaultLabel, Ui[UiText.SaveLocDefaultLabel]);
             SetWindowTextW(gameLabel, Ui[UiText.SaveLocGameLabel]); SetWindowTextW(pathLabel, Ui[UiText.SaveLocPathLabel]); SetWindowTextW(browse, Ui[UiText.SaveLocBrowse]);
             SetWindowTextW(ok, Ui[UiText.SaveLocOk]); SetWindowTextW(cancel, Ui[UiText.SaveLocCancel]);
-            SetWindowTextW(active, Ui.Format(UiText.SaveLocCurrent, ShortPath(draft!.ActiveDirectory))); SetWindowTextW(cli, draft.CommandLineOverride ? Ui[UiText.SaveLocCliOverride] : "");
-            ResetCombo(defaultCombo, [Ui[UiText.SaveLocModeGameData], Ui[UiText.SaveLocModePlayerData], Ui[UiText.SaveLocModeGameNative]]);
-            ResetCombo(gameCombo, [Ui[UiText.SaveLocFollowDefault], Ui[UiText.SaveLocModeGameData], Ui[UiText.SaveLocModePlayerData], Ui[UiText.SaveLocModeGameNative], Ui[UiText.SaveLocCustomPath]]);
+            SetWindowTextW(active, Ui.Format(UiText.SaveLocCurrent, draft!.ActiveDirectory)); SetWindowTextW(cli, draft.CommandLineOverride ? Ui[UiText.SaveLocCliOverride] : "");
+            updating = true;
+            try
+            {
+                ResetCombo(defaultCombo, [Ui[UiText.SaveLocModeGameData], Ui[UiText.SaveLocModePlayerData], Ui[UiText.SaveLocModeGameNative]]);
+                ResetCombo(gameCombo, [Ui[UiText.SaveLocFollowDefault], Ui[UiText.SaveLocModeGameData], Ui[UiText.SaveLocModePlayerData], Ui[UiText.SaveLocModeGameNative], Ui[UiText.SaveLocCustomPath]]);
+            }
+            finally { updating = false; }
             Refresh();
         }
 
         private void ResetCombo(nint combo, string[] values)
         {
+            int selected = (int)SendMessageW(combo, ComboSelection, 0, 0);
             SendMessageW(combo, 0x14b, 0, 0); foreach (string value in values) SendText(combo, ComboAdd, 0, value);
+            if (selected >= 0 && selected < values.Length) SendMessageW(combo, ComboSelect, selected, 0);
         }
+
+        private bool NativeSelected() => (int)SendMessageW(defaultCombo, ComboSelection, 0, 0) == 2 ||
+            (int)SendMessageW(gameCombo, ComboSelection, 0, 0) == 3;
 
         private void ClearError() => SetWindowTextW(error, "");
         private void Hide() { KillTimer(hwnd, 1); ShowWindow(hwnd, 0); draft = null; commit = null; }
@@ -158,13 +168,13 @@ internal sealed unsafe partial class Win32DebugWindows
             if (cancel == 0) return;
             const int pad = 10, gap = 6, labelWidth = 145;
             void Put(nint c, int x, int y, int width, int height = 26) => Move(c, S(x), S(y), S(width), S(height));
-            Put(defaultLabel, pad, 10, labelWidth); Put(defaultCombo, pad + labelWidth + gap, 10, Width - pad * 2 - labelWidth - gap);
-            Put(gameLabel, pad, 44, labelWidth); Put(gameCombo, pad + labelWidth + gap, 44, Width - pad * 2 - labelWidth - gap);
+            Put(defaultLabel, pad, 10, labelWidth); Put(defaultCombo, pad + labelWidth + gap, 10, Width - pad * 2 - labelWidth - gap, 180);
+            Put(gameLabel, pad, 44, labelWidth); Put(gameCombo, pad + labelWidth + gap, 44, Width - pad * 2 - labelWidth - gap, 180);
+            SendMessageW(defaultCombo, 0x153, -1, S(26) - S(6)); SendMessageW(gameCombo, 0x153, -1, S(26) - S(6));
             Put(pathLabel, pad, 78, labelWidth); Put(pathEdit, pad + labelWidth + gap, 78, Width - pad * 2 - labelWidth - gap - 86 - gap); Put(browse, Width - pad - 86, 78, 86);
             Put(active, pad, 114, Width - pad * 2); Put(cli, pad, 136, Width - pad * 2); Put(warning, pad, 160, Width - pad * 2, 44); Put(error, pad, 212, Width - pad * 2, 26);
             Put(cancel, Width - pad - 80, 274, 80); Put(ok, Width - pad - 80 - gap - 80, 274, 80);
         }
 
-        private static string ShortPath(string path) => path.Length <= 90 ? path : path[..36] + "…" + path[^50..];
     }
 }

@@ -67,7 +67,6 @@ internal sealed class SaveLocationController(SaveLocation active)
 
     private string ApplyEdit(SaveLocationEdit edit, ConsoleLocale ui)
     {
-        if (active.CommandLineOverride) return ui[UiText.SaveLocCliOverride];
         if (edit.DefaultMode == SaveLocationMode.Custom || edit.GameMode == SaveLocationMode.Custom && edit.CustomPath is null)
             throw BadPath(ui);
         string key = SaveLocationResolver.NormalizeGameDirectory(active.GameDirectory);
@@ -81,7 +80,8 @@ internal sealed class SaveLocationController(SaveLocation active)
         }
         new SaveLocationPreferences(edit.DefaultMode, games).Save(root);
         string mode = edit.GameMode is { } selected ? SaveLocationResolver.ModeName(selected) : SaveLocationResolver.ModeName(edit.DefaultMode);
-        return ui.Format(UiText.SaveLocSaved, mode);
+        string reply = ui.Format(UiText.SaveLocSaved, mode);
+        return active.CommandLineOverride ? reply + "\n" + ui[UiText.SaveLocCliOverride] : reply;
     }
 
     private string Describe(ConsoleLocale ui)

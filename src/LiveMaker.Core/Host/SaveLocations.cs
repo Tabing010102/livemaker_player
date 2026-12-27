@@ -129,6 +129,7 @@ public sealed record SaveLocation(
     SaveLocationMode Mode,
     string DataDirectory,
     string SaveDirectory,
+    string RequestedSaveDirectory,
     string ResourceSaveDirectory,
     string SaveFilePath,
     string? OriginalBackupPath,
@@ -202,7 +203,8 @@ public static class SaveLocationResolver
             var fallback = Build(gameDirectory, SaveLocationMode.PlayerData, null, fallbackRoot);
             Probe(fallback, writable);
             warn?.Invoke($"Save location is not writable: {requested.SaveDirectory}; using {fallback.SaveDirectory}.");
-            return fallback with { ConfiguredMode = configuredMode, CommandLineOverride = commandLineOverride, IsFallback = true, FallbackReason = reason };
+            return fallback with { RequestedSaveDirectory = requested.RequestedSaveDirectory, ConfiguredMode = configuredMode, CommandLineOverride = commandLineOverride,
+                IsFallback = true, FallbackReason = reason };
         }
     }
 
@@ -258,7 +260,7 @@ public static class SaveLocationResolver
                 data = ValidateCustomPath(customPath, game); save = data; resource = data; saveFile = Path.Combine(data, "save.dat"); backup = null!; break;
             default: throw new ArgumentOutOfRangeException(nameof(mode));
         }
-        return new(game, mode, data, save, resource, saveFile, backup, mode, customPath, false, false, null, null);
+        return new(game, mode, data, save, save, resource, saveFile, backup, mode, customPath, false, false, null, null);
     }
 
     private static void Probe(SaveLocation location, Func<string, bool>? writable)

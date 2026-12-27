@@ -29,6 +29,12 @@ public sealed class UiSnapshotSaveLocationTests
 
         port.Locale.Chinese = false;
         Until(() => WindowText(handle) == "Save Location");
+        nint defaultCombo = GetDlgItem(handle, Win32DebugWindows.SaveLocationDialog.DefaultId);
+        nint gameCombo = GetDlgItem(handle, Win32DebugWindows.SaveLocationDialog.GameId);
+        nint browse = GetDlgItem(handle, Win32DebugWindows.SaveLocationDialog.BrowseId);
+        Assert.True((long)SendMessageW(defaultCombo, 0x147, 0, 0) >= 0);
+        Assert.True((long)SendMessageW(gameCombo, 0x147, 0, 0) >= 0);
+        Assert.True(IsWindowEnabled(browse));
         UiSnapshotFontDialogTests.Capture(handle, directory, "save-location-en");
 
         static string WindowText(nint hwnd)
@@ -43,6 +49,9 @@ public sealed class UiSnapshotSaveLocationTests
     [DllImport("user32")] private static extern bool IsWindowVisible(nint hwnd);
     [DllImport("user32")] private static extern bool GetWindowRect(nint hwnd, out Rect rect);
     [DllImport("user32")] private static extern nint GetForegroundWindow();
+    [DllImport("user32")] private static extern nint GetDlgItem(nint hwnd, int id);
+    [DllImport("user32")] private static extern bool IsWindowEnabled(nint hwnd);
+    [DllImport("user32")] private static extern nint SendMessageW(nint hwnd, uint message, nint w, nint l);
     [DllImport("user32")] private static extern int GetWindowTextLengthW(nint hwnd);
     [DllImport("user32", CharSet = CharSet.Unicode)] private static extern int GetWindowTextW(nint hwnd, System.Text.StringBuilder text, int count);
 }

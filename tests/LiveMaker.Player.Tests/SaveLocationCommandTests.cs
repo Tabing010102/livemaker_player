@@ -51,4 +51,24 @@ public sealed class SaveLocationCommandTests
         }
         finally { Environment.SetEnvironmentVariable("LM_DATA_DIR", old); }
     }
+
+    [Fact]
+    public void CommandLineOverrideStillPersistsTheNextLaunchPreference()
+    {
+        string root = TestArtifacts.DirectoryFor("save-location-command-cli/" + Guid.NewGuid().ToString("N"));
+        string? old = Environment.GetEnvironmentVariable("LM_DATA_DIR");
+        Environment.SetEnvironmentVariable("LM_DATA_DIR", root);
+        try
+        {
+            string game = Directory.CreateDirectory(Path.Combine(root, "game")).FullName;
+            var active = SaveLocationResolver.Resolve(game, commandLineMode: SaveLocationMode.GameNative, playerRoot: root,
+                dataEnvironmentPresent: false, writable: _ => true);
+            var controller = new SaveLocationController(active);
+            var reply = controller.Execute("mode", "player-data", new ConsoleLocale(false));
+            Assert.Contains("next launch", reply, StringComparison.Ordinal);
+            Assert.Contains("--save-dir", reply, StringComparison.Ordinal);
+            Assert.Contains("player-data", File.ReadAllText(Path.Combine(PlayerDataPaths.Root, "settings.json")), StringComparison.Ordinal);
+        }
+        finally { Environment.SetEnvironmentVariable("LM_DATA_DIR", old); }
+    }
 }
