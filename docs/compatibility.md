@@ -111,6 +111,12 @@
 
 - **确认样例需求**（`calc.html` Chr/Ord、`■関数.lsb` 66–80）：`Chr` 是单字节，拼接后才可解码给 Calc，`Chr(149)++Chr(92)` 为 `表`。Player 以低代理码元暂存不完整字节；不能把未完成标记写为文件文本，也不等于任意 ANSI 字节数组模拟。
 
+<a id="comp-rj266066-01"></a>
+### COMP-RJ266066-01：StringToArray 的默认空输入保留一项
+
+- **确认于目标脚本与原生调用约定**（官方 `calc.html`、目标 `■開始.lsb`、2007 运行时的数组写入路径）：`StringToArray("", arr)` 写入一个空字符串元素，因此 `GetArraySize(arr)==1` 且 `arr[0]==""`。指定非空分隔符时空输入保持零项；指定空分隔符时非空文本保持一项。默认换行拆分仍保留内部空行并删除终端换行产生的最后空项，例如 `x\n\ny\n` 为 `x`、空、`y`。
+- **Player 边界**：只改变 `StringToArray` 的数组拆分器；`EventGlyph.SplitParameters` 继续复现 `TStrings.SetTextStr`，空事件参数仍为零项。该区别是目标回想脚本用空 `tags` / `ss` 建立背景和 LPM 索引所必需的。
+
 <a id="comp-func-01"></a>
 ### COMP-FUNC-01：171 项函数与值栈的独立生命周期
 

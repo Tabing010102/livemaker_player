@@ -150,6 +150,26 @@ public sealed class EvaluationTests
         Assert.Equal("XBCXbc", runtime.Evaluator.Evaluate("StringReplace(\"ABCabc\",\"A\",\"X\",TRUE,TRUE)").AsString());
     }
     [Fact]
+    public void StringToArrayEmptyInputKeepsOneEmptyDefaultDelimitedElement()
+    {
+        var runtime = new ExpressionRuntime();
+        runtime.Variables.Declare("a", OperandType.String, VariableScope.Global, () => "seed");
+        runtime.Variables.Declare("b", OperandType.String, VariableScope.Global, () => "seed");
+
+        runtime.Evaluator.Evaluate("StringToArray(\"\", a)");
+        Assert.Equal(1, runtime.Evaluator.Evaluate("GetArraySize(a)").AsInt());
+        Assert.Equal("", runtime.Evaluator.Evaluate("a[0]").AsString());
+
+        runtime.Evaluator.Evaluate("StringToArray(\"\", b, \",\")");
+        Assert.Equal(0, runtime.Evaluator.Evaluate("GetArraySize(b)").AsInt());
+
+        // The EventGlyph splitter is a separate contract and remains zero-row
+        // for empty text.
+        Assert.Empty(EventGlyph.SplitParameters(""));
+        Assert.Equal(["x", "", "y"], FunctionLibrary.Split("x\n\ny\n", null));
+        Assert.Equal(["abc"], FunctionLibrary.Split("abc", ""));
+    }
+    [Fact]
     public void UnknownImplementedTableFunctionReportsAndReturnsDefault()
     {
         var runtime = new ExpressionRuntime(); var unknown = new List<string>();

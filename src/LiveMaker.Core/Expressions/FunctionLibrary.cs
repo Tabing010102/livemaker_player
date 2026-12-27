@@ -131,7 +131,15 @@ public sealed partial class FunctionLibrary(ExpressionRuntime runtime)
     }
     public static IReadOnlyList<string> Split(string text, string? delimiters)
     {
-        if (delimiters is null) return EventGlyph.SplitParameters(text);
+        if (delimiters is null)
+        {
+            // StringToArray uses the native array-producing splitter. Its empty
+            // input is a one-element array containing an empty string. Keep the
+            // TpWord/event splitter unchanged: it models TStrings.SetTextStr,
+            // whose empty input has zero rows and is used by unrelated callers.
+            var defaultParts = EventGlyph.SplitParameters(text);
+            return defaultParts.Count == 0 ? [""] : defaultParts;
+        }
         if (text.Length == 0) return [];
         if (delimiters.Length == 0) return [text];
         var parts = text.Split(delimiters.ToCharArray());
