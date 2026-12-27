@@ -103,6 +103,7 @@ No .NET runtime installation is required. The Player is a
 Windows GUI executable; application output/errors go to
 `data/logs/player.log`, or `--log FILE`. See the [data directory and fallback rules](docs/design/release.md#data-paths).
 For a live Windows or macOS debug console, press **F3** or pass `--debug-console`.
+F3 → Tools → **Agent control…** opens the local Agent control window. Interactive sessions enable `lmplayer ctl` by default; MCP and local HTTP are opt-in. Hidden runs keep control disabled unless `--control`, `--mcp`, `--mcp-http` or `LM_CONTROL=1` is supplied. See the [Agent Skill](docs/agent-skill/SKILL.md) for the CLI/MCP workflow.
 Its menu bar runs the common actions as console commands; the command line has history, Tab completion and live usage hints.
 Type `help` for commands and shortcuts, `help font` for examples, or `vars` (Ctrl+E) to open the variable inspector:
 it browses by category, searches names or values (including array elements and, with a translation, original or translated text),
@@ -174,7 +175,7 @@ The options below use milliseconds and zero-based save slots/menu indices.
 | Automation | `--hidden`, `--virtual-time`, `--frame-ms N`, `--auto-click`, `--click-interval-ms N`, `--auto-click-after-ms N` |
 | Captures | `--captures DIR`, `--capture-at-ms N,N,...`, `--stop-after-pages N`, `--screenshot-ms N` |
 | Scenario/report | `--scenario FILE`, `--l10n-actions FILE.json`, `--report FILE`, `--coverage`, `--log FILE` |
-| Debug and logging | `--debug-console`, `--console-lang zh\|en` (default: system UI), `--log-level` (default info), `--file-log-level` (default info; `LM_FILE_LOG_LEVEL`), `--raylib-log-level` (default info; `LM_RAYLIB_LOG_LEVEL`). All three accept `trace/debug/info/warn/error`. |
+| Debug, logging and Agent control | `--debug-console`, `--console-lang zh\|en`, `--control`, `--no-control`, `--control-readonly`, `--mcp`, `--mcp-http`, `--mcp-http-port N`, `--log-level`, `--file-log-level`, `--raylib-log-level`. Logging levels accept `trace/debug/info/warn/error`; Agent endpoints are local and token-authenticated. |
 | Performance | `--perf-title off\|1\|2\|3` (interactive only), `--perf-log FILE.jsonl`, `--perf-interval-ms N` (default 5000), `--font-cache DIR` |
 | Cache tier and idle time | `--cache-preset 32\|64\|128\|256\|512` (default 128); `--cache-idle-seconds N` (default 30; 0 disables, otherwise 5–3600) |
 | Individual budgets (MiB; override the tier) | `--image-cache-mb 128`, `--texture-cache-mb 128`, `--audio-cache-mb 64`, `--font-atlas-mb 16` |

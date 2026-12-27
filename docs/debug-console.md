@@ -14,6 +14,34 @@ macOS 在游戏窗口按 F3 打开控制台。如果键盘顶排控制系统功�
 
 文件菜单打开游戏（Ctrl+O）、最近游戏、截图/另存、打开截图/存档/日志目录、打开存档位置设置或确认退出。游戏菜单控制窗口、帧率、时钟和缓存；本地化菜单选语言/来源/字体/字号；日志菜单设过滤及输出级别；工具 → 变量修改器（Ctrl+E / `vars`）。游戏操作回显 `> 等价命令` 和回复，复制/查找等窗口操作不发给游戏。底部每约 500ms 更新脚本位置、实际 FPS/速度、语言/字体与显示行数；菜单用最近快照，无宿主的操作禁用。
 
+## 外部 Agent 控制接口
+
+F3 → 工具 → **Agent 控制接口…** 或命令 `agent` 打开非模态控制窗口。窗口显示当前 PID、CLI/MCP/HTTP 状态、只读模式、端点、最近 200 条请求和结果。CLI 控制在交互模式默认开启；MCP 和 HTTP 默认关闭。隐藏、场景、自动化和测试运行默认关闭全部控制端点，启动时可显式传 `--control`、`--mcp`、`--mcp-http` 或设置 `LM_CONTROL=1`。
+
+```text
+agent
+agent status
+agent cli on|off
+agent mcp on|off
+agent http on|off [PORT]
+agent readonly on|off
+```
+
+控制端点只绑定当前用户的 Named Pipe（Windows）或权限为 `0600` 的 Unix Socket。`lmplayer ctl` 通过实例注册表发现 Player，并用每次运行随机 token 认证：
+
+```powershell
+lmplayer ctl list --json
+lmplayer ctl status --pid 1234 --json
+lmplayer ctl scene --pid 1234 --json
+lmplayer ctl click --pid 1234 --target '回想'
+lmplayer ctl wait --pid 1234 --text '下一页' --timeout-ms 10000 --json
+lmplayer ctl screenshot --pid 1234 --json
+```
+
+`lmplayer mcp --pid 1234` 是 stdio MCP 桥接。窗口中的「复制 stdio 配置」可直接粘贴到 OpenCode、Claude、Cursor 或其它 MCP 客户端；启用 HTTP 后，「复制 HTTP 配置」提供本地 Streamable HTTP 地址和 Bearer Header。HTTP 只接受 loopback Origin，并且不会通过系统 `HttpListener` 申请 URL ACL。
+
+只读模式和「暂停控制」即时生效。只读模式允许状态、场景、变量读取、日志和截图，拒绝点击、按键、文本输入、变量写入、F3 命令和快照修改；暂停控制拒绝外部改状态请求，便于用户接管游戏。所有请求记录都在游戏线程安全点审计，窗口只消费分离快照。完整命令与 MCP 工具目录见 [Agent Skill](agent-skill/SKILL.md)。
+
 ## 存档位置
 
 文件 → **存档位置…** 或 `savedir edit` 打开非模态设置窗口。全局默认可选 `game-data`、`player-data`、`game-native`；当前游戏可跟随默认、单独选择三种模式或指定绝对文件夹。设置在下次启动该游戏时生效，本次会话的实际目录会单独显示。`game-native` 会直接读写游戏根目录的原版 `save.dat`，首次覆盖前在 `lmplayer_data` 备份原档。

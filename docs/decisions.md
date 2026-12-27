@@ -2,6 +2,12 @@
 
 本文记录现行选择、理由和取代关系；原版行为及可信度查[兼容性登记](compatibility.md)。早期备选与历史测量按编号查[冻结决策记录](archive/docs/decisions.md)。
 
+### D-AGENT-CONTROL-01：本地 Agent 控制复用一套认证协议与工具目录（2026-12-28）
+
+Player、`lmplayer ctl`、stdio MCP 和本地 HTTP MCP 共用 `LiveMaker.Core/Control` 的实例注册表、NDJSON JSON-RPC 传输和 MCP 工具目录。Windows 使用 `PipeOptions.CurrentUserOnly` Named Pipe；Unix 使用本地 Socket 并设为 `0600`。HTTP 使用 loopback `TcpListener`，主动校验 Bearer token 与 Origin，避免 `HttpListener` URL ACL 和浏览器跨域风险。请求进入 Player 后只排入游戏线程队列，VM、输入和截图在帧边界执行；工具窗口只读取不可变快照。
+
+控制偏好保存在 `data/settings.json` 的 `agentControl` 对象中，并保留其它未知 JSON 字段。交互模式只默认打开 CLI，MCP/HTTP 明确 opt-in；隐藏和自动化模式默认关闭，减少测试和场景运行的外部干扰。只读与暂停分别表示长期安全偏好和用户临时接管状态。
+
 [平台、依赖与开发接口](#平台依赖与开发接口) · [运行时、存档与翻译](#运行时存档与翻译) · [呈现、设备与宿主](#呈现设备与宿主) · [窗口、性能与发布](#窗口性能与发布) · [验证与原版证据](#验证与原版证据)
 
 ## 平台、依赖与开发接口

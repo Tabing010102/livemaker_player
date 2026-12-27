@@ -5,6 +5,7 @@
 | 任务 | 首选文档 |
 |---|---|
 | 启动、配置、打包或使用播放器 | [仓库 README](../README.md)、[随包中文说明](../build/dist/readme.zh-CN.txt)；快捷键、日志、F3 命令与变量修改、F4 指标查[调试控制台](debug-console.md)。 |
+| 外部 Agent 控制、CLI 或 MCP | [Agent Skill](agent-skill/SKILL.md)、[调试控制台](debug-console.md#外部-agent-控制接口)。 |
 | 解析或回写资源 | [formats/](formats/) 按下面扩展名查磁盘布局、版本、编码和无损边界。 |
 | 改运行时或宿主 | [design/](design/) 按下面子系统查 API、算法、适用范围和验证方法。 |
 | 找原生函数/检查玩家路线 | [二进制地标地图](research/ida-landmarks.md)；[合法路线与准备缓存](design/release.md#route-preparation)、[结局与章节检查点](design/release.md#route-checkpoints)、[神殿/世界地图的状态图与命中](design/controls.md#prevmenu-images)。 |
