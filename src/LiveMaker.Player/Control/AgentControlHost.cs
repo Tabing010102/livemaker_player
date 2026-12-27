@@ -7,6 +7,7 @@ using LiveMaker.Core.Expressions;
 using LiveMaker.Core.Formats.Image;
 using LiveMaker.Core.Vm;
 using LiveMaker.Player.Diagnostics;
+using LiveMaker.Player.Automation;
 using LiveMaker.Player.Input;
 using LiveMaker.Player.Presentation;
 
@@ -326,7 +327,8 @@ internal sealed class AgentControlRuntime
     }
     private ControlIpcResponse VariableSet(ControlIpcRequest request)
     {
-        var vm = frame?.Vm ?? throw new InvalidOperationException("Player is still starting."); string address = request.Params.GetProperty("address").GetString()!; string value = request.Params.GetProperty("value").GetString() ?? "";
+        var vm = frame?.Vm ?? throw new InvalidOperationException("Player is still starting."); string address = request.Params.GetProperty("address").GetString()!;
+        JsonElement valueNode = request.Params.GetProperty("value"); string value = valueNode.ValueKind == JsonValueKind.String ? valueNode.GetString() ?? "" : valueNode.GetRawText();
         string result = new VariableInspector(vm, ConsoleLocale.Create()).Set(address, value); return Ok(request, new { address, value, result });
     }
     private object Screenshot(ControlIpcRequest request)
@@ -345,7 +347,12 @@ internal sealed class AgentControlRuntime
         else if (action == "click") { frame.Input.Apply(Mouse(point, down: true), frame.Now); frame.Input.Apply(Mouse(point, up: true), frame.Now); }
         else if (action == "move") frame.Input.Apply(Mouse(point), frame.Now);
         else if (action == "text") frame.Input.Apply(Mouse(point) with { Text = request.Params.GetProperty("text").GetString() ?? "" }, frame.Now);
-        else if (action == "key") { int key = request.Params.TryGetProperty("key", out var keyNode) && keyNode.TryGetInt32(out int value) ? value : 13; frame.Input.Apply(Mouse(point) with { PressedKeys = [key], DownKeys = [key] }, frame.Now); frame.Input.Apply(Mouse(point) with { ReleasedKeys = [key] }, frame.Now); }
+        else if (action == "key")
+        {
+            int key = request.Params.TryGetProperty("key", out var keyNode) && keyNode.TryGetInt32(out int value) ? value :
+                keyNode.ValueKind == JsonValueKind.String && ScenarioKeys.TryGet(keyNode.GetString()!, out var keys) ? keys[0] : 13;
+            frame.Input.Apply(Mouse(point) with { PressedKeys = [key], DownKeys = [key] }, frame.Now); frame.Input.Apply(Mouse(point) with { ReleasedKeys = [key] }, frame.Now);
+        }
         else if (action == "drag") { frame.Input.Apply(Mouse(point, down: true), frame.Now); frame.Input.Apply(Mouse(point) with { LeftReleased = true }, frame.Now); }
         return Ok(request, new { ok = true, scene = Scene() });
     }

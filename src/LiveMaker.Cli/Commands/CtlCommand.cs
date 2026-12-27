@@ -93,7 +93,7 @@ public sealed class CtlCommand : ICliCommand
         var rest = options.Rest;
         return command switch
         {
-            "click" or "move" or "drag" => JsonSerializer.SerializeToElement(new { target = Value(rest, 0, "target"), x = Number(rest, "--x"), y = Number(rest, "--y"), fraction = Number(rest, "--fraction"), button = ValueAfter(rest, "--button") ?? "left" }),
+            "click" or "move" or "drag" => JsonSerializer.SerializeToElement(new { target = ValueAfter(rest, "--target") ?? rest.FirstOrDefault(v => !v.StartsWith("--", StringComparison.Ordinal)), x = Number(rest, "--x"), y = Number(rest, "--y"), fraction = Number(rest, "--fraction"), button = ValueAfter(rest, "--button") ?? "left" }),
             "key" => JsonSerializer.SerializeToElement(new { key = Value(rest, 0, "key") }),
             "text-input" => JsonSerializer.SerializeToElement(new { text = Value(rest, 0, "text") }),
             "var-get" or "var-set" or "var-lock" or "var-unlock" => JsonSerializer.SerializeToElement(new { address = Value(rest, 0, "address"), value = rest.Length > 1 ? rest[1] : ValueAfter(rest, "--value") }),
