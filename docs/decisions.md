@@ -324,6 +324,14 @@ Player、`lmplayer ctl`、stdio MCP 和本地 HTTP MCP 共用 `LiveMaker.Core/Co
 - 为精确 PTS、可 seek 的 VFS 与可替换后端，锁 MIT AutoGen 8.1.0＋五个 LGPL FFmpeg 8.1.3 DLL（[版本、签名及哈希](../build/dist/ffmpeg/lock.psd1)）。仅显式 `LM_FFMPEG_DIR` 或程序旁 media/，每库核 ABI；不符合则记原因、零时长停止、脚本继续。进程内原生故障可终止 Player。
 - 每 worker 独立 AVIO 与解码器，关键帧定位后跟随消费主钟。每 Movie 一张显示图/纹理，完整新帧才增修订，回卷/seek 保上次已呈现帧，不按窗口大小分配。[交接与截图所有权](design/video.md#movie-如何交付一帧)。
 
+<a id="d-p6-media-assets"></a>
+### D-P6-MEDIA-ASSETS：媒体导出保持原格式，替换层使用一次扫描索引
+
+- 导出命令把专有 GAL 交给纯 C# 解码/写出；单帧 PNG/BMP 和多帧 PNG+`frames.json` 不依赖 FFmpeg 编码器。PNG/JPEG/BMP、音频和视频按原始字节复制，避免在随包 FFmpeg 仅含解码器时产生有损转码。
+- 资源替换包索引在挂载时建立精确路径和（目录、主干、媒体类别）哈希表。独立包按添加顺序先匹配，语言包 `files/` 次之；散文件和 VF 归档的旧解析语义保持不变。`ResolveOriginal` 明确绕过覆盖层，避免用替换图尺寸破坏脚本坐标。
+- 替换图像/视频的逻辑尺寸默认锚定原资源。Contain 和 Cover 通过同一 `MediaFit` 数学函数产生目标/源矩形，分别实现留空居中和居中裁切；Native 才使用替换尺寸。渲染层保留高清原纹理，直接在目标矩形采样，不先降采样。
+- `assets.json` 的 fit 选项和每游戏 `player-settings.json.assetPacks` 是资源选择元数据，不进入翻译目录的 VNTT 数据。F9 与文件轮询都重建索引并递增媒体修订，缓存以修订失效；快照 LocaleHash 纳入包文件内容。FFmpeg 图像测试与视频测试遵循 `LM_FFMPEG_DIR` 门控，未提供 DLL 时动态跳过。
+
 ## 窗口、性能与发布
 
 <a id="d-data-paths"></a>

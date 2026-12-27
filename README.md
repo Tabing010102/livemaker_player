@@ -113,6 +113,37 @@ shows arrays and tables as grids, and can lock values for the session.
 `lmplayer.exe help` lists the CLI's archive, image, script, trace and VNTT commands.
 Game resources and the optional MIDI SoundFont are supplied separately.
 
+### Media export and replacement packs
+
+The CLI can export every image, audio and video resource visible through the game VFS:
+
+```powershell
+lmplayer export-media 'D:\Games\MyGame\Game.exe' 'D:\Work\MyGame-media' --overwrite
+lmplayer import-media 'D:\Games\MyGame\Game.exe' 'D:\Work\MyGame-media' 'D:\Work\MyGame-hd' --fit contain --overwrite
+```
+
+`export-media` writes `media-manifest.json`. GAL stills become PNG (or BMP with
+`--image-format bmp`); animated GAL files become a `.gal.frames` directory with
+lossless PNG frames and exact delays. Common image, audio and video files are copied
+without transcoding. `import-media` matches by relative directory and filename stem,
+copies into `files/`, and writes `assets.json` plus `import-media-report.json`. The
+source game is read-only throughout. `contain` is the default fit mode; `cover` and
+`native` are available for an imported pack.
+
+Independent packs can be layered at launch, in the order listed (the first matching
+pack wins):
+
+```powershell
+LiveMaker.Player.exe 'D:\Games\MyGame\Game.exe' `
+  --asset-pack 'D:\Work\MyGame-hd' --asset-pack 'D:\Work\MyGame-alt'
+```
+
+The F3 console command `assets [list|add PATH|remove ID|clear]` and the F3
+Localization → Media packs menu manage the same per-game `assetPacks` setting.
+F9 and the file-change poll rebuild the pack index and invalidate media caches. A
+translation package may also contain `files/` media overrides; those are below all
+independent packs and above loose/VF game files.
+
 ### MIDI sound banks
 
 - **Windows default:** no audio option is needed. `--midi-bank auto` checks
@@ -168,7 +199,7 @@ The options below use milliseconds and zero-based save slots/menu indices.
 
 | Purpose | Options |
 | --- | --- |
-| Game resources | `--encoding cp932`, `--lang LANG`, `--translations DIR`, `--font NAME`, `--soundfont FILE`, `--midi-bank auto\|system\|none\|FILE`, `--no-audio` |
+| Game resources | `--encoding cp932`, `--lang LANG`, `--translations DIR`, `--asset-pack DIR` (repeatable), `--font NAME`, `--soundfont FILE`, `--midi-bank auto\|system\|none\|FILE`, `--no-audio` |
 | Saves | `--save-dir DIR`, `--load-slot N` (keep saves outside the game directory) |
 | Window | `--fullscreen`, `--scale 0.5\|0.75\|1\|1.5\|2`, `--width N`, `--height N`, `--inactive project\|pause\|continue` |
 | Bounded execution | `--timeout-ms N` (interactive play: unlimited; automation: 60000 ms unless the scenario sets its own limit; 0 disables the option), `--wall-timeout-ms N`, `--max-frames N` |

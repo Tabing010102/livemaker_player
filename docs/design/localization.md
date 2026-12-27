@@ -84,4 +84,12 @@ dotnet run --project src/LiveMaker.Cli -- import-vntt <游戏> <译文目录/zh-
 - `TranslationSession.Select/Reload` 刷新挂载、名字表及脚本缓存；活动帧按同位置/相同命令及行号结构重绑，TextIns.Wait 保对象身份。以不变控制 glyph 及区间相对进度映射，保条件、变量结果、等待、已消费事件/跨位跳过集合（写 companion）；重排不增指令、已读、页完成或历史。后续页即用新包；自动分页变化从当前页起点继续。控制流或控制 glyph 不兼容的离线脚本需重启。
 - 静态 PR_TEXT 仅在现值仍等于创建常量时更新；菜单状态按原索引留存。DB 名字与未完成消息中的 HistChar 按图键更新，冻结历史和 DisplayOnly 不改。每1000播放 ms 比包中相对路径/长度/修改时间，F9 可立即重载；manifest 坏保当前选择并报，单目录坏隔离。VFS 修订使图像、LPM、状态条切片、GPU纹理失效。字体覆盖/语言推荐＋默认 fallback 改动时失效布局并重排，[输入隔离](player.md#本地化覆盖层p5-l10n)。
 
+### 多媒体替换包
+
+独立资源包与语言包同时挂载。解析顺序是内存生成覆盖、独立资源包（按添加顺序）、当前语言包 `files/`、游戏散文件、VF 归档。独立包根优先使用 `files/`；没有该子目录时，根目录本身作为资源目录。包根的 `assets.json` 可声明 `defaultFit` 和按原 VFS 路径的 `overrides`，格式版本为1。纯资源包不需要 `translate/`，因此拖放时先按译文包识别，再按资源包识别。
+
+资源包索引在挂载/重载时一次扫描精确路径、目录+主干+类别和帧序列目录。运行时不遍历包目录；`.gal`、PNG、WebP、GIF 等图像可按同主干跨扩展名替换，音频和视频使用各自的允许扩展名集合。`ResolveOriginal` 绕过全部覆盖层，供逻辑尺寸锚定和诊断使用。Contain 保持原逻辑尺寸并居中留空，Cover 保持比例居中裁切，Native 使用替换素材尺寸。
+
+`export-media` 保持通用媒体原格式，专有 GAL 由纯 C# PNG/BMP 写出；导入帧序列使用 `frames.json` 中的每帧延迟。FFmpeg 只用于运行时解码不受 StbImageSharp 覆盖的图像/动图和通用音视频，缺少随包 DLL 时保留原有无后端降级。
+
 **名字牌**：`render-names <游戏> <包> --font 'Microsoft YaHei' --size 20 --padding-x 8 --padding-y 5 --outline 1` 从显式/已校验名字表按行写 `files/<表目录>/<图片键>.png`。保原 GAL 尺寸与边框；取内区左上底色和常见亮色，或 `--color/--outline-color RRGGBB`。FontStashSharp CPU 二倍采样，按墨迹边界居中缩小，指定字号为上限；复杂底纹自行覆盖。省 `--font` 取 manifest 首选再微软雅黑，缺字体报错；`--encoding` 读原游戏，`--overwrite` 才覆盖。样例页段与资源分母见[普查](../formats/survey.md)，真实 LCM 缺文字轨（仅合成验证）。

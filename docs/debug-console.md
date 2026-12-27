@@ -71,6 +71,8 @@ savedir game "D:\Games\MyGame\player-saves"
 
 **换译文。** `language list|next|prev|original|ID` 查询/选包；`language add PATH`、F6 或拖放可添加语言包、翻译软件只含译文的输出文件夹、多包目录或其 `translations` 上一级。无 manifest 用包的文件夹名。首个新包成为当前语言，重复添加则切换，同名目录 ID 加 `#2` 等后缀。`language sources` 列来源/状态；`language remove [ID]` 取消整个外部来源注册，不删除文件，内置来源不能移除。离线来源标「找不到」。`player-settings.json` 记来源与最后主动选择；不可用回原文并记原因，`--translations DIR` / `--lang ID` 为本次覆盖。外部包同样支持名字表、字体、热重载（[译包协议与查找顺序](design/localization.md)）。
 
+**多媒体替换包。** `assets list` 按生效顺序列出独立资源包；`assets add PATH` 挂载一个含 `assets.json`、`files/` 或媒体文件的目录，`assets remove ID` 移除指定包，`assets clear` 清空全部。包优先级按添加顺序排列，列表第一项先匹配；语言包的 `files/` 仍在独立包之后生效。F3 → 本地化 → 多媒体替换包提供相同操作，拖入纯资源包目录也会自动挂载。`--asset-pack DIR` 只影响本次启动，设置文件中的 `assetPacks` 供之后交互启动恢复。F9 或检测到包内容变化时重建索引并使图片、动画、音频和视频缓存失效。
+
 **换游戏。** 无参数启动器显示最近 20 款；双击/Enter 开始、Ctrl+O 打开、Delete 只删记录、Esc 退出。游玩中选最近 10 项、打开或拖 `.exe/.ext/.dat` 或游戏目录，先试读再确认切换，失败保留当前游戏。`open "D:\Games\Foo\Game.exe"` 直接切换不确认。失败提示原因、路径和日志；正常退出不返回启动器。
 
 **字体与字号。** Windows F8 独立窗口按默认/译包推荐/常用/其余分组，族名用自身字形显示，符号或缺字字体回退界面字体。`lang` 可切主副名顺序。Ctrl+F / Alt+S 搜中英文名，↓ 回列表；取消按语言筛选可见缺字字体。✓ 是打开时选择，高亮是草稿；↑↓、PgUp/PgDn、Home/End 浏览。字号输入 50–200%，微调或输入框滚轮每次 5%。固定字高例文与可选游戏内实时重排独立；恢复默认也将字号设为 100%。确定/Enter/双击保存，Esc/F8/×/`font cancel` 恢复打开时两项；换语言、重载前也取消。游戏窗口点击或再按触发键可找回系统对话框，Esc 取消；游戏内回退列表还可点框外取消。选择期间不穿透输入，平时 Esc 归游戏。
