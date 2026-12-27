@@ -16,7 +16,7 @@ public sealed class ConsoleInteractionTests
     {
         Assert.Equal(["font", "fontscale"], End("FoN").Candidates()); Assert.Equal(["speed"], End("help spe").Candidates());
         Assert.Equal(["Media"], End("filter m").Candidates()); Assert.Equal(["next", "off", "1", "2", "3", "record"], End("perf ").Candidates());
-        Assert.Equal(["0.25", "0.5", "1", "2", "4"], End("speed ").Candidates()); Assert.Equal(["unlimited"], End("fps ").Candidates());
+        Assert.Equal(["0.25", "0.5", "1", "2", "4", "8", "max", "edit"], End("speed ").Candidates()); Assert.Equal(["unlimited"], End("fps ").Candidates());
         Assert.Empty(End("shot ").Candidates()); Assert.Empty(End("get global:hp ").Candidates());
         Assert.Equal(["zh-Hans"], End("language zh").Candidates(["en", "zh-Hans"]));
         var font = CompletionWord.At("font \"MiX\" tail", 8);

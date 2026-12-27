@@ -52,7 +52,11 @@ internal sealed unsafe partial class Win32DebugWindows : IDebugWindows
     public void OpenSaveLocation(SaveLocationUiSnapshot snapshot) => OpenSaveLocation(snapshot, activate: true);
     internal void OpenSaveLocation(SaveLocationUiSnapshot snapshot, bool activate) => (saveLocationDialog ??= new(commands, log, console, activate)).Show(snapshot);
     internal nint SaveLocationHandle => saveLocationDialog?.Handle ?? 0;
-    public void Dispose() { shuttingDown = true; cacheDialog?.Dispose(); snapshotDialog?.Dispose(); saveLocationDialog?.Dispose(); Win32PathDialogs.CancelModal(Volatile.Read(ref modalReceiver)); PostMessageW(console, Shutdown, 0, 0); thread.Join(); ready.Dispose(); }
+    private SpeedDialog? speedDialog;
+    public void OpenSpeedDialog(SpeedDialogSnapshot snapshot) => OpenSpeedDialog(snapshot, activate: true);
+    internal void OpenSpeedDialog(SpeedDialogSnapshot snapshot, bool activate) => (speedDialog ??= new(commands, log, console, activate)).Show(snapshot);
+    internal nint SpeedHandle => speedDialog?.Handle ?? 0;
+    public void Dispose() { shuttingDown = true; cacheDialog?.Dispose(); snapshotDialog?.Dispose(); saveLocationDialog?.Dispose(); speedDialog?.Dispose(); Win32PathDialogs.CancelModal(Volatile.Read(ref modalReceiver)); PostMessageW(console, Shutdown, 0, 0); thread.Join(); ready.Dispose(); }
 
     private void Run()
     {

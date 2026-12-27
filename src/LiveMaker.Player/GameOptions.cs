@@ -39,6 +39,8 @@ public sealed record GameOptions(string Game)
     public double Scale { get => ScaleOverride ?? 1; init => ScaleOverride = value; }
     public bool Fullscreen { get; init; }
     public string Inactive { get; init; } = "project";
+    public double Speed { get; init; } = 1;
+    public bool SpeedMax { get; init; }
     public string? ScreenshotDirectory { get; init; }
     public long? ScreenshotMs { get; init; }
     public IReadOnlyList<long> CaptureTimesMs { get; init; } = [];
@@ -93,6 +95,13 @@ public static class PlayerCommandLine
 {
     private static int Int(string? value) => int.Parse(value!, CultureInfo.InvariantCulture);
     private static long Long(string? value) => long.Parse(value!, CultureInfo.InvariantCulture);
+    private static GameOptions Speed(GameOptions options, string value)
+    {
+        if (value.Equals("max", StringComparison.OrdinalIgnoreCase)) return options with { SpeedMax = true };
+        if (!double.TryParse(value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double speed) || !PlaybackClock.Supports(speed))
+            throw new ArgumentException("--speed expects a value from 0.01 to 100 or max.");
+        return options with { Speed = speed, SpeedMax = false };
+    }
     private static readonly PlayerOption[] Options =
     [
         .. LocalizationPlayerOptions.Definitions,
@@ -109,6 +118,7 @@ public static class PlayerCommandLine
         new("--width", "N", "Initial client width, overrides scale.", (o,v) => o with { Width = Int(v) }),
         new("--height", "N", "Initial client height, overrides scale.", (o,v) => o with { Height = Int(v) }),
         new("--inactive", "project|pause|continue", "Focus-loss policy (hidden automation continues).", (o,v) => o with { Inactive = v! }),
+        new("--speed", "0.01..100|max", "Initial game speed multiplier (0.01–100) or max (interactive only).", (o,v) => Speed(o, v!)),
         new("--hidden", null, "Create a hidden GPU window.", (o,_) => o with { Hidden = true }),
         new("--virtual-time", null, "Advance a deterministic clock without waiting.", (o,_) => o with { VirtualTime = true }),
         new("--frame-ms", "N", "Virtual milliseconds per frame (default 16).", (o,v) => o with { FrameMs = Int(v) }),
@@ -177,6 +187,7 @@ public static class PlayerCommandLine
         if (o.FontScale is < 50 or > 200) throw new ArgumentException("--font-scale requires an integer from 50 to 200.");
         if (!Enum.IsDefined(o.PerfTitle)) throw new ArgumentException("Unsupported performance title page.");
         if (o.ConsoleLanguage is not (null or "zh" or "en")) throw new ArgumentException("--console-lang expects zh or en.");
+        if (!o.SpeedMax && !PlaybackClock.Supports(o.Speed)) throw new ArgumentException("--speed expects a value from 0.01 to 100 or max.");
         if (o.SaveMode == SaveLocationMode.Custom) throw new ArgumentException("--save-mode does not accept custom.");
         if (o.Inactive is not ("project" or "pause" or "continue")) throw new ArgumentException("Invalid --inactive policy.");
         if (o.Scenario is not null && (o.Report is null || o.ScreenshotDirectory is null))

@@ -122,7 +122,7 @@ internal sealed unsafe partial class Win32DebugWindows
             state += l.Line > 0 ? string.Create(CultureInfo.InvariantCulture, $" · {leaf}:{l.Line}") : string.Create(CultureInfo.InvariantCulture, $" · {leaf}:pc{l.Instruction}");
         }
         SendText(consoleStatus, 0x40b, 0, state); // SB_SETTEXTW
-        SendText(consoleStatus, 0x40b, 1, p is null ? "—" : FormattableString.Invariant($"{p.ActualFps} FPS · {p.Speed:0.##}×"));
+        SendText(consoleStatus, 0x40b, 1, p is null ? "—" : FormattableString.Invariant($"{p.ActualFps} FPS · {WindowCaption.SpeedLabel(p.Speed, p.SpeedIsMax, p.ActualSpeed, p.SpeedStationary)}"));
         SendText(consoleStatus, 0x40b, 2, p is null ? "—" : (p.LanguageName ?? p.Language ?? Ui[UiText.COriginal]) + " · " + (p.Font ?? Ui[UiText.DefaultFont]));
         SendText(consoleStatus, 0x40b, 3, Ui.Format(UiText.CLines, lineLengths.Count));
     }

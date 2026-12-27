@@ -13,6 +13,7 @@ internal interface IDebugWindows : IDisposable
     void ToggleConsole();
     void OpenInspector();
     void OpenCache(CacheDialogSnapshot snapshot);
+    void OpenSpeedDialog(SpeedDialogSnapshot snapshot);
     Task OpenSnapshots(string directory, string reply);
     void OpenSaveLocation(SaveLocationUiSnapshot snapshot);
 }
@@ -62,6 +63,7 @@ internal sealed class GameDebugger : IDisposable
             if (saveLocations is not null) saveLocations.OpenWindow = snapshot => windows.OpenSaveLocation(snapshot);
             session = new(vm, queue, log, windows.OpenInspector) { ToggleConsole = windows.ToggleConsole, OpenCache = windows.OpenCache, OpenSnapshots = windows.OpenSnapshots,
                 Player = player, RayLog = rayLog, Settings = settings, Snapshots = snapshots, SaveLocations = saveLocations };
+            if (player is not null) player.OpenSpeedDialog = windows.OpenSpeedDialog;
             log.Write(LogLevel.Info, LogSource.Console, locale[UiText.Ready]);
         }
         windows.ToggleConsole();

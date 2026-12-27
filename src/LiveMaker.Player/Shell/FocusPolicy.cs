@@ -21,33 +21,77 @@ public sealed class PlaybackClock
 {
     private long lastWall;
     private bool wasPaused;
-    // Supported rates are exact multiples of a quarter. Carry fractions across frames and rate changes.
-    private int quarters = 4, remainder;
+    private double fraction;
+    private long lastWallDelta;
+    private bool max;
     public double Speed
     {
-        get => quarters / 4.0;
-        set => quarters = Supports(value) ? (int)(value * 4) : throw new ArgumentOutOfRangeException(nameof(value));
+        get;
+        private set;
     }
-    internal static bool Supports(double rate) => rate is 0.25 or 0.5 or 1 or 2 or 4;
+    public bool IsMax => max;
     public long Now { get; private set; }
-    internal PlaybackTime Capture(long playback) => new(playback, Speed, remainder, wasPaused);
+    public long LastWallDelta => lastWallDelta;
+    internal static bool Supports(double rate) => double.IsFinite(rate) && rate >= 0.01 && rate <= 100;
+    public PlaybackClock() => Speed = 1;
+    public void SetRate(double rate)
+    {
+        if (!Supports(rate)) throw new ArgumentOutOfRangeException(nameof(rate));
+        Speed = rate; max = false;
+    }
+    public void SetMax() { max = true; }
+    public long Update(long wall, bool paused)
+    {
+        long target = UpdateTarget(wall, paused);
+        Now = target;
+        return Now;
+    }
+    /// <summary>Returns the logical target for this wall-clock sample without executing it.</summary>
+    internal long UpdateTarget(long wall, bool paused)
+    {
+        if (wall < lastWall) throw new ArgumentOutOfRangeException(nameof(wall));
+        lastWallDelta = wall - lastWall;
+        if (!paused && !wasPaused && !max)
+        {
+            double scaled = lastWallDelta * Speed + fraction;
+            long whole = checked((long)Math.Floor(scaled));
+            fraction = scaled - whole;
+            long target = checked(Now + whole);
+            lastWall = wall; wasPaused = paused;
+            return target;
+        }
+        lastWall = wall; wasPaused = paused;
+        return Now;
+    }
+    /// <summary>Commits one already-budgeted logical step, used by high-rate and max playback.</summary>
+    internal long Advance(long milliseconds)
+    {
+        if (milliseconds < 0) throw new ArgumentOutOfRangeException(nameof(milliseconds));
+        Now = checked(Now + milliseconds); return Now;
+    }
+    internal long AdvanceTo(long target)
+    {
+        if (target < Now) throw new ArgumentOutOfRangeException(nameof(target));
+        Now = target; return Now;
+    }
+    /// <summary>Discard an unexecuted target after a frame budget is exhausted.</summary>
+    public void ClampNow(long actualNow)
+    {
+        if (actualNow < 0) throw new ArgumentOutOfRangeException(nameof(actualNow));
+        Now = actualNow; fraction = 0;
+    }
+    internal PlaybackTime Capture(long playback) => new(playback, Speed, (int)Math.Clamp(Math.Floor(fraction * 4), 0, 3), wasPaused, max, fraction);
     internal void Rebase(long wall) => lastWall = wall;
     internal void Restore(PlaybackTime time, long wall)
     {
-        Now = time.Now; Speed = time.Speed; remainder = time.Remainder; wasPaused = time.Paused; lastWall = wall;
-    }
-    public long Update(long wall, bool paused)
-    {
-        if (wall < lastWall) throw new ArgumentOutOfRangeException(nameof(wall));
-        if (!paused && !wasPaused)
-        {
-            long elapsed = wall - lastWall;
-            int fraction = (int)(elapsed % 4) * quarters + remainder;
-            Now = checked(Now + elapsed / 4 * quarters + fraction / 4);
-            remainder = fraction % 4;
-        }
-        lastWall = wall; wasPaused = paused; return Now;
+        if (!time.IsMax && !Supports(time.Speed) || time.Fraction is < 0 or >= 1 || time.Remainder is < 0 or > 3)
+            throw new ArgumentOutOfRangeException(nameof(time));
+        Now = time.Now;
+        Speed = time.IsMax ? 1 : time.Speed;
+        max = time.IsMax;
+        fraction = time.Fraction == 0 && time.Remainder != 0 ? time.Remainder / 4.0 : time.Fraction;
+        wasPaused = time.Paused; lastWall = wall; lastWallDelta = 0;
     }
 }
 
-internal readonly record struct PlaybackTime(long Now, double Speed, int Remainder, bool Paused);
+internal readonly record struct PlaybackTime(long Now, double Speed, int Remainder, bool Paused, bool IsMax = false, double Fraction = 0);

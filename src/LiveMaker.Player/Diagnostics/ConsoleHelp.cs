@@ -51,7 +51,7 @@ internal static class ConsoleHelp
             new("cache", "[32|64|128|256|512|default|image|texture|audio|atlas N|idle N|off|edit]", 0, 2, "Show cache statistics, choose a preset, set a budget (0–4096 MiB) or idle time (5–3600 s, 0/off), or open Cache Settings.", "查看缓存统计、选择预设、设置单项上限（0–4096 MiB）或闲置时间（5–3600 秒，0/off 关闭），或打开缓存设置。", "cache idle 60"),
             new("gc", "", 0, 0, "Pause between frames for one full compacting GC and release unused GC memory. Show memory before and after, and the time taken.", "在帧间暂停，执行一次完整压缩 GC 并归还空闲的托管堆内存。显示前后用量及耗时。", "gc"),
             new("settings", "[reset]", 0, 1, "Show effective performance settings and their sources, or restore defaults.", "查看生效的性能设置和来源，或恢复默认值。", "settings reset"),
-            new("speed", "[0.25|0.5|1|2|4]", 0, 1, "Show or set the game speed multiplier. Audio plays at normal speed.", "查看或设置游戏速度倍率。声音按原速播放。", "speed 2")),
+             new("speed", "[0.01..100|max|edit]", 0, 1, "Show or set the game speed multiplier, use max for the highest speed, or open the custom speed window. Audio plays at normal speed.", "查看或设置游戏速度倍率；max 使用最高速，edit 打开自定义速度窗口。声音按原速播放。", "speed 8")),
         new("Variables", "变量",
             new("vars", "", 0, 0, "Open the variable inspector.", "打开变量修改器。", "vars"),
             new("find", "[NAME [OFFSET]]", 0, 2, "Search names, case-insensitively, from a zero-based offset.", "按名称搜索，忽略大小写；偏移量从零开始。", "find HP 0"),

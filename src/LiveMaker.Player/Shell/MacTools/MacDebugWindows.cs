@@ -15,6 +15,8 @@ internal sealed class MacDebugWindows(DebugCommandQueue port, PlayerLog log, Dia
     private readonly MacVariableBrowser browser = new();
     private MacToolWindow? inspector, batch, cache;
     private MacToolWindow? saveLocation;
+    private MacToolWindow? speed;
+    private SpeedDialogSnapshot? speedDraft;
     private SaveLocationUiSnapshot? saveLocationDraft;
     private MacSnapshotWindow? snapshots;
     private CacheDialogModel? draft;
@@ -70,6 +72,7 @@ internal sealed class MacDebugWindows(DebugCommandQueue port, PlayerLog log, Dia
         });
         if (cache != null) PollTool(cache, UiText.CacheTitle, CacheAction);
         if (saveLocation != null) PollTool(saveLocation, UiText.SaveLocTitle, SaveLocationAction);
+        if (speed != null) PollTool(speed, UiText.SpeedDialogTitle, SpeedAction);
         if (snapshots != null) PollTool(snapshots.Window, UiText.SnapTitle, snapshots.Action);
     }
 
@@ -100,7 +103,7 @@ internal sealed class MacDebugWindows(DebugCommandQueue port, PlayerLog log, Dia
                 var menus = ConsoleMenu.Build(Ui, status, args.GetProperty("scroll").GetBoolean(), args.GetProperty("wrap").GetBoolean());
                 return new { lines = lines.Select(l => l.DisplayText()), reset, menus, language = Ui.Code,
                     status = string.Join("   ·   ", new[] { status.State.ToString(), status.Location?.ToString(),
-                        player == null ? null : $"{player.ActualFps} FPS × {player.Speed}", player?.LanguageName ?? Ui[UiText.COriginal], player?.Font ?? Ui[UiText.DefaultFont] }.OfType<string>()) };
+                        player == null ? null : $"{player.ActualFps} FPS · {WindowCaption.SpeedLabel(player.Speed, player.SpeedIsMax, player.ActualSpeed, player.SpeedStationary)}", player?.LanguageName ?? Ui[UiText.COriginal], player?.Font ?? Ui[UiText.DefaultFont] }.OfType<string>()) };
             case "run":
                 var command = args.GetString()!;
                 history.Remember(command); completion = null;
@@ -221,5 +224,27 @@ internal sealed class MacDebugWindows(DebugCommandQueue port, PlayerLog log, Dia
         }
     }
 
-    public void Dispose() { snapshots?.Dispose(); batch?.Dispose(); inspector?.Dispose(); cache?.Dispose(); saveLocation?.Dispose(); console.Dispose(); }
+    public void OpenSpeedDialog(SpeedDialogSnapshot snapshot)
+    {
+        speed ??= new("speed", 400, 178); speedDraft = snapshot; speed.Show(Ui[UiText.SpeedDialogTitle]); speed.Changed();
+    }
+
+    private object? SpeedAction(DebugSession session, string action, JsonElement args)
+    {
+        switch (action)
+        {
+            case "language": return Ui.Code;
+            case "open": return new { speed = speedDraft?.Speed ?? 1, isMax = speedDraft?.IsMax == true, language = Ui.Code };
+            case "apply":
+                bool max = args.GetProperty("max").GetBoolean();
+                string value = args.GetProperty("value").GetString() ?? "";
+                string command = max ? "speed max" : "speed " + value;
+                return MacToolWindow.Later(port.Submit(command), reply => { if (reply.Success) speed!.Hide(); return reply; });
+            case "hide": speed!.Hide(); return null;
+            case "closed": return null;
+            default: throw new ArgumentException(action);
+        }
+    }
+
+    public void Dispose() { snapshots?.Dispose(); batch?.Dispose(); inspector?.Dispose(); cache?.Dispose(); saveLocation?.Dispose(); speed?.Dispose(); console.Dispose(); }
 }

@@ -68,7 +68,12 @@ internal static class ConsoleMenu
             Menu(UiText.CGame, Cmd(UiText.CFull, "full", p?.Fullscreen == true),
                 Menu(UiText.CSize, [.. WindowSizing.Scales.Select(s => Radio(N(s * 100) + "%", "scale " + N(s), p is not null && Math.Abs(p.Scale - s) < .00001, p is not null)),
                     sep, Cmd(UiText.CLarger, "scale +"), Cmd(UiText.CSmaller, "scale -")]),
-                Menu(UiText.CSpeed, [.. new[] { .25, .5, 1, 2, 4 }.Select(s => Radio(N(s) + "×", "speed " + N(s), p?.Speed == s, p is not null))]),
+                Menu(UiText.CSpeed, [.. new[] { .25, .5, 1, 2, 4, 8 }.Select(s => Radio(N(s) + "×", "speed " + N(s), p?.Speed == s && p.SpeedIsMax == false, p is not null)),
+                    Radio(ui.Chinese ? ui[UiText.SpeedMax] + " (max)" : ui[UiText.SpeedMax], "speed max", p?.SpeedIsMax == true, p is not null),
+                    ..(p is { SpeedIsMax: false } && p.Speed is not (.25 or .5 or 1 or 2 or 4 or 8)
+                        ? [new("custom-speed", ui.Format(UiText.SpeedCustomItem, N(p.Speed)), Enabled: false, Checked: true, Radio: true)]
+                        : Array.Empty<ConsoleMenuItem>()),
+                    ConsoleMenuItem.Separator, new("speed edit", ui[UiText.SpeedCustomMenu], "speed edit", p is not null)]),
                 Menu(UiText.CCap, [.. caps]), Cmd(UiText.CVsync, p?.Vsync == true ? "vsync off" : "vsync on", p?.Vsync == true) with { Id = nameof(UiText.CVsync) },
                 Cmd(UiText.PsMinimized, p?.MinimizedCap == true ? "minimized off" : "minimized on", p?.MinimizedCap == true) with { Id = nameof(UiText.PsMinimized) },
                 Cmd(UiText.MemSaver, p?.MemorySaver == true ? "memsaver off" : "memsaver on", p?.MemorySaver == true) with { Id = nameof(UiText.MemSaver) },

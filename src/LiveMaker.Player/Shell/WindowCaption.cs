@@ -1,4 +1,5 @@
 using System.Globalization;
+using LiveMaker.Player.Diagnostics;
 
 namespace LiveMaker.Player;
 
@@ -9,20 +10,31 @@ internal sealed class WindowCaption(string? gameTitle, Action<string> publish, F
     public string? Summary { get; private set; }
     private float scale = 1;
     private double speed = 1;
+    private bool speedMax;
+    private double? actualSpeed;
+    private bool stationary;
     private string? sourceTitle = gameTitle;
 
-    public void Refresh() => Set(sourceTitle, Summary, scale, speed);
+    public void Refresh() => Set(sourceTitle, Summary, scale, speed, actualSpeed, stationary, speedMax);
 
-    public void Set(string? gameTitle, string? summary, float viewportScale, double playbackSpeed)
+    public void Set(string? gameTitle, string? summary, float viewportScale, double playbackSpeed,
+        double? actual = null, bool isStationary = false, bool isMax = false)
     {
         sourceTitle = gameTitle;
         string title = Effective(gameTitle, translatedTitle);
-        if (title == GameTitle && summary == Summary && scale == viewportScale && speed == playbackSpeed) return;
-        GameTitle = title; Summary = summary; scale = viewportScale; speed = playbackSpeed;
+        isMax |= double.IsPositiveInfinity(playbackSpeed);
+        double target = isMax ? 1 : playbackSpeed;
+        if (title == GameTitle && summary == Summary && scale == viewportScale && speed == target && speedMax == isMax &&
+            actualSpeed == actual && stationary == isStationary) return;
+        GameTitle = title; Summary = summary; scale = viewportScale; speed = target; speedMax = isMax;
+        actualSpeed = actual; stationary = isStationary;
         if (scale != 1) title += " | " + ScaleLabel(scale);
-        if (speed != 1) title += string.Create(CultureInfo.InvariantCulture, $" | {speed}×");
+        if (speedMax || speed != 1) title += " | " + PlaybackSpeedText.Label(speed, speedMax, actualSpeed, stationary);
         publish(summary is null ? title : $"{title} | {summary}");
     }
+
+    internal static string SpeedLabel(double target, bool isMax, double? actual, bool stationary) =>
+        PlaybackSpeedText.Label(target, isMax, actual, stationary);
 
     internal static string ScaleLabel(float fit)
     {

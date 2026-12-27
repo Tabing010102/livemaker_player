@@ -10,6 +10,7 @@ internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title
     PlaybackTuning tuning, string saveDirectory, PlayerPathCommands paths, RecentGame[] recent, PerformanceCommands performance,
     string? dataDirectory = null, SaveLocationController? saveLocations = null) : IDebugPlayer
 {
+    internal Action<SpeedDialogSnapshot>? OpenSpeedDialog { get; set; }
     internal void Rebind(GameWorld world) { overlay = world.Overlay; vm = world.Vm; fontFamilies = null; }
     public string Execute(CommandSpec cmd, string? arg, ConsoleLocale ui, string? operand = null)
     {
@@ -59,6 +60,9 @@ internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title
                 if (arg is not null) SyncFullscreen();
                 return $"{ui[UiText.Scale]}: {WindowCaption.ScaleLabel(window.Viewport.Scale)}";
             case "quit": window.RequestClose(); return ui[UiText.Closing];
+            case "speed" when option == "edit":
+                if (OpenSpeedDialog is null) throw new FormatException(ui.Format(UiText.Unavailable, "speed edit"));
+                OpenSpeedDialog(new(tuning.Speed, tuning.IsMax)); return ui[UiText.SpeedOpened];
             default: return tuning.Execute(cmd, arg, ui);
         }
         void SyncFullscreen() => vm.Expressions.Resolve("@FullScr")!.Set(window.Fullscreen);
@@ -80,7 +84,8 @@ internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title
     public DebugPlayerStatus Status() => new(window.Fullscreen, window.Viewport.Scale, tuning.Speed, tuning.FrameCap, tuning.Vsync,
         title.Page, overlay.Visible, overlay.DebugLayout, overlay.Language,
         overlay.Languages.FirstOrDefault(l => l.Language.Equals(overlay.Language, StringComparison.OrdinalIgnoreCase))?.DisplayName,
-        [.. overlay.Languages], overlay.FontOverride, actualFps, saveDirectory) { FontScale = overlay.FontScale, GameDirectory = overlay.GameDirectory,
+        [.. overlay.Languages], overlay.FontOverride, actualFps, saveDirectory) { SpeedIsMax = tuning.IsMax, ActualSpeed = tuning.ActualSpeed, SpeedStationary = tuning.SpeedStationary,
+            FontScale = overlay.FontScale, GameDirectory = overlay.GameDirectory,
             DataDirectory = dataDirectory ?? saveDirectory, Recent = [.. recent],
             MinimizedCap = tuning.MinimizedCap, MemorySaver = performance.MemorySaver, Budgets = performance.Budgets, IdleSeconds = performance.IdleSeconds, RecordingLeft = performance.RecordingLeft };
 
@@ -103,8 +108,13 @@ internal sealed class PlaybackTuning(PlaybackClock clock, Action<int> limitFrame
     internal int FrameCap => fps;
     internal bool Vsync => vsync;
     internal double Speed => clock.Speed;
+    internal bool IsMax => clock.IsMax;
+    internal double? ActualSpeed => tracker.ActualSpeed;
+    internal bool SpeedStationary => tracker.IsStationary;
+    private readonly ActualSpeedTracker tracker = new();
     private int Target => minimized && MinimizedCap ? 10 : fps;
-    private void Changed() => updateTitle(Target, vsync, clock.Speed);
+    private void Changed() { tracker.Reset(); updateTitle(Target, vsync, clock.IsMax ? double.PositiveInfinity : clock.Speed); }
+    internal void ObserveSpeed(long gameTime, long wallTime, bool paused, bool splash, bool stationary) => tracker.Observe(gameTime, wallTime, paused, splash, stationary);
     internal void WindowMinimized(bool value)
     {
         int previous = Target; minimized = value;
@@ -144,10 +154,14 @@ internal sealed class PlaybackTuning(PlaybackClock clock, Action<int> limitFrame
             case "speed":
                 if (option is not null)
                 {
-                    if (!double.TryParse(option, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double rate) || !PlaybackClock.Supports(rate)) throw cmd.Invalid(ui);
-                    clock.Speed = rate; Changed();
+                    if (option == "max") clock.SetMax();
+                    else if (!double.TryParse(option, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double rate) || !PlaybackClock.Supports(rate)) throw cmd.Invalid(ui);
+                    else clock.SetRate(rate);
+                    Changed();
                 }
-                return string.Create(CultureInfo.InvariantCulture, $"{ui[UiText.Speed]}: {clock.Speed}×");
+                string targetLabel = WindowCaption.SpeedLabel(clock.Speed, clock.IsMax, null, false);
+                string actualLabel = tracker.ActualSpeed is { } actual ? PlaybackSpeedText.Number(actual) : "—";
+                return ui.Format(UiText.SpeedStatusActual, targetLabel, actualLabel);
             default: throw cmd.Invalid(ui);
         }
     }

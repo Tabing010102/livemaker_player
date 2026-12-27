@@ -209,6 +209,10 @@ public static class GameApplication
         var captures = new List<GameCapture>();
         var clock = Stopwatch.StartNew(); long nextClick = options.AutoClickAfterMs; bool titleTaken = false, timedTaken = false; int pageCount = 0;
         var playbackClock = new PlaybackClock();
+        if (options.IsInteractive)
+        {
+            if (options.SpeedMax) playbackClock.SetMax(); else playbackClock.SetRate(options.Speed);
+        }
         var captureTimes = new Queue<long>(options.CaptureTimesMs.Order());
         FlipState? lastFlip = null;
         Raylib.SetTargetFPS(options.VirtualTime ? 0 : settings.FrameCap.Value);
@@ -340,7 +344,9 @@ public static class GameApplication
             output?.SetSuspended(paused);
             frameTime = options.VirtualTime ? (long)frame * options.FrameMs : clock.ElapsedMilliseconds;
             cacheLifetime.FrameMilliseconds = frameTime; // Real time continues while paused/minimized; virtual time is the frame clock itself.
-            long now = options.VirtualTime ? virtualOffset + frameTime : playbackClock.Update(frameTime, paused);
+            bool substepClock = !options.VirtualTime && !paused && !startup.Playing && tuning is not null;
+            long targetNow = substepClock ? playbackClock.UpdateTarget(frameTime, paused) : 0;
+            long now = options.VirtualTime ? virtualOffset + frameTime : substepClock ? playbackClock.Now : playbackClock.Update(frameTime, paused);
             bool limit = exitMs > 0 && now > exitMs || wallTimeout > 0 && totalClock.ElapsedMilliseconds >= wallTimeout;
             if (limit && scenario is null) break;
             startup.Advance(now);
@@ -409,7 +415,55 @@ public static class GameApplication
             { restoreWindow = null; renderer.Resize(window.FramebufferWidth, window.FramebufferHeight); }
             text.OutputScale = renderer.Viewport.Scale;
             Stage("input");
-            if (!paused && !startup.Playing) { vm.Update(startup.GameTime); perfTitle?.VmUpdated(); }
+            bool stationary = false;
+            long executedNow = now;
+            if (!paused && !startup.Playing)
+            {
+                long gameTimeOffset = startup.GameTime - now;
+                if (substepClock && tuning is { } speedTuning)
+                {
+                    if (speedTuning.IsMax)
+                    {
+                        bool active = vm.State == VmState.Running || vm.HasActiveTimeProgression();
+                        if (!active)
+                        {
+                            stationary = true;
+                            executedNow = playbackClock.Advance(Math.Min(16, playbackClock.LastWallDelta));
+                            vm.Update(checked(executedNow + gameTimeOffset)); perfTitle?.VmUpdated();
+                        }
+                        else
+                        {
+                            bool first = true;
+                            while (first || Stopwatch.GetElapsedTime(frameStart).TotalMilliseconds < 12)
+                            {
+                                if (vm.State is VmState.Completed or VmState.Faulted or VmState.Terminated) break;
+                                executedNow = playbackClock.Advance(16);
+                                vm.Update(checked(executedNow + gameTimeOffset)); perfTitle?.VmUpdated(); first = false;
+                                if (vm.State != VmState.Running && !vm.HasActiveTimeProgression()) break;
+                            }
+                        }
+                    }
+                    else if (targetNow - playbackClock.Now > 16)
+                    {
+                        bool first = true;
+                        while (playbackClock.Now < targetNow && (first || Stopwatch.GetElapsedTime(frameStart).TotalMilliseconds < 12))
+                        {
+                            long step = Math.Min(16, targetNow - playbackClock.Now);
+                            executedNow = playbackClock.Advance(step);
+                            vm.Update(checked(executedNow + gameTimeOffset)); perfTitle?.VmUpdated(); first = false;
+                        }
+                        if (executedNow < targetNow) playbackClock.ClampNow(executedNow);
+                    }
+                    else
+                    {
+                        executedNow = playbackClock.AdvanceTo(targetNow);
+                        vm.Update(checked(executedNow + gameTimeOffset)); perfTitle?.VmUpdated();
+                    }
+                }
+                else { vm.Update(startup.GameTime); perfTitle?.VmUpdated(); }
+                now = executedNow;
+                if (substepClock) startup.Advance(now);
+            }
             Stage("vm");
             if (!startup.Playing) window.SetFullscreen(vm.Expressions.Resolve("@FullScr")!.Value.AsBool());
             var currentScene = startup.Scene ?? presenter.Build(); // input hits belong to the restored live objects
@@ -442,6 +496,11 @@ public static class GameApplication
                 if (snapshotLayers) renderer.RenderGameLayer(TimeSpan.FromMilliseconds(startup.GameTime), overlayDrawn);
                 presented = !startup.Playing; lastClock = playbackClock.Capture(now);
                 recording?.Presented();
+                if (tuning is { } observed)
+                {
+                    observed.ObserveSpeed(now, clock.ElapsedMilliseconds, paused, startup.Playing, stationary);
+                    perfTitle?.SetActualSpeed(observed.ActualSpeed, observed.SpeedStationary);
+                }
                 if (perfTitle is null) window.Caption.Refresh(); else perfTitle.Presented(vm.Project?.ProjectName.Text, renderer.Viewport.Scale);
             }
             Stage("render-and-present");

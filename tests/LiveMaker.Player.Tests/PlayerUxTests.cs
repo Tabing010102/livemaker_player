@@ -76,7 +76,7 @@ public sealed class PlayerUxTests
         Assert.Equal(19, clock.Update(2002, false)); Run("speed", "0.25"); Assert.Equal(20, clock.Update(2005, false));
         Run("fps", "30"); Run("vsync", "on"); Assert.Equal(30, cap); Assert.True(sync); Assert.Equal((30, true, .25), title);
         Run("fps", "unlimited"); Assert.Equal(0, cap); Assert.Equal(.25, clock.Speed);
-        foreach (var value in new[] { "0", "-1", "NaN", "Infinity", "100", "0,5" }) Assert.Throws<FormatException>(() => Run("speed", value));
+        foreach (var value in new[] { "0", "-1", "NaN", "Infinity", "101", "0,5" }) Assert.Throws<FormatException>(() => Run("speed", value));
         Assert.Throws<FormatException>(() => Run("fps", "0")); Assert.Throws<FormatException>(() => Run("fps", "361")); Assert.Throws<FormatException>(() => Run("vsync", "auto"));
         Assert.Throws<ArgumentOutOfRangeException>(() => clock.Update(0, false));
     }

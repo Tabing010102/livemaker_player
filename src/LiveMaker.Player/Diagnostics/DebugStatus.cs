@@ -14,6 +14,9 @@ public sealed record DebugPlayerStatus(bool Fullscreen, double Scale, double Spe
     bool Overlay, bool Layout, string? Language, string? LanguageName, ImmutableArray<AvailableLanguage> Languages,
     string? Font, int ActualFps, string SaveDirectory)
 {
+    internal bool SpeedIsMax { get; init; }
+    internal double? ActualSpeed { get; init; }
+    internal bool SpeedStationary { get; init; }
     internal string? GameDirectory { get; init; }
     internal string DataDirectory { get; init; } = "";
     internal int FontScale { get; init; } = 100;

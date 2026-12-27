@@ -69,6 +69,8 @@ internal enum UiText
     SaveLocModeGameData, SaveLocModePlayerData, SaveLocModeGameNative, SaveLocFollowDefault, SaveLocCustomPath,
     SaveLocBrowse, SaveLocPathLabel, SaveLocActiveInfo, SaveLocNextNote, SaveLocNativeWarn, SaveLocSaved,
     SaveLocFallbackTitle, SaveLocFallbackMsg, SaveLocBadPath, SaveLocCliOverride, SaveLocOk, SaveLocCancel,
+    // PLAYBACK-SPEED: extended playback targets and the custom speed dialog.
+    SpeedMax, SpeedCustomMenu, SpeedCustomItem, SpeedDialogTitle, SpeedOpened, SpeedInputLabel, SpeedUseMax, SpeedHint, SpeedRangeError, SpeedStatusActual,
 }
 
 /// <summary>One game/UI-thread language choice; no CultureInfo construction or satellite resources in invariant/AOT builds.</summary>
@@ -355,5 +357,14 @@ internal sealed class ConsoleLocale(bool chinese)
         [UiText.SaveLocBadPath] = ("Enter an absolute folder path that is not the game root itself or its parent.", "请输入绝对路径，且不能是游戏根目录本身或其上级目录。"),
         [UiText.SaveLocCliOverride] = ("This session uses --save-dir from the command line.", "本次运行由命令行 --save-dir 指定。"),
         [UiText.SaveLocOk] = ("&OK", "确定(&O)"), [UiText.SaveLocCancel] = ("&Cancel", "取消(&C)"),
+
+        // PLAYBACK-SPEED
+        [UiText.SpeedMax] = ("Max", "最高"), [UiText.SpeedCustomMenu] = ("&Custom speed…", "自定义速度(&C)…"),
+        [UiText.SpeedCustomItem] = ("Custom ({0}×)", "自定义（{0}×）"), [UiText.SpeedDialogTitle] = ("Custom Speed", "自定义速度"),
+        [UiText.SpeedOpened] = ("Opened Custom Speed.", "已打开自定义速度。"), [UiText.SpeedInputLabel] = ("&Multiplier (0.01–100)", "速度倍率（0.01–100）(&M)"),
+        [UiText.SpeedUseMax] = ("Run at &maximum speed", "以最高速度运行(&X)"),
+        [UiText.SpeedHint] = ("Audio and video stay at normal speed. Actual speed depends on CPU load.", "音频与外部视频保持原速。实际速度受硬件性能限制。"),
+        [UiText.SpeedRangeError] = ("Enter a number between 0.01 and 100.", "请输入 0.01 到 100 之间的数值。"),
+        [UiText.SpeedStatusActual] = ("Speed: {0} (actual {1}×)", "速度：{0}（实际 {1}×）"),
     };
 }

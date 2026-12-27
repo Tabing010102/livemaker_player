@@ -136,7 +136,7 @@ internal sealed class GameWorld : IDisposable
 
     internal VariableInspector Prepare(SessionData state, Dictionary<string, byte[]> blocks, ConsoleLocale ui)
     {
-        if (state.Ime is null || !PlaybackClock.Supports(state.Clock.Speed) || state.Clock.Remainder is < 0 or > 3 || state.Clock.Now < state.Vm.Time || state.Width is <= 0 or > 16384 ||
+        if (state.Ime is null || !state.Clock.IsMax && !PlaybackClock.Supports(state.Clock.Speed) || state.Clock.Remainder is < 0 or > 3 || state.Clock.Fraction is < 0 or >= 1 || state.Clock.Now < state.Vm.Time || state.Width is <= 0 or > 16384 ||
             state.Height is <= 0 or > 16384 || (long)state.Width * state.Height > 32_000_000) throw new InvalidDataException("Invalid snapshot clock or output dimensions.");
         Renderer.Resize(state.Width, state.Height); Text.OutputScale = Renderer.Viewport.Scale;
         Vm.RestoreSession(blocks["slot"], blocks["supplement"], state.Vm, blocks.Where(p => p.Key.StartsWith("mem/", StringComparison.Ordinal))

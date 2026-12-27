@@ -63,6 +63,9 @@ internal sealed class PerformanceTitle
     private int targetFps = 60;
     private bool vsync;
     private double speed = 1;
+    private bool speedMax;
+    private double? actualSpeed;
+    private bool stationary;
     private Sample? sample;
     private bool swallowKey;
     private long start, startInstructions, totalFrameTime, maxFrameTime;
@@ -84,9 +87,15 @@ internal sealed class PerformanceTitle
 
     public void SetTiming(int fps, bool sync, double rate)
     {
-        targetFps = fps; vsync = sync; speed = rate;
+        targetFps = fps; vsync = sync; speedMax = double.IsPositiveInfinity(rate); speed = speedMax ? 1 : rate;
         var vm = readVm();
-        caption.Set(vm.GameTitle, Page == PerformancePage.Vm ? FormatPage(vm) : caption.Summary, scale, speed);
+        caption.Set(vm.GameTitle, Page == PerformancePage.Vm ? FormatPage(vm) : caption.Summary, scale, speed, actualSpeed, stationary, speedMax);
+    }
+
+    public void SetActualSpeed(double? actual, bool isStationary)
+    {
+        actualSpeed = actual; stationary = isStationary;
+        var vm = readVm(); caption.Set(vm.GameTitle, Page == PerformancePage.Vm ? FormatPage(vm) : caption.Summary, scale, speed, actualSpeed, stationary, speedMax);
     }
 
     public void NextPage() => Show(Page == PerformancePage.Runtime ? PerformancePage.Off : Page + 1);
@@ -101,7 +110,7 @@ internal sealed class PerformanceTitle
             StartInterval(clock.GetTimestamp(), vm.Instructions, readTotals());
         }
         Page = next;
-        caption.Set(vm.GameTitle, FormatPage(vm), scale, speed);
+        caption.Set(vm.GameTitle, FormatPage(vm), scale, speed, actualSpeed, stationary, speedMax);
     }
 
     public PlayerInput FilterInput(PlayerInput input)
@@ -151,7 +160,7 @@ internal sealed class PerformanceTitle
                 summary = FormatPage(vm);
             }
         }
-        caption.Set(gameTitle, summary, scale, speed);
+        caption.Set(gameTitle, summary, scale, speed, actualSpeed, stationary, speedMax);
     }
 
     private string? FormatPage(VmTitleState vm)
@@ -169,7 +178,8 @@ internal sealed class PerformanceTitle
                     location = string.Create(CultureInfo.InvariantCulture, $"{leaf} pc{loc.Instruction}");
                 }
                 string cap = targetFps == 0 ? "unlimited" : targetFps.ToString(CultureInfo.InvariantCulture);
-                return string.Create(CultureInfo.InvariantCulture, $"[2/3] VM {N(sample?.Tps, "0.#")} TPS | {N(sample?.Ips, "F0")} i/s | {vm.State} {location} | cap {cap}, VSync {(vsync ? "on" : "off")}, speed {speed}×");
+                string speedLabel = WindowCaption.SpeedLabel(speed, speedMax, actualSpeed, stationary);
+                return string.Create(CultureInfo.InvariantCulture, $"[2/3] VM {N(sample?.Tps, "0.#")} TPS | {N(sample?.Ips, "F0")} i/s | {vm.State} {location} | cap {cap}, VSync {(vsync ? "on" : "off")}, speed {speedLabel}");
             case PerformancePage.Runtime:
                 string gc = sample is { } s ? string.Create(CultureInfo.InvariantCulture, $"{s.Gen0}/{s.Gen1}/{s.Gen2}") : "-/-/-";
                 string fonts = fontStorage?.Invoke() is { } f ? string.Create(CultureInfo.InvariantCulture,
