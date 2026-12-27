@@ -1,4 +1,5 @@
 using System.Globalization;
+using LiveMaker.Core.Host;
 using LiveMaker.Media.Diagnostics;
 using LiveMaker.Player.Diagnostics;
 using LiveMaker.Player.Overlay;
@@ -11,6 +12,7 @@ public sealed record GameOptions(string Game)
     public string? TranslationsDirectory { get; init; }
     public IReadOnlyList<LocalizationAction> LocalizationActions { get; init; } = [];
     public string? SaveDirectory { get; init; }
+    public SaveLocationMode? SaveMode { get; init; }
     public int? LoadSlot { get; init; }
     public string Encoding { get; init; } = "cp932";
     public string? SoundFont { get; init; } = Environment.GetEnvironmentVariable("LM_SOUNDFONT");
@@ -99,7 +101,8 @@ public static class PlayerCommandLine
         new("--midi-bank", "auto|system|none|FILE", "MIDI bank source (default auto); explicit source overrides --soundfont / LM_SOUNDFONT.", (o,v) => o with { MidiBank = v! }),
         new("--no-audio", null, "Offline audio clock, no device.", (o,_) => o with { NoAudio = true }),
         new("--no-splash", null, "Skip the startup language's splash images. / 跳过启动语言包的开场图。", (o,_) => o with { NoSplash = true }),
-        new("--save-dir", "DIR", "Writable saves, separate from game assets.", (o,v) => o with { SaveDirectory = v }),
+        new("--save-dir", "DIR", "Writable saves and per-game data directory (takes effect immediately).", (o,v) => o with { SaveDirectory = v }),
+        new("--save-mode", "game-data|player-data|game-native", "Save location mode (takes effect on next launch).", (o,v) => o with { SaveMode = ParseSaveMode(v!) }),
         new("--load-slot", "N", "Load a zero-based save slot at startup.", (o,v) => o with { LoadSlot = Int(v) }),
         new("--fullscreen", null, "Start borderless fullscreen (F11 / Alt+Enter).", (o,_) => o with { Fullscreen = true }),
         new("--scale", "FACTOR", "Window scale: 0.5, 0.75, 1, 1.5, 2 (Ctrl +/-).", (o,v) => o with { Scale = double.Parse(v!, CultureInfo.InvariantCulture) }),
@@ -174,9 +177,13 @@ public static class PlayerCommandLine
         if (o.FontScale is < 50 or > 200) throw new ArgumentException("--font-scale requires an integer from 50 to 200.");
         if (!Enum.IsDefined(o.PerfTitle)) throw new ArgumentException("Unsupported performance title page.");
         if (o.ConsoleLanguage is not (null or "zh" or "en")) throw new ArgumentException("--console-lang expects zh or en.");
+        if (o.SaveMode == SaveLocationMode.Custom) throw new ArgumentException("--save-mode does not accept custom.");
         if (o.Inactive is not ("project" or "pause" or "continue")) throw new ArgumentException("Invalid --inactive policy.");
         if (o.Scenario is not null && (o.Report is null || o.ScreenshotDirectory is null))
             throw new ArgumentException("--scenario requires --report and --captures.");
         if (o.Scenario is not null && (o.AutoClick || o.FrameDriver is not null)) throw new ArgumentException("Scenario input cannot be combined with another input driver.");
     }
+
+    private static SaveLocationMode ParseSaveMode(string value) => SaveLocationResolver.ParseMode(value) is { } mode && mode != SaveLocationMode.Custom
+        ? mode : throw new ArgumentException("--save-mode expects game-data, player-data or game-native.");
 }

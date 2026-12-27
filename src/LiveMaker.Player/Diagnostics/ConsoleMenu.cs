@@ -62,7 +62,8 @@ internal static class ConsoleMenu
         if (logLevels && !standard && !quiet) volume.Add(new("custom-log", ui.Format(UiText.PsCustomLog, snapshot!.FileLevel.ToString().ToLowerInvariant(), snapshot.RayLevel!.Value.ToString().ToLowerInvariant()), Enabled: false, Checked: true, Radio: true));
         return [Menu(UiText.CFile, Local(UiText.PathOpen, p is not null), Menu(UiText.PathRecent, recent is { Length: > 0 } ? recent : [Local(UiText.PathEmpty, false)]) with { Enabled = p is not null },
                 new("snapshot", ui[UiText.SnapMenu] + "\tsnapshot", "snapshot", p is not null), sep,
-                Cmd(UiText.CShot, "shot"), Local(UiText.PathShotAs, p is not null), Local(UiText.CShotFolder, p is not null), Local(UiText.CSaveFolder, p is not null),
+                 Cmd(UiText.CShot, "shot"), Local(UiText.PathShotAs, p is not null), Local(UiText.CShotFolder, p is not null), Local(UiText.CSaveFolder, p is not null),
+                 Local(UiText.SaveLocMenu, p is not null),
                 Local(UiText.CLogFile, snapshot?.LogPath is not null), Local(UiText.CLogFolder, snapshot?.LogPath is not null), sep, Local(UiText.CHide), Cmd(UiText.CQuit, "quit")),
             Menu(UiText.CGame, Cmd(UiText.CFull, "full", p?.Fullscreen == true),
                 Menu(UiText.CSize, [.. WindowSizing.Scales.Select(s => Radio(N(s * 100) + "%", "scale " + N(s), p is not null && Math.Abs(p.Scale - s) < .00001, p is not null)),

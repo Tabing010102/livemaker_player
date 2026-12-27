@@ -4,7 +4,7 @@ using LiveMaker.Player.Diagnostics;
 
 namespace LiveMaker.Player.Shell;
 
-internal enum PathPurpose { Translation, Game, Screenshot }
+internal enum PathPurpose { Translation, Game, Screenshot, SaveLocation }
 internal sealed record PathRequest(PathPurpose Purpose, bool Chinese, string? InitialFolder = null, string? FileName = null);
 
 internal interface IPathDialog : IDisposable
@@ -22,7 +22,7 @@ internal sealed unsafe class ShellFileDialog : IPathDialog
     private const int Cancelled = unchecked((int)0x800704c7);
     private static readonly Guid OpenClass = new("dc1c5a9c-e88a-4dde-a5a1-60f82a20aef7"), OpenId = new("d57c7288-d4ad-4768-be02-9d969532d960"),
         SaveClass = new("c0b4e2f3-ba21-4773-8dba-335ec946eb8b"), SaveId = new("84bccd23-5fde-4cdb-aea4-af64b83d78ab"), ShellItem = new("43826d1e-e718-42ee-bc55-a1e261c37bfe");
-    private static readonly Guid[] Clients = [new("18652a20-da47-45c5-88eb-7da553846209"), new("89259084-ae7d-4734-a121-f92423208292"), new("1af0556e-8b78-4226-ada9-b39e58c164ef")];
+    private static readonly Guid[] Clients = [new("18652a20-da47-45c5-88eb-7da553846209"), new("89259084-ae7d-4734-a121-f92423208292"), new("1af0556e-8b78-4226-ada9-b39e58c164ef"), new("ba6c2e44-1ea8-4f3a-9a80-f0b3bbd0f407")];
     private nint dialog;
     private bool initialized;
     private static nint* Table(nint obj) => *(nint**)obj;
@@ -40,9 +40,10 @@ internal sealed unsafe class ShellFileDialog : IPathDialog
             var client = Clients[(int)request.Purpose]; Check(((delegate* unmanaged[Stdcall]<nint, Guid*, int>)Table(dialog)[24])(dialog, &client));
             uint flags; Check(((delegate* unmanaged[Stdcall]<nint, uint*, int>)Table(dialog)[10])(dialog, &flags));
             flags |= 0x40 | 8; // FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR
-            flags |= request.Purpose switch { PathPurpose.Translation => 0x20u, PathPurpose.Game => 0x1000u, _ => 2u }; // PICKFOLDERS, FILEMUSTEXIST, OVERWRITEPROMPT
+            flags |= request.Purpose switch { PathPurpose.Translation or PathPurpose.SaveLocation => 0x20u, PathPurpose.Game => 0x1000u, _ => 2u }; // PICKFOLDERS, FILEMUSTEXIST, OVERWRITEPROMPT
             Check(((delegate* unmanaged[Stdcall]<nint, uint, int>)Table(dialog)[9])(dialog, flags));
             if (request.Purpose == PathPurpose.Translation) LabelTranslation(request.Chinese);
+            else if (request.Purpose == PathPurpose.SaveLocation) Text(17, ui[UiText.SaveLocBrowse]);
             else
             {
                 Text(17, ui[save ? UiText.PathSaveShot : UiText.PathChooseGame]);

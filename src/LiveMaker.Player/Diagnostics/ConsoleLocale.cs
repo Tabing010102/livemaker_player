@@ -64,6 +64,11 @@ internal enum UiText
     SnapWhyDialog, SnapWhyInput, SnapWhyIme, SnapWhyVideo, SnapWhyVersion, SnapWhyGame, SnapWhyLocale, SnapWhyDamaged,
     SnapSaveFailed, SnapDeleteFailed, SnapWhyStarting, SnapWhyBackup, SnapWhyError,
     SnapMenu, SnapTitle, SnapColTime, SnapColText, SnapColStatus, SnapAuto, SnapSave, SnapRestore, SnapDelete, SnapClose, SnapConfirmDelete,
+    // SAVE-LOCATIONS: per-game save and data directory selection.
+    SaveLocMenu, SaveLocTitle, SaveLocOpened, SaveLocCurrent, SaveLocDefaultLabel, SaveLocGameLabel,
+    SaveLocModeGameData, SaveLocModePlayerData, SaveLocModeGameNative, SaveLocFollowDefault, SaveLocCustomPath,
+    SaveLocBrowse, SaveLocPathLabel, SaveLocActiveInfo, SaveLocNextNote, SaveLocNativeWarn, SaveLocSaved,
+    SaveLocFallbackTitle, SaveLocFallbackMsg, SaveLocBadPath, SaveLocCliOverride, SaveLocOk, SaveLocCancel,
 }
 
 /// <summary>One game/UI-thread language choice; no CultureInfo construction or satellite resources in invariant/AOT builds.</summary>
@@ -332,5 +337,23 @@ internal sealed class ConsoleLocale(bool chinese)
         [UiText.VarRecordSnapshot] = ("Sna&pshot", "记录快照(&P)"), [UiText.VarWithinResults] = ("&Within results", "仅当前结果(&W)"), [UiText.VarCompare] = ("&Compare", "对比(&C)"),
         [UiText.VarChanged] = ("Changed", "已变化"), [UiText.VarUnchanged] = ("Unchanged", "未变化"), [UiText.VarIncreased] = ("Increased", "增加"), [UiText.VarDecreased] = ("Decreased", "减少"),
         [UiText.VarSnapshotValue] = ("Snapshot", "快照值"), [UiText.VarSnapshotLimit] = ("The snapshot holds the first 200,000 values", "快照只记录了前 200,000 个值"),
+        // SAVE-LOCATIONS
+        [UiText.SaveLocMenu] = ("Save &location…", "存档位置(&L)…"), [UiText.SaveLocTitle] = ("Save Location", "存档位置"),
+        [UiText.SaveLocOpened] = ("Opened Save Location.", "已打开存档位置设置。"), [UiText.SaveLocCurrent] = ("Active save directory: {0}", "当前存档目录：{0}"),
+        [UiText.SaveLocDefaultLabel] = ("Default for &all games", "所有游戏默认(&A)"), [UiText.SaveLocGameLabel] = ("This &game", "当前游戏(&G)"),
+        [UiText.SaveLocModeGameData] = ("Inside game folder (lmplayer_data)", "游戏文件夹内（lmplayer_data）"),
+        [UiText.SaveLocModePlayerData] = ("Player data folder (data\\saves)", "播放器数据目录（data\\saves）"),
+        [UiText.SaveLocModeGameNative] = ("Game default (overwrite native save.dat)", "游戏默认（直接读写原版 save.dat）"),
+        [UiText.SaveLocFollowDefault] = ("Follow default", "跟随默认设置"), [UiText.SaveLocCustomPath] = ("Custom folder", "指定文件夹"),
+        [UiText.SaveLocBrowse] = ("&Browse…", "浏览(&B)…"), [UiText.SaveLocPathLabel] = ("Custom &folder", "指定路径(&F)"),
+        [UiText.SaveLocActiveInfo] = ("Current session:", "本次生效目录："),
+        [UiText.SaveLocNextNote] = ("Changes take effect the next time this game starts.", "更改将在下次启动游戏时生效。"),
+        [UiText.SaveLocNativeWarn] = ("Game default mode reads and writes the game's original save.dat directly. A backup is created in lmplayer_data before the first overwrite.", "游戏默认模式会直接读写原版 save.dat。首次覆盖前会在 lmplayer_data 中自动备份原档。"),
+        [UiText.SaveLocSaved] = ("Save location updated ({0}). Takes effect on next launch.", "已更新存档位置（{0}），下次启动生效。"),
+        [UiText.SaveLocFallbackTitle] = ("LiveMaker Player — Save Folder Unavailable", "LiveMaker Player — 无法写入存档目录"),
+        [UiText.SaveLocFallbackMsg] = ("Could not write to the save folder:\n{0}\n\nSwitched to:\n{1}", "无法写入目标存档目录：\n{0}\n\n已改为使用：\n{1}"),
+        [UiText.SaveLocBadPath] = ("Enter an absolute folder path that is not the game root itself or its parent.", "请输入绝对路径，且不能是游戏根目录本身或其上级目录。"),
+        [UiText.SaveLocCliOverride] = ("This session uses --save-dir from the command line.", "本次运行由命令行 --save-dir 指定。"),
+        [UiText.SaveLocOk] = ("&OK", "确定(&O)"), [UiText.SaveLocCancel] = ("&Cancel", "取消(&C)"),
     };
 }

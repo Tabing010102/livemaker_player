@@ -148,6 +148,8 @@ public sealed class GameFileSystemTests
         Directory.CreateDirectory(game);
         var saves = directory.File("player-saves");
         File.WriteAllText(Path.Combine(game, "original.txt"), "original", Encoding.UTF8);
+        Directory.CreateDirectory(Path.Combine(game, "lmplayer_data", "cache"));
+        File.WriteAllText(Path.Combine(game, "lmplayer_data", "cache", "internal.txt"), "internal", Encoding.UTF8);
         using var vfs = GameFileSystem.Open(game, saveDirectory: saves);
         var bytes = "memory"u8.ToArray();
         vfs.WriteAllBytes("mem:Folder/Picture.gal", bytes);
@@ -162,6 +164,8 @@ public sealed class GameFileSystemTests
         Assert.Equal("updated"u8.ToArray(), vfs.ReadAllBytes("save:SLOTS/SAVE0.bin"));
         Assert.Single(Directory.GetFiles(saves, "*", SearchOption.AllDirectories));
         Assert.False(vfs.Exists("slots/save0.bin"));
+        Assert.False(vfs.Exists("lmplayer_data/cache/internal.txt"));
+        Assert.DoesNotContain(vfs.EnumerateResourcePaths(), p => p.Contains("lmplayer_data", StringComparison.OrdinalIgnoreCase));
         Assert.False(vfs.Exists("save:original.txt"));
         Assert.Throws<UnauthorizedAccessException>(() => vfs.WriteAllBytes("original.txt", "changed"u8));
         Assert.Equal("original", File.ReadAllText(Path.Combine(game, "original.txt"), Encoding.UTF8));
@@ -176,7 +180,10 @@ public sealed class GameFileSystemTests
         using var vfs = GameFileSystem.Open(directory.Path);
         Assert.Throws<InvalidOperationException>(() => vfs.WriteAllBytes("save:a", "a"u8));
         Assert.Throws<ArgumentException>(() => GameFileSystem.Open(directory.Path, saveDirectory: directory.Path));
-        Assert.Throws<ArgumentException>(() => GameFileSystem.Open(directory.Path, saveDirectory: directory.File("data")));
+        string childPath = Path.GetFullPath(directory.File("data"));
+        using (var childSave = GameFileSystem.Open(directory.Path, saveDirectory: childPath))
+            Assert.Equal(childPath, childSave.SaveDirectory);
+        Assert.Throws<ArgumentException>(() => GameFileSystem.Open(directory.Path, saveDirectory: Directory.GetParent(directory.Path)!.FullName));
         Assert.Throws<ArgumentException>(() => vfs.WriteAllBytes("mem:../outside", []));
         Assert.Throws<ArgumentException>(() => vfs.WriteAllBytes("save:../outside", []));
         Assert.Throws<ArgumentException>(() => vfs.ReadAllBytes("../outside"));

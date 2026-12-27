@@ -96,10 +96,23 @@ public static class GameApplication
         PlayerCommandLine.Validate(options);
         log ??= new PlayerLog(stdout: Console.Out, stderr: Console.Error);
         var consoleLocale = ConsoleLocale.Create(options.ConsoleLanguage);
-        var saveDirectory = options.SaveDirectory ?? PlayerDataPaths.SaveDirectory(options.Game);
+        var location = SaveLocationResolver.Resolve(options.Game, options.SaveDirectory, options.SaveMode,
+            info: message => log.Write(LogLevel.Info, LogSource.Save, message),
+            warn: message => log.Write(LogLevel.Warn, LogSource.Save, message));
+        var saveDirectory = location.SaveDirectory;
+        var dataDirectory = location.DataDirectory;
+        var resourceSaveDirectory = location.ResourceSaveDirectory;
+        if (location.IsFallback && Environment.UserInteractive && options.AllowsDeveloperWindows && offscreenConsole is null)
+        {
+            string message = consoleLocale.Format(UiText.SaveLocFallbackMsg, location.FallbackReason ?? "unknown", dataDirectory);
+            if (OperatingSystem.IsWindows()) NativeSystemDialogs.Message(0, message, consoleLocale[UiText.SaveLocFallbackTitle]);
+#if MAC_TOOLS
+            else if (OperatingSystem.IsMacOS()) MacDialogs.Alert(consoleLocale[UiText.SaveLocFallbackTitle], message);
+#endif
+        }
         void FontWarning(string message) => log.Write(LogLevel.Warn, LogSource.Resource, message);
-        var fontSettings = PlayerFontSettings.ForGame(options, saveDirectory, FontWarning, message => log.Write(LogLevel.Info, LogSource.Resource, message), consoleLocale);
-        var settings = new PerformanceSettings(options, saveDirectory, fontSettings, s => log.Write(LogLevel.Warn, LogSource.Player, s), s => log.Write(LogLevel.Info, LogSource.Player, s), locale: consoleLocale);
+        var fontSettings = PlayerFontSettings.ForGame(options, dataDirectory, FontWarning, message => log.Write(LogLevel.Info, LogSource.Resource, message), consoleLocale);
+        var settings = new PerformanceSettings(options, dataDirectory, fontSettings, s => log.Write(LogLevel.Warn, LogSource.Player, s), s => log.Write(LogLevel.Info, LogSource.Player, s), locale: consoleLocale);
         log.FileMinimum = settings.FileLevel.Value;
         PlayerDataPaths.Current.ReportOnce(consoleLocale.Chinese, s => log.Write(LogLevel.Info, LogSource.Player, s), s => log.Write(LogLevel.Warn, LogSource.Player, s));
         using var rayLog = new RaylibLog(log, settings.RayLevel.Value);
@@ -113,7 +126,8 @@ public static class GameApplication
         long exitMs = scenarioDocument?.TimeoutMs ?? options.ExitMs;
         long wallTimeout = options.WallTimeoutMs > 0 ? options.WallTimeoutMs : scenario is not null ? 120000 : 0;
         var encoding = new LmEncoding(options.Encoding);
-        using var initialFiles = GameFileSystem.Open(options.Game, saveDirectory: saveDirectory, encoding: encoding.GameEncoding, translationsDirectory: options.TranslationsDirectory);
+        using var initialFiles = GameFileSystem.Open(options.Game, saveDirectory: resourceSaveDirectory, encoding: encoding.GameEncoding,
+            translationsDirectory: options.TranslationsDirectory, dataDirectory: dataDirectory);
         var files = initialFiles;
         bool snapshotLayers = options.AllowsDeveloperWindows || options.DebugCommands is not null || offscreenConsole is not null;
         var scripts = new VfsScriptSource(files, encoding, deferText: true, trackContent: snapshotLayers);
@@ -137,7 +151,7 @@ public static class GameApplication
         window.SetFullscreen(options.Fullscreen);
         bool pauseInactive = FocusPolicy.PauseOnInactive(options, files, encoding);
         Startup("window");
-        var fontCatalog = SystemFontCatalog.ScanSystem(Path.Combine(options.FontCacheDirectory ?? Path.Combine(saveDirectory, "cache"), "fonts-v2.json"));
+        var fontCatalog = SystemFontCatalog.ScanSystem(Path.Combine(options.FontCacheDirectory ?? Path.Combine(dataDirectory, "cache"), "fonts-v2.json"));
         foreach (var message in fontCatalog.Diagnostics) log.Write(LogLevel.Debug, LogSource.Resource, message);
         Startup("font-catalog");
         var cacheLifetime = new CacheLifetime { FrameMilliseconds = 0, IdleSeconds = settings.IdleSeconds.Value };
@@ -151,7 +165,7 @@ public static class GameApplication
         using var owner = new GameWorldOwner(CreateWorld(files, scripts, translations, initial =>
         {
             Startup("renderer-audio");
-            initial.AttachSaves(new(encoding, saveDirectory, files.GameDirectory));
+            initial.AttachSaves(new(encoding, dataDirectory, files.GameDirectory, saveFilePath: location.SaveFilePath, originalBackupPath: location.OriginalBackupPath));
             if (project is not null) initial.LoadProject(project);
             startup = StartupPresentation.Create(options.NoSplash ? null : translations.Package?.Manifest.Splash, width, height, files, encoding.GameEncoding, ResourceWarning, () =>
             {
@@ -206,7 +220,8 @@ public static class GameApplication
             fontStorage: () => fonts.StorageStatistics);
         var recent = options.AllowsDeveloperWindows ? new RecentGames(s => log.Write(LogLevel.Warn, LogSource.Player, s)) : null;
         recent?.Started(options.Game, project?.ProjectName.Text, translations.Package?.Manifest.DisplayName, DateTimeOffset.Now);
-        var screenshots = new GameScreenshots(saveDirectory, path => renderer.SavePng(path), name => localization.Notify(consoleLocale.Format(UiText.Shot, name)));
+        var screenshots = new GameScreenshots(dataDirectory, path => renderer.SavePng(path), name => localization.Notify(consoleLocale.Format(UiText.Shot, name)));
+        var saveLocations = new SaveLocationController(location);
         void OpenGame(string path)
         {
             try { GameOpening.Open(path, debugHost?.ConsoleVisible == true, info => (Process.Start(info) ?? throw new IOException("Could not start Player.")).Dispose(), window.RequestClose); }
@@ -236,7 +251,7 @@ public static class GameApplication
                 log.FileMinimum = settings.FileLevel.Value; rayLog.Minimum = settings.RayLevel.Value;
                 tuning.Restore(); window.RestoreSize(options, settings.Scale, initial: false);
             });
-            controls = new(window, perfTitle, localization, vm, tuning, saveDirectory, pathCommands, recent?.Read() ?? [], commands);
+            controls = new(window, perfTitle, localization, vm, tuning, saveDirectory, pathCommands, recent?.Read() ?? [], commands, dataDirectory, saveLocations);
         }
         bool presented = false, replaced = false, historicalDisplay = false;
         (int Width, int Height)? restoreWindow = null;
@@ -258,7 +273,8 @@ public static class GameApplication
                 if (runtime.Vm?.Scheduler is not { Budget: >= 1 and <= 10000, StackDepth: >= 1 and <= 256 }) throw new InvalidDataException("Invalid saved scheduler budget.");
                 return runtime;
             });
-            var mount = GameFileSystem.Open(options.Game, saveDirectory: saveDirectory, encoding: encoding.GameEncoding, translationsDirectory: options.TranslationsDirectory);
+            var mount = GameFileSystem.Open(options.Game, saveDirectory: resourceSaveDirectory, encoding: encoding.GameEncoding,
+                translationsDirectory: options.TranslationsDirectory, dataDirectory: dataDirectory);
             GameWorld? next = null;
             try
             {
@@ -269,7 +285,7 @@ public static class GameApplication
                     translation.Sources.RememberOffline(package.Source!, [(Path.GetRelativePath(package.Source!, package.Directory), package.DisplayName)]);
                 translation.Select(choice.Language);
                 VmSaveStore normal;
-                try { normal = new(encoding, saveDirectory, mount.GameDirectory); vm.WriteStatus(normal); }
+                try { normal = new(encoding, dataDirectory, mount.GameDirectory, saveFilePath: location.SaveFilePath, originalBackupPath: location.OriginalBackupPath); vm.WriteStatus(normal); }
                 catch (Exception e) { throw new SnapshotRestoreFailure(UiText.SnapWhyBackup, e); }
                 next = CreateWorld(mount, source, translation, fresh =>
                 {
@@ -305,14 +321,14 @@ public static class GameApplication
                 }
             }
         }
-        using var snapshots = !snapshotLayers ? null : new SnapshotCommands(saveDirectory, new(options, files, fontCatalog),
+        using var snapshots = !snapshotLayers ? null : new SnapshotCommands(dataDirectory, new(options, files, fontCatalog),
             () => new(new(localization.Language, localization.FontOverride, localization.FontScale), translations.Sources.Languages.ToArray(), files.SelectedPaths),
             () => world.Blocked(window), () => presented && !startup.Playing, Freeze, StageRestore, s => log.Write(LogLevel.Debug, LogSource.Save, s), suspended =>
             {
                 output?.SetSuspended(suspended || pauseInactive && !window.Focused && !localization.ChoosingPath);
                 if (!suspended) playbackClock.Rebase(clock.ElapsedMilliseconds);
             });
-        using var debugger = debugHost = new GameDebugger(options, vm, log, consoleShortcut, controls, rayLog, consoleLocale, dialogs, pathCommands, settings, offscreenConsole, snapshots) { InspectorTranslations = translations };
+        using var debugger = debugHost = new GameDebugger(options, vm, log, consoleShortcut, controls, rayLog, consoleLocale, dialogs, pathCommands, settings, offscreenConsole, snapshots, saveLocations) { InspectorTranslations = translations };
         started?.Invoke();
         for (int frame = 0; frame < options.Frames && !window.ShouldClose; frame++)
         {

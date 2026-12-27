@@ -14,6 +14,7 @@ internal interface IDebugWindows : IDisposable
     void OpenInspector();
     void OpenCache(CacheDialogSnapshot snapshot);
     Task OpenSnapshots(string directory, string reply);
+    void OpenSaveLocation(SaveLocationUiSnapshot snapshot);
 }
 
 internal sealed class GameDebugger : IDisposable
@@ -29,17 +30,18 @@ internal sealed class GameDebugger : IDisposable
     private DebugSession? session;
     private readonly DialogSlot? dialogs;
     private readonly SnapshotCommands? snapshots;
+    private readonly SaveLocationController? saveLocations;
     private bool GameDialogOpen() => vm.SystemHost is PlayerSystemHost { DialogOpen: true } || dialogs?.Busy == true;
     internal bool ConsoleVisible => windows?.ConsoleVisible == true;
 
     public GameDebugger(GameOptions options, LmVm vm, PlayerLog log, Win32ConsoleShortcut? shortcut, PlayerCommands? player, RaylibLog rayLog, ConsoleLocale locale, DialogSlot? dialogs = null, PlayerPathCommands? paths = null,
-        PerformanceSettings? settings = null, DebugCommandQueue? offscreenConsole = null, SnapshotCommands? snapshots = null)
+        PerformanceSettings? settings = null, DebugCommandQueue? offscreenConsole = null, SnapshotCommands? snapshots = null, SaveLocationController? saveLocations = null)
     {
-        this.vm = vm; this.log = log; this.snapshots = snapshots;
+        this.vm = vm; this.log = log; this.snapshots = snapshots; this.saveLocations = saveLocations;
         this.shortcut = shortcut; this.player = player; this.rayLog = rayLog;
         this.locale = locale; this.dialogs = dialogs; this.settings = settings;
         log.View = new(options.ConsoleLevel);
-        if ((offscreenConsole ?? options.DebugCommands) is { } port) { port.Locale = locale; port.GameDialogOpen = GameDialogOpen; session = new(vm, port, log) { Player = player, RayLog = rayLog, Paths = paths, Settings = settings, Snapshots = snapshots }; }
+        if ((offscreenConsole ?? options.DebugCommands) is { } port) { port.Locale = locale; port.GameDialogOpen = GameDialogOpen; session = new(vm, port, log) { Player = player, RayLog = rayLog, Paths = paths, Settings = settings, Snapshots = snapshots, SaveLocations = saveLocations }; }
         else if (options.DebugConsole && options.AllowsDeveloperWindows) Toggle();
     }
 
@@ -57,8 +59,9 @@ internal sealed class GameDebugger : IDisposable
                 else return;
             }
             catch (InvalidOperationException ex) { log.Write(LogLevel.Error, LogSource.Player, ex.Message); return; }
+            if (saveLocations is not null) saveLocations.OpenWindow = snapshot => windows.OpenSaveLocation(snapshot);
             session = new(vm, queue, log, windows.OpenInspector) { ToggleConsole = windows.ToggleConsole, OpenCache = windows.OpenCache, OpenSnapshots = windows.OpenSnapshots,
-                Player = player, RayLog = rayLog, Settings = settings, Snapshots = snapshots };
+                Player = player, RayLog = rayLog, Settings = settings, Snapshots = snapshots, SaveLocations = saveLocations };
             log.Write(LogLevel.Info, LogSource.Console, locale[UiText.Ready]);
         }
         windows.ToggleConsole();

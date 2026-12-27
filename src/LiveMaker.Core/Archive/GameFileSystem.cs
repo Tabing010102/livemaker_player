@@ -33,7 +33,7 @@ public sealed partial class GameFileSystem : IDisposable
     private Action<string, byte[]>? writeSave;
     private bool disposed;
 
-    private GameFileSystem(string directory, VfArchive? archive, string? language, string? saveDirectory, string? translationsDirectory)
+    private GameFileSystem(string directory, VfArchive? archive, string? language, string? saveDirectory, string? translationsDirectory, string? dataDirectory)
     {
         GameDirectory = System.IO.Path.GetFullPath(directory);
         Archive = archive;
@@ -41,13 +41,14 @@ public sealed partial class GameFileSystem : IDisposable
         HasTranslationsOverride = translationsDirectory is not null;
         SetLanguage(language);
         SaveDirectory = saveDirectory == null ? null : System.IO.Path.GetFullPath(saveDirectory);
+        DataDirectory = dataDirectory == null ? SaveDirectory : System.IO.Path.GetFullPath(dataDirectory);
+        ExcludedDirectories = BuildExcludedDirectories(GameDirectory, DataDirectory, SaveDirectory);
         if (SaveDirectory != null)
         {
             var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             if (string.Equals(System.IO.Path.TrimEndingDirectorySeparator(SaveDirectory),
                     System.IO.Path.TrimEndingDirectorySeparator(GameDirectory), comparison) ||
-                GameDirectory.StartsWith(System.IO.Path.TrimEndingDirectorySeparator(SaveDirectory) + System.IO.Path.DirectorySeparatorChar, comparison) ||
-                SaveDirectory.StartsWith(System.IO.Path.TrimEndingDirectorySeparator(GameDirectory) + System.IO.Path.DirectorySeparatorChar, comparison))
+                GameDirectory.StartsWith(System.IO.Path.TrimEndingDirectorySeparator(SaveDirectory) + System.IO.Path.DirectorySeparatorChar, comparison))
             {
                 throw new ArgumentException("Save directory must be separate from the game directory tree.", nameof(saveDirectory));
             }
@@ -62,19 +63,21 @@ public sealed partial class GameFileSystem : IDisposable
     public string? TranslationFilesDirectory { get; private set; }
     public long TranslationRevision { get; private set; }
     public string? SaveDirectory { get; }
+    public string? DataDirectory { get; }
+    private string[] ExcludedDirectories { get; }
     internal string[] SelectedPaths => selectedFiles.Keys.Order(StringComparer.Ordinal).ToArray();
     public VfArchive? Archive { get; }
 
     /// <summary>Owns any opened archive. A directory with only loose files is also supported.</summary>
     public static GameFileSystem Open(string source, string? language = null, string? saveDirectory = null,
-        Encoding? encoding = null, long volumeSize = VfArchive.DefaultVolumeSize, string? translationsDirectory = null)
+        Encoding? encoding = null, long volumeSize = VfArchive.DefaultVolumeSize, string? translationsDirectory = null, string? dataDirectory = null)
     {
         var isDirectory = Directory.Exists(source);
         var directory = isDirectory ? source : System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(source))!;
         var archive = isDirectory ? VfArchive.TryOpenDirectory(source, encoding, volumeSize) : VfArchive.Open(source, encoding, volumeSize);
         try
         {
-            return new GameFileSystem(directory, archive, language, saveDirectory, translationsDirectory);
+            return new GameFileSystem(directory, archive, language, saveDirectory, translationsDirectory, dataDirectory);
         }
         catch
         {
@@ -104,7 +107,7 @@ public sealed partial class GameFileSystem : IDisposable
         if (Archive is not null) foreach (var entry in Archive.ActiveEntries) yield return entry.Name;
         foreach (var root in new[] { GameDirectory, TranslationFilesDirectory })
             if (root is not null && Directory.Exists(root))
-                foreach (var path in Directory.EnumerateFiles(root, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }))
+                foreach (var path in EnumerateFiles(root, root == GameDirectory ? ExcludedDirectories : []))
                     yield return GamePath.LogicalSpelling(System.IO.Path.GetRelativePath(root, path)).Replace('/', '\\');
     }
 
@@ -165,7 +168,7 @@ public sealed partial class GameFileSystem : IDisposable
         foreach (var candidate in candidates)
             if (translations.TryGetValue(candidate, out var data)) return new(candidate, parsed.Label, GameFileLayer.Translation) { Data = data };
         var physical = FindPhysical(TranslationFilesDirectory, candidates, parsed.Label, GameFileLayer.Translation, batch: batch) ??
-            FindPhysical(GameDirectory, candidates, parsed.Label, GameFileLayer.Loose, batch: batch);
+            FindPhysical(GameDirectory, candidates, parsed.Label, GameFileLayer.Loose, batch: batch, excluded: ExcludedDirectories);
         if (physical != null)
         {
             return physical;
@@ -276,7 +279,7 @@ public sealed partial class GameFileSystem : IDisposable
     }
 
     private static ResolvedGameFile? FindPhysical(string? root, IEnumerable<string> candidates,
-        string? label, GameFileLayer layer, string prefix = "", ReadBatch? batch = null)
+        string? label, GameFileLayer layer, string prefix = "", ReadBatch? batch = null, string[]? excluded = null)
     {
         if (root == null)
         {
@@ -287,6 +290,7 @@ public sealed partial class GameFileSystem : IDisposable
             var path = ResolvePhysicalPath(root, candidate, batch: batch);
             if (path != null)
             {
+                if (excluded is not null && IsExcluded(path, excluded)) continue;
                 var relative = GamePath.Normalize(System.IO.Path.GetRelativePath(root, path));
                 return new ResolvedGameFile(prefix + relative, label, layer, path);
             }
@@ -319,6 +323,40 @@ public sealed partial class GameFileSystem : IDisposable
 
     private static void CheckContainedPath(string root, string path) =>
         GamePath.GetContainedPath(root, System.IO.Path.GetRelativePath(root, path));
+
+    private static string[] BuildExcludedDirectories(string gameDirectory, string? dataDirectory, string? saveDirectory)
+    {
+        var roots = new List<string> { Path.Combine(gameDirectory, "lmplayer_data") };
+        if (dataDirectory is not null) roots.Add(Path.TrimEndingDirectorySeparator(dataDirectory));
+        if (saveDirectory is not null) roots.Add(Path.TrimEndingDirectorySeparator(saveDirectory));
+        return roots.Distinct(PathComparer).ToArray();
+    }
+
+    private IEnumerable<string> EnumerateFiles(string root, IReadOnlyCollection<string> excluded)
+    {
+        foreach (string path in Directory.EnumerateFileSystemEntries(root, "*", new EnumerationOptions { RecurseSubdirectories = false, AttributesToSkip = FileAttributes.ReparsePoint }))
+        {
+            if (excluded.Any(ex => IsSameOrChild(ex, path))) continue;
+            if (Directory.Exists(path))
+            {
+                foreach (string nested in EnumerateFiles(path, excluded)) yield return nested;
+            }
+            else yield return path;
+        }
+    }
+
+    private static bool IsExcluded(string path, IReadOnlyCollection<string> excluded) => excluded.Any(ex => IsSameOrChild(ex, path));
+
+    private static bool IsSameOrChild(string root, string path)
+    {
+        string normalizedRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        string normalizedPath = Path.GetFullPath(path);
+        return string.Equals(normalizedRoot, Path.TrimEndingDirectorySeparator(normalizedPath), PathComparison) ||
+            normalizedPath.StartsWith(normalizedRoot + Path.DirectorySeparatorChar, PathComparison);
+    }
+
+    private static StringComparer PathComparer => OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    private static StringComparison PathComparison => OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
     private static string? MatchSegment(string directory, string segment, string relative)
     {

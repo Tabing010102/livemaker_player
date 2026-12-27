@@ -14,6 +14,8 @@ internal sealed class MacDebugWindows(DebugCommandQueue port, PlayerLog log, Dia
     private readonly ConsoleHistory history = new();
     private readonly MacVariableBrowser browser = new();
     private MacToolWindow? inspector, batch, cache;
+    private MacToolWindow? saveLocation;
+    private SaveLocationUiSnapshot? saveLocationDraft;
     private MacSnapshotWindow? snapshots;
     private CacheDialogModel? draft;
     private long logCursor, cleared;
@@ -33,6 +35,11 @@ internal sealed class MacDebugWindows(DebugCommandQueue port, PlayerLog log, Dia
         cache ??= new("cache", 570, 405);
         if (!cache.Visible) draft = new(snapshot);
         cache.Show(Ui[UiText.CacheTitle]);
+    }
+    public void OpenSaveLocation(SaveLocationUiSnapshot snapshot)
+    {
+        saveLocation ??= new("save-location", 540, 310);
+        saveLocationDraft = snapshot; saveLocation.Show(Ui[UiText.SaveLocTitle]); saveLocation.Changed();
     }
     public Task OpenSnapshots(string directory, string reply)
     {
@@ -62,6 +69,7 @@ internal sealed class MacDebugWindows(DebugCommandQueue port, PlayerLog log, Dia
             return result;
         });
         if (cache != null) PollTool(cache, UiText.CacheTitle, CacheAction);
+        if (saveLocation != null) PollTool(saveLocation, UiText.SaveLocTitle, SaveLocationAction);
         if (snapshots != null) PollTool(snapshots.Window, UiText.SnapTitle, snapshots.Action);
     }
 
@@ -147,20 +155,22 @@ internal sealed class MacDebugWindows(DebugCommandQueue port, PlayerLog log, Dia
                 break;
             case nameof(UiText.PathShotAs):
                 if (!Busy() && MacDialogs.Select(PathDialogKind.SaveFile, GameScreenshots.NextName(), "PNG|*.png",
-                    Directory.CreateDirectory(Path.Combine(p!.SaveDirectory, "screenshots")).FullName) is { } file)
+                    Directory.CreateDirectory(Path.Combine(p!.DataDirectory, "screenshots")).FullName) is { } file)
                     return session.Command("shot " + CompletionWord.Quote(file, true));
                 break;
             default:
                 string? path = id switch
                 {
-                    nameof(UiText.CShotFolder) => Directory.CreateDirectory(Path.Combine(p!.SaveDirectory, "screenshots")).FullName,
+                    nameof(UiText.CShotFolder) => Directory.CreateDirectory(Path.Combine(p!.DataDirectory, "screenshots")).FullName,
                     nameof(UiText.CSaveFolder) => p!.SaveDirectory,
+                    nameof(UiText.SaveLocMenu) => null,
                     nameof(UiText.CLogFile) => status.LogPath,
                     nameof(UiText.CLogFolder) => Path.GetDirectoryName(status.LogPath),
                     nameof(UiText.PsFolder) => Directory.CreateDirectory(PerformanceRecording.DirectoryForLog(status.LogPath)).FullName,
                     _ => null
                 };
                 if (path != null) Process.Start(new ProcessStartInfo("/usr/bin/open") { ArgumentList = { path } })?.Dispose();
+                if (id == nameof(UiText.SaveLocMenu)) return session.Command("savedir edit");
                 break;
         }
         return null;
@@ -192,5 +202,24 @@ internal sealed class MacDebugWindows(DebugCommandQueue port, PlayerLog log, Dia
         }
     }
 
-    public void Dispose() { snapshots?.Dispose(); batch?.Dispose(); inspector?.Dispose(); cache?.Dispose(); console.Dispose(); }
+    private object? SaveLocationAction(DebugSession session, string action, JsonElement args)
+    {
+        switch (action)
+        {
+            case "open": return saveLocationDraft;
+            case "apply":
+                var edit = args.Deserialize<SaveLocationEdit>() ?? throw new InvalidDataException("Invalid save location edit.");
+                return MacToolWindow.Later(port.ApplySaveLocation(edit), reply =>
+                {
+                    if (reply.Success) saveLocation!.Hide();
+                    return reply;
+                });
+            case "browse": return MacDialogs.ChooseDirectory(saveLocationDraft?.CustomPath);
+            case "hide": return null;
+            case "closed": return null;
+            default: throw new ArgumentException(action);
+        }
+    }
+
+    public void Dispose() { snapshots?.Dispose(); batch?.Dispose(); inspector?.Dispose(); cache?.Dispose(); saveLocation?.Dispose(); console.Dispose(); }
 }

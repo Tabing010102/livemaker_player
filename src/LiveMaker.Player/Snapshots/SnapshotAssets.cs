@@ -22,6 +22,7 @@ internal sealed class SnapshotAssets(GameOptions options, GameFileSystem files, 
     private readonly string archive = Path.GetFileName(files.Archive?.Path) ?? "";
     private readonly string translations = files.TranslationsDirectory;
     private readonly string[] fonts = catalog.FilePaths();
+    private readonly string dataDirectory = files.DataDirectory ?? "";
     private static readonly Lazy<string> Build = new(() => RuntimeFeature.IsDynamicCodeSupported
         ? string.Join('/', typeof(GameApplication).Module.ModuleVersionId, typeof(LmVm).Module.ModuleVersionId, typeof(MixerAudioHost).Module.ModuleVersionId,
             typeof(Raylib_cs.Raylib).Module.ModuleVersionId, typeof(FontStashSharp.FontSystem).Module.ModuleVersionId, typeof(MeltySynth.SoundFont).Module.ModuleVersionId)
@@ -72,7 +73,11 @@ internal sealed class SnapshotAssets(GameOptions options, GameFileSystem files, 
     private string GameHash(string[] selectedFiles) => DigestMap(writer =>
     {
         writer.Write(archive); writer.Write(options.Encoding);
-        foreach (var path in Tree(game, p => string.Equals(p, translations, StringComparison.OrdinalIgnoreCase) || string.Equals(p, Path.Combine(game, "translations"), StringComparison.OrdinalIgnoreCase)))
+        foreach (var path in Tree(game, p => string.Equals(p, translations, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(p, Path.Combine(game, "translations"), StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(p, Path.Combine(game, "lmplayer_data"), StringComparison.OrdinalIgnoreCase) ||
+            dataDirectory.Length > 0 && string.Equals(p, dataDirectory, StringComparison.OrdinalIgnoreCase) ||
+            saveDirectory is not null && string.Equals(p, saveDirectory, StringComparison.OrdinalIgnoreCase)))
         {
             string name = Path.GetRelativePath(game, path);
             if (name.Equals("save.dat", StringComparison.OrdinalIgnoreCase)) continue;

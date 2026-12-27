@@ -7,12 +7,14 @@ namespace LiveMaker.Player.Diagnostics;
 
 /// <summary>Only constructed for interactive games. Effects run at the same frame boundary as VM inspection.</summary>
 internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title, LocalizationOverlay overlay, LmVm vm,
-    PlaybackTuning tuning, string saveDirectory, PlayerPathCommands paths, RecentGame[] recent, PerformanceCommands performance) : IDebugPlayer
+    PlaybackTuning tuning, string saveDirectory, PlayerPathCommands paths, RecentGame[] recent, PerformanceCommands performance,
+    string? dataDirectory = null, SaveLocationController? saveLocations = null) : IDebugPlayer
 {
     internal void Rebind(GameWorld world) { overlay = world.Overlay; vm = world.Vm; fontFamilies = null; }
     public string Execute(CommandSpec cmd, string? arg, ConsoleLocale ui, string? operand = null)
     {
         if (PlayerPathCommands.Handles(cmd.Name)) return paths.Execute(cmd, arg, ui, operand);
+        if (cmd.Name == "savedir") return saveLocations?.Execute(arg, operand, ui) ?? throw new FormatException(ui.Format(UiText.Unavailable, cmd.Name));
         string? option = arg?.ToLowerInvariant();
         if (cmd.Name is "cache" or "gc" or "settings" or "memsaver" || cmd.Name == "perf" && option == "record") return performance.Execute(cmd, option, operand, ui);
         if (operand is not null) throw cmd.Invalid(ui);
@@ -78,7 +80,8 @@ internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title
     public DebugPlayerStatus Status() => new(window.Fullscreen, window.Viewport.Scale, tuning.Speed, tuning.FrameCap, tuning.Vsync,
         title.Page, overlay.Visible, overlay.DebugLayout, overlay.Language,
         overlay.Languages.FirstOrDefault(l => l.Language.Equals(overlay.Language, StringComparison.OrdinalIgnoreCase))?.DisplayName,
-        [.. overlay.Languages], overlay.FontOverride, actualFps, saveDirectory) { FontScale = overlay.FontScale, GameDirectory = overlay.GameDirectory, Recent = [.. recent],
+        [.. overlay.Languages], overlay.FontOverride, actualFps, saveDirectory) { FontScale = overlay.FontScale, GameDirectory = overlay.GameDirectory,
+            DataDirectory = dataDirectory ?? saveDirectory, Recent = [.. recent],
             MinimizedCap = tuning.MinimizedCap, MemorySaver = performance.MemorySaver, Budgets = performance.Budgets, IdleSeconds = performance.IdleSeconds, RecordingLeft = performance.RecordingLeft };
 
     public CacheDialogSnapshot CacheSnapshot() => performance.Snapshot();

@@ -477,3 +477,9 @@
 ### D-P6-KIT5-01：原生兄弟排序与显式套件层级
 
 - 以样例静态＋用户 probe v3 确认普通同父 CP932 字节排序；场景绘制/逆命中/键盘用同表，缓存编码键，改名延后至追加/换父/不同优先级重排。原生键前置0、Unicode-only 前置1再 UTF-8（不能单用 FF）。内部拖影/菜单另有规则，不改查名或动画创建序。合成 kit 显式优先级、stage=−100000；默认探针保空值，Edit/Memo 不发不存在的构造项。仅合成生成器/审计按观察到的构造字段并集；通用 LSC 保手写扩展。Menu 自动宽度独立开放（COMP-MENU-AUTO-01）。
+<a id="d-save-locations-01"></a>
+### D-SAVE-LOCATIONS-01：按游戏隔离 Player 数据并保护原生存档（2026-12-28）
+
+- 交互默认使用 `game-data`，把 `save.dat` 与 Player 附属文件集中在游戏目录的 `lmplayer_data` 下；`player-data` 保留便携集中目录；`game-native` 只把原生 `save.dat` 留在游戏根目录，并在第一次覆盖前保存 `.orig.bak`。`--save-dir` 仍提供明确的每游戏目录覆盖，并允许游戏目录的子目录。
+- `LM_DATA_DIR` 在没有命令行覆盖时强制 `player-data`，用于测试、场景和 trace 的只读隔离。不可写目标统一回退到 LocalApplicationData 的每游戏目录；自动化只记日志，普通交互显示一次警告。
+- `lmplayer_data`、每游戏数据目录和存档目录从 loose VFS 与快照哈希中排除。`game-data` 首次运行从旧集中目录原子复制保存档与玩家设置，原文件保留；`--fresh` 跳过迁移。

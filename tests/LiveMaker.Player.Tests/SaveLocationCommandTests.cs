@@ -1,0 +1,54 @@
+using LiveMaker.Core.Host;
+using LiveMaker.Player.Diagnostics;
+
+namespace LiveMaker.Player.Tests;
+
+[Collection("Player paths")]
+public sealed class SaveLocationCommandTests
+{
+    [Fact]
+    public void PlayerAndTraceOptionsAcceptTheThreeSaveModes()
+    {
+        Assert.Equal(SaveLocationMode.GameData, PlayerCommandLine.Parse(["game", "--save-mode", "game-data"]).SaveMode);
+        Assert.Equal(SaveLocationMode.PlayerData, PlayerCommandLine.Parse(["game", "--save-mode", "player-data"]).SaveMode);
+        Assert.Equal(SaveLocationMode.GameNative, PlayerCommandLine.Parse(["game", "--save-mode", "game-native"]).SaveMode);
+        Assert.Contains("--save-mode", PlayerCommandLine.Help, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SavedirHelpAndCompletionExposeTheRequiredSubcommands()
+    {
+        var ui = new ConsoleLocale(false);
+        var command = ConsoleHelp.Lookup("savedir", ui);
+        Assert.Contains("savedir", command.Usage, StringComparison.Ordinal);
+        Assert.Contains("takes effect on next launch", command.English, StringComparison.Ordinal);
+        Assert.Equal(["edit", "mode", "game"], CompletionWord.At("savedir ", 8).Candidates());
+        Assert.Equal(["game-data", "player-data", "game-native"], CompletionWord.At("savedir mode ", 13).Candidates());
+        Assert.Equal(["default", "game-data", "player-data", "game-native"], CompletionWord.At("savedir game ", 13).Candidates());
+    }
+
+    [Fact]
+    public void ControllerPersistsGlobalAndPerGameSelectionsWithoutChangingTheActiveSession()
+    {
+        string root = TestArtifacts.DirectoryFor("save-location-command/" + Guid.NewGuid().ToString("N"));
+        string? old = Environment.GetEnvironmentVariable("LM_DATA_DIR");
+        Environment.SetEnvironmentVariable("LM_DATA_DIR", root);
+        try
+        {
+            string game = Directory.CreateDirectory(Path.Combine(root, "game")).FullName;
+            var active = SaveLocationResolver.Resolve(game, playerRoot: root,
+                dataEnvironmentPresent: false, writable: _ => true);
+            var controller = new SaveLocationController(active);
+            var ui = new ConsoleLocale(false);
+            Assert.Contains("player-data", controller.Execute("mode", "player-data", ui), StringComparison.Ordinal);
+            Assert.Equal(active.SaveDirectory, controller.Snapshot().ActiveDirectory);
+            Assert.Contains("custom", controller.Execute("game", Path.Combine(game, "custom"), ui), StringComparison.Ordinal);
+            Assert.Equal(SaveLocationMode.Custom, controller.Snapshot().GameMode);
+            Assert.Contains("next launch", controller.Execute("game", "default", ui), StringComparison.Ordinal);
+            Assert.Null(controller.Snapshot().GameMode);
+            string settings = File.ReadAllText(Path.Combine(PlayerDataPaths.Root, "settings.json"));
+            Assert.Contains("player-data", settings, StringComparison.Ordinal);
+        }
+        finally { Environment.SetEnvironmentVariable("LM_DATA_DIR", old); }
+    }
+}

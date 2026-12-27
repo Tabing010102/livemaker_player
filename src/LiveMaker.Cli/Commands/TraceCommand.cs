@@ -18,13 +18,13 @@ public sealed class TraceCommand : ICliCommand
 {
     public string Name => "trace";
     public string Description => "Run a game headlessly with virtual time, automatic clicks and an implementation-gap summary.";
-    public string Usage => "lmplayer trace <game.exe|directory> [--route FILE] [--route-until ID] [--route-after ID] [--route-report FILE] [--fresh] [--wall-seconds N] [--steps N] [--time-ms N] [--frame-ms N] [--click-ms N] [--choice N] [--choice-mode fixed|rotate|random] [--choice-prefix N,N,...] [--prefer-choice REGEX] [--seed N] [--fast] [--coverage FILE] [--stop-after-pages N] [--quiet-pages] [--show-text] [--events] [--instructions] [--instant-text] [--encoding NAME] [--lang LANG] [--translations DIR] [--save-dir DIR] [--save-at N] [--save-on-exit] [--save-slot N] [--load-slot N] [--script PATH]";
+    public string Usage => "lmplayer trace <game.exe|directory> [--route FILE] [--route-until ID] [--route-after ID] [--route-report FILE] [--fresh] [--wall-seconds N] [--steps N] [--time-ms N] [--frame-ms N] [--click-ms N] [--choice N] [--choice-mode fixed|rotate|random] [--choice-prefix N,N,...] [--prefer-choice REGEX] [--seed N] [--fast] [--coverage FILE] [--stop-after-pages N] [--quiet-pages] [--show-text] [--events] [--instructions] [--instant-text] [--encoding NAME] [--lang LANG] [--translations DIR] [--save-dir DIR] [--save-mode game-data|player-data|game-native] [--save-at N] [--save-on-exit] [--save-slot N] [--load-slot N] [--script PATH]";
     public int Execute(CommandContext context, string[] arguments)
     {
         try
         {
             string? path = null; var encoding = new LmEncoding(); long steps = 20000; long time = 300000;
-            string? language = null, translationsDirectory = null, saveDirectory = null, startScript = null; long? saveAt = null; int saveSlot = 0; int? loadSlot = null;
+            string? language = null, translationsDirectory = null, saveDirectory = null, startScript = null; SaveLocationMode? saveMode = null; long? saveAt = null; int saveSlot = 0; int? loadSlot = null;
             var frameMs = 16; var clickMs = 160; var choice = 0; var showText = false; var events = false; var instructions = false; var instant = false;
             string? coveragePath = null; bool fast = false, quietPages = false; long stopPages = long.MaxValue;
             var choiceMode = TraceChoiceMode.Fixed; uint seed = 0x4c4d3301;
@@ -67,6 +67,7 @@ public sealed class TraceCommand : ICliCommand
                     case "--lang": language = Next(); break;
                     case "--translations": translationsDirectory = Next(); break;
                     case "--save-dir": saveDirectory = Next(); break;
+                    case "--save-mode": saveMode = SaveLocationResolver.ParseMode(Next()) is { } parsed && parsed != SaveLocationMode.Custom ? parsed : throw new ArgumentException("--save-mode expects game-data, player-data or game-native."); break;
                     case "--script": startScript = Next(); break;
                     case "--save-at": saveAt = Positive(Next()); break;
                     case "--save-on-exit": saveOnExit = true; break;
@@ -96,12 +97,10 @@ public sealed class TraceCommand : ICliCommand
             if (route is not null && startScript is not null) throw new ArgumentException("Formal routes start normally; --script cannot be combined with --route.");
             if (fast && !clickSpecified) clickMs = frameMs;
             if (saveSlot < 0 || loadSlot < 0) throw new ArgumentException("Slot numbers must be nonnegative.");
-            if (saveDirectory is null)
-            {
-                saveDirectory = PlayerDataPaths.SaveDirectory(path);
-                PlayerDataPaths.Current.ReportOnce(false, context.Output.WriteLine, context.Error.WriteLine);
-            }
-            using var files = GameFileSystem.Open(path, language, saveDirectory, encoding: encoding.GameEncoding, translationsDirectory: translationsDirectory);
+            var location = SaveLocationResolver.Resolve(path, saveDirectory, saveMode, freshStart,
+                info: context.Output.WriteLine, warn: context.Error.WriteLine);
+            using var files = GameFileSystem.Open(path, language, location.ResourceSaveDirectory, encoding: encoding.GameEncoding,
+                translationsDirectory: translationsDirectory, dataDirectory: location.DataDirectory);
             var scripts = new VfsScriptSource(files, encoding);
             LocalizationReport? translation = null;
             if (language is not null)
@@ -115,9 +114,10 @@ public sealed class TraceCommand : ICliCommand
             using var vm = new LmVm(scripts, options, encoding) { Files = files };
             if (freshStart)
             {
-                if (loadSlot is not null || File.Exists(Path.Combine(saveDirectory, "save.dat"))) throw new ArgumentException("--fresh requires a new save directory and cannot load a slot.");
+                if (loadSlot is not null || File.Exists(location.SaveFilePath)) throw new ArgumentException("--fresh requires a new save directory and cannot load a slot.");
             }
-            var saves = new VmSaveStore(encoding, saveDirectory, files.GameDirectory, importLegacy: !freshStart);
+            var saves = new VmSaveStore(encoding, location.DataDirectory, files.GameDirectory, importLegacy: !freshStart,
+                saveFilePath: location.SaveFilePath, originalBackupPath: location.OriginalBackupPath);
             vm.AttachSaves(saves);
             var project = VmProjectLoader.Load(files, encoding);
             if (project is not null) vm.LoadProject(project);
@@ -157,9 +157,10 @@ public sealed class TraceCommand : ICliCommand
                 {
                     var expected = vm.GetSaveFingerprint();
                     vm.SaveGame(saveSlot, "trace verification");
-                    using var freshFiles = GameFileSystem.Open(path, language, saveDirectory, encoding: encoding.GameEncoding, translationsDirectory: translationsDirectory);
+                    using var freshFiles = GameFileSystem.Open(path, language, location.ResourceSaveDirectory, encoding: encoding.GameEncoding,
+                        translationsDirectory: translationsDirectory, dataDirectory: location.DataDirectory);
                     using var fresh = new LmVm(scripts, options, encoding) { Files = freshFiles };
-                    fresh.AttachSaves(new(encoding, saveDirectory));
+                    fresh.AttachSaves(new(encoding, location.DataDirectory, saveFilePath: location.SaveFilePath));
                     if (project is not null) fresh.LoadProject(project);
                     if (!fresh.LoadGame(saveSlot) || fresh.GetSaveFingerprint() != expected)
                         throw new InvalidDataException("Fresh-VM save/load fingerprint mismatch.");

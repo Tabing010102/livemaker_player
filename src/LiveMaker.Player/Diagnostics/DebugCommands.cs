@@ -87,6 +87,7 @@ public sealed class DebugCommandQueue
         foreach (string command in commands) if (s.Command(command) is { Success: false } failure) return failure;
         return new DebugReply(true, "");
     });
+    internal Task<DebugReply> ApplySaveLocation(SaveLocationEdit edit) => Post(s => s.ApplySaveLocation(edit));
     internal Task<string[]> Candidates(string command, string prefix) => Post(s => s.Candidates(command, prefix));
 }
 
@@ -108,6 +109,7 @@ public sealed class DebugSession : IDisposable
     private ConsoleLocale Ui => queue.Locale;
     internal VariableInspector Variables { get; private set; }
     internal SnapshotCommands? Snapshots { get; set; }
+    internal SaveLocationController? SaveLocations { get; set; }
     internal bool AtPresentedFrame => queue.AtPresentedFrame;
     internal void Rebind(LmVm next, VariableInspector variables)
     {
@@ -133,6 +135,9 @@ public sealed class DebugSession : IDisposable
         var result = Variables.Batch(selection, input, true, text => log.Write(LogLevel.Info, LogSource.Console, text));
         return new(!result.Limited, result.Summary);
     }
+
+    internal DebugReply ApplySaveLocation(SaveLocationEdit edit) => SaveLocations?.Apply(edit, Ui) ??
+        new(false, Ui.Format(UiText.Unavailable, "savedir edit"));
 
     internal DebugReply Reply(Func<string> run)
     {

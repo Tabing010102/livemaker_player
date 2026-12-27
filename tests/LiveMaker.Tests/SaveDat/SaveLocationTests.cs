@@ -1,0 +1,123 @@
+using System.Text.Json.Nodes;
+using LiveMaker.Core.Host;
+using LiveMaker.Core.Formats.SaveDat;
+using LiveMaker.Core.Text;
+using LiveMaker.Core.Vm;
+using LiveMaker.Tests.TestSupport;
+
+namespace LiveMaker.Tests.SaveDat;
+
+public sealed class SaveLocationTests
+{
+    private readonly string root = TestArtifacts.DirectoryFor("save-locations/" + Guid.NewGuid().ToString("N"));
+
+    [Fact]
+    public void ThreeModesUseTheSpecifiedLayout()
+    {
+        string game = Directory.CreateDirectory(Path.Combine(root, "game")).FullName;
+        var gameData = SaveLocationResolver.Resolve(game, playerRoot: root, dataEnvironmentPresent: false, writable: _ => true);
+        Assert.Equal(SaveLocationMode.GameData, gameData.Mode);
+        Assert.Equal(Path.Combine(game, "lmplayer_data"), gameData.DataDirectory);
+        Assert.Equal(Path.Combine(game, "lmplayer_data", "save"), gameData.SaveDirectory);
+        Assert.Equal(gameData.SaveDirectory, gameData.ResourceSaveDirectory);
+
+        var playerData = SaveLocationResolver.Resolve(game, commandLineMode: SaveLocationMode.PlayerData, playerRoot: root,
+            dataEnvironmentPresent: false, writable: _ => true);
+        Assert.Equal(VmSaveStore.DefaultDirectory(game, Path.GetFullPath(root)), playerData.DataDirectory, ignoreCase: true);
+        Assert.Equal(playerData.DataDirectory, playerData.SaveFilePath[..^"save.dat".Length].TrimEnd(Path.DirectorySeparatorChar), ignoreCase: true);
+
+        var native = SaveLocationResolver.Resolve(game, commandLineMode: SaveLocationMode.GameNative, playerRoot: root,
+            dataEnvironmentPresent: false, writable: _ => true);
+        Assert.Equal(game, native.SaveDirectory);
+        Assert.Equal(Path.Combine(game, "save.dat"), native.SaveFilePath);
+        Assert.Equal(Path.Combine(game, "lmplayer_data"), native.DataDirectory);
+        Assert.Equal(Path.Combine(native.DataDirectory, "save.dat.orig.bak"), native.OriginalBackupPath);
+    }
+
+    [Fact]
+    public void CommandLineAndEnvironmentIsolationWinOverSavedPreferences()
+    {
+        string game = Directory.CreateDirectory(Path.Combine(root, "game")).FullName;
+        string settingsRoot = Directory.CreateDirectory(Path.Combine(root, "player")).FullName;
+        new SaveLocationPreferences(SaveLocationMode.GameNative,
+            new Dictionary<string, SaveLocationOverride>(StringComparer.OrdinalIgnoreCase)
+            { [SaveLocationResolver.NormalizeGameDirectory(game)] = new(SaveLocationMode.GameData) }).Save(settingsRoot);
+
+        var saved = SaveLocationResolver.Resolve(game, playerRoot: settingsRoot, dataEnvironmentPresent: false, writable: _ => true);
+        Assert.Equal(SaveLocationMode.GameData, saved.Mode);
+        var environment = SaveLocationResolver.Resolve(game, playerRoot: settingsRoot, dataEnvironmentPresent: true, writable: _ => true);
+        Assert.Equal(SaveLocationMode.PlayerData, environment.Mode);
+        var cli = SaveLocationResolver.Resolve(game, commandLineMode: SaveLocationMode.GameNative, playerRoot: settingsRoot,
+            dataEnvironmentPresent: true, writable: _ => true);
+        Assert.Equal(SaveLocationMode.GameNative, cli.Mode);
+        Assert.True(cli.CommandLineOverride);
+    }
+
+    [Fact]
+    public void NativeSaveCreatesOneOriginalBackupAndKeepsItOnLaterWrites()
+    {
+        string game = Directory.CreateDirectory(Path.Combine(root, "game")).FullName;
+        var location = SaveLocationResolver.Resolve(game, commandLineMode: SaveLocationMode.GameNative, playerRoot: root,
+            dataEnvironmentPresent: false, writable: _ => true);
+        var original = new SaveDatFile { Encoding = new LmEncoding().GameEncoding };
+        original.Write(location.SaveFilePath);
+        byte[] originalBytes = File.ReadAllBytes(location.SaveFilePath);
+        var store = new VmSaveStore(new LmEncoding(), location.DataDirectory, game, saveFilePath: location.SaveFilePath,
+            originalBackupPath: location.OriginalBackupPath);
+        store.Flush();
+        Assert.Equal(originalBytes, File.ReadAllBytes(location.OriginalBackupPath!));
+        File.WriteAllText(location.OriginalBackupPath!, "keep");
+        store.Flush();
+        Assert.Equal("keep", File.ReadAllText(location.OriginalBackupPath!));
+    }
+
+    [Fact]
+    public void SaveLocationSettingsPreserveUnknownFields()
+    {
+        string game = Directory.CreateDirectory(Path.Combine(root, "game")).FullName;
+        string settings = Path.Combine(root, "settings.json");
+        File.WriteAllText(settings, "{\"future\":{\"value\":7},\"saveLocation\":{\"futureFlag\":true}}");
+        var current = SaveLocationPreferences.Load(root);
+        new SaveLocationPreferences(SaveLocationMode.PlayerData,
+            new Dictionary<string, SaveLocationOverride>(StringComparer.OrdinalIgnoreCase)
+            { [SaveLocationResolver.NormalizeGameDirectory(game)] = new(SaveLocationMode.Custom, Path.Combine(root, "custom")) }).Save(root);
+        var json = JsonNode.Parse(File.ReadAllText(settings))!.AsObject();
+        Assert.Equal(7, (int)json["future"]!["value"]!);
+        Assert.True((bool)json["saveLocation"]!["futureFlag"]!);
+        Assert.Equal("player-data", (string)json["saveLocation"]!["defaultMode"]!);
+        Assert.Equal("custom", (string)json["saveLocation"]!["games"]![SaveLocationResolver.NormalizeGameDirectory(game)]!["mode"]!);
+        _ = current;
+    }
+
+    [Fact]
+    public void UnwritableTargetFallsBackToLocalApplicationDataAndReportsTheReason()
+    {
+        string game = Directory.CreateDirectory(Path.Combine(root, "game")).FullName;
+        string local = Directory.CreateDirectory(Path.Combine(root, "local")).FullName;
+        List<string> warnings = [];
+        var location = SaveLocationResolver.Resolve(game, commandLineMode: SaveLocationMode.GameData, playerRoot: root,
+            localAppData: local, writable: path => !path.Equals(game, StringComparison.OrdinalIgnoreCase), warn: warnings.Add);
+        Assert.True(location.IsFallback);
+        Assert.Equal(SaveLocationMode.PlayerData, location.Mode);
+        Assert.StartsWith(Path.Combine(local, "LiveMakerPlayer", "saves"), location.DataDirectory, StringComparison.OrdinalIgnoreCase);
+        Assert.Single(warnings);
+    }
+
+    [Fact]
+    public void GameDataMigratesOnlyTheSaveAndPlayerSettingsFromTheOldCentralDirectory()
+    {
+        string game = Directory.CreateDirectory(Path.Combine(root, "game")).FullName;
+        string old = VmSaveStore.DefaultDirectory(game, Path.GetFullPath(root));
+        Directory.CreateDirectory(old);
+        var original = new SaveDatFile { Encoding = new LmEncoding().GameEncoding };
+        original.Write(Path.Combine(old, "save.dat"));
+        File.WriteAllText(Path.Combine(old, "player-settings.json"), "settings");
+        File.WriteAllText(Path.Combine(old, "cache.tmp"), "skip");
+
+        var location = SaveLocationResolver.Resolve(game, playerRoot: root, dataEnvironmentPresent: false, writable: _ => true);
+        Assert.Equal(old, location.MigratedFrom, ignoreCase: true);
+        Assert.True(File.Exists(location.SaveFilePath));
+        Assert.Equal("settings", File.ReadAllText(Path.Combine(location.DataDirectory, "player-settings.json")));
+        Assert.True(File.Exists(Path.Combine(old, "cache.tmp")));
+    }
+}

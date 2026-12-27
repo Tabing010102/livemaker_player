@@ -365,7 +365,8 @@ public sealed class SaveIntegrationTests
         Assert.True(vm.Expressions.Evaluator.Evaluate("CopyFile(\"mem:capture.gal\",\"save:new.gal\")").AsBool());
         Assert.Equal(new byte[] { 4, 5 }, files.ReadAllBytes("save:new.gal"));
         Assert.Equal(hash, SHA256.HashData(File.ReadAllBytes(Path.Combine(game, "save.dat"))));
-        Assert.Throws<ArgumentException>(() => new VmSaveStore(encoding, Path.Combine(game, "saves"), game));
+        var gameChildSave = new VmSaveStore(encoding, Path.Combine(game, "saves"), game);
+        Assert.Equal(Path.Combine(game, "saves", "save.dat"), gameChildSave.Path);
         Assert.NotEqual(VmSaveStore.DefaultDirectory(game), VmSaveStore.DefaultDirectory(saves));
         var saved = SaveDatFile.Read(Path.Combine(saves, "save.dat"));
         Assert.Contains(saved.Entries, e => e.Name == "save:new.gal");

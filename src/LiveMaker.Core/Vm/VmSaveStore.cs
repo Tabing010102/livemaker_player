@@ -13,18 +13,25 @@ public sealed class VmSaveStore
     private readonly SaveReadOptions options;
     public SaveDatFile File { get; }
     public string? Path { get; }
-    public VmSaveStore(LmEncoding encoding, string? directory = null, string? gameDirectory = null, bool importLegacy = true)
+    private readonly string? originalBackupPath;
+    public VmSaveStore(LmEncoding encoding, string? directory = null, string? gameDirectory = null, bool importLegacy = true,
+        string? saveFilePath = null, string? originalBackupPath = null)
     {
         options = new() { Encoding = encoding.GameEncoding, ParseGames = false };
-        if (directory is not null)
+        if (saveFilePath is not null)
+        {
+            Path = System.IO.Path.GetFullPath(saveFilePath);
+            this.originalBackupPath = originalBackupPath is null ? null : System.IO.Path.GetFullPath(originalBackupPath);
+        }
+        else if (directory is not null)
         {
             directory = System.IO.Path.GetFullPath(directory);
             if (gameDirectory is not null)
             {
                 var game = System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(gameDirectory));
                 var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-                if (directory.Equals(game, comparison) || directory.StartsWith(game + System.IO.Path.DirectorySeparatorChar, comparison))
-                    throw new ArgumentException("Save directory must be outside the game directory.", nameof(directory));
+                if (directory.Equals(game, comparison) || game.StartsWith(directory + System.IO.Path.DirectorySeparatorChar, comparison))
+                    throw new ArgumentException("Save directory cannot contain the game directory.", nameof(directory));
             }
             Path = System.IO.Path.Combine(directory, "save.dat");
         }
@@ -109,6 +116,13 @@ public sealed class VmSaveStore
     {
         if (Path is null) return;
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
+        if (originalBackupPath is not null && System.IO.File.Exists(Path) && !System.IO.File.Exists(originalBackupPath))
+        {
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(originalBackupPath)!);
+            string backupTemporary = originalBackupPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try { System.IO.File.Copy(Path, backupTemporary); System.IO.File.Move(backupTemporary, originalBackupPath); }
+            finally { if (System.IO.File.Exists(backupTemporary)) System.IO.File.Delete(backupTemporary); }
+        }
         var temporary = Path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try { File.Write(temporary); System.IO.File.Move(temporary, Path, overwrite: true); }
         finally { if (System.IO.File.Exists(temporary)) System.IO.File.Delete(temporary); }

@@ -128,7 +128,7 @@ internal sealed unsafe partial class Win32DebugWindows
                     SubmitConsoleCommand("language add " + CompletionWord.Quote(folder, true)); break;
             case nameof(UiText.PathShotAs):
                 if (!CanOpenDialog()) break;
-                var shots = Directory.CreateDirectory(Path.Combine(snapshot!.Player!.SaveDirectory, "screenshots"));
+                var shots = Directory.CreateDirectory(Path.Combine(snapshot!.Player!.DataDirectory, "screenshots"));
                 if (Choose(new(PathPurpose.Screenshot, Ui.Chinese, shots.FullName, GameScreenshots.NextName())) is { } shot)
                     SubmitConsoleCommand("shot " + CompletionWord.Quote(shot, true)); break;
             case nameof(UiText.CHide): ShowWindow(console, 0); break;
@@ -142,8 +142,9 @@ internal sealed unsafe partial class Win32DebugWindows
             case nameof(UiText.CClear): ClearDisplay(); break;
             case nameof(UiText.CScroll): autoScroll = !autoScroll; ApplyLogOptions(applyWrap: false); break;
             case nameof(UiText.CWrap): wordWrap = !wordWrap; ApplyLogOptions(); break;
-            case nameof(UiText.CShotFolder): OpenLogTarget(Path.Combine(snapshot!.Player!.SaveDirectory, "screenshots"), directory: true); break;
+            case nameof(UiText.CShotFolder): OpenLogTarget(Path.Combine(snapshot!.Player!.DataDirectory, "screenshots"), directory: true); break;
             case nameof(UiText.CSaveFolder): OpenLogTarget(snapshot!.Player!.SaveDirectory, directory: true); break;
+            case nameof(UiText.SaveLocMenu): SubmitConsoleCommand("savedir edit"); break;
             case nameof(UiText.CLogFolder): OpenLogTarget(Path.GetDirectoryName(snapshot!.LogPath!)!, directory: true); break;
             case nameof(UiText.PsFolder): OpenLogTarget(PerformanceRecording.DirectoryForLog(snapshot?.LogPath), directory: true); break;
             case nameof(UiText.CLogFile): OpenLogTarget(snapshot!.LogPath!, directory: false); break;

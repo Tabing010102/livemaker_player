@@ -16,6 +16,7 @@ internal static class MacDialogs
         Choose(ui[UiText.PathChooseGame], null, true, true, ["exe", "ext", "dat"]);
     internal static string? ChooseTranslation(ConsoleLocale ui, string directory) =>
         Choose(ui[UiText.PathChooseTranslation], directory, false, true);
+    internal static string? ChooseDirectory(string? directory) => Choose("Select a folder", directory, false, true);
 
     internal static string? Select(PathDialogKind kind, string initial, string filter, string directory)
     {
