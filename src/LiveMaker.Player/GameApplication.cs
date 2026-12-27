@@ -17,6 +17,7 @@ using LiveMaker.Player.Overlay;
 using LiveMaker.Player.Shell;
 using LiveMaker.Player.Diagnostics;
 using LiveMaker.Player.Snapshots;
+using LiveMaker.Player.Control;
 using LiveMaker.Media.Diagnostics;
 using Raylib_cs;
 
@@ -333,6 +334,12 @@ public static class GameApplication
                 if (!suspended) playbackClock.Rebase(clock.ElapsedMilliseconds);
             });
         using var debugger = debugHost = new GameDebugger(options, vm, log, consoleShortcut, controls, rayLog, consoleLocale, dialogs, pathCommands, settings, offscreenConsole, snapshots, saveLocations) { InspectorTranslations = translations };
+        using var agentControl = new AgentControlHost(options, options.Game, project?.ProjectName.Text, dataDirectory, log, command => debugHost?.ExecuteConsole(command));
+        if (agentControl.Settings.CliEnabled || agentControl.Settings.McpEnabled || agentControl.Settings.HttpEnabled)
+        {
+            agentControl.Start();
+            debugger.AttachAgentControl(agentControl);
+        }
         started?.Invoke();
         for (int frame = 0; frame < options.Frames && !window.ShouldClose; frame++)
         {
@@ -340,7 +347,7 @@ public static class GameApplication
             var stages = perf is null ? null : new Dictionary<string, double>();
             long stageTick = frameStart;
             void Stage(string name) { long tick = Stopwatch.GetTimestamp(); if (stages is not null) stages[name] = Stopwatch.GetElapsedTime(stageTick, tick).TotalMilliseconds; stageTick = tick; }
-            bool paused = pauseInactive && !window.Focused && !localization.ChoosingPath;
+            bool paused = agentControl.Paused || pauseInactive && !window.Focused && !localization.ChoosingPath;
             output?.SetSuspended(paused);
             frameTime = options.VirtualTime ? (long)frame * options.FrameMs : clock.ElapsedMilliseconds;
             cacheLifetime.FrameMilliseconds = frameTime; // Real time continues while paused/minimized; virtual time is the frame clock itself.
@@ -399,6 +406,7 @@ public static class GameApplication
                 IsInputBlocked = () => localization.BlocksGameInput || startup.Playing
             };
             lastFrame = scripted;
+            agentControl.Drain(scripted, renderer);
             options.FrameObserver?.Invoke(scripted);
             if (scenarioHost is not null)
             {

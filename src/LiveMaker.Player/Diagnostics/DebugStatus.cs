@@ -3,12 +3,14 @@ using LiveMaker.Core.Localization;
 using LiveMaker.Core.Vm;
 using LiveMaker.Media.Diagnostics;
 using LiveMaker.Player.Shell;
+using LiveMaker.Player.Control;
 
 namespace LiveMaker.Player.Diagnostics;
 
 /// <summary>Between-frame snapshot; all members (including nested language entries) are immutable.</summary>
 public sealed record DebugStatus(VmState State, ScriptLocation? Location, DebugPlayerStatus? Player, LogView View,
-    LogLevel FileLevel, LogLevel? RayLevel, bool Trace, string InterfaceLanguage, bool CanInspect, string? LogPath, bool WaitingForInput = false);
+    LogLevel FileLevel, LogLevel? RayLevel, bool Trace, string InterfaceLanguage, bool CanInspect, string? LogPath, bool WaitingForInput = false,
+    AgentControlSnapshot? Agent = null);
 
 public sealed record DebugPlayerStatus(bool Fullscreen, double Scale, double Speed, int FrameCap, bool Vsync, PerformancePage Perf,
     bool Overlay, bool Layout, string? Language, string? LanguageName, ImmutableArray<AvailableLanguage> Languages,

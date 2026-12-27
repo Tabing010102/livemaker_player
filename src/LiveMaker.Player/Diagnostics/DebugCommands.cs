@@ -4,6 +4,7 @@ using LiveMaker.Core.Expressions;
 using LiveMaker.Core.Vm;
 using LiveMaker.Media.Diagnostics;
 using LiveMaker.Player.Snapshots;
+using LiveMaker.Player.Control;
 
 namespace LiveMaker.Player.Diagnostics;
 
@@ -110,6 +111,7 @@ public sealed class DebugSession : IDisposable
     internal VariableInspector Variables { get; private set; }
     internal SnapshotCommands? Snapshots { get; set; }
     internal SaveLocationController? SaveLocations { get; set; }
+    internal AgentControlHost? AgentControl { get; set; }
     internal bool AtPresentedFrame => queue.AtPresentedFrame;
     internal void Rebind(LmVm next, VariableInspector variables)
     {
@@ -183,6 +185,9 @@ public sealed class DebugSession : IDisposable
                 return $"{Ui[UiText.InstructionTrace]}: {Ui.State(vm.Options.TraceInstructions)}";
             case "vars":
                 if (openInspector is null) throw Unavailable(); openInspector(); return Ui[UiText.OpenInspector];
+            case "agent":
+                if (AgentControl is null) throw Unavailable();
+                return AgentControl.ExecuteConsole(parts[1..]);
             case "cache" when string.Equals(arg, "edit", StringComparison.OrdinalIgnoreCase):
                 if (parts.Length != 2) throw cmd.Invalid(Ui);
                 if (OpenCache is null) throw new FormatException(Ui.Format(UiText.Unavailable, "cache edit"));
@@ -257,7 +262,7 @@ public sealed class DebugSession : IDisposable
     internal DebugStatus Status() => new(vm.State, vm.Location, Player?.Status(), log.View, log.FileMinimum,
         RayLog?.Minimum, vm.Options.TraceInstructions, Ui.Code, openInspector is not null, log.FilePath,
         vm.State == VmState.Waiting && vm.Scene.Objects.Any(o => o.TextPlayback is { AtPageBoundary: true, Finished: false }
-            || o.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu && vm.IsInputAvailable(o)));
+            || o.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu && vm.IsInputAvailable(o)), AgentControl?.Snapshot());
 
     internal CacheDialogSnapshot CacheSnapshot() => Player?.CacheSnapshot() ?? new(Settings?.Budgets ?? CacheBudgets.Default, Settings?.IdleSeconds.Value ?? CacheLifetime.DefaultIdleSeconds);
 

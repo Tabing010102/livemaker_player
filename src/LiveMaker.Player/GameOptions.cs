@@ -1,4 +1,5 @@
 using System.Globalization;
+using LiveMaker.Core.Control;
 using LiveMaker.Core.Host;
 using LiveMaker.Media.Diagnostics;
 using LiveMaker.Player.Diagnostics;
@@ -49,6 +50,11 @@ public sealed record GameOptions(string Game)
     public string? Report { get; init; }
     public bool CollectCoverage { get; init; }
     public string? Log { get; init; }
+    public bool? ControlEnabled { get; init; }
+    public bool ControlReadOnly { get; init; }
+    public bool? McpEnabled { get; init; }
+    public bool? McpHttpEnabled { get; init; }
+    public int? McpHttpPort { get; init; }
     public bool DebugConsole { get; init; } = Environment.GetEnvironmentVariable("LM_DEBUG_CONSOLE") == "1";
     public LogLevel ConsoleLevel { get; init; } = LogLevel.Info;
     public string? ConsoleLanguage { get; init; }
@@ -152,7 +158,13 @@ public static class PlayerCommandLine
         new("--log-level", "LEVEL", "Developer console minimum: trace, debug, info (default), warn, error; also adjustable in F3.", (o,v) => o with { ConsoleLevel = PlayerLog.ParseName<LogLevel>(v!) }),
         new("--file-log-level", "LEVEL", "Player file minimum (LM_FILE_LOG_LEVEL, default info; command: filelevel).", (o,v) => o with { FileLevel = PlayerLog.ParseName<LogLevel>(v!) }),
         new("--raylib-log-level", "LEVEL", "Native raylib minimum (LM_RAYLIB_LOG_LEVEL, default info; command: raylevel).", (o,v) => o with { RaylibLevel = PlayerLog.ParseName<LogLevel>(v!) }),
-        new("--log", "FILE", @"UTF-8 application log; default data\logs\player.log beside the Player.", (o,v) => o with { Log = v })
+        new("--log", "FILE", @"UTF-8 application log; default data\logs\player.log beside the Player.", (o,v) => o with { Log = v }),
+        new("--control", null, "Enable local Agent CLI control.", (o,_) => o with { ControlEnabled = true }),
+        new("--no-control", null, "Disable local Agent CLI control.", (o,_) => o with { ControlEnabled = false }),
+        new("--control-readonly", null, "Start local Agent control in read-only mode.", (o,_) => o with { ControlReadOnly = true, ControlEnabled = true }),
+        new("--mcp", null, "Allow MCP stdio and local HTTP connections.", (o,_) => o with { McpEnabled = true, ControlEnabled = true }),
+        new("--mcp-http", null, "Enable the local Streamable HTTP MCP endpoint.", (o,_) => o with { McpHttpEnabled = true, McpEnabled = true, ControlEnabled = true }),
+        new("--mcp-http-port", "N", "HTTP MCP port (0 selects a free local port).", (o,v) => o with { McpHttpPort = Int(v) })
     ];
     public static string Help => "LiveMaker.Player <Game.exe|directory> [options]\n" +
         string.Join('\n', Options.Select(o => $"  {o.Names} {o.Value}\n      {o.Description}")) +
@@ -190,6 +202,7 @@ public static class PlayerCommandLine
         if (!o.SpeedMax && !PlaybackClock.Supports(o.Speed)) throw new ArgumentException("--speed expects a value from 0.01 to 100 or max.");
         if (o.SaveMode == SaveLocationMode.Custom) throw new ArgumentException("--save-mode does not accept custom.");
         if (o.Inactive is not ("project" or "pause" or "continue")) throw new ArgumentException("Invalid --inactive policy.");
+        if (o.McpHttpPort is < 0 or > 65535 or > 0 and < 1024) throw new ArgumentException("--mcp-http-port expects 0 or 1024–65535.");
         if (o.Scenario is not null && (o.Report is null || o.ScreenshotDirectory is null))
             throw new ArgumentException("--scenario requires --report and --captures.");
         if (o.Scenario is not null && (o.AutoClick || o.FrameDriver is not null)) throw new ArgumentException("Scenario input cannot be combined with another input driver.");

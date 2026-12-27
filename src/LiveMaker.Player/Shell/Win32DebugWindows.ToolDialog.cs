@@ -9,7 +9,7 @@ internal sealed partial class Win32DebugWindows
 {
     /// <summary>A modeless F3 tool owns its HWNDs, font and message pump on a separate STA.</summary>
     internal abstract class ToolDialog(DebugCommandQueue commands, PlayerLog logger, nint anchor, bool activateWindow,
-        string name, int width, int height, bool resizable = false) : IDisposable
+        string name, int width, int height, bool resizable = false, int minimumWidth = 580, int minimumHeight = 240) : IDisposable
     {
         protected const uint Open = 0x8058;
         private const uint Stop = 0x8059, ExStyle = 0x80; // WS_EX_TOOLWINDOW; no cross-thread owner.
@@ -25,6 +25,7 @@ internal sealed partial class Win32DebugWindows
         private readonly List<nint> children = [];
         private readonly TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly string className = "LiveMaker." + name + "." + Guid.NewGuid().ToString("N");
+        private readonly int minimumWidth = minimumWidth, minimumHeight = minimumHeight;
         private Thread thread = null!;
         [ThreadStatic] private static ToolDialog? currentTool;
 
@@ -121,7 +122,7 @@ internal sealed partial class Win32DebugWindows
         }
         private unsafe void TrackSize(CMinMax* sizes)
         {
-            if (resizable) sizes->MinTrack = OuterSize(580, 240);
+            if (resizable) sizes->MinTrack = OuterSize(minimumWidth, minimumHeight);
             else sizes->MinTrack = sizes->MaxTrack = OuterSize(width, height);
         }
         private void RecreateFont()

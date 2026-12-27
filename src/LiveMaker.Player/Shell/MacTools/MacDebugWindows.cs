@@ -4,6 +4,7 @@ using System.Text.Json;
 using LiveMaker.Core.Host;
 using LiveMaker.Player.Diagnostics;
 using LiveMaker.Player.Overlay;
+using LiveMaker.Player.Control;
 
 namespace LiveMaker.Player.Shell;
 
@@ -16,6 +17,8 @@ internal sealed class MacDebugWindows(DebugCommandQueue port, PlayerLog log, Dia
     private MacToolWindow? inspector, batch, cache;
     private MacToolWindow? saveLocation;
     private MacToolWindow? speed;
+    private MacToolWindow? agent;
+    private AgentControlHost? agentHost;
     private SpeedDialogSnapshot? speedDraft;
     private SaveLocationUiSnapshot? saveLocationDraft;
     private MacSnapshotWindow? snapshots;
@@ -73,6 +76,7 @@ internal sealed class MacDebugWindows(DebugCommandQueue port, PlayerLog log, Dia
         if (cache != null) PollTool(cache, UiText.CacheTitle, CacheAction);
         if (saveLocation != null) PollTool(saveLocation, UiText.SaveLocTitle, SaveLocationAction);
         if (speed != null) PollTool(speed, UiText.SpeedDialogTitle, SpeedAction);
+        if (agent != null) PollTool(agent, UiText.AgentTitle, AgentAction);
         if (snapshots != null) PollTool(snapshots.Window, UiText.SnapTitle, snapshots.Action);
     }
 
@@ -229,6 +233,29 @@ internal sealed class MacDebugWindows(DebugCommandQueue port, PlayerLog log, Dia
         speed ??= new("speed", 400, 178); speedDraft = snapshot; speed.Show(Ui[UiText.SpeedDialogTitle]); speed.Changed();
     }
 
+    public void AttachAgentControl(AgentControlHost host) { agentHost = host; agent ??= new("agent-control", 640, 520); }
+    public void OpenAgentControl(AgentControlHost host) { AttachAgentControl(host); agent!.Show(Ui[UiText.AgentTitle]); agent.Changed(); }
+
+    private object? AgentAction(DebugSession session, string action, JsonElement args)
+    {
+        if (agentHost is null) return null;
+        switch (action)
+        {
+            case "open": return new { state = agentHost.Snapshot(), language = Ui.Code };
+            case "state": return new { state = agentHost.Snapshot(), language = Ui.Code };
+            case "cli": agentHost.SetCli(args.GetBoolean()); break;
+            case "mcp": agentHost.SetMcp(args.GetBoolean()); break;
+            case "readonly": agentHost.SetReadOnly(args.GetBoolean()); break;
+            case "pause": agentHost.SetPaused(args.GetBoolean()); break;
+            case "http": agentHost.SetHttp(args.GetProperty("enabled").GetBoolean(), args.GetProperty("port").GetInt32()); break;
+            case "copy": MacToolWindow.lm_tool_copy(args.GetString() ?? ""); break;
+            case "clear": agentHost.ClearAudit(); break;
+            case "closed": return null;
+            default: throw new ArgumentException(action);
+        }
+        return new { state = agentHost.Snapshot(), language = Ui.Code };
+    }
+
     private object? SpeedAction(DebugSession session, string action, JsonElement args)
     {
         switch (action)
@@ -246,5 +273,5 @@ internal sealed class MacDebugWindows(DebugCommandQueue port, PlayerLog log, Dia
         }
     }
 
-    public void Dispose() { snapshots?.Dispose(); batch?.Dispose(); inspector?.Dispose(); cache?.Dispose(); saveLocation?.Dispose(); speed?.Dispose(); console.Dispose(); }
+    public void Dispose() { snapshots?.Dispose(); batch?.Dispose(); inspector?.Dispose(); cache?.Dispose(); saveLocation?.Dispose(); speed?.Dispose(); agent?.Dispose(); console.Dispose(); }
 }

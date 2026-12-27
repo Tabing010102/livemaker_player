@@ -93,7 +93,7 @@ internal static class ConsoleMenu
                     Radio(s.ToString(), "filter " + s, snapshot?.View.Source == s, snapshot is not null))]), Levels(UiText.CFileLevel, "filelevel", snapshot?.FileLevel), Levels(UiText.CRayLevel, "raylevel", snapshot?.RayLevel),
                 Cmd(UiText.CTrace, snapshot?.Trace == true ? "trace off" : "trace on", snapshot?.Trace == true, snapshot is not null) with { Id = nameof(UiText.CTrace) }, sep,
                 Local(UiText.CFind), Local(UiText.CFindNext), Local(UiText.CFindPrevious), sep, Local(UiText.CCopy), Local(UiText.CCopyAll), Local(UiText.CClear), Local(UiText.CScroll, check: scroll), Local(UiText.CWrap, check: wrap)),
-            Menu(UiText.CTools, Cmd(UiText.CInspector, "vars", enabled: snapshot?.CanInspect == true)), Menu(UiText.CHelp, Cmd(UiText.CCommands, "help", enabled: true),
+                Menu(UiText.CTools, Cmd(UiText.CInspector, "vars", enabled: snapshot?.CanInspect == true), Cmd(UiText.AgentMenu, "agent", enabled: snapshot?.Player is not null)), Menu(UiText.CHelp, Cmd(UiText.CCommands, "help", enabled: true),
                 Menu(UiText.CUiLanguage, Radio(ui[UiText.CChinese], "lang zh", snapshot?.InterfaceLanguage == "zh", true), Radio(ui[UiText.CEnglish], "lang en", snapshot?.InterfaceLanguage == "en", true)))];
     }
 

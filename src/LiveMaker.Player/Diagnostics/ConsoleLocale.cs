@@ -71,6 +71,11 @@ internal enum UiText
     SaveLocFallbackTitle, SaveLocFallbackMsg, SaveLocBadPath, SaveLocCliOverride, SaveLocOk, SaveLocCancel,
     // PLAYBACK-SPEED: extended playback targets and the custom speed dialog.
     SpeedMax, SpeedCustomMenu, SpeedCustomItem, SpeedDialogTitle, SpeedOpened, SpeedInputLabel, SpeedUseMax, SpeedHint, SpeedRangeError, SpeedStatusActual,
+    // AGENT-CONTROL: external Agent control window, endpoint actions and request audit.
+    AgentMenu, AgentTitle, AgentOpened, AgentRunning, AgentPaused, AgentStopped, AgentPauseBtn, AgentResumeBtn, AgentReadOnly,
+    AgentCliGroup, AgentCliEnable, AgentCopyCmd, AgentMcpGroup, AgentMcpEnable, AgentHttpEnable, AgentHttpPort, AgentHttpApply,
+    AgentHttpListening, AgentHttpOff, AgentCopyStdio, AgentCopyHttp, AgentLogTitle, AgentLogClear, AgentColTime, AgentColSource,
+    AgentColAction, AgentColDuration, AgentColResult, AgentCopied, AgentPortError, AgentResultOk, AgentResultDenied, AgentResultPaused,
 }
 
 /// <summary>One game/UI-thread language choice; no CultureInfo construction or satellite resources in invariant/AOT builds.</summary>
@@ -366,5 +371,24 @@ internal sealed class ConsoleLocale(bool chinese)
         [UiText.SpeedHint] = ("Audio and video stay at normal speed. Actual speed depends on CPU load.", "音频与外部视频保持原速。实际速度受硬件性能限制。"),
         [UiText.SpeedRangeError] = ("Enter a number between 0.01 and 100.", "请输入 0.01 到 100 之间的数值。"),
         [UiText.SpeedStatusActual] = ("Speed: {0} (actual {1}×)", "速度：{0}（实际 {1}×）"),
+
+        // AGENT-CONTROL
+        [UiText.AgentMenu] = ("&Agent control…", "Agent 控制接口(&A)…"), [UiText.AgentTitle] = ("Agent Control", "Agent 控制接口"),
+        [UiText.AgentOpened] = ("Opened Agent Control.", "已打开 Agent 控制接口。"),
+        [UiText.AgentRunning] = ("Running · PID {0} · local user only", "运行中 · PID {0} · 仅本机当前用户可连接"),
+        [UiText.AgentPaused] = ("Paused · PID {0}", "已暂停 · PID {0}"), [UiText.AgentStopped] = ("Off · PID {0}", "已关闭 · PID {0}"),
+        [UiText.AgentPauseBtn] = ("&Pause all", "暂停控制(&P)"), [UiText.AgentResumeBtn] = ("&Resume", "恢复控制(&P)"),
+        [UiText.AgentReadOnly] = ("&Read-only mode (observe and screenshot only; block input and edits)", "只读模式（仅允许查询与截图，禁止操作和修改）(&R)"),
+        [UiText.AgentCliGroup] = ("CLI Control (lmplayer ctl)", "CLI 远程控制（lmplayer ctl）"), [UiText.AgentCliEnable] = ("Enable local &CLI control", "启用本地 CLI 控制(&C)"),
+        [UiText.AgentCopyCmd] = ("Copy c&ommand", "复制命令(&O)"), [UiText.AgentMcpGroup] = ("MCP Interface (stdio and local HTTP)", "MCP 接口（stdio 与本地 HTTP）"),
+        [UiText.AgentMcpEnable] = ("Allow &MCP connections", "允许 MCP 连接(&M)"), [UiText.AgentHttpEnable] = ("Enable local &HTTP MCP", "启用本地 HTTP MCP(&H)"),
+        [UiText.AgentHttpPort] = ("Por&t", "端口(&T)"), [UiText.AgentHttpApply] = ("Appl&y", "应用(&Y)"),
+        [UiText.AgentHttpListening] = ("Listening", "监听中"), [UiText.AgentHttpOff] = ("Off", "未启用"),
+        [UiText.AgentCopyStdio] = ("Copy &stdio JSON", "复制 stdio 配置(&S)"), [UiText.AgentCopyHttp] = ("Copy HTTP &JSON", "复制 HTTP 配置(&U)"),
+        [UiText.AgentLogTitle] = ("Recent requests ({0})", "最近请求（{0}）"), [UiText.AgentLogClear] = ("C&lear", "清空(&L)"),
+        [UiText.AgentColTime] = ("Time", "时间"), [UiText.AgentColSource] = ("Source", "来源"), [UiText.AgentColAction] = ("Action", "操作"),
+        [UiText.AgentColDuration] = ("Duration", "耗时"), [UiText.AgentColResult] = ("Result", "结果"), [UiText.AgentCopied] = ("Copied to clipboard.", "已复制到剪贴板。"),
+        [UiText.AgentPortError] = ("Port must be 0 (auto) or 1024–65535.", "端口须为 0（自动）或 1024–65535。"),
+        [UiText.AgentResultOk] = ("OK", "成功"), [UiText.AgentResultDenied] = ("Blocked (read-only)", "已拒绝（只读）"), [UiText.AgentResultPaused] = ("Blocked (paused)", "已拒绝（已暂停）"),
     };
 }

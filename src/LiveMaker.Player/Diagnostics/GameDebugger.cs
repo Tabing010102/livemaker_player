@@ -2,6 +2,7 @@ using LiveMaker.Core.Vm;
 using LiveMaker.Player.Input;
 using LiveMaker.Player.Shell;
 using LiveMaker.Player.Snapshots;
+using LiveMaker.Player.Control;
 
 namespace LiveMaker.Player.Diagnostics;
 
@@ -16,6 +17,8 @@ internal interface IDebugWindows : IDisposable
     void OpenSpeedDialog(SpeedDialogSnapshot snapshot);
     Task OpenSnapshots(string directory, string reply);
     void OpenSaveLocation(SaveLocationUiSnapshot snapshot);
+    void AttachAgentControl(AgentControlHost host) { }
+    void OpenAgentControl(AgentControlHost host) { }
 }
 
 internal sealed class GameDebugger : IDisposable
@@ -34,6 +37,7 @@ internal sealed class GameDebugger : IDisposable
     private readonly SaveLocationController? saveLocations;
     private bool GameDialogOpen() => vm.SystemHost is PlayerSystemHost { DialogOpen: true } || dialogs?.Busy == true;
     internal bool ConsoleVisible => windows?.ConsoleVisible == true;
+    internal AgentControlHost? AgentControl => session?.AgentControl;
 
     public GameDebugger(GameOptions options, LmVm vm, PlayerLog log, Win32ConsoleShortcut? shortcut, PlayerCommands? player, RaylibLog rayLog, ConsoleLocale locale, DialogSlot? dialogs = null, PlayerPathCommands? paths = null,
         PerformanceSettings? settings = null, DebugCommandQueue? offscreenConsole = null, SnapshotCommands? snapshots = null, SaveLocationController? saveLocations = null)
@@ -83,6 +87,14 @@ internal sealed class GameDebugger : IDisposable
         else { session?.Variables.MaintainLocks(); session?.RunPending(); }
         if (windows is not null) player?.CountFrame();
     }
+
+    internal void AttachAgentControl(AgentControlHost host)
+    {
+        session?.AgentControl = host;
+        windows?.AttachAgentControl(host);
+        host.AttachWindow(() => windows?.OpenAgentControl(host));
+    }
+    internal DebugReply? ExecuteConsole(string command) => session?.Command(command);
 
     public void Dispose() { session?.Dispose(); windows?.Dispose(); }
     internal LiveMaker.Core.Localization.TranslationSession? InspectorTranslations { get; set; }

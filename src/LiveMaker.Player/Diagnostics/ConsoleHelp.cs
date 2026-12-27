@@ -54,6 +54,8 @@ internal static class ConsoleHelp
              new("speed", "[0.01..100|max|edit]", 0, 1, "Show or set the game speed multiplier, use max for the highest speed, or open the custom speed window. Audio plays at normal speed.", "查看或设置游戏速度倍率；max 使用最高速，edit 打开自定义速度窗口。声音按原速播放。", "speed 8")),
         new("Variables", "变量",
             new("vars", "", 0, 0, "Open the variable inspector.", "打开变量修改器。", "vars"),
+            new("agent", "[status|cli on|off|mcp on|off|http on|off [PORT]|readonly on|off]", 0, 3,
+                "Open Agent Control, or toggle CLI / MCP / HTTP / read-only remote access.", "打开 Agent 控制接口窗口，或开关 CLI / MCP / HTTP / 只读远程控制。", "agent mcp on"),
             new("find", "[NAME [OFFSET]]", 0, 2, "Search names, case-insensitively, from a zero-based offset.", "按名称搜索，忽略大小写；偏移量从零开始。", "find HP 0"),
             new("get", "ADDRESS [OFFSET]", 1, 2, "Read a value or one page of array/table elements.", "读取变量，或显示一页数组/表元素。", "get @Title"),
             // --escaped is a clipboard transport suffix. Keep the ordinary two-field interactive hint.
