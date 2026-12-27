@@ -8,7 +8,7 @@ public static class CliApplication
             .Where(type => !type.IsAbstract && !type.IsInterface && typeof(ICliCommand).IsAssignableFrom(type))
             .Select(type => (ICliCommand)Activator.CreateInstance(type)!)
             .ToDictionary(command => command.Name, StringComparer.Ordinal);
-        var context = new CommandContext(output, error, commands);
+        var context = new CommandContext(output, error, commands, Console.In);
         var name = arguments.Length == 0 ? "help" : arguments[0];
         name = name switch
         {
