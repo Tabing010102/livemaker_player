@@ -7,6 +7,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="LiveMaker.Tests" />
+    <InternalsVisibleTo Include="LiveMaker.Player.Tests" />
     <InternalsVisibleTo Include="LiveMaker.Player" />
     <InternalsVisibleTo Include="LiveMaker.SnapshotProbe" />
     <PackageReference Include="FFmpeg.AutoGen" />

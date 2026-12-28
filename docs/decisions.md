@@ -403,7 +403,7 @@ Player、`lmplayer ctl`、stdio MCP 和本地 HTTP MCP 共用 `LiveMaker.Core/Co
 <a id="d-p6-text-metrics"></a>
 ### D-P6-TEXT-METRICS：保留脚本字格，字号独立于字体选择
 
-- 替换字体保脚本原脸 GDI 正字高换得的 em 和基线，逻辑布局仍按字格/边/影/行距。按源 token 选行才保页首无可画元素的 Return。[原生图判据与换算](design/text-rendering.md#font-metrics)。
+- 替换字体保脚本原脸 GDI 正字高换得的 em 和字格，逻辑布局仍按字格/边/影/行距。`DrawingFont` 对每个 `(TextStyle, outputScale)` 采用统一 `targetBaseline`：脚本字体或同一主字面直接使用 `cell.Baseline`；发生替换时以主字体 source 0 的 CJK 参考字形包络为先、拉丁参考字形包络为后，按 `clamp(cell.Baseline, min(-refTop, room-refBottom), max(-refTop, room-refBottom))` 计算单一基线。每个主字体或回退字形以该基线减去自身 ascent 定位，保留 FixedPitch 描边和水平居中规则。极高重音、深下伸部沿同一基线自然溢出并由容器裁切，行高、字宽、换行、光标、Ruby 与页段几何保持不变。按源 token 选行才保页首无可画元素的 Return。[原生图判据与换算](design/text-rendering.md#font-metrics)。
 - 用户字号是按游戏和游戏文字语言保存的 50–200 整数百分比。F8 分离快照同时携带字体与字号，预览仅重排，取消恢复二者；确定一次原子写。沿用 v2 偏好文件/兼读 v1，可选 `fontScales` 的 100% 不落盘，CLI 覆盖不会因只换字体而落盘。缩放游戏矢量字号及其行距/效果，LFT 按作者原字号匹配，CGCaption、LiveCinema 文字和工具 UI 有独立度量。
 
 <a id="d-p6-ux-03"></a>

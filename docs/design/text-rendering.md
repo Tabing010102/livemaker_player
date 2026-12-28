@@ -34,7 +34,12 @@ Raylib 适配器显式释放 GPU 纹理。最近重建帧的必要字形集可�
 
 正 `PR_FONTHEIGHT` 是原字体的 GDI 字元格高度，不是点数或 em。可换字体时每个字（包括 ASCII）按 H 前进；否则取 GDI `A+B+max(C,0)`。宽高均加 `2×描边+阴影位移`，斜体加宽 `H div 5`，Ruby 加高 `max(1,H div 2)`；空 Return 行用默认格高，再加行距。手册 `interface.html`、[两条原生调用链](../research/ida/text.md#字格与-gdi样例-exep6-text-metrics)及三种原版图相互印证（[COMP-INT-02](../compatibility.md#comp-int-02)）：样例序章 H18/B1/S0/L6 的页首六个空行节距 26；合成 H24 的 ASCII `.` 间隔 24；官方固有字宽 H19/B0/S1/L4 行距 24，重复「に」每格 21（ABC=20 加影1）。
 
-Windows 用内存 DC 核实脚本族，在 1× 取 `em=tmHeight−tmInternalLeading`、基线 `tmAscent`；原脸 ABC 按 Unicode 块缓存，不常驻 HFONT。无法用 GDI 实现的字体按 sfnt `unitsPerEm/(usWinAscent+usWinDescent)` 估计，脚本族缺失用经典 MS Gothic 比例。替换脸/缺字取该 em 的矢量度量，各 FontStash 源按 em 光栅化、将实际供字脸的 ascent 对齐脚本基线。这是 Player 的替换策略。重音/下伸部优先最小位移入格；组合字高过整格可溢出，只按容器裁切。
+Windows 用内存 DC 核实脚本族，在 1× 取 `em=tmHeight−tmInternalLeading`、基线 `tmAscent`；原脸 ABC 按 Unicode 块缓存，不常驻 HFONT。无法用 GDI 实现的字体按 sfnt `unitsPerEm/(usWinAscent+usWinDescent)` 估计，脚本族缺失用经典 MS Gothic 比例。替换脸/缺字取该 em 的矢量度量，各 FontStash 源按 em 光栅化。
+
+`FontProvider.DrawingFont` 为每个 `(TextStyle, outputScale)` 选择一个恒定的 `targetBaseline`。脚本字体仍直接使用 `cell.Baseline`；主字面与脚本字面相同时也走这条路径，确保原脚本字体逐字节保持原有位置。主字面发生替换时，在 `font.FontSize` 下从 source 0 探测 `字/永/中/日/漢/汉` 的包络；主字面没有这些字形时使用 `H/M/b/d/g/p`。包络为 `(refTop, refBottom)` 时计算
+`lo = min(-refTop, room-refBottom)`、`hi = max(-refTop, room-refBottom)`、`targetBaseline = clamp(cell.Baseline, lo, hi)`，并按输出倍率取整。每个字符（包含回退链提供的字形）使用 `offset.Y = targetBaseline - ascent`，因此同一行共享同一基线；FixedPitch 的描边偏移和水平居中保持原规则。参考包络按 `(GlyphSources, em)` 缓存。
+
+重音与下伸部沿统一基线自然绘制，超出字格的部分由消息容器裁切；基线对齐不改变行高、字宽、换行、光标或 Ruby 几何。
 
 游戏矢量字形、行距与效果乘用户字号比例（50–200%），再乘输出 scale；布局除以输出 scale 回到逻辑坐标，直接按最终分辨率绘制。换 scale 必须重排，`TextLayoutResult.OutputScale` 不合时报错。CGCaption、LCM 和工具 UI 独立度量；LFT 按原字号匹配。atlas 用直通 alpha 与图像共用 source-over。字体替换与正字高的原版边界见[实机实验](../verification/README.md#text-metrics-probe)。
 

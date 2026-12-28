@@ -6,6 +6,7 @@ using LiveMaker.Core.Vm;
 using LiveMaker.Media;
 using LiveMaker.Media.Text;
 using LiveMaker.Tests.TestSupport;
+using System.Text;
 
 namespace LiveMaker.Tests.Fonts;
 
@@ -131,6 +132,92 @@ public sealed class MessageMetricsTests
         var mes = vm.Scene.Create("mes", SceneObjectKind.Message); mes.Set(PropertyType.PR_FONTHEIGHT, 18); mes.Set(PropertyType.PR_FONTBORDER, 1);
         var ruby = new TextLayout(fonts).Layout([new TextRun("日本", measurer.Style(mes)) { Ruby = "にほん" }], new(200));
         Assert.Equal(60, ruby.Lines[0].Width); Assert.Equal(43.5f, ruby.Lines[0].Height); Assert.Equal(3, ruby.Elements.Count(e => e.IsRuby));
+    }
+
+    [Fact]
+    public void DrawingFontUsesOneBaselineForEveryGlyphAtBothOutputScales()
+    {
+        if (!OperatingSystem.IsWindows()) Assert.Skip("Windows font fixtures.");
+        var catalog = SystemFontCatalog.ScanSystem();
+        if (catalog.Find("MS Gothic") is null) Assert.Skip("Requires MS Gothic.");
+        string[] faces = ["MS Gothic", "SimHei", "Microsoft YaHei", "Source Han Sans SC", "Arial"];
+        faces = faces.Where(name => catalog.Find(name) is not null).ToArray();
+        if (faces.Length < 2) Assert.Skip("Requires at least two replacement-font fixtures.");
+        string[] texts = ["哦～……为什么要这么做呢？", "哦夂什嗇要葷嗇做讎？", "漢字一二", "abcgypÅÉ"];
+        using var fonts = new FontProvider(catalog);
+        foreach (string face in faces)
+            foreach (float outputScale in new[] { 1f, 2f })
+            {
+                var style = new TextStyle { ScriptFont = "MS Gothic", FontFamily = face, Size = 18, FixedPitch = false };
+                foreach (string text in texts)
+                {
+                    var baselines = text.EnumerateRunes().Select(rune =>
+                    {
+                        fonts.DrawingFont(rune.ToString(), style, outputScale, out var offset);
+                        return fonts.DrawingGlyphMetric(style, outputScale, rune) is { } metric ? offset.Y + metric.Ascent : float.NaN;
+                    }).Where(float.IsFinite).ToArray();
+                    Assert.NotEmpty(baselines);
+                    Assert.All(baselines, value => Assert.Equal(baselines[0], value));
+                }
+            }
+    }
+
+    [Fact]
+    public void AuthoredMsGothicKeepsItsCellBaselineAtBothOutputScales()
+    {
+        if (!OperatingSystem.IsWindows()) Assert.Skip("Windows GDI font fixtures.");
+        var catalog = SystemFontCatalog.ScanSystem();
+        var face = catalog.Find("MS Gothic");
+        if (face is null) Assert.Skip("Requires MS Gothic.");
+        using var fonts = new FontProvider(catalog);
+        var style = new TextStyle { ScriptFont = "MS Gothic", FontFamily = "MS Gothic", Size = 18, FixedPitch = false };
+        var cell = ScriptFontCell.Resolve(new FontStorage(), face, 18, false, false);
+        foreach (float outputScale in new[] { 1f, 2f })
+            foreach (Rune rune in "哦～……为什么要这么做呢？".EnumerateRunes())
+            {
+                fonts.DrawingFont(rune.ToString(), style, outputScale, out var offset);
+                var metric = fonts.DrawingGlyphMetric(style, outputScale, rune);
+                if (metric is { } glyph) Assert.Equal(MathF.Round(cell.Baseline * outputScale), offset.Y + glyph.Ascent);
+            }
+    }
+
+    [Fact]
+    public void SourceHanCjkReferenceGlyphsStayInsideAnH18Cell()
+    {
+        if (!OperatingSystem.IsWindows()) Assert.Skip("Windows font fixtures.");
+        var catalog = SystemFontCatalog.ScanSystem();
+        if (catalog.Find("MS Gothic") is null || catalog.Find("Source Han Sans SC") is null)
+            Assert.Skip("Requires MS Gothic and Source Han Sans SC.");
+        using var fonts = new FontProvider(catalog);
+        var style = new TextStyle { ScriptFont = "MS Gothic", FontFamily = "Source Han Sans SC", Size = 18, FixedPitch = false };
+        foreach (Rune rune in "哦为什么要这么做呢漢字".EnumerateRunes())
+        {
+            fonts.DrawingFont(rune.ToString(), style, 1, out var offset);
+            if (fonts.DrawingGlyphMetric(style, 1, rune) is { } glyph)
+            {
+                float top = offset.Y + glyph.Ascent + glyph.Top, bottom = offset.Y + glyph.Ascent + glyph.Bottom;
+                Assert.InRange(top, 0, 18);
+                Assert.InRange(bottom, 0, 18);
+            }
+        }
+    }
+
+    [Fact]
+    public void ArialCjkFallbackSharesThePrimaryGlyphBaseline()
+    {
+        if (!OperatingSystem.IsWindows()) Assert.Skip("Windows font fixtures.");
+        var catalog = SystemFontCatalog.ScanSystem();
+        if (catalog.Find("MS Gothic") is null || catalog.Find("Arial") is null || catalog.Find("Microsoft YaHei") is null)
+            Assert.Skip("Requires MS Gothic, Arial and Microsoft YaHei.");
+        using var fonts = new FontProvider(catalog);
+        var style = new TextStyle { ScriptFont = "MS Gothic", FontFamily = "Arial", Size = 18, FixedPitch = false };
+        fonts.DrawingFont("A", style, 1, out var latinOffset);
+        fonts.DrawingFont("漢", style, 1, out var cjkOffset);
+        var latin = fonts.DrawingGlyphMetric(style, 1, new Rune('A'));
+        var cjk = fonts.DrawingGlyphMetric(style, 1, new Rune('漢'));
+        if (latin is null || cjk is null || cjk.Value.SourceIndex == 0) Assert.Skip("Arial/YaHei fixture does not exercise a CJK fallback glyph.");
+        Assert.True(cjk.Value.SourceIndex > 0);
+        Assert.Equal(latinOffset.Y + latin.Value.Ascent, cjkOffset.Y + cjk.Value.Ascent);
     }
 
     [Fact]

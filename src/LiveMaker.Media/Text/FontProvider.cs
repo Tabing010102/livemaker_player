@@ -18,29 +18,55 @@ public sealed class FontProvider(SystemFontCatalog catalog, IEnumerable<string>?
     // FontStash chooses the first drawable glyph's ascent, including for fallback glyphs.
     private sealed class GlyphSources(FontStorage storage, SystemFontFace[] faces, StbTrueTypeSharpSettings settings) : IFontLoader
     {
+        private static readonly int[] CjkReferenceGlyphs = ['字', '永', '中', '日', '漢', '汉'];
+        private static readonly int[] LatinReferenceGlyphs = ['H', 'M', 'b', 'd', 'g', 'p'];
         private readonly List<IFontSource> sources = [];
         private readonly Dictionary<(int, float), (int Ascent, int Advance, int Top, int Bottom)?> metrics = [];
+        private readonly Dictionary<float, (int Top, int Bottom)?> referenceMetrics = [];
         public IFontSource Load(byte[] data)
         {
             var source = new StbFontSource(storage, faces[sources.Count], settings);
             sources.Add(source); return source;
         }
+        public SystemFontFace PrimaryFace => faces[0];
         public (int Ascent, int Advance, int Top, int Bottom)? Metric(FontSystem system, int code, float em)
         {
             if (metrics.TryGetValue((code, em), out var found)) return found;
             if (((ITextShapingInfoProvider)system).GetFontSourceId(code) is int index && sources[index].GetGlyphId(code) is int glyph)
             {
-                var source = sources[index]; source.GetMetricsForSize(em, out int ascent, out _, out _);
-                source.GetGlyphMetrics(glyph, em, out int advance, out _, out int top, out int right, out int bottom);
-                found = (ascent, Math.Max(advance, right), top, bottom); // ABC: A+B+max(C,0), including right overhang
+                found = Metric(sources[index], glyph, em);
             }
             return metrics[(code, em)] = found;
+        }
+        public (int Top, int Bottom)? ReferenceEnvelope(float em)
+        {
+            if (referenceMetrics.TryGetValue(em, out var found)) return found;
+            found = ReferenceEnvelope(CjkReferenceGlyphs, em) ?? ReferenceEnvelope(LatinReferenceGlyphs, em);
+            return referenceMetrics[em] = found;
+        }
+        private (int Top, int Bottom)? ReferenceEnvelope(IEnumerable<int> codepoints, float em)
+        {
+            int top = 0, bottom = 0; bool found = false;
+            foreach (int code in codepoints)
+                if (sources[0].GetGlyphId(code) is int glyph)
+                {
+                    var metric = Metric(sources[0], glyph, em);
+                    top = Math.Min(top, metric.Top); bottom = Math.Max(bottom, metric.Bottom); found = true;
+                }
+            return found ? (top, bottom) : null;
+        }
+        private static (int Ascent, int Advance, int Top, int Bottom) Metric(IFontSource source, int glyph, float em)
+        {
+            source.GetMetricsForSize(em, out int ascent, out _, out _);
+            source.GetGlyphMetrics(glyph, em, out int advance, out _, out int top, out int right, out int bottom);
+            return (ascent, Math.Max(advance, right), top, bottom); // ABC: A+B+max(C,0), including right overhang
         }
     }
     private sealed record SystemEntry(FontSystem System, GlyphSources? Glyphs) { public long LastUse { get; set; } }
     private readonly Dictionary<(string, bool, bool, bool), SystemEntry> systems = [];
     private readonly Dictionary<(string, bool, bool, int), ScriptFontCell> cells = [];
     private readonly Dictionary<(string, bool, bool, int, int), int[]?> abcWidths = [];
+    private readonly Dictionary<(string, bool, bool), SystemFontFace?> scriptFaces = [];
     private readonly FontStorage storage = new();
     private bool disposed;
     private readonly Dictionary<(string, int, bool, bool), LftFont> pixelFonts = [];
@@ -120,7 +146,7 @@ public sealed class FontProvider(SystemFontCatalog catalog, IEnumerable<string>?
     private void ClearSystems()
     {
         foreach (var entry in systems.Values) entry.System.Dispose();
-        systems.Clear(); cells.Clear(); abcWidths.Clear(); MetricsRevision++; AtlasRevision++;
+        systems.Clear(); cells.Clear(); abcWidths.Clear(); scriptFaces.Clear(); MetricsRevision++; AtlasRevision++;
     }
 
     private SystemEntry GetSystem(TextStyle style)
@@ -189,20 +215,48 @@ public sealed class FontProvider(SystemFontCatalog catalog, IEnumerable<string>?
         if (entry.Glyphs is null) return entry.System.GetFont(style.Size * outputScale);
         var cell = Cell(style);
         var font = entry.System.GetFont(cell.Em * outputScale);
-        int width = 0, top = 0, bottom = 0; int? ascent = null;
+        int width = 0; int? ascent = null;
         foreach (var rune in text.EnumerateRunes())
             if (entry.Glyphs!.Metric(entry.System, rune.Value, font.FontSize) is { } glyph)
             {
                 ascent ??= glyph.Ascent; width += glyph.Advance;
-                top = Math.Min(top, glyph.Top); bottom = Math.Max(bottom, glyph.Bottom);
             }
-        // Keep the reference baseline whenever ink fits. A substitute's longer descender or accent
-        // may need the spare pixels at the opposite edge of the same cell (never clip per glyph).
+        // The authored face keeps its GDI baseline. A replacement face gets one baseline for the
+        // entire style/output-scale pair, based on its own representative glyph envelope.
         int baseline = (int)MathF.Round(cell.Baseline * outputScale), room = (int)MathF.Round(style.Size * outputScale);
-        offset.Y = Math.Clamp(baseline, -top, Math.Max(-top, room - bottom)) - (ascent ?? 0);
+        int targetBaseline = baseline;
+        if (style.ScriptFont is not null && !SameFace(entry.Glyphs.PrimaryFace, ScriptFace(style)) && entry.Glyphs.ReferenceEnvelope(font.FontSize) is { } reference)
+        {
+            int lo = Math.Min(-reference.Top, room - reference.Bottom);
+            int hi = Math.Max(-reference.Top, room - reference.Bottom);
+            targetBaseline = Math.Clamp(baseline, lo, hi);
+        }
+        offset.Y = targetBaseline - (ascent ?? 0);
         if (style.FixedPitch.HasValue) offset += new Vector2(style.OutlineWidth * outputScale);
         if (style.FixedPitch == true) offset.X += Math.Max(0, MathF.Floor((style.Size * outputScale - width) / 2));
         return font;
+    }
+
+    internal (int Ascent, int Top, int Bottom, int SourceIndex)? DrawingGlyphMetric(TextStyle style, float outputScale, Rune rune)
+    {
+        var entry = GetSystem(style);
+        if (entry.Glyphs is null) return null;
+        var font = entry.System.GetFont(Cell(style).Em * outputScale);
+        int sourceIndex = ((ITextShapingInfoProvider)entry.System).GetFontSourceId(rune.Value) is int index ? index : -1;
+        return entry.Glyphs.Metric(entry.System, rune.Value, font.FontSize) is { } metric
+            ? (metric.Ascent, metric.Top, metric.Bottom, sourceIndex) : null;
+    }
+
+    private static bool SameFace(SystemFontFace actual, SystemFontFace? expected) => expected is not null &&
+        (actual.Asset.Buffer is null && expected.Asset.Buffer is null || ReferenceEquals(actual.Asset.Buffer, expected.Asset.Buffer)) &&
+        string.Equals(actual.Path, expected.Path, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) &&
+        actual.Face.Index == expected.Face.Index && actual.Face.Offset == expected.Face.Offset;
+
+    private SystemFontFace? ScriptFace(TextStyle style)
+    {
+        var key = (style.ScriptFont!, style.Bold, style.Italic);
+        if (!scriptFaces.TryGetValue(key, out var face)) scriptFaces[key] = face = catalog.Find(key.Item1, key.Item2, key.Item3);
+        return face;
     }
 
     public TextMeasure Measure(string text, TextStyle style, float outputScale)
