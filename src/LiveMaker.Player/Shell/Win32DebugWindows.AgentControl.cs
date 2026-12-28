@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
-using System.Text.Json;
 using LiveMaker.Player.Control;
 using LiveMaker.Player.Diagnostics;
 
@@ -173,9 +172,9 @@ internal sealed unsafe partial class Win32DebugWindows
         private string StdioConfiguration()
         {
             string command = FindCliPath() ?? "lmplayer";
-            return JsonSerializer.Serialize(new { mcpServers = new { livemaker = new { command, args = new[] { "mcp", "--pid", host.Snapshot().Pid.ToString(CultureInfo.InvariantCulture) } } } });
+            return AgentControlJson.StdioConfiguration(command, host.Snapshot().Pid);
         }
-        private string HttpConfiguration() => JsonSerializer.Serialize(new { mcpServers = new { livemaker = new { type = "streamable-http", url = host.Snapshot().HttpUrl ?? "", headers = new { Authorization = "Bearer " + host.Instance.Token } } } });
+        private string HttpConfiguration() => AgentControlJson.HttpConfiguration(host.Snapshot().HttpUrl ?? "", host.Instance.Token);
         private void CopySelection()
         {
              int selected = (int)SendMessageW(list, 0x100C, -1, 2); // LVM_GETNEXTITEM/LVNI_SELECTED

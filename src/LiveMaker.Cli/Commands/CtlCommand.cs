@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using LiveMaker.Core.Control;
 
 namespace LiveMaker.Cli.Commands;
@@ -30,7 +31,7 @@ public sealed class CtlCommand : ICliCommand
                 _ => command
             };
             JsonElement parameters = Parameters(command, options);
-            if (command == "quit") parameters = JsonSerializer.SerializeToElement(new { command = "quit" });
+            if (command == "quit") parameters = ControlJson.ToElement(new JsonObject { ["command"] = "quit" });
             ControlIpcResponse response = client.Request(method, parameters, options.TimeoutMs);
             if (response.Error is { } error)
             {
@@ -98,17 +99,32 @@ public sealed class CtlCommand : ICliCommand
         var rest = options.Rest;
         return command switch
         {
-            "click" or "move" or "drag" => JsonSerializer.SerializeToElement(new { target = ValueAfter(rest, "--target") ?? rest.FirstOrDefault(v => !v.StartsWith("--", StringComparison.Ordinal)), x = Number(rest, "--x"), y = Number(rest, "--y"), fraction = Number(rest, "--fraction"), button = ValueAfter(rest, "--button") ?? "left" }),
-            "key" => JsonSerializer.SerializeToElement(new { key = Value(rest, 0, "key") }),
-            "text-input" => JsonSerializer.SerializeToElement(new { text = Value(rest, 0, "text") }),
-            "var-get" or "var-set" or "var-lock" or "var-unlock" => JsonSerializer.SerializeToElement(new { address = Value(rest, 0, "address"), value = rest.Length > 1 ? rest[1] : ValueAfter(rest, "--value") }),
-            "vars" => JsonSerializer.SerializeToElement(new { search = rest.FirstOrDefault() ?? "", offset = NumberAfter(rest, "--offset") ?? 0, limit = NumberAfter(rest, "--limit") ?? 100 }),
-            "wait" => JsonSerializer.SerializeToElement(new { text = ValueAfter(rest, "--text"), target = ValueAfter(rest, "--target"), ms = NumberAfter(rest, "--ms"), timeoutMs = NumberAfter(rest, "--timeout-ms") ?? options.TimeoutMs }),
-            "pause" or "resume" => JsonSerializer.SerializeToElement(new { }),
-            "step" => JsonSerializer.SerializeToElement(new { frames = NumberAfter(rest, "--frames") ?? 1, frameMs = NumberAfter(rest, "--frame-ms") ?? 16 }),
-            "cmd" => JsonSerializer.SerializeToElement(new { command = string.Join(' ', rest) }),
-            "snapshot" => JsonSerializer.SerializeToElement(new { id = rest.ElementAtOrDefault(1) }),
-            _ => JsonSerializer.SerializeToElement(new { })
+            "click" or "move" or "drag" => ControlJson.ToElement(new JsonObject
+            {
+                ["target"] = ValueAfter(rest, "--target") ?? rest.FirstOrDefault(v => !v.StartsWith("--", StringComparison.Ordinal)),
+                ["x"] = Number(rest, "--x"), ["y"] = Number(rest, "--y"), ["fraction"] = Number(rest, "--fraction"),
+                ["button"] = ValueAfter(rest, "--button") ?? "left"
+            }),
+            "key" => ControlJson.ToElement(new JsonObject { ["key"] = Value(rest, 0, "key") }),
+            "text-input" => ControlJson.ToElement(new JsonObject { ["text"] = Value(rest, 0, "text") }),
+            "var-get" or "var-set" or "var-lock" or "var-unlock" => ControlJson.ToElement(new JsonObject
+            {
+                ["address"] = Value(rest, 0, "address"), ["value"] = rest.Length > 1 ? rest[1] : ValueAfter(rest, "--value")
+            }),
+            "vars" => ControlJson.ToElement(new JsonObject
+            {
+                ["search"] = rest.FirstOrDefault() ?? "", ["offset"] = NumberAfter(rest, "--offset") ?? 0, ["limit"] = NumberAfter(rest, "--limit") ?? 100
+            }),
+            "wait" => ControlJson.ToElement(new JsonObject
+            {
+                ["text"] = ValueAfter(rest, "--text"), ["target"] = ValueAfter(rest, "--target"), ["ms"] = NumberAfter(rest, "--ms"),
+                ["timeoutMs"] = NumberAfter(rest, "--timeout-ms") ?? options.TimeoutMs
+            }),
+            "pause" or "resume" => ControlJson.ToElement(new JsonObject()),
+            "step" => ControlJson.ToElement(new JsonObject { ["frames"] = NumberAfter(rest, "--frames") ?? 1, ["frameMs"] = NumberAfter(rest, "--frame-ms") ?? 16 }),
+            "cmd" => ControlJson.ToElement(new JsonObject { ["command"] = string.Join(' ', rest) }),
+            "snapshot" => ControlJson.ToElement(new JsonObject { ["id"] = rest.ElementAtOrDefault(1) }),
+            _ => ControlJson.ToElement(new JsonObject())
         };
     }
 

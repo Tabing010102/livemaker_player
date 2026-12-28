@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using LiveMaker.Core.Control;
 using LiveMaker.Core.Expressions;
 using LiveMaker.Core.Formats.Image;
@@ -174,14 +175,14 @@ internal sealed class AgentControlHost : IDisposable
     internal async Task<McpJsonRpcResponse> HandleMcpAsync(McpJsonRpcRequest request, string client)
     {
         if (request.Method.StartsWith("notifications/", StringComparison.Ordinal)) return new("2.0", request.Id);
-        if (request.Method == "initialize") return Ok(request, new { protocolVersion = "2025-03-26", capabilities = new { tools = new { } }, serverInfo = new { name = "lmplayer", version = "0.1.3-dev" } });
-        if (request.Method == "ping") return Ok(request, new { });
-        if (request.Method == "tools/list") return Ok(request, new { tools = McpToolCatalog.Tools });
+        if (request.Method == "initialize") return Ok(request, ControlJson.McpInitialize());
+        if (request.Method == "ping") return Ok(request, ControlJson.Empty());
+        if (request.Method == "tools/list") return Ok(request, ControlJson.McpTools(McpToolCatalog.Tools));
         if (request.Method != "tools/call") return new("2.0", request.Id, Error: new(-32601, "Unknown MCP method."));
         string name = request.Params.TryGetProperty("name", out var nameNode) ? nameNode.GetString() ?? "" : "";
         if (McpToolCatalog.Find(name) is null) return new("2.0", request.Id, Error: new(-32602, "Unknown MCP tool."));
         JsonElement args = request.Params.TryGetProperty("arguments", out var argumentNode) ? argumentNode : EmptyObject();
-        if (name == "lm_instances") return Ok(request, new { content = new[] { new McpContentBlock("text", JsonSerializer.Serialize(ControlInstanceRegistry.List(), ControlJsonContext.Default.ControlInstanceArray)) } });
+        if (name == "lm_instances") return Ok(request, ControlJson.McpContent(new McpContentBlock("text", JsonSerializer.Serialize(ControlInstanceRegistry.List(), ControlJsonContext.Default.ControlInstanceArray))));
         if (name == "lm_launch")
         {
             string game = args.GetProperty("game").GetString() ?? throw new InvalidOperationException("lm_launch requires game.");
@@ -192,7 +193,7 @@ internal sealed class AgentControlHost : IDisposable
             ControlInstance? launched = null; long deadline = Environment.TickCount64 + 10000;
             while (launched is null && Environment.TickCount64 < deadline) { launched = ControlInstanceRegistry.List().FirstOrDefault(item => item.Pid == process.Id); if (launched is null) await Task.Delay(25).ConfigureAwait(false); }
             if (launched is null) return new("2.0", request.Id, Error: new(-32000, "Timed out waiting for the launched Player."));
-            return Ok(request, new { content = new[] { new McpContentBlock("text", JsonSerializer.Serialize(launched, ControlJsonContext.Default.ControlInstance)) } });
+            return Ok(request, ControlJson.McpContent(new McpContentBlock("text", JsonSerializer.Serialize(launched, ControlJsonContext.Default.ControlInstance))));
         }
         string method = name switch
         {
@@ -206,8 +207,8 @@ internal sealed class AgentControlHost : IDisposable
         ControlIpcResponse reply = await HandleIpcAsync(control, CancellationToken.None).ConfigureAwait(false);
         if (reply.Error is { } error) return new("2.0", request.Id, Error: new(-32000, error.Message));
         if (name == "lm_screenshot" && reply.Result is { } image && image.TryGetProperty("base64", out var data))
-            return Ok(request, new { content = new[] { new McpContentBlock("image", Data: data.GetString(), MimeType: "image/png") } });
-        return Ok(request, new { content = new[] { new McpContentBlock("text", reply.Result?.GetRawText() ?? "null") } });
+            return Ok(request, ControlJson.McpContent(new McpContentBlock("image", Data: data.GetString(), MimeType: "image/png")));
+        return Ok(request, ControlJson.McpContent(new McpContentBlock("text", reply.Result?.GetRawText() ?? "null")));
     }
 
     private void StartHttpLocked()
@@ -246,7 +247,7 @@ internal sealed class AgentControlHost : IDisposable
         };
     }
     private static ControlIpcResponse Failure(ControlIpcRequest request, string code, string message) => new(request.Jsonrpc, request.Id, Error: new(code, message));
-    private static McpJsonRpcResponse Ok(McpJsonRpcRequest request, object result) => new("2.0", request.Id, JsonSerializer.SerializeToElement(result));
+    private static McpJsonRpcResponse Ok(McpJsonRpcRequest request, JsonObject result) => new("2.0", request.Id, ControlJson.ToElement(result));
     private static JsonElement EmptyObject() => JsonDocument.Parse("{}").RootElement.Clone();
 
     public void Dispose()
@@ -337,16 +338,16 @@ internal sealed class AgentControlRuntime
     private ControlIpcResponse Handle(ControlIpcRequest request)
     {
         string method = request.Method;
-        if (method is "pause") { setVmPaused(true); return Ok(request, new { paused = true }); }
-        if (method is "resume") { setVmPaused(false); return Ok(request, new { paused = false }); }
+        if (method is "pause") { setVmPaused(true); return Ok(request, new JsonObject { ["paused"] = true }); }
+        if (method is "resume") { setVmPaused(false); return Ok(request, new JsonObject { ["paused"] = false }); }
         if (Paused && method is not ("status" or "scene" or "vars_find" or "vars_get" or "logs" or "screenshot" or "resume" or "step")) return Failure(request, "paused", "The VM is paused by the Agent.");
         if (readOnly() && method is "click" or "move" or "drag" or "key" or "text" or "advance" or "pause" or "resume" or "step" or "var_set" or "var_lock" or "var_unlock" or "cmd" or "snapshot_restore" or "snapshot_save" or "snapshot_delete" or "snapshots_restore" or "snapshots_save" or "snapshots_delete")
             return Failure(request, "read_only", "The Player is in read-only mode.");
         return method switch
         {
-            "ping" => Ok(request, new { ok = true }), "status" => Ok(request, Status()), "scene" => Ok(request, Scene()),
+            "ping" => Ok(request, new JsonObject { ["ok"] = true }), "status" => Ok(request, Status()), "scene" => Ok(request, Scene()),
             "vars_find" or "vars_get" => Ok(request, Variables(request)), "vars_locks" => Ok(request, Locks()),
-            "logs" => Ok(request, Logs(request)), "history" => Ok(request, new { entries = frame?.Vm.History ?? [] }),
+            "logs" => Ok(request, Logs(request)), "history" => Ok(request, History()),
             "slots" => Ok(request, Slots(request)), "snapshot_list" or "snapshots_list" => Ok(request, Snapshots("list", request)),
             "snapshot_save" or "snapshot_restore" or "snapshot_delete" or "snapshots_save" or "snapshots_restore" or "snapshots_delete" =>
                 Ok(request, Snapshots(method.StartsWith("snapshots_", StringComparison.Ordinal) ? method[10..] : method[9..], request)),
@@ -379,66 +380,177 @@ internal sealed class AgentControlRuntime
         if (active.Pending.Request.Method == "click") frame.Input.Apply(Mouse(active.End, up: true, rightUp: active.Right), frame.Now);
         else if (active.Pending.Request.Method == "drag") { frame.Input.Apply(Mouse(active.End), frame.Now); frame.Input.Apply(Mouse(active.End, up: true), frame.Now); }
         else frame.Input.Apply(Mouse(active.End) with { ReleasedKeys = active.Keys }, frame.Now);
-        active.Pending.Reply.TrySetResult(Ok(active.Pending.Request, new { ok = true, scene = Scene() })); activeInput = null;
+        active.Pending.Reply.TrySetResult(Ok(active.Pending.Request, new JsonObject { ["ok"] = true, ["scene"] = Scene() })); activeInput = null;
     }
 
-    private object Status(bool timedOut = false) => new
+    private static JsonObject ScenarioControl(LiveMaker.Player.Automation.ScenarioControl control) => new()
     {
-        timedOut, state = frame?.Vm.State.ToString() ?? "Starting", location = frame?.Vm.Location?.ToString(), gameTimeMs = frame?.GameTime ?? 0,
-        waitingForInput = frame?.Vm.State == VmState.Waiting, paused = Paused, readOnly = readOnly(), pid = Environment.ProcessId,
-        title = Process.GetCurrentProcess().MainWindowTitle, width = frame?.Window?.LogicalWidth ?? 0, height = frame?.Window?.LogicalHeight ?? 0,
-        instructionCount = frame?.Vm.InstructionCount ?? 0
+        ["Name"] = control.Name,
+        ["Phase"] = control.Phase,
+        ["InputAvailable"] = control.InputAvailable,
+        ["ActiveIndex"] = control.ActiveIndex,
+        ["Source"] = control.Source,
+        ["Items"] = new JsonArray(control.Items.Select(item => (JsonNode?)new JsonObject
+        {
+            ["Name"] = item.Name,
+            ["Enabled"] = item.Enabled,
+            ["Visible"] = item.Visible,
+            ["Selected"] = item.Selected,
+            ["Active"] = item.Active,
+            ["Settled"] = item.Settled,
+            ["Leaving"] = item.Leaving,
+            ["Source"] = item.Source,
+            ["AnimationSource"] = item.AnimationSource,
+            ["AnimationFrame"] = item.AnimationFrame,
+            ["NormalSource"] = item.NormalSource,
+            ["DisabledSource"] = item.DisabledSource
+        }).ToArray())
     };
-    private object Scene()
+
+    private JsonObject Status(bool timedOut = false) => new()
     {
-        if (frame is null) return new { text = Array.Empty<string>(), targets = Array.Empty<object>() };
+        ["timedOut"] = timedOut,
+        ["state"] = frame?.Vm.State.ToString() ?? "Starting",
+        ["location"] = frame?.Vm.Location?.ToString(),
+        ["gameTimeMs"] = frame?.GameTime ?? 0,
+        ["waitingForInput"] = frame?.Vm.State == VmState.Waiting,
+        ["paused"] = Paused,
+        ["readOnly"] = readOnly(),
+        ["pid"] = Environment.ProcessId,
+        ["title"] = Process.GetCurrentProcess().MainWindowTitle,
+        ["width"] = frame?.Window?.LogicalWidth ?? 0,
+        ["height"] = frame?.Window?.LogicalHeight ?? 0,
+        ["instructionCount"] = frame?.Vm.InstructionCount ?? 0
+    };
+    private JsonObject Scene()
+    {
+        if (frame is null) return new JsonObject { ["text"] = new JsonArray(), ["targets"] = new JsonArray() };
         frame.Presenter.Build(updateHits: true);
         var texts = frame.Vm.Scene.DrawOrder().Select(o => o.TextPlayback?.VisibleText).Where(s => !string.IsNullOrEmpty(s)).ToArray();
-        var targets = frame.Presenter.Hits.Select(h => new { name = h.Owner.Name, type = h.Owner.Kind.ToString(), index = h.MenuIndex,
-            menuItemName = h.MenuIndex >= 0 && h.MenuIndex < h.Owner.MenuItems.Count ? h.Owner.MenuItems[h.MenuIndex].Name : null,
-            enabled = frame.Vm.IsInputAvailable(h.Owner), x = h.Bounds.X, y = h.Bounds.Y, w = h.Bounds.Width, h = h.Bounds.Height }).ToArray();
-        var messages = frame.Vm.Scene.DrawOrder().Where(o => o.TextPlayback is not null).Select(o => new { component = o.Name, text = o.TextPlayback!.VisibleText,
-            page = o.TextPlayback.PageIndex, revealing = !o.TextPlayback.AtPageBoundary, boundary = o.TextPlayback.AtPageBoundary, paused = o.Get(PropertyType.PR_PAUSED).AsBool() }).ToArray();
-        return new { text = texts, messages, controls = GameScenarioHost.CaptureControls(frame.Vm), targets };
+        var targets = new JsonArray(frame.Presenter.Hits.Select(h => (JsonNode?)new JsonObject
+        {
+            ["name"] = h.Owner.Name,
+            ["type"] = h.Owner.Kind.ToString(),
+            ["index"] = h.MenuIndex,
+            ["menuItemName"] = h.MenuIndex >= 0 && h.MenuIndex < h.Owner.MenuItems.Count ? h.Owner.MenuItems[h.MenuIndex].Name : null,
+            ["enabled"] = frame.Vm.IsInputAvailable(h.Owner),
+            ["x"] = h.Bounds.X,
+            ["y"] = h.Bounds.Y,
+            ["w"] = h.Bounds.Width,
+            ["h"] = h.Bounds.Height
+        }).ToArray());
+        var messages = new JsonArray(frame.Vm.Scene.DrawOrder().Where(o => o.TextPlayback is not null).Select(o => (JsonNode?)new JsonObject
+        {
+            ["component"] = o.Name,
+            ["text"] = o.TextPlayback!.VisibleText,
+            ["page"] = o.TextPlayback.PageIndex,
+            ["revealing"] = !o.TextPlayback.AtPageBoundary,
+            ["boundary"] = o.TextPlayback.AtPageBoundary,
+            ["paused"] = o.Get(PropertyType.PR_PAUSED).AsBool()
+        }).ToArray());
+        return new JsonObject
+        {
+            ["text"] = new JsonArray(texts.Select(text => (JsonNode?)text).ToArray()),
+            ["messages"] = messages,
+            ["controls"] = new JsonArray(GameScenarioHost.CaptureControls(frame.Vm).Select(ScenarioControl).ToArray()),
+            ["targets"] = targets
+        };
     }
-    private object Variables(ControlIpcRequest request)
+    private JsonObject Variables(ControlIpcRequest request)
     {
         var vm = frame?.Vm ?? throw new InvalidOperationException("Player is still starting.");
         var query = request.Params.TryGetProperty("search", out var search) ? search.GetString() ?? "" : "";
         int offset = request.Params.TryGetProperty("offset", out var off) && off.TryGetInt32(out int n) ? n : 0;
         var view = inspector ?? throw new InvalidOperationException("The debug variable session is unavailable.");
         VariablePage page = view.Inspect(new(query, request.Params.TryGetProperty("address", out var address) ? address.GetString() : null, offset));
-        return new { total = page.Total, offset = page.Offset, rows = page.Rows.Select(r => new { r.Address, r.Context, r.Type, r.Value, r.Writable, r.Expandable }).ToArray() };
+        return new JsonObject
+        {
+            ["total"] = page.Total,
+            ["offset"] = page.Offset,
+            ["rows"] = new JsonArray(page.Rows.Select(r => (JsonNode?)new JsonObject
+            {
+                ["Address"] = r.Address,
+                ["Context"] = r.Context,
+                ["Type"] = r.Type,
+                ["Value"] = r.Value,
+                ["Writable"] = r.Writable,
+                ["Expandable"] = r.Expandable
+            }).ToArray())
+        };
     }
     private ControlIpcResponse VariableSet(ControlIpcRequest request)
     {
         var vm = frame?.Vm ?? throw new InvalidOperationException("Player is still starting."); string address = request.Params.GetProperty("address").GetString()!;
         JsonElement valueNode = request.Params.GetProperty("value"); string value = valueNode.ValueKind == JsonValueKind.String ? valueNode.GetString() ?? "" : valueNode.GetRawText();
-        string result = (inspector ?? throw new InvalidOperationException("The debug variable session is unavailable.")).Set(address, value); return Ok(request, new { address, value, result });
+        string result = (inspector ?? throw new InvalidOperationException("The debug variable session is unavailable.")).Set(address, value);
+        return Ok(request, new JsonObject { ["address"] = address, ["value"] = value, ["result"] = result });
     }
-    private object Locks() => new { locks = (inspector ?? throw new InvalidOperationException("The debug variable session is unavailable.")).CaptureLocks().Select(lockInfo => new { lockInfo.Address, lockInfo.Context, type = lockInfo.Value.Type.ToString(), value = lockInfo.Value.Text }).ToArray() };
-    private object Logs(ControlIpcRequest request)
+    private JsonObject Locks() => new()
+    {
+        ["locks"] = new JsonArray((inspector ?? throw new InvalidOperationException("The debug variable session is unavailable.")).CaptureLocks().Select(lockInfo => (JsonNode?)new JsonObject
+        {
+            ["Address"] = lockInfo.Address,
+            ["Context"] = lockInfo.Context,
+            ["type"] = lockInfo.Value.Type.ToString(),
+            ["value"] = lockInfo.Value.Text
+        }).ToArray())
+    };
+    private JsonObject Logs(ControlIpcRequest request)
     {
         LogLevel? level = request.Params.TryGetProperty("level", out var levelNode) && Enum.TryParse<LogLevel>(levelNode.GetString(), true, out var parsedLevel) ? parsedLevel : null;
         LogSource? source = request.Params.TryGetProperty("source", out var sourceNode) && Enum.TryParse<LogSource>(sourceNode.GetString(), true, out var parsedSource) ? parsedSource : null;
         int limit = request.Params.TryGetProperty("limit", out var limitNode) && limitNode.TryGetInt32(out int requested) ? requested : 100;
-        return new { entries = log.Recent(limit, level, source).Select(line => new { line.Sequence, line.Time, level = line.Level.ToString(), source = line.Source.ToString(), line.Message }).ToArray() };
+        return new JsonObject
+        {
+            ["entries"] = new JsonArray(log.Recent(limit, level, source).Select(line => (JsonNode?)new JsonObject
+            {
+                ["Sequence"] = line.Sequence,
+                ["Time"] = line.Time,
+                ["level"] = line.Level.ToString(),
+                ["source"] = line.Source.ToString(),
+                ["Message"] = line.Message
+            }).ToArray())
+        };
     }
-    private object Slots(ControlIpcRequest request)
+    private JsonObject History() => new()
+    {
+        ["entries"] = new JsonArray((frame?.Vm.History ?? []).Select(entry => (JsonNode?)new JsonObject
+        {
+            ["Group"] = entry.Group,
+            ["Text"] = entry.Text,
+            ["Script"] = entry.Script,
+            ["Command"] = entry.Command,
+            ["Page"] = entry.Page,
+            ["Timestamp"] = entry.Timestamp
+        }).ToArray())
+    };
+    private JsonObject Slots(ControlIpcRequest request)
     {
         var vm = frame?.Vm ?? throw new InvalidOperationException("Player is still starting."); int max = request.Params.TryGetProperty("maxSlot", out var maxNode) && maxNode.TryGetInt32(out int requested) ? Math.Clamp(requested, 1, 10000) : 100;
         var slots = Enumerable.Range(0, max).Select(slot => (slot, Caption: vm.GetSaveCaption(slot))).Where(item => item.Caption.Length > 0).Select(item => new { slot = item.slot, title = item.Caption }).ToArray();
-        return new { slots };
+        return new JsonObject
+        {
+            ["slots"] = new JsonArray(slots.Select(slot => (JsonNode?)new JsonObject { ["slot"] = slot.slot, ["title"] = slot.title }).ToArray())
+        };
     }
-    private object Snapshots(string operation, ControlIpcRequest request)
+    private JsonObject Snapshots(string operation, ControlIpcRequest request)
     {
-        if (snapshots is null) return new { success = false, message = "Session snapshots are unavailable." };
+        if (snapshots is null) return new JsonObject { ["success"] = false, ["message"] = "Session snapshots are unavailable." };
         string? id = request.Params.TryGetProperty("id", out var idNode) ? idNode.GetString() : null;
-        if (operation == "list") return new { snapshots = snapshots.Rows().GetAwaiter().GetResult().Select(row => new { row.Id, row.Saved, row.Text, reason = row.Reason?.ToString() }).ToArray() };
+        if (operation == "list") return new JsonObject
+        {
+            ["snapshots"] = new JsonArray(snapshots.Rows().GetAwaiter().GetResult().Select(row => (JsonNode?)new JsonObject
+            {
+                ["Id"] = row.Id,
+                ["Saved"] = row.Saved,
+                ["Text"] = row.Text,
+                ["reason"] = row.Reason?.ToString()
+            }).ToArray())
+        };
         DebugReply reply = snapshots.Execute(operation, id, ConsoleLocale.Create(), false).GetAwaiter().GetResult();
-        return new { success = reply.Success, message = reply.Text };
+        return new JsonObject { ["success"] = reply.Success, ["message"] = reply.Text };
     }
-    private object Screenshot(ControlIpcRequest request)
+    private JsonObject Screenshot(ControlIpcRequest request)
     {
         if (renderer is null) throw new InvalidOperationException("Player is still starting.");
         var image = renderer.Capture();
@@ -447,7 +559,7 @@ internal sealed class AgentControlRuntime
         using var stream = new MemoryStream(); StandardImageCodec.WritePng(image, stream);
         string base64 = Convert.ToBase64String(stream.ToArray());
         if (request.Params.TryGetProperty("path", out var path) && path.GetString() is { Length: > 0 } file) File.WriteAllBytes(file, stream.ToArray());
-        return new { mimeType = "image/png", base64, width = image.Width, height = image.Height };
+        return new JsonObject { ["mimeType"] = "image/png", ["base64"] = base64, ["width"] = image.Width, ["height"] = image.Height };
     }
     private static RgbaImage Resize(RgbaImage source, int width)
     {
@@ -471,11 +583,18 @@ internal sealed class AgentControlRuntime
             frame.Input.Apply(Mouse(point) with { PressedKeys = [key], DownKeys = [key] }, frame.Now); frame.Input.Apply(Mouse(point) with { ReleasedKeys = [key] }, frame.Now);
         }
         else if (action == "drag") { frame.Input.Apply(Mouse(point, down: true), frame.Now); frame.Input.Apply(Mouse(point) with { LeftReleased = true }, frame.Now); }
-        return Ok(request, new { ok = true, scene = Scene() });
+        return Ok(request, new JsonObject { ["ok"] = true, ["scene"] = Scene() });
     }
-    private ControlIpcResponse Step(ControlIpcRequest request) { stepVm(request.Params.TryGetProperty("frames", out var f) ? f.GetInt32() : 1); return Ok(request, new { paused = false, stepped = request.Params.TryGetProperty("frames", out var count) ? count.GetInt32() : 1 }); }
-    private ControlIpcResponse Command(ControlIpcRequest request) => command?.Invoke(request.Params.GetProperty("command").GetString() ?? "") is { } reply ? (reply.Success ? Ok(request, new { reply = reply.Text }) : Failure(request, "failed", reply.Text)) : Failure(request, "unavailable", "The console command port is unavailable.");
-    private ControlIpcResponse Quit(ControlIpcRequest request) { if (frame is not null) frame.Stop = true; return Ok(request, new { quitting = true }); }
+    private ControlIpcResponse Step(ControlIpcRequest request)
+    {
+        int frames = request.Params.TryGetProperty("frames", out var frameNode) ? frameNode.GetInt32() : 1;
+        stepVm(frames);
+        return Ok(request, new JsonObject { ["paused"] = false, ["stepped"] = frames });
+    }
+    private ControlIpcResponse Command(ControlIpcRequest request) => command?.Invoke(request.Params.GetProperty("command").GetString() ?? "") is { } reply
+        ? (reply.Success ? Ok(request, new JsonObject { ["reply"] = reply.Text }) : Failure(request, "failed", reply.Text))
+        : Failure(request, "unavailable", "The console command port is unavailable.");
+    private ControlIpcResponse Quit(ControlIpcRequest request) { if (frame is not null) frame.Stop = true; return Ok(request, new JsonObject { ["quitting"] = true }); }
     private Vector2 Point(ControlIpcRequest request)
     {
         if (request.Params.TryGetProperty("x", out var x) && request.Params.TryGetProperty("y", out var y)) return new(x.GetSingle(), y.GetSingle());
@@ -508,6 +627,6 @@ internal sealed class AgentControlRuntime
     }
     private static PlayerInput Mouse(Vector2 point, bool down = false, bool up = false, bool rightDown = false, bool rightUp = false) =>
         new(point, true, down && !rightDown, up && !rightUp, down && rightDown, 0, [], [], [], "", "", 0, rightDown, rightUp);
-    private static ControlIpcResponse Ok(ControlIpcRequest request, object result) => new(request.Jsonrpc, request.Id, JsonSerializer.SerializeToElement(result));
+    private static ControlIpcResponse Ok(ControlIpcRequest request, JsonObject result) => new(request.Jsonrpc, request.Id, ControlJson.ToElement(result));
     private static ControlIpcResponse Failure(ControlIpcRequest request, string code, string message) => new(request.Jsonrpc, request.Id, Error: new(code, message));
 }

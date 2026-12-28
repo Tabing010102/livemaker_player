@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using LiveMaker.Core.Control;
 
 namespace LiveMaker.Tests.Control;
@@ -30,12 +31,12 @@ public sealed class ControlProtocolTests
         await using var server = new ControlIpcServer(endpoint, "good-token", (request, _) =>
         {
             gate.Set();
-            return Task.FromResult(new ControlIpcResponse(request.Jsonrpc, request.Id, JsonSerializer.SerializeToElement(new { method = request.Method })));
+            return Task.FromResult(new ControlIpcResponse(request.Jsonrpc, request.Id, ControlJson.ToElement(new JsonObject { ["method"] = request.Method })));
         });
         server.Start();
         var record = ControlInstanceRegistry.Create("game/Game.exe", null, true, true, false, null, false, Environment.ProcessId, endpoint, "good-token");
         var client = new ControlIpcClient(record);
-        var reply = client.Request("status", new { query = "test" }, TestContext.Current.CancellationToken);
+        var reply = client.Request("status", new JsonObject { ["query"] = "test" }, TestContext.Current.CancellationToken);
         Assert.Null(reply.Error); Assert.Equal("status", reply.Result!.Value.GetProperty("method").GetString()); Assert.True(gate.Wait(1000, TestContext.Current.CancellationToken));
         var bad = new ControlIpcClient(record with { Token = "bad-token" });
         Assert.Equal("unauthorized", bad.Request("status", cancellationToken: TestContext.Current.CancellationToken).Error?.Code);

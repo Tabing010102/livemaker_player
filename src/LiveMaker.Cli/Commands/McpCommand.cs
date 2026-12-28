@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using LiveMaker.Core.Control;
 
 namespace LiveMaker.Cli.Commands;
@@ -36,22 +37,22 @@ public sealed class McpCommand : ICliCommand
     private static McpJsonRpcResponse? Handle(McpJsonRpcRequest request, int? pid, CommandContext context)
     {
         if (request.Method.StartsWith("notifications/", StringComparison.Ordinal)) return null;
-        if (request.Method == "initialize") return Ok(request, new { protocolVersion = "2025-03-26", capabilities = new { tools = new { } }, serverInfo = new { name = "lmplayer", version = "0.1.3-dev" } });
-        if (request.Method == "ping") return Ok(request, new { });
-        if (request.Method == "tools/list") return Ok(request, new { tools = McpToolCatalog.Tools });
+        if (request.Method == "initialize") return Ok(request, ControlJson.McpInitialize());
+        if (request.Method == "ping") return Ok(request, ControlJson.Empty());
+        if (request.Method == "tools/list") return Ok(request, ControlJson.McpTools(McpToolCatalog.Tools));
         if (request.Method != "tools/call") return Error(request, -32601, "Unknown MCP method.");
         string name = request.Params.TryGetProperty("name", out var nameValue) ? nameValue.GetString() ?? "" : "";
         if (McpToolCatalog.Find(name) is null) return Error(request, -32602, "Unknown MCP tool: " + name);
         JsonElement toolArguments = request.Params.TryGetProperty("arguments", out var args) ? args : JsonDocument.Parse("{}").RootElement.Clone();
         try
         {
-            if (name == "lm_instances") return Ok(request, new { content = new[] { Text(JsonSerializer.Serialize(ControlInstanceRegistry.List(), ControlJsonContext.Default.ControlInstanceArray)) } });
+            if (name == "lm_instances") return Ok(request, ControlJson.McpContent(new McpContentBlock("text", JsonSerializer.Serialize(ControlInstanceRegistry.List(), ControlJsonContext.Default.ControlInstanceArray))));
             if (name == "lm_launch")
             {
                 string game = toolArguments.GetProperty("game").GetString() ?? throw new InvalidOperationException("lm_launch requires game.");
                 bool hidden = toolArguments.TryGetProperty("hidden", out var hiddenNode) && hiddenNode.ValueKind == JsonValueKind.True;
                 var launched = CtlCommand.LaunchInstance(game, hidden, false, true, false, 0, 10000);
-                return Ok(request, new { content = new[] { Text(JsonSerializer.Serialize(launched, ControlJsonContext.Default.ControlInstance)) } });
+                return Ok(request, ControlJson.McpContent(new McpContentBlock("text", JsonSerializer.Serialize(launched, ControlJsonContext.Default.ControlInstance))));
             }
             ControlInstance instance = Select(toolArguments, pid);
             var client = new ControlIpcClient(instance, "mcp-stdio");
@@ -66,8 +67,8 @@ public sealed class McpCommand : ICliCommand
             var response = client.Request(method, toolArguments);
             if (response.Error is { } error) return Error(request, -32000, error.Message);
             if (name == "lm_screenshot" && response.Result is { } image && image.TryGetProperty("base64", out var data))
-                return Ok(request, new { content = new[] { new McpContentBlock("image", Data: data.GetString(), MimeType: "image/png") } });
-            return Ok(request, new { content = new[] { Text(response.Result?.GetRawText() ?? "null") } });
+                return Ok(request, ControlJson.McpContent(new McpContentBlock("image", Data: data.GetString(), MimeType: "image/png")));
+            return Ok(request, ControlJson.McpContent(new McpContentBlock("text", response.Result?.GetRawText() ?? "null")));
         }
         catch (Exception e) { return Error(request, -32000, e.Message); }
     }
@@ -81,7 +82,6 @@ public sealed class McpCommand : ICliCommand
         return instances.Length == 1 ? instances[0] : throw new InvalidOperationException(instances.Length == 0 ? "No running Player instances." : "More than one Player is running; specify pid.");
     }
 
-    private static McpContentBlock Text(string text) => new("text", Text: text);
-    private static McpJsonRpcResponse Ok(McpJsonRpcRequest request, object result) => new("2.0", request.Id, JsonSerializer.SerializeToElement(result));
+    private static McpJsonRpcResponse Ok(McpJsonRpcRequest request, JsonObject result) => new("2.0", request.Id, ControlJson.ToElement(result));
     private static McpJsonRpcResponse Error(McpJsonRpcRequest request, int code, string message) => new("2.0", request.Id, Error: new McpError(code, message));
 }

@@ -6,6 +6,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using LiveMaker.Core.Host;
 
@@ -58,7 +59,38 @@ public sealed class ControlProtocolException(string message) : IOException(messa
 [JsonSerializable(typeof(McpTool))]
 [JsonSerializable(typeof(McpTool[]))]
 [JsonSerializable(typeof(McpContentBlock))]
+[JsonSerializable(typeof(McpContentBlock[]))]
+[JsonSerializable(typeof(JsonObject))]
 public sealed partial class ControlJsonContext : JsonSerializerContext;
+
+/// <summary>Trim-safe JSON helpers for the shared control and MCP payloads.</summary>
+public static class ControlJson
+{
+    public static JsonElement ToElement(JsonObject value) =>
+        JsonSerializer.SerializeToElement(value, ControlJsonContext.Default.JsonObject);
+
+    public static string Serialize(JsonObject value) =>
+        JsonSerializer.Serialize(value, ControlJsonContext.Default.JsonObject);
+
+    public static JsonObject Empty() => new();
+
+    public static JsonObject McpInitialize() => new()
+    {
+        ["protocolVersion"] = "2025-03-26",
+        ["capabilities"] = new JsonObject { ["tools"] = new JsonObject() },
+        ["serverInfo"] = new JsonObject { ["name"] = "lmplayer", ["version"] = "0.1.3-dev" }
+    };
+
+    public static JsonObject McpTools(IReadOnlyList<McpTool> tools) => new()
+    {
+        ["tools"] = JsonSerializer.SerializeToNode(tools.ToArray(), ControlJsonContext.Default.McpToolArray)
+    };
+
+    public static JsonObject McpContent(params McpContentBlock[] blocks) => new()
+    {
+        ["content"] = JsonSerializer.SerializeToNode(blocks, ControlJsonContext.Default.McpContentBlockArray)
+    };
+}
 
 /// <summary>Reads and writes per-process registration files under the Player data root.</summary>
 public static class ControlInstanceRegistry
@@ -295,8 +327,11 @@ public sealed class ControlIpcClient : IAsyncDisposable
             ?? throw new ControlProtocolException("The Player returned an empty control response.");
     }
 
-    public ControlIpcResponse Request(string method, object? parameters = null, CancellationToken cancellationToken = default) =>
-        RequestAsync(method, parameters is null ? EmptyObject() : JsonSerializer.SerializeToElement(parameters), cancellationToken).GetAwaiter().GetResult();
+    public ControlIpcResponse Request(string method, JsonElement parameters = default, CancellationToken cancellationToken = default) =>
+        RequestAsync(method, parameters, cancellationToken).GetAwaiter().GetResult();
+
+    public ControlIpcResponse Request(string method, JsonObject parameters, CancellationToken cancellationToken = default) =>
+        RequestAsync(method, ControlJson.ToElement(parameters), cancellationToken).GetAwaiter().GetResult();
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
