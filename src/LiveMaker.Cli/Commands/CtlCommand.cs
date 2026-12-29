@@ -81,6 +81,7 @@ public sealed class CtlCommand : ICliCommand
     internal static ControlInstance LaunchInstance(string game, bool hidden, bool readOnly, bool mcp, bool http, int port, int timeout)
     {
         if (!File.Exists(game) && !Directory.Exists(game)) throw new FileNotFoundException("Game path does not exist.", game);
+        if (http && port is not 0 and < 1024 or > 65535) throw new CtlUsageException("MCP HTTP port must be 0 (auto) or 1024–65535.");
         string? player = FindPlayer();
         if (player is null) throw new FileNotFoundException("Could not locate LiveMaker.Player beside lmplayer.");
         var psi = new ProcessStartInfo(player) { UseShellExecute = false, CreateNoWindow = hidden };
@@ -90,7 +91,11 @@ public sealed class CtlCommand : ICliCommand
         if (http) { psi.ArgumentList.Add("--mcp-http"); psi.ArgumentList.Add("--mcp-http-port"); psi.ArgumentList.Add(port.ToString(CultureInfo.InvariantCulture)); }
         using Process process = Process.Start(psi) ?? throw new InvalidOperationException("Could not start the Player.");
         var wait = Stopwatch.StartNew(); ControlInstance? found;
-        do { found = ControlInstanceRegistry.List().FirstOrDefault(i => i.Pid == process.Id); if (found is null) Thread.Sleep(50); } while (found is null && wait.ElapsedMilliseconds < timeout);
+        do
+        {
+            if (process.HasExited) throw new InvalidOperationException($"LiveMaker.Player exited before publishing its endpoint (exit code {process.ExitCode}).");
+            found = ControlInstanceRegistry.List().FirstOrDefault(i => i.Pid == process.Id); if (found is null) Thread.Sleep(50);
+        } while (found is null && wait.ElapsedMilliseconds < timeout);
         return found ?? throw new TimeoutException("Timed out waiting for the Player to publish its control endpoint.");
     }
 
@@ -103,7 +108,7 @@ public sealed class CtlCommand : ICliCommand
             return command switch
             {
                 "pause" or "resume" or "advance" => new(command, Empty()),
-                "quit" => new("cmd", Object(("command", "quit"))),
+                "quit" => new("quit", Empty()),
                 "text" or "targets" => new("scene", Empty()), _ => new(command, Empty())
             };
         }
@@ -112,7 +117,7 @@ public sealed class CtlCommand : ICliCommand
         if (command == "key") return new("key", Object(("key", RequiredPosition(ParseSubOptions(arguments, Array.Empty<string>()), "KEY"))));
         if (command == "text-input")
         {
-            string text = string.Join(' ', ParseSubOptions(arguments, Array.Empty<string>()).Positionals);
+            string text = string.Join(' ', arguments);
             if (text.Length == 0) throw new CtlUsageException("Usage: lmplayer ctl text-input TEXT");
             return new("text", Object(("text", text)));
         }
@@ -124,9 +129,8 @@ public sealed class CtlCommand : ICliCommand
         if (command == "snapshot") return Snapshot(arguments);
         if (command == "cmd")
         {
-            var parsed = ParseSubOptions(arguments, Array.Empty<string>());
-            if (parsed.Positionals.Length == 0) throw new CtlUsageException("Usage: lmplayer ctl cmd COMMAND...");
-            return new("cmd", Object(("command", string.Join(' ', parsed.Positionals))));
+            if (arguments.Length == 0) throw new CtlUsageException("Usage: lmplayer ctl cmd COMMAND...");
+            return new("cmd", Object(("command", string.Join(' ', arguments))));
         }
         throw new CtlUsageException($"Unknown ctl command '{command}'. Run 'lmplayer ctl --help'.");
     }
@@ -141,7 +145,9 @@ public sealed class CtlCommand : ICliCommand
         };
         var parsed = ParseSubOptions(arguments, allowed);
         string? address = command is "var-get" or "var-set" or "var-lock" or "var-unlock" ? RequiredPosition(parsed, "ADDRESS") : null;
-        if (command is "var-get" or "var-set" or "var-lock" or "var-unlock" && parsed.Positionals.Length > 1) throw new CtlUsageException("Too many positional arguments.");
+        if (command is "var-get" or "var-unlock" && parsed.Positionals.Length != 1) throw new CtlUsageException("Expected exactly ADDRESS.");
+        if (command is "var-set" or "var-lock" && (parsed.Positionals.Length < 1 || parsed.Positionals.Length > 2)) throw new CtlUsageException("Expected ADDRESS and optional VALUE.");
+        if (command == "locks" && parsed.Positionals.Length != 0) throw new CtlUsageException("locks does not accept positional arguments.");
         if (command == "vars" && parsed.Positionals.Length > 1) throw new CtlUsageException("vars accepts at most one positional SEARCH.");
         var value = new JsonObject();
         if (command == "vars") Put(value, "search", parsed.Values.GetValueOrDefault("search") ?? parsed.Positionals.FirstOrDefault() ?? "");
@@ -183,8 +189,10 @@ public sealed class CtlCommand : ICliCommand
     private static Invocation Wait(string[] arguments, int globalTimeout)
     {
         var parsed = ParseSubOptions(arguments, ["text", "target", "menu", "page", "waiting-for-input", "idle", "flip-done", "ms"]);
+        if (parsed.Positionals.Length != 0) throw new CtlUsageException("Usage: lmplayer ctl wait [--text T] [--target NAME] [--menu [NAME]] [--ms N] [--timeout-ms N]");
         var value = new JsonObject();
-        foreach ((string option, string json) in new[] { ("text", "text"), ("target", "target") , ("menu", "menu") }) if (parsed.Values.TryGetValue(option, out string? text)) Put(value, json, text);
+        foreach ((string option, string json) in new[] { ("text", "text"), ("target", "target") }) if (parsed.Values.TryGetValue(option, out string? text)) Put(value, json, text);
+        if (parsed.Values.TryGetValue("menu", out string? menu)) Put(value, "menu", menu is null ? (object)true : menu);
         foreach ((string option, string json) in new[] { ("page", "page"), ("ms", "ms") }) if (parsed.Values.TryGetValue(option, out string? text)) Put(value, json, ParseInteger(text!, "--" + option));
         foreach ((string option, string json) in new[] { ("waiting-for-input", "waitingForInput"), ("idle", "idle"), ("flip-done", "flipDone") }) if (parsed.Values.TryGetValue(option, out string? text)) Put(value, json, ParseBool(text!, "--" + option));
         Put(value, "timeoutMs", globalTimeout);
@@ -268,17 +276,97 @@ public sealed class CtlCommand : ICliCommand
             string path = value.TryGetProperty("path", out var saved) ? saved.GetString() ?? "" : "";
             output.WriteLine("Screenshot: " + size + (path.Length == 0 ? " (use --path to save or --json for base64)" : "\nSaved: " + path)); return;
         }
+        if (command == "status") { WriteStatus(output, value); return; }
+        if (command is "scene" or "text" or "targets") { WriteScene(output, value, command); return; }
+        if (command == "var-get") { WriteVariableGet(output, value); return; }
+        if (command is "var-set" or "var-lock" or "var-unlock") { WriteMutation(output, value); return; }
+        if (command == "locks") { WriteLocks(output, value); return; }
+        if (command == "slots") { WriteSlots(output, value); return; }
+        if (command == "snapshot") { WriteSnapshots(output, value); return; }
+        if (command is "history" or "logs") { WriteEntries(output, value, command); return; }
         if (value.ValueKind == JsonValueKind.Object && value.TryGetProperty("rows", out var rows) && rows.ValueKind == JsonValueKind.Array)
         {
-            output.WriteLine($"{value.GetProperty("total").GetInt32()} result(s), offset {value.GetProperty("offset").GetInt32()}" + (value.TryGetProperty("hasMore", out var more) && more.GetBoolean() ? "; more available" : ""));
-            foreach (var row in rows.EnumerateArray()) output.WriteLine($"  {row.GetProperty("address").GetString(),-28} {row.GetProperty("type").GetString(),-8} {row.GetProperty("value").GetString()}");
+            WriteRows(output, value, rows);
             return;
         }
-        if (value.ValueKind == JsonValueKind.Object && value.TryGetProperty("entries", out var entries) && entries.ValueKind == JsonValueKind.Array)
-        { output.WriteLine($"{entries.GetArrayLength()} entr{(entries.GetArrayLength() == 1 ? "y" : "ies")}. "); foreach (var entry in entries.EnumerateArray()) output.WriteLine("  " + entry.GetRawText()); return; }
-        if (value.ValueKind == JsonValueKind.Object && value.TryGetProperty("state", out var state)) { output.WriteLine("State: " + state.GetString()); output.WriteLine(value.GetRawText()); return; }
-        output.WriteLine(value.GetRawText());
+        if (value.ValueKind == JsonValueKind.Object && value.TryGetProperty("reply", out var reply)) { output.WriteLine(reply.GetString()); return; }
+        if (value.ValueKind == JsonValueKind.Object && value.TryGetProperty("message", out var message)) { output.WriteLine(message.GetString()); return; }
+        if (value.ValueKind == JsonValueKind.Object && value.TryGetProperty("ok", out var ok)) { output.WriteLine(ok.GetBoolean() ? "OK" : "Failed"); return; }
+        output.WriteLine("Completed.");
     }
+
+    private static void WriteStatus(TextWriter output, JsonElement value)
+    {
+        output.WriteLine("State: " + Text(value, "state", "unknown"));
+        output.WriteLine("Location: " + Text(value, "location", "-"));
+        output.WriteLine($"Paused: {Bool(value, "paused")}  Read-only: {Bool(value, "readOnly")}  Waiting for input: {Bool(value, "waitingForInput")}");
+        output.WriteLine($"Size: {Int(value, "width")}x{Int(value, "height")}  Game time: {Int(value, "gameTimeMs")} ms  Instructions: {Int(value, "instructionCount")}");
+    }
+
+    private static void WriteScene(TextWriter output, JsonElement value, string command)
+    {
+        if (command is "scene" or "text")
+        {
+            output.WriteLine("Text:");
+            if (value.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.Array)
+                foreach (var item in text.EnumerateArray()) output.WriteLine("  " + item.GetString());
+        }
+        if (command is "scene" or "targets")
+        {
+            output.WriteLine("Targets:");
+            if (value.TryGetProperty("targets", out var targets) && targets.ValueKind == JsonValueKind.Array)
+                foreach (var target in targets.EnumerateArray()) output.WriteLine($"  {Text(target, "name", "")} [{Text(target, "type", "")}] {Bool(target, "enabled")}");
+        }
+    }
+
+    private static void WriteRows(TextWriter output, JsonElement value, JsonElement rows)
+    {
+        output.WriteLine($"{Int(value, "total")} result(s), offset {Int(value, "offset")}" + (Bool(value, "hasMore") ? "; more available" : ""));
+        foreach (var row in rows.EnumerateArray()) WriteVariableRow(output, row);
+    }
+
+    private static void WriteVariableGet(TextWriter output, JsonElement value)
+    {
+        WriteVariableRow(output, value);
+        if (value.TryGetProperty("rows", out var rows) && rows.ValueKind == JsonValueKind.Array) WriteRows(output, value, rows);
+    }
+
+    private static void WriteVariableRow(TextWriter output, JsonElement row) =>
+        output.WriteLine($"{Text(row, "address", ""),-28} {Text(row, "type", ""),-8} = {Text(row, "value", "")}" +
+            (Bool(row, "locked") ? " [locked]" : "") + (Bool(row, "persistent") ? " [persistent]" : ""));
+
+    private static void WriteMutation(TextWriter output, JsonElement value) =>
+        output.WriteLine($"{Text(value, "address", "")}: {Text(value, "value", "")} ({Text(value, "result", "completed")})");
+
+    private static void WriteLocks(TextWriter output, JsonElement value)
+    {
+        if (!value.TryGetProperty("locks", out var locks) || locks.GetArrayLength() == 0) { output.WriteLine("No locks."); return; }
+        foreach (var item in locks.EnumerateArray()) output.WriteLine($"{Text(item, "address", "")} = {Text(item, "value", "")} [{Text(item, "category", "")}] blocked={Int(item, "blocked")}");
+    }
+
+    private static void WriteSlots(TextWriter output, JsonElement value)
+    {
+        if (!value.TryGetProperty("slots", out var slots) || slots.GetArrayLength() == 0) { output.WriteLine("No save slots."); return; }
+        foreach (var item in slots.EnumerateArray()) output.WriteLine($"{Int(item, "slot")}: {Text(item, "title", "")}");
+    }
+
+    private static void WriteSnapshots(TextWriter output, JsonElement value)
+    {
+        if (!value.TryGetProperty("snapshots", out var snapshots) || snapshots.GetArrayLength() == 0) { output.WriteLine("No snapshots."); return; }
+        foreach (var item in snapshots.EnumerateArray()) output.WriteLine($"{Text(item, "id", "")}  {Text(item, "text", "")}  {Text(item, "reason", "")}");
+    }
+
+    private static void WriteEntries(TextWriter output, JsonElement value, string command)
+    {
+        if (!value.TryGetProperty("entries", out var entries) || entries.GetArrayLength() == 0) { output.WriteLine("No entries."); return; }
+        foreach (var item in entries.EnumerateArray())
+            output.WriteLine(command == "logs" ? $"{Text(item, "level", "")} {Text(item, "source", "")}: {Text(item, "message", "")}" :
+                $"{Text(item, "group", "")} {Text(item, "text", "")} ({Text(item, "script", "")})");
+    }
+
+    private static string Text(JsonElement value, string property, string fallback) => value.TryGetProperty(property, out var node) && node.ValueKind == JsonValueKind.String ? node.GetString() ?? fallback : fallback;
+    private static bool Bool(JsonElement value, string property) => value.TryGetProperty(property, out var node) && node.ValueKind == JsonValueKind.True;
+    private static int Int(JsonElement value, string property) => value.TryGetProperty(property, out var node) && node.TryGetInt32(out int number) ? number : 0;
 
     private static void PrintHelp(TextWriter output, string? subcommand)
     {
@@ -292,17 +380,44 @@ public sealed class CtlCommand : ICliCommand
 
     private static string SubcommandHelp(string command) => command.ToLowerInvariant() switch
     {
+        "list" => "Usage: lmplayer ctl list [--json]",
+        "launch" => "Usage: lmplayer ctl launch GAME [--hidden] [--readonly] [--mcp] [--mcp-http] [--mcp-http-port N]",
+        "status" => "Usage: lmplayer ctl status",
+        "scene" => "Usage: lmplayer ctl scene",
+        "text" => "Usage: lmplayer ctl text",
+        "targets" => "Usage: lmplayer ctl targets",
+        "history" => "Usage: lmplayer ctl history",
+        "pause" => "Usage: lmplayer ctl pause",
+        "resume" => "Usage: lmplayer ctl resume",
+        "step" => "Usage: lmplayer ctl step [--frames N]",
+        "advance" => "Usage: lmplayer ctl advance",
         "vars" => "Usage: lmplayer ctl vars [SEARCH] [--search S] [--category|--scope C] [--type T] [--match name|value|both] [--parent ADDR] [--offset N] [--limit N]",
         "var-get" => "Usage: lmplayer ctl var-get ADDRESS [--offset N] [--limit N]", "var-set" => "Usage: lmplayer ctl var-set ADDRESS [VALUE] [--value VALUE]",
         "var-lock" => "Usage: lmplayer ctl var-lock ADDRESS [VALUE] [--value VALUE]", "var-unlock" => "Usage: lmplayer ctl var-unlock ADDRESS (or all)",
-        "screenshot" => "Usage: lmplayer ctl screenshot [--path FILE] [--max-width N]", "wait" => "Usage: lmplayer ctl wait [conditions]", _ => "Run 'lmplayer ctl --help' for the command list."
+        "locks" => "Usage: lmplayer ctl locks",
+        "click" => "Usage: lmplayer ctl click [TARGET] [--target T] [--index N] [--prefix P] [--x X --y Y] [--button left|right]",
+        "move" => "Usage: lmplayer ctl move [TARGET] [--target T] [--index N] [--prefix P] [--x X --y Y]",
+        "drag" => "Usage: lmplayer ctl drag [TARGET] [--target T] [--x X --y Y] [--to-x X --to-y Y] [--fraction F]",
+        "key" => "Usage: lmplayer ctl key KEY",
+        "text-input" => "Usage: lmplayer ctl text-input TEXT",
+        "logs" => "Usage: lmplayer ctl logs [--level L] [--source S] [--limit N]",
+        "slots" => "Usage: lmplayer ctl slots [--max-slot N]",
+        "snapshot" => "Usage: lmplayer ctl snapshot [list|save|restore ID|delete ID]",
+        "cmd" => "Usage: lmplayer ctl cmd COMMAND...",
+        "wait" => "Usage: lmplayer ctl wait [--text T] [--target NAME] [--menu [NAME]] [--ms N] [--timeout-ms N]",
+        "screenshot" => "Usage: lmplayer ctl screenshot [--path FILE] [--max-width N]",
+        "quit" => "Usage: lmplayer ctl quit", _ => "Run 'lmplayer ctl --help' for the command list."
     };
 
     internal static string? FindPlayer()
     {
+        return FindPlayer(AppContext.BaseDirectory);
+    }
+
+    internal static string? FindPlayer(string baseDir)
+    {
         string[] names = OperatingSystem.IsWindows() ? ["LiveMaker.Player.exe", "LiveMaker.Player"] : ["LiveMaker.Player"];
         var direct = new List<string>();
-        string baseDir = AppContext.BaseDirectory;
         foreach (string name in names)
         {
             direct.Add(Path.Combine(baseDir, name)); direct.Add(Path.GetFullPath(Path.Combine(baseDir, "..", name)));

@@ -7,5 +7,6 @@
   <ItemGroup>
     <ProjectReference Include="../LiveMaker.Core/LiveMaker.Core.csproj" />
     <ProjectReference Include="../LiveMaker.Media/LiveMaker.Media.csproj" />
+    <InternalsVisibleTo Include="LiveMaker.Tests" />
   </ItemGroup>
 </Project>
