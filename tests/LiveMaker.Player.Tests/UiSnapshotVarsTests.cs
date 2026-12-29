@@ -74,14 +74,20 @@ public sealed partial class UiSnapshotVarsTests
             var found = locator.Browse(new(new(), 0, 0, true, address)); Assert.True(found.Located >= 0, address); Select(found.Located, address);
         }
         void Key(int vk) => PostMessageW(list, 0x100, (nuint)vk, 0);
-        void Shot(string name)
-        {
-            Assert.True(GetWindowRect(hwnd, out var r)); Assert.True(r.Right < 0, "Inspector must stay off-screen.");
-            Print(hwnd, r.Right - r.Left, r.Bottom - r.Top, Path.Combine(output, name + ".png"));
-        }
-        RootRow("global:HP"); SetWindowTextW(H(221), "90"); Cmd(H(221), 221, 5); Cmd(H(231), 231);
-        Wait(() => hp.Get().AsInt() == 90 && Read(H(234)).StartsWith('✓') && Read(H(221)) == "90", "apply HP"); Shot("vars-root-zh");
-        session.Command("lang en"); Wait(() => Read(H(218)).EndsWith("Global variable", StringComparison.Ordinal), "English controls"); Shot("vars-en");
+         void Shot(string name)
+         {
+             Assert.True(GetWindowRect(hwnd, out var r)); Assert.True(r.Right < 0, "Inspector must stay off-screen.");
+             Print(hwnd, r.Right - r.Left, r.Bottom - r.Top, Path.Combine(output, name + ".png"));
+         }
+         void AssertNoHorizontalScroll()
+         {
+             var info = new ScrollInfo { Size = (uint)Marshal.SizeOf<ScrollInfo>(), Mask = 0x17 };
+             Assert.True(GetScrollInfo(list, 0, ref info));
+             Assert.True(info.Max <= info.Page, $"Root inspector has a horizontal scroll range: max={info.Max}, page={info.Page}.");
+         }
+         RootRow("global:HP"); SetWindowTextW(H(221), "90"); Cmd(H(221), 221, 5); Cmd(H(231), 231);
+         Wait(() => hp.Get().AsInt() == 90 && Read(H(234)).StartsWith('✓') && Read(H(221)) == "90", "apply HP"); AssertNoHorizontalScroll(); Shot("vars-root-zh");
+         session.Command("lang en"); Wait(() => Read(H(218)).EndsWith("Global variable", StringComparison.Ordinal), "English controls"); AssertNoHorizontalScroll(); Shot("vars-en");
         session.Command("lang zh"); Wait(() => Read(H(218)).EndsWith("全局变量", StringComparison.Ordinal), "Chinese controls");
         SendMessageW(H(204), 0x14e, 2, 0); Cmd(H(204), 204, 1); SetWindowTextW(H(202), "90");
         var query = new BrowserQuery(Search: "90", Match: VarMatch.Value); int hits = locator.Browse(new(query, 0, 0)).Total;
@@ -155,7 +161,9 @@ public sealed partial class UiSnapshotVarsTests
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] private struct Point { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] private struct BitmapInfo { public uint Size; public int Width, Height; public ushort Planes, Bits; public uint Compression, ImageSize; public int XPels, YPels; public uint Used, Important, Color; }
+    [StructLayout(LayoutKind.Sequential)] private struct ScrollInfo { public uint Size, Mask; public int Min, Max; public uint Page; public int Position, Track; }
     [DllImport("user32")] private static extern bool IsWindowEnabled(nint hwnd);
+    [DllImport("user32")] private static extern bool GetScrollInfo(nint hwnd, int bar, ref ScrollInfo info);
     [DllImport("user32")] private static extern nint GetDlgItem(nint hwnd, int id);
     [DllImport("user32")] private static extern bool GetWindowRect(nint hwnd, out Rect rect);
     [DllImport("user32")] private static extern bool GetClientRect(nint hwnd, out Rect rect);

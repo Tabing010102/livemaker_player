@@ -13,7 +13,7 @@ internal sealed unsafe partial class Win32DebugWindows
     private readonly Dictionary<nint, UiText> editorLabels = [];
     private readonly List<nint> editorControls = [];
     private readonly List<nint> parentLinks = [];
-    private nint editorFont, editorBold, editorSmall, lightBrush;
+    private nint editorFont, editorBold, editorSmall;
     private int editorDpi = 96, gridColumn;
     private bool filling, dirty, rebuild, editorInitializing, snapshotMode;
     private BrowserQuery browser = new();
@@ -79,7 +79,6 @@ internal sealed unsafe partial class Win32DebugWindows
             recentValues = Button(228, UiText.VarHistory); original = Button(229, UiText.VarFillOriginal); translation = Button(230, UiText.VarFillTranslation);
             apply = Button(231, UiText.VarApply); batchButton = Button(236, UiText.BatchEdit); hold = Button(232, UiText.VarLock); copy = Button(233, UiText.VarCopyAddress); status = C(234, "STATIC", 0x4200);
             undoButton = Button(237, UiText.VarUndo); redoButton = Button(238, UiText.VarRedo); EnableWindow(undoButton, false); EnableWindow(redoButton, false);
-            lightBrush = CreateSolidBrush((uint)Rgb(229, 241, 251));
             EditorFonts(); TranslateEditor(); editorInitializing = false; LayoutEditor(); BindEditor(null, false);
             restore = new(browser); rebuild = true;
         }
@@ -165,7 +164,7 @@ internal sealed unsafe partial class Win32DebugWindows
         int ButtonWidth(nint h) => Math.Max(E(80), Measure(Text(h)) + E(24));
         void Place(nint h, int w, int height) { Move(h, x, y, w, height); x += w + gap; }
         int labels = LabelWidth(searchLabel) + LabelWidth(matchLabel) + LabelWidth(textLabel) + LabelWidth(typeLabel), refreshW = ButtonWidth(refresh);
-        int mw = E(Ui.Chinese ? 99 : 124), tw = E(Ui.Chinese ? 116 : 146), fw = E(Ui.Chinese ? 84 : 84);
+        int mw = E(Ui.Chinese ? 99 : 136), tw = E(Ui.Chinese ? 116 : 148), fw = E(84);
         int automaticW = Measure(Text(automatic)) + E(24);
         int available = width - labels - refreshW - automaticW - 9 * gap, shrink = Math.Max(0, E(200) + mw + tw + fw - available);
         mw -= shrink / 3; tw -= shrink / 3; fw -= shrink - 2 * (shrink / 3);
@@ -226,7 +225,7 @@ internal sealed unsafe partial class Win32DebugWindows
                 editorDpi = (int)(w & 0xffff); EditorFonts(); columnKey = null; var r = *(Rect*)l;
                 SetWindowPos(editor, 0, r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top, 0x14); TranslateEditor(); RefreshQuery(); return 0;
             case 0x18: if (w == 0) _ = commands.HideBrowser(); break; // WM_SHOWWINDOW
-            case 2: foreach (var h in new[] { editorFont, editorBold, editorSmall, lightBrush }) if (h != 0) DeleteObject(h); break;
+            case 2: foreach (var h in new[] { editorFont, editorBold, editorSmall }) if (h != 0) DeleteObject(h); break;
             case WmContextMenu:
                 if (l != -1 && (nint)w == SendMessageW(list, LvHeader, 0, 0)) { HeaderMenu(l); return 0; }
                 if ((nint)w == list) { ContextMenu(l); return 0; } break;

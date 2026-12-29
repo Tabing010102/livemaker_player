@@ -143,7 +143,7 @@ internal sealed unsafe partial class Win32Launcher(RecentGames store, ConsoleLoc
     {
         SetWindowTextW(heading, ui[UiText.PathRecent]); SetWindowTextW(open, ui[UiText.PathOpen]);
         SetWindowTextW(remove, ui[UiText.PathRemoveRecent]); SetWindowTextW(play, ui[UiText.PathPlay]); SetWindowTextW(langSwitch, ui.Select("中文", "EN"));
-        PathNative.DestroyWindow(list); CreateListControl(); SetHeaders(insert: true); Refont();
+        PathNative.DestroyWindow(list); CreateListControl(); PathNative.SetWindowPos(list, heading, 0, 0, 0, 0, 0x13); SetHeaders(insert: true); Refont();
     }
     private static bool Composing(nint h)
     { nint im = ImmGetContext(h); if (im == 0) return false; try { return ImmGetCompositionStringW(im, 8, 0, 0) > 0; } finally { ImmReleaseContext(h, im); } }

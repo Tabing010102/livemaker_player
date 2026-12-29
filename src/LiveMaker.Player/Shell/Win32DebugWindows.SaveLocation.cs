@@ -49,7 +49,7 @@ internal sealed unsafe partial class Win32DebugWindows
             {
                 case Open:
                     if (Interlocked.Exchange(ref opening, null) is not { } snapshot) return 0;
-                    draft = snapshot; Labels(); Fill(); Layout(); ShowWindow(hwnd, activate ? 5 : 4); SetTimer(hwnd, 1, 100, 0);
+                    draft = snapshot; Labels(); Fill(); Layout(); EnsureOnScreen(); ShowWindow(hwnd, activate ? 5 : 4); SetTimer(hwnd, 1, 100, 0);
                     if (activate) SetFocus(defaultCombo); return 0;
                 case Close: Hide(); return 0;
                 case Timer:

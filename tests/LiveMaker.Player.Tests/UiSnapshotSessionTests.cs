@@ -96,7 +96,7 @@ public sealed class UiSnapshotSessionTests
         Until(() => Status() == "已打开会话快照。" && IsWindowVisible(hwnd), "opening reply");
         Assert.Equal(0, Count()); Assert.True(Enabled(Dialog.SaveId)); Assert.False(Enabled(Dialog.RestoreId)); Assert.False(Enabled(Dialog.DeleteId));
         Shot("empty-zh"); Run("lang en"); Run("snapshot"); Until(() => Text(hwnd) == "Session Snapshots" && Status() == "Opened Session Snapshots.", "English window");
-        Assert.Equal(hwnd, windows.SnapshotHandle); Shot("empty-en");
+         Assert.Equal(hwnd, windows.SnapshotHandle); AssertButtonFits(hwnd, Dialog.SaveId); Shot("empty-en");
 
         var at = new DateTime(2026, 11, 27, 13, 24, 59, DateTimeKind.Local);
         const string id = "20261127-132459", broken = "20261127-122415";
@@ -124,8 +124,23 @@ public sealed class UiSnapshotSessionTests
         PostMessageW(hwnd, 0x111, Dialog.CloseId, H(Dialog.CloseId)); Until(() => !IsWindowVisible(hwnd), "closed window");
     }
 
+    private static void AssertButtonFits(nint window, int id)
+    {
+        var hwnd = GetDlgItem(window, id); Assert.True(GetWindowRect(hwnd, out var rect));
+        string text = Text(hwnd).Replace("&", "", StringComparison.Ordinal); nint dc = GetDC(hwnd);
+        try
+        {
+            Assert.True(GetTextExtentPoint32W(dc, text, text.Length, out var size));
+            Assert.True(rect.Right - rect.Left >= size.X + 20, $"{text} button width {rect.Right - rect.Left} is smaller than measured text {size.X}.");
+        }
+        finally { ReleaseDC(hwnd, dc); }
+    }
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] private struct Point { public int X, Y; }
     [DllImport("user32")] private static extern bool GetWindowRect(nint hwnd, out Rect rect);
+    [DllImport("user32")] private static extern nint GetDC(nint hwnd);
+    [DllImport("user32")] private static extern int ReleaseDC(nint hwnd, nint dc);
+    [DllImport("gdi32", CharSet = CharSet.Unicode)] private static extern bool GetTextExtentPoint32W(nint dc, string text, int length, out Point size);
     [DllImport("user32")] private static extern nint GetForegroundWindow();
     [DllImport("user32")] private static extern bool IsWindowEnabled(nint hwnd);
     [DllImport("user32")] private static extern bool IsWindowVisible(nint hwnd);

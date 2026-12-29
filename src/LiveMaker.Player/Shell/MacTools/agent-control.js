@@ -14,14 +14,14 @@ function render(snapshot) {
     state.value = snapshot.state;
     const s = state.value, rows = s.requests || [];
     const status = s.paused ? labels.AgentPaused : !s.cliEnabled && !s.mcpEnabled ? labels.AgentStopped : s.cliEnabled && s.mcpEnabled ? labels.AgentRunningBoth : s.cliEnabled ? labels.AgentRunningCli : labels.AgentRunningMcp;
-    document.querySelector('#status').textContent = `${s.paused ? '○' : '●'} ${status.replace('{0}', s.pid)}`;
+    document.querySelector('#status').textContent = `${s.paused || !s.cliEnabled && !s.mcpEnabled ? '○' : '●'} ${status.replace('{0}', s.pid)}`;
     document.querySelector('#pause').textContent = labels[s.paused ? 'AgentResumeBtn' : 'AgentPauseBtn'];
     const cli = document.querySelector('#cli'), mcp = document.querySelector('#mcp'), http = document.querySelector('#http'), readonly = document.querySelector('#readonly');
     const port = document.querySelector('#port'), address = document.querySelector('#address'), apply = document.querySelector('#http-apply');
     const copyStdio = document.querySelector('#copy-stdio'), copyHttp = document.querySelector('#copy-http');
     cli.checked = s.cliEnabled; mcp.checked = s.mcpEnabled; http.checked = s.httpEnabled; readonly.checked = s.readOnly;
     if (document.activeElement !== port) port.value = String(s.httpPort || 0);
-    const mcpOff = !s.mcpEnabled; http.disabled = mcpOff; port.disabled = mcpOff; apply.disabled = mcpOff; copyStdio.disabled = mcpOff; copyHttp.disabled = mcpOff;
+    const mcpOff = !s.mcpEnabled; http.disabled = mcpOff; port.disabled = mcpOff; apply.disabled = mcpOff; copyStdio.disabled = mcpOff; copyHttp.disabled = mcpOff || !s.httpEnabled;
     address.value = mcpOff ? labels.AgentHttpOff : s.httpUrl || `lmplayer mcp --pid ${s.pid}`;
     document.querySelector('#log-title').textContent = labels.AgentLogTitle.replace('{0}', String(rows.length));
     const entries = rows.slice().reverse().map(r => el('div', 'agent-log', `${new Date(r.time).toLocaleTimeString()}  ${r.source}  ${r.action}  ${Number(r.durationMs).toFixed(1)} ms  ${agentResult(r.result)}`));

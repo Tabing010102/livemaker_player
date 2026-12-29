@@ -44,7 +44,7 @@ internal sealed unsafe partial class Win32DebugWindows
                         SendMessageW(maximum, 0xf1, snapshot.IsMax ? 1 : 0, 0);
                     }
                     finally { updating = false; }
-                    EnableInput(); ClearError(); Labels(); Layout();
+                    EnableInput(); ClearError(); Labels(); Layout(); EnsureOnScreen();
                     ShowWindow(hwnd, activate ? 5 : 4);
                     if (activate) { SetForegroundWindow(hwnd); SetFocus(input); SendMessageW(input, EditSel, 0, -1); }
                     return 0;

@@ -33,7 +33,6 @@ internal sealed unsafe partial class Win32DebugWindows
     [DllImport("uxtheme", CharSet = CharSet.Unicode)] private static extern int SetWindowTheme(nint window, string? app, string? id);
     [DllImport("user32")] private static extern int FillRect(nint dc, ref Rect rect, nint brush);
     [DllImport("user32", CharSet = CharSet.Unicode)] private static extern int DrawTextW(nint dc, string text, int length, ref Rect rect, uint flags);
-    [DllImport("gdi32")] private static extern nint CreateSolidBrush(uint color);
     [DllImport("gdi32")] private static extern uint SetTextColor(nint dc, uint color);
     [DllImport("gdi32")] private static extern int SetBkMode(nint dc, int mode);
     [DllImport("user32")] private static extern bool ScreenToClient(nint hwnd, ref Pair point);

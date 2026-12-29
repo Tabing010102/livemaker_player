@@ -18,12 +18,12 @@ internal sealed unsafe partial class Win32DebugWindows
         void Col(VarColumn kind, UiText title, int width) => cols.Add(new(kind, Ui[title], width));
         void Parallel() { if (s.HasTranslations) Col(VarColumn.Parallel, UiText.VarParallel, 200); }
         void TranslatedName() { if (s.HasTranslatedNames) Col(VarColumn.TranslatedName, UiText.VarTranslatedName, 160); }
-        void Values() { Col(VarColumn.Value, UiText.VarValue, 280); if (browser.Compare != VarCompare.All) Col(VarColumn.Snapshot, UiText.VarSnapshotValue, 160); }
+        void Values(int width = 280) { Col(VarColumn.Value, UiText.VarValue, width); if (browser.Compare != VarCompare.All) Col(VarColumn.Snapshot, UiText.VarSnapshotValue, 160); }
         if (s.Parent is null)
         {
-            Col(VarColumn.Name, UiText.VarName, 190); TranslatedName(); Col(VarColumn.Category, UiText.VarCategory, 68); Col(VarColumn.Type, UiText.VarType, 92);
-            Values(); Parallel(); Col(VarColumn.Locked, UiText.VarLockColumn, 52);
-            Col(VarColumn.Location, browser.Category == VarCategory.Locked ? UiText.VarStatus : UiText.VarLocation, 146);
+            Col(VarColumn.Name, UiText.VarName, 178); TranslatedName(); Col(VarColumn.Category, UiText.VarCategory, 76); Col(VarColumn.Type, UiText.VarType, 88);
+            Values(240); Parallel(); Col(VarColumn.Locked, UiText.VarLockColumn, 52);
+            Col(VarColumn.Location, browser.Category == VarCategory.Locked ? UiText.VarStatus : UiText.VarLocation, 136);
         }
         else if (s.Grid)
         {
@@ -242,15 +242,14 @@ internal sealed unsafe partial class Win32DebugWindows
             else if (key != VarColumn.Locked && row.Changed >= 0 && Environment.TickCount64 - row.Changed < 3000) ink = (uint)Rgb(202, 80, 16);
         }
         cd->Color = ink;
-        bool manual = selected && (grid || ink != GetSysColor(8)) || key == VarColumn.Parallel && row is not null && (row.Original is not null || row.Translation is not null);
+        bool manual = grid && selected || !grid && !selected && key == VarColumn.Parallel && row is not null && (row.Original is not null || row.Translation is not null);
         if (!manual || !cache.TryGetValue(i, out var line)) return 0;
         var rect = new Rect { Top = sub, Left = 0 }; SendMessageW(list, Lv + 56, i, (nint)(&rect));
         // For subitem zero GETSUBITEMRECT returns the entire row. Use the header's actual, scroll-adjusted bounds.
         var headerRect = new Rect(); SendMessageW(SendMessageW(list, LvHeader, 0, 0), 0x1207, sub, (nint)(&headerRect));
         rect.Right = rect.Left + headerRect.Right - headerRect.Left;
         bool active = grid && sub == gridColumn + 1;
-         bool focused = GetFocus() == list;
-         FillRect(dc, ref rect, active ? GetSysColorBrush(13) : selected ? focused ? lightBrush : GetSysColorBrush(15) : GetSysColorBrush(5));
+        FillRect(dc, ref rect, active ? GetSysColorBrush(13) : GetSysColorBrush(5));
         rect.Left += E(6); rect.Right -= E(3); SetBkMode(dc, 1);
         string text = CellText(line, sub);
         if (key == VarColumn.Parallel && row is not null)

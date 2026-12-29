@@ -120,6 +120,13 @@ internal sealed partial class Win32DebugWindows
             children.Add(child); return child;
         }
         protected int S(int px) => (int)Math.Round(px * dpi / 96d);
+        protected void EnsureOnScreen()
+        {
+            if (!activate || hwnd == 0 || IsWindowVisible(hwnd) || !GetWindowRect(hwnd, out var current)) return;
+            int width = current.Right - current.Left, height = current.Bottom - current.Top;
+            var position = PositionOnScreen(anchor, width, height);
+            SetWindowPos(hwnd, 0, position.A, position.B, width, height, CNoZOrder | CNoActivate);
+        }
         private Pair OuterSize(int w, int h)
         {
             Rect r = new() { Right = S(w), Bottom = S(h) }; AdjustWindowRectExForDpi(ref r, Style, false, ExStyle, dpi);

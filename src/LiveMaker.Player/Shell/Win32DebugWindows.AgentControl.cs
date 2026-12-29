@@ -63,7 +63,7 @@ internal sealed unsafe partial class Win32DebugWindows
         {
             switch (msg)
             {
-                case Open: Layout(); ShowWindow(hwnd, activate ? 5 : 4); if (activate) { SetForegroundWindow(hwnd); SetFocus(hwnd); } SetTimer(hwnd, 1, 500, 0); Refresh(force: true); return 0;
+                case Open: Layout(); EnsureOnScreen(); ShowWindow(hwnd, activate ? 5 : 4); if (activate) { SetForegroundWindow(hwnd); SetFocus(hwnd); } SetTimer(hwnd, 1, 500, 0); Refresh(force: true); return 0;
                 case Close: Hide(); return 0;
                 case Timer: Refresh(); return 0;
                 case Size: Layout(); return 0;

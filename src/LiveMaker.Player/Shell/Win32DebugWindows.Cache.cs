@@ -45,6 +45,7 @@ internal sealed unsafe partial class Win32DebugWindows
                     {
                         usage = snapshot; draft = new(snapshot); errorRow = -1; Labels(); Fill(); Usage(); Layout();
                         nextRefresh = Environment.TickCount64 + 1000; SetTimer(hwnd, 1, 100, 0);
+                        EnsureOnScreen();
                         ShowWindow(hwnd, activate ? 5 : 4);
                         if (activate) { SetForegroundWindow(hwnd); SetFocus(preset); }
                     }

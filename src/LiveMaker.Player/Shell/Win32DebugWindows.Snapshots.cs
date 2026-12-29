@@ -55,7 +55,7 @@ internal sealed unsafe partial class Win32DebugWindows
                     if (Interlocked.Exchange(ref opening, null) is not { } reply) return 0;
                     if (!IsWindowVisible(hwnd))
                     {
-                        Labels(); Layout(); UpdateSelection();
+                        Labels(); Layout(); EnsureOnScreen(); UpdateSelection();
                         ShowWindow(hwnd, activate ? 5 : 4); SetTimer(hwnd, 1, 100, 0);
                         if (activate) SetFocus(list);
                     }
@@ -98,7 +98,7 @@ internal sealed unsafe partial class Win32DebugWindows
         private void Tick()
         {
             if (!IsWindowVisible(hwnd)) return;
-            if (chinese != Ui.Chinese) { Labels(); SetRows(rows); }
+            if (chinese != Ui.Chinese) { Labels(); Layout(); SetRows(rows); }
             if (operation is { IsCompleted: true } reply)
             {
                 operation = null;
