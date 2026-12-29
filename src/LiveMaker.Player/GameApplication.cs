@@ -271,10 +271,10 @@ public static class GameApplication
             }, audio.Mixer);
             controls = new(window, perfTitle, localization, vm, tuning, saveDirectory, pathCommands, recent?.Read() ?? [], commands, dataDirectory, saveLocations, files, fontSettings);
         }
-        window.ToggleMute = () =>
+        if (options.AllowsDeveloperWindows) window.ToggleMute = () =>
         {
             bool muted = !audio.Mixer.Muted; int volume = audio.Mixer.MasterVolume;
-            audio.Mixer.SetMasterAudio(volume, muted); settings.MasterVolume.Set(volume); settings.Muted.Set(muted); settings.SaveGlobal();
+            audio.Mixer.SetMasterAudio(volume, muted); settings.Muted.Set(muted); settings.SaveGlobal();
             localization.Notify(muted ? consoleLocale[UiText.AudioMutedToast] : consoleLocale.Format(UiText.AudioUnmutedToast, volume));
         };
         bool presented = false, replaced = false, historicalDisplay = false, startupHintShown = false;
@@ -422,7 +422,7 @@ public static class GameApplication
                 actual = actual with { PressedKeys = Without(actual.PressedKeys, KeyboardKey.F12), DownKeys = Without(actual.DownKeys, KeyboardKey.F12), ReleasedKeys = Without(actual.ReleasedKeys, KeyboardKey.F12) };
             if (perfTitle is not null) actual = perfTitle.FilterInput(actual);
             bool wasFullscreen = window.Fullscreen;
-            if (!localization.BlocksGameInput && !localization.ChoosingPath) actual = window.ApplyShortcuts(actual);
+            if (!localization.ChoosingPath) actual = window.ApplyShortcuts(actual, allowMute: !localization.BlocksGameInput);
             if (wasFullscreen != window.Fullscreen) vm.Expressions.Resolve("@FullScr")!.Set(window.Fullscreen);
             void RouteInput(PlayerInput snapshot)
             {
@@ -539,8 +539,8 @@ public static class GameApplication
                 renderer.Render(TimeSpan.FromMilliseconds(startup.GameTime));
                 if (snapshotLayers) renderer.RenderGameLayer(TimeSpan.FromMilliseconds(startup.GameTime), overlayDrawn);
                 presented = !startup.Playing; lastClock = playbackClock.Capture(now);
-                if (presented && options.AllowsDeveloperWindows && !options.Hidden && options.Scenario is null && !options.VirtualTime && !options.DebugConsole && offscreenConsole is null &&
-                    !startupHintShown && !localization.HasActiveToast && !localization.Visible && !localization.DialogOpen && !localization.ChoosingPath)
+                if (ShouldShowStartupShortcutHint(options, presented, startupHintShown, localization.HasActiveToast, localization.Visible,
+                    localization.DialogOpen, localization.ChoosingPath, offscreenConsole))
                 {
                     localization.Notify(consoleLocale[UiText.StartupShortcutHint]); startupHintShown = true;
                 }
@@ -656,6 +656,11 @@ public static class GameApplication
                 .Any(p => LiveMaker.Core.Archive.MediaOverrideIndex.Category(Path.GetExtension(p)) is not null);
         }
     }
+
+    internal static bool ShouldShowStartupShortcutHint(GameOptions options, bool presented, bool alreadyShown, bool hasActiveToast,
+        bool panelOpen, bool dialogOpen, bool choosingPath, DebugCommandQueue? offscreenConsole) =>
+        presented && options.AllowsDeveloperWindows && !options.Hidden && options.Scenario is null && !options.VirtualTime && !options.DebugConsole &&
+        offscreenConsole is null && !alreadyShown && !hasActiveToast && !panelOpen && !dialogOpen && !choosingPath;
 
     internal static string FormatScriptFault(VmTraceEntry fault, string? logPath) =>
         "游戏脚本遇到错误，无法继续。 / The game stopped because of a script error.\n\n" +

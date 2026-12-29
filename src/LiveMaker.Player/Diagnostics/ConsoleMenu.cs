@@ -118,7 +118,7 @@ internal static class ConsoleMenu
         };
         int[] presets = [100, 75, 50, 25];
         foreach (int preset in presets)
-            items.Add(new($"volume {preset}", preset + "%", $"volume {preset}", p is not null && !muted, !muted && volume == preset, Radio: true));
+            items.Add(new($"volume {preset}", preset + "%", $"volume {preset}", p is not null, !muted && volume == preset, Radio: true));
         if (p is not null && !muted && !presets.Contains(volume))
             items.Add(new("custom-audio", ui.Format(UiText.CCustom, volume + "%"), Enabled: false, Checked: true, Radio: true));
         items.Add(ConsoleMenuItem.Separator);

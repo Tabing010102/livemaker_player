@@ -8,9 +8,9 @@ LiveMaker 3 Player @VERSION@ — Windows x64 使用说明
      的图标上即可游玩。双击播放器会显示启动器，可打开游戏或从最近列表开始。
      可以拖含 Game.exe / 数据归档的目录，也可以拖含 live.lpb 或 live.lpr 和
      启动脚本的资源目录。请保持游戏文件及分卷的原始目录结构。
-      启动器会列出最近游戏；列表中右键可打开游戏目录或复制路径，右上角按钮可切换界面语言，
-      底部会显示常用快捷键速览。
-   4. 也可在播放器目录打开 PowerShell，执行（把示例路径换成自己的）：
+     启动器会列出最近游戏；列表中右键可打开游戏目录或复制路径，右上角按钮可切换界面语言，
+     底部会显示常用快捷键速览。
+  4. 也可在播放器目录打开 PowerShell，执行（把示例路径换成自己的）：
        .\LiveMaker.Player.exe 'D:\我的游戏\My Game\Game.exe'
        .\LiveMaker.Player.exe 'D:\我的游戏\My Game' --fullscreen
      --scale 1.5 设置初始缩放；--no-audio 关闭声音输出。

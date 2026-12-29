@@ -20,8 +20,11 @@ internal sealed class PerformanceCommands(PerformanceSettings settings, Performa
     internal void SetAudio(int volume, bool muted)
     {
         volume = Math.Clamp(volume, 0, 100);
+        int previousVolume = MasterVolume; bool previousMuted = Muted;
         mixer?.SetMasterAudio(volume, muted);
-        settings.MasterVolume.Set(volume); settings.Muted.Set(muted); settings.SaveGlobal();
+        if (previousVolume != volume) settings.MasterVolume.Set(volume);
+        if (previousMuted != muted) settings.Muted.Set(muted);
+        settings.SaveGlobal();
     }
     internal CacheDialogSnapshot Snapshot()
     {
@@ -49,7 +52,7 @@ internal sealed class PerformanceCommands(PerformanceSettings settings, Performa
                 int seconds = operand is null ? 30 : int.TryParse(operand, NumberStyles.None, CultureInfo.InvariantCulture, out int duration) && duration is >= 5 and <= 600 ? duration : throw cmd.Invalid(ui);
                 return recording.Start(seconds, ui);
             case "settings" when operand is null && option is null or "reset":
-                if (option == "reset") { settings.Reset(); applyBudgets(settings.Budgets); SetAudio(100, false); restore(); }
+                if (option == "reset") { settings.Reset(); applyBudgets(settings.Budgets); mixer?.SetMasterAudio(100, false); restore(); }
                 return settings.Describe(ui, scale(), explicitSize);
             case "cache":
                 if (option is null && operand is null)
@@ -85,7 +88,7 @@ internal sealed class PerformanceCommands(PerformanceSettings settings, Performa
     private string AudioVolume(CommandSpec cmd, string? option, ConsoleLocale ui)
     {
         if (option is null)
-            return ui.Format(UiText.AudioVolumeStatus, MasterVolume) + " · " + ui.Format(UiText.AudioMuteStatus, ui.State(Muted), MasterVolume);
+            return Muted ? ui.Format(UiText.AudioMuteStatus, ui.State(true), MasterVolume) : ui.Format(UiText.AudioVolumeStatus, MasterVolume);
         int volume;
         bool muted = Muted;
         if (option.Equals("reset", StringComparison.OrdinalIgnoreCase)) { volume = 100; muted = false; }

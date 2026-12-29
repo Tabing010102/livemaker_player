@@ -21,7 +21,7 @@ internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title
         if (cmd.Name is "cache" or "gc" or "settings" or "memsaver" or "mute" or "volume" || cmd.Name == "perf" && option == "record")
         {
             string reply = performance.Execute(cmd, option, operand, ui);
-            if (cmd.Name == "volume" && option is not null) overlay.Notify(ui.Format(UiText.AudioUnmutedToast, performance.MasterVolume));
+            if (cmd.Name == "mute" || cmd.Name == "volume" && option is not null) overlay.Notify(AudioToast(performance, ui));
             return reply;
         }
         if (cmd.Name == "assets") return Assets(arg, operand, cmd, ui);
@@ -74,6 +74,9 @@ internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title
         }
         void SyncFullscreen() => vm.Expressions.Resolve("@FullScr")!.Set(window.Fullscreen);
     }
+
+    internal static string AudioToast(PerformanceCommands performance, ConsoleLocale ui) =>
+        performance.Muted ? ui[UiText.AudioMutedToast] : ui.Format(UiText.AudioUnmutedToast, performance.MasterVolume);
     private int actualFps, frames;
     private long? sampleStart;
     private string[]? fontFamilies;

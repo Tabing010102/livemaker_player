@@ -96,14 +96,21 @@ public sealed class PlayerWindow : IDisposable
         }
         if (full) SetFullscreen(true);
     }
-    public PlayerInput ApplyShortcuts(PlayerInput input)
+    internal static (PlayerInput Input, bool Handled) ApplyMuteShortcut(PlayerInput input, bool allowMute, Action? toggleMute)
     {
         bool alt = input.DownKeys.Any(k => k is 342 or 346), control = input.DownKeys.Any(k => k is 341 or 345);
-        if (!alt && control && input.PressedKeys.Contains((int)KeyboardKey.M) && ToggleMute is not null)
-        {
-            ToggleMute();
-            return input with { PressedKeys = input.PressedKeys.Where(k => k != (int)KeyboardKey.M).ToArray(), DownKeys = input.DownKeys.Where(k => k != (int)KeyboardKey.M).ToArray(), Text = "" };
-        }
+        if (!allowMute || alt || !control || !input.PressedKeys.Contains((int)KeyboardKey.M) || toggleMute is null)
+            return (input, false);
+        toggleMute();
+        return (input with { PressedKeys = input.PressedKeys.Where(k => k != (int)KeyboardKey.M).ToArray(), DownKeys = input.DownKeys.Where(k => k != (int)KeyboardKey.M).ToArray(), Text = "" }, true);
+    }
+
+    public PlayerInput ApplyShortcuts(PlayerInput input, bool allowMute = true)
+    {
+        bool alt = input.DownKeys.Any(k => k is 342 or 346), control = input.DownKeys.Any(k => k is 341 or 345);
+        var mute = ApplyMuteShortcut(input, allowMute, ToggleMute);
+        if (mute.Handled) return mute.Input;
+        input = mute.Input;
         int key = input.PressedKeys.FirstOrDefault(k => k == 300 || alt && k == 257 || control && k is 61 or 45);
         if (key == 0) return input;
         if (key is 300 or 257) SetFullscreen(!Fullscreen);
