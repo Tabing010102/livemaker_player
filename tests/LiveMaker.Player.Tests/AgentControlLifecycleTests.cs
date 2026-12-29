@@ -73,10 +73,14 @@ public sealed class AgentControlLifecycleTests
         host.SetSnapshotForTesting(new(Environment.ProcessId, "endpoint", null, true, false, false, 0, false, false, []));
         var zh = new ConsoleLocale(true);
         Assert.Contains("CLI 已启用", host.ExecuteConsole(["status"], zh), StringComparison.Ordinal);
+        host.SetSnapshotForTesting(host.Snapshot() with { ReadOnly = true });
+        Assert.Contains("只读: 开", host.ExecuteConsole(["status"], zh), StringComparison.Ordinal);
         var expected = Assert.Throws<FormatException>(() => host.ExecuteConsole(["cli", "maybe"], zh));
         Assert.Equal("参数须为 on 或 off。", expected.Message);
         var mcp = Assert.Throws<InvalidOperationException>(() => host.ExecuteConsole(["http", "on", "0"], zh));
         Assert.Equal("请先允许 MCP 连接，再启用 HTTP。", mcp.Message);
+        var port = Assert.Throws<FormatException>(() => host.ExecuteConsole(["http", "on", "1"], zh));
+        Assert.Equal("端口须为 0（自动）或 1024–65535。", port.Message);
         var unknown = Assert.Throws<FormatException>(() => host.ExecuteConsole(["wat", "on"], zh));
         Assert.Equal("未知的 agent 设置：wat", unknown.Message);
     }

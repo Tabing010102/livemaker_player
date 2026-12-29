@@ -71,13 +71,13 @@ internal sealed unsafe class ShellFileDialog : IPathDialog
     public void LabelTranslation(bool chinese)
     {
         var ui = new ConsoleLocale(chinese);
-        var labels = LabelsFor(purpose); Text(17, ui[labels.Title]); Text(18, ui[labels.Button]);
+        var labels = LabelsFor(purpose); Text(17, ui[labels.Title]); if (labels.Button is { } button) Text(18, ui[button]);
     }
 
-    internal static (UiText Title, UiText Button) LabelsFor(PathPurpose purpose) => purpose switch
+    internal static (UiText Title, UiText? Button) LabelsFor(PathPurpose purpose) => purpose switch
     {
         PathPurpose.AssetPack => (UiText.AssetsChooseFolder, UiText.PathLoad),
-        PathPurpose.SaveLocation => (UiText.SaveLocChooseFolder, UiText.PathLoad),
+        PathPurpose.SaveLocation => (UiText.SaveLocChooseFolder, null),
         _ => (UiText.PathChooseTranslation, UiText.PathLoad)
     };
 

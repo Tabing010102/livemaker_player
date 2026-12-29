@@ -28,8 +28,10 @@ public sealed class UiSnapshotSaveLocationTests
         Assert.True(GetClientRect(handle, out var client));
         int dpi = (int)GetDpiForWindow(handle); Assert.InRange(client.Bottom, 282 * dpi / 96 - 2, 282 * dpi / 96 + 2);
         nint active = GetDlgItem(handle, Win32DebugWindows.SaveLocationDialog.ActiveId);
+        nint cli = GetDlgItem(handle, Win32DebugWindows.SaveLocationDialog.CliId);
         Assert.Equal(0x8280, (long)(GetWindowLongPtrW(active, -16) & 0xffff));
         Assert.Contains("lmplayer_data", WindowText(active), StringComparison.Ordinal);
+        Assert.False(IsWindowVisible(cli), "The empty command-line note must not cover the active path row.");
         UiSnapshotFontDialogTests.Capture(handle, directory, "save-location-zh");
 
         port.Locale.Chinese = false;

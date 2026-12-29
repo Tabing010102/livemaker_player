@@ -128,7 +128,7 @@ public sealed class PathTests
     {
         Assert.Equal((UiText.PathChooseTranslation, UiText.PathLoad), ShellFileDialog.LabelsFor(PathPurpose.Translation));
         Assert.Equal((UiText.AssetsChooseFolder, UiText.PathLoad), ShellFileDialog.LabelsFor(PathPurpose.AssetPack));
-        Assert.Equal((UiText.SaveLocChooseFolder, UiText.PathLoad), ShellFileDialog.LabelsFor(PathPurpose.SaveLocation));
+        Assert.Equal((UiText.SaveLocChooseFolder, (UiText?)null), ShellFileDialog.LabelsFor(PathPurpose.SaveLocation));
         var assetGuid = (Guid)typeof(ShellFileDialog).GetField("AssetPackClient", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
         var clients = (Guid[])typeof(ShellFileDialog).GetField("Clients", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
         Assert.DoesNotContain(assetGuid, clients);

@@ -165,16 +165,19 @@ internal sealed unsafe partial class Win32DebugWindows
 
         protected override void Layout()
         {
-            if (cancel == 0) return;
-            const int pad = 10, gap = 6, labelWidth = 145;
-            void Put(nint c, int x, int y, int width, int height = 26) => Move(c, S(x), S(y), S(width), S(height));
+            if (cancel == 0 || !GetClientRect(hwnd, out var client)) return;
+            int pad = S(10), gap = S(6), labelWidth = S(145), width = client.Right;
+            void Put(nint control, int x, int y, int controlWidth, int controlHeight) => Move(control, x, y, controlWidth, controlHeight);
             int browseWidth = ButtonWidth(Text(browse)), okWidth = ButtonWidth(Text(ok)), cancelWidth = ButtonWidth(Text(cancel));
-            Put(defaultLabel, pad, 10, labelWidth); Put(defaultCombo, pad + labelWidth + gap, 10, Width - pad * 2 - labelWidth - gap, 180);
-            Put(gameLabel, pad, 46, labelWidth); Put(gameCombo, pad + labelWidth + gap, 46, Width - pad * 2 - labelWidth - gap, 180);
+            Put(defaultLabel, pad, S(10), labelWidth, S(26)); Put(defaultCombo, pad + labelWidth + gap, S(10), width - 2 * pad - labelWidth - gap, S(26));
+            Put(gameLabel, pad, S(46), labelWidth, S(26)); Put(gameCombo, pad + labelWidth + gap, S(46), width - 2 * pad - labelWidth - gap, S(26));
             SendMessageW(defaultCombo, 0x153, -1, S(24)); SendMessageW(gameCombo, 0x153, -1, S(24));
-            Put(pathLabel, pad, 82, labelWidth); Put(pathEdit, pad + labelWidth + gap, 82, Width - pad * 2 - labelWidth - gap - browseWidth - gap); Put(browse, Width - pad - browseWidth, 82, browseWidth);
-            Put(active, pad, 118, Width - pad * 2); Put(cli, pad, 140, Width - pad * 2); Put(warning, pad, 164, Width - pad * 2, 44); Put(error, pad, 212, Width - pad * 2, 24);
-            Put(cancel, Width - pad - cancelWidth, 246, cancelWidth); Put(ok, Width - pad - cancelWidth - gap - okWidth, 246, okWidth);
+            Put(pathLabel, pad, S(82), labelWidth, S(26)); Put(pathEdit, pad + labelWidth + gap, S(82), width - 2 * pad - labelWidth - gap - browseWidth - gap, S(26)); Put(browse, width - pad - browseWidth, S(82), browseWidth, S(26));
+            Put(active, pad, S(118), width - 2 * pad, S(22));
+            bool showCli = draft?.CommandLineOverride == true; ShowWindow(cli, showCli ? 4 : 0);
+            Put(cli, pad, S(144), width - 2 * pad, S(20));
+            Put(warning, pad, S(168), width - 2 * pad, S(44)); Put(error, pad, S(214), width - 2 * pad, S(22));
+            Put(cancel, width - pad - cancelWidth, S(244), cancelWidth, S(26)); Put(ok, width - pad - cancelWidth - gap - okWidth, S(244), okWidth, S(26));
         }
 
         private int ButtonWidth(string text) => Math.Max(S(80), MeasureText(text) + S(24));

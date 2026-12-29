@@ -308,7 +308,7 @@ internal sealed class AgentControlHost : IDisposable
             s.CliEnabled && s.McpEnabled ? ui.Format(UiText.AgentRunningBoth, s.Pid) :
             s.CliEnabled ? ui.Format(UiText.AgentRunningCli, s.Pid) : ui.Format(UiText.AgentRunningMcp, s.Pid);
         string http = s.HttpEnabled ? ui.Format(UiText.AgentHttpApplied, s.HttpUrl ?? s.HttpPort.ToString(CultureInfo.InvariantCulture)) : ui[UiText.AgentHttpOff];
-        return string.Create(CultureInfo.InvariantCulture, $"{service}; HTTP: {http}; CLI: {ui.State(s.CliEnabled)}; MCP: {ui.State(s.McpEnabled)}; Read-only: {ui.State(s.ReadOnly)}");
+        return string.Create(CultureInfo.InvariantCulture, $"{service}; HTTP: {http}; CLI: {ui.State(s.CliEnabled)}; MCP: {ui.State(s.McpEnabled)}; {ui.Select("Read-only", "只读")}: {ui.State(s.ReadOnly)}");
     }
     private static int ParsePort(string value, ConsoleLocale ui) => int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int port) && port is 0 or >= 1024 and <= 65535
         ? port : throw new FormatException(ui[UiText.AgentPortError]);

@@ -85,8 +85,8 @@ internal sealed unsafe partial class Win32DebugWindows
                 case ReadOnlyId: host.SetReadOnly(Check(readOnly)); break;
                 case CliEnableId: host.SetCli(Check(cliEnable)); break;
                 case CliCopyId: Copy(Text(cliCommand)); break;
-                 case McpEnableId: try { host.SetMcp(Check(mcpEnable)); } catch (Exception e) { Feedback(e.Message, true); } break;
-                 case HttpEnableId: try { host.SetHttp(Check(httpEnable), ParsePort()); } catch (Exception e) { Feedback(e.Message, true); } break;
+                case McpEnableId: try { host.SetMcp(Check(mcpEnable)); } catch (Exception e) { Feedback(LocalizedAgentError(e), true); } break;
+                case HttpEnableId: try { host.SetHttp(Check(httpEnable), ParsePort()); } catch (Exception e) { Feedback(LocalizedAgentError(e), true); } break;
                 case ApplyId: ApplyPort(); break;
                 case StdioId: Copy(StdioConfiguration()); break;
                 case HttpCopyId: Copy(HttpConfiguration()); break;
@@ -116,7 +116,7 @@ internal sealed unsafe partial class Win32DebugWindows
                 SetTextIfChanged(httpStatus, snapshot.HttpEnabled ? Ui[UiText.AgentHttpListening] : Ui[UiText.AgentHttpOff]);
                 string addressText = !snapshot.McpEnabled ? Ui[UiText.AgentHttpOff] : snapshot.HttpEnabled ? snapshot.HttpUrl ?? "" : $"lmplayer mcp --pid {snapshot.Pid}";
                 SetTextIfChanged(address, addressText);
-                EnableWindow(httpEnable, snapshot.McpEnabled); EnableWindow(apply, snapshot.McpEnabled); EnableWindow(stdio, snapshot.McpEnabled);
+                EnableWindow(httpEnable, snapshot.McpEnabled); EnableWindow(apply, snapshot.McpEnabled); EnableWindow(portEdit, snapshot.McpEnabled); EnableWindow(stdio, snapshot.McpEnabled);
                 EnableWindow(httpCopy, snapshot.McpEnabled && snapshot.HttpEnabled); EnableWindow(cliCopy, snapshot.CliEnabled);
                 SetTextIfChanged(logTitle, Ui.Format(UiText.AgentLogTitle, snapshot.Requests.Count));
             }
@@ -131,29 +131,30 @@ internal sealed unsafe partial class Win32DebugWindows
             SetWindowTextW(readOnly, Ui[UiText.AgentReadOnly]); SetWindowTextW(cliGroup, Ui[UiText.AgentCliGroup]); SetWindowTextW(cliEnable, Ui[UiText.AgentCliEnable]); SetWindowTextW(cliCopy, Ui[UiText.AgentCopyCmd]);
             SetWindowTextW(mcpGroup, Ui[UiText.AgentMcpGroup]); SetWindowTextW(mcpEnable, Ui[UiText.AgentMcpEnable]); SetWindowTextW(httpEnable, Ui[UiText.AgentHttpEnable]); SetWindowTextW(portLabel, Ui[UiText.AgentHttpPort]); SetWindowTextW(apply, Ui[UiText.AgentHttpApply]);
             SetWindowTextW(stdio, Ui[UiText.AgentCopyStdio]); SetWindowTextW(httpCopy, Ui[UiText.AgentCopyHttp]); SetWindowTextW(clear, Ui[UiText.AgentLogClear]); SetWindowTextW(close, Ui[UiText.SnapClose]);
-             feedbackError = false; SetWindowTextW(feedback, ""); AddColumns();
+            feedbackError = false; SetWindowTextW(feedback, ""); AddColumns(); Layout();
         }
 
         private void FillRows(IReadOnlyList<AgentRequestLog> requests)
         {
+            IReadOnlyList<AgentRequestLog> rows = requests.Reverse().ToArray();
             int selected = (int)SendMessageW(list, 0x100c, -1, 2), top = (int)SendMessageW(list, 0x1027, 0, 0);
             AgentRequestLog? selectedRequest = selected >= 0 && selected < displayedRequests.Count ? displayedRequests[selected] : null;
             int newSelection = -1;
             if (selectedRequest is not null)
-                for (int i = 0; i < requests.Count; i++)
-                    if (ReferenceEquals(requests[i], selectedRequest) || requests[i] == selectedRequest) { newSelection = i; break; }
+                for (int i = 0; i < rows.Count; i++)
+                    if (ReferenceEquals(rows[i], selectedRequest) || rows[i] == selectedRequest) { newSelection = i; break; }
             SendMessageW(list, SetRedraw, 0, 0);
             try
             {
                 SendMessageW(list, 0x1009, 0, 0);
-                foreach (var item in requests)
+                foreach (var item in rows)
                 {
                     string[] columns = [item.Time.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture), item.Source, item.Action, item.DurationMs.ToString("0.0", CultureInfo.InvariantCulture) + " ms", ResultLabel(item.Result)];
                     InsertRow(columns);
                 }
             }
             finally { SendMessageW(list, SetRedraw, 1, 0); }
-            displayedRequests = requests;
+            displayedRequests = rows;
             int count = (int)SendMessageW(list, 0x1004, 0, 0);
             if (count > 0 && top >= 0) SendMessageW(list, 0x1013, Math.Min(top, count - 1), 0);
             if (newSelection >= 0 && newSelection < count)
@@ -227,10 +228,10 @@ internal sealed unsafe partial class Win32DebugWindows
                 Feedback(enabled ? Ui.Format(UiText.AgentHttpApplied, actual.HttpUrl ?? actual.HttpPort.ToString(CultureInfo.InvariantCulture)) :
                     Ui.Format(UiText.AgentPortSaved, selected), false);
             }
-            catch (Exception e) { Feedback(e.Message, true); }
+            catch (Exception e) { Feedback(LocalizedAgentError(e), true); }
             Refresh(force: true);
         }
-        private int ParsePort() => int.TryParse(Text(portEdit), NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) && value is >= 0 and <= 65535 ? value : throw new FormatException(Ui[UiText.AgentPortError]);
+        private int ParsePort() => int.TryParse(Text(portEdit), NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) && value is 0 or >= 1024 and <= 65535 ? value : throw new FormatException(Ui[UiText.AgentPortError]);
         private string StdioConfiguration()
         {
             string command = FindCliPath() ?? "lmplayer";
@@ -294,6 +295,12 @@ internal sealed unsafe partial class Win32DebugWindows
         }
 
         private void SetTextIfChanged(nint control, string text) { if (Text(control) != text) SetWindowTextW(control, text); }
+        private string LocalizedAgentError(Exception error) => error switch
+        {
+            InvalidOperationException when error.Message == "Enable MCP before enabling HTTP." => Ui[UiText.AgentEnableMcpFirst],
+            FormatException when error.Message.StartsWith("Port must be", StringComparison.Ordinal) => Ui[UiText.AgentPortError],
+            _ => error.Message
+        };
 
         private void ContextMenu(nint packed)
         {
@@ -319,10 +326,17 @@ internal sealed unsafe partial class Win32DebugWindows
             if (draw.Header.Code != -12) return 0;
             if (draw.Stage == 1) return 0x10; // CDRF_NOTIFYPOSTPAINT
             if (draw.Stage != 2 || displayedRequests.Count != 0) return 0;
-            GetClientRect(list, out var client); var rect = new DrawRect { Right = client.Right, Bottom = client.Bottom };
-            SetTextColor(draw.Hdc, (int)GetSysColor(17)); SetBkMode(draw.Hdc, 1);
-            DrawTextW(draw.Hdc, Ui[UiText.AgentEmptyLog], -1, ref rect, 0x25); // centered, vertically centered, single line
-            return 0;
+            GetClientRect(list, out var client); int headerHeight = 0; nint header = SendMessageW(list, 0x101f, 0, 0);
+            if (header != 0 && GetClientRect(header, out var headerRect)) headerHeight = headerRect.Bottom;
+            var rect = new DrawRect { Left = 0, Top = headerHeight, Right = client.Right, Bottom = client.Bottom };
+            nint oldFont = uiFont == 0 ? 0 : SelectObject(draw.Hdc, uiFont);
+            try
+            {
+                SetTextColor(draw.Hdc, (int)GetSysColor(17)); SetBkMode(draw.Hdc, 1);
+                DrawTextW(draw.Hdc, Ui[UiText.AgentEmptyLog], -1, ref rect, 0x25); // centered, vertically centered, single line
+                return 0;
+            }
+            finally { if (oldFont != 0) SelectObject(draw.Hdc, oldFont); }
         }
 
         protected override void Closed() => KillTimer(hwnd, 1);
@@ -354,7 +368,7 @@ internal sealed unsafe partial class Win32DebugWindows
         [DllImport("kernel32")] private static extern nint GlobalFree(nint memory);
         [DllImport("user32")] private static extern nint GetFocus();
         [DllImport("user32")] private static extern bool GetWindowRect(nint hwnd, out DrawRect rect);
-        [DllImport("user32")] private static extern int DrawTextW(nint dc, string text, int count, ref DrawRect rect, uint format);
+        [DllImport("user32", CharSet = CharSet.Unicode)] private static extern int DrawTextW(nint dc, string text, int count, ref DrawRect rect, uint format);
         [DllImport("gdi32")] private static extern int SetBkMode(nint dc, int mode);
     }
 }

@@ -61,6 +61,7 @@ public sealed class UiSnapshotAgentControlTests
         Assert.Equal(chinese ? (http ? "http://127.0.0.1:18745/mcp" : "未启用") : (http ? "http://127.0.0.1:18745/mcp" : "Off"), Text(GetDlgItem(hwnd, 314)));
         Assert.Equal(http, IsWindowEnabled(GetDlgItem(hwnd, 315)));
         Assert.Equal(http, IsWindowEnabled(GetDlgItem(hwnd, 316)));
+        Assert.Equal(http, IsWindowEnabled(GetDlgItem(hwnd, 311)));
         nint header = SendMessageW(GetDlgItem(hwnd, 319), 0x101f, 0, 0);
         int columnCount = (int)SendMessageW(header, 0x1200, 0, 0); Assert.Equal(5, columnCount);
         for (int i = 0; i < columnCount; i++)
@@ -71,6 +72,7 @@ public sealed class UiSnapshotAgentControlTests
         Assert.True(GetWindowRect(hwnd, out var rect)); Assert.True(rect.Right < 0, "Agent Control must stay off-screen.");
         if (!empty)
         {
+            Assert.Equal(now.AddSeconds(2).ToLocalTime().ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture), ListText(GetDlgItem(hwnd, 319), 0, 0));
             SelectRow(GetDlgItem(hwnd, 319), 1);
             host.SetSnapshotForTesting(host.Snapshot() with { AuditSequence = 1 });
             Thread.Sleep(650);
@@ -121,11 +123,24 @@ public sealed class UiSnapshotAgentControlTests
         finally { Marshal.FreeHGlobal(pointer); }
     }
 
+    private static string ListText(nint list, int row, int subItem)
+    {
+        nint text = Marshal.AllocHGlobal(256), pointer = Marshal.AllocHGlobal(Marshal.SizeOf<ListViewText>());
+        try
+        {
+            var item = new ListViewText { Mask = 1, Item = row, SubItem = subItem, Text = text, TextMax = 128 };
+            Marshal.StructureToPtr(item, pointer, false); SendMessageW(list, 0x1073, row, pointer);
+            return Marshal.PtrToStringUni(text) ?? "";
+        }
+        finally { Marshal.FreeHGlobal(pointer); Marshal.FreeHGlobal(text); }
+    }
+
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] private struct Point { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] private struct BitmapInfo { public uint Size; public int Width, Height; public ushort Planes, Bits; public uint Compression, ImageSize; public int XPels, YPels; public uint Used, Important, Color; }
     [StructLayout(LayoutKind.Sequential)] private struct HeaderItem { public uint Mask; public int Width; public nint Text; public nint Bitmap; public int TextMax; public int Format; public nint Param; public int Image; public int Order; public int Type; public nint Filter; public int State; }
     [StructLayout(LayoutKind.Sequential)] private struct ListViewState { public uint Mask; public int Item; public int SubItem; public uint State; public uint StateMask; }
+    [StructLayout(LayoutKind.Sequential)] private struct ListViewText { public uint Mask; public int Item; public int SubItem; public uint State; public uint StateMask; public nint Text; public int TextMax; public int Image; public nint Param; public int Indent; public int GroupId; public uint Columns; public nint ColumnFormat; public int Group; }
     [DllImport("user32")] private static extern bool GetWindowRect(nint hwnd, out Rect rect);
     [DllImport("user32")] private static extern nint GetWindowLongPtrW(nint hwnd, int index);
     [DllImport("user32")] private static extern bool IsWindowEnabled(nint hwnd);
