@@ -56,4 +56,30 @@ public sealed class VariableControlTests
         value.Set(3); var locks = inspector.ControlLocks(); Assert.Equal("global:HP", Assert.Single(locks).Address); Assert.True(locks[0].Blocked > 0);
         inspector.Unlock("global:HP"); Assert.Empty(inspector.ControlLocks());
     }
+
+    [Fact]
+    public void BothMatchesNameOrValueAndNumericGrammarDoesNotSearchContainerSummaries()
+    {
+        using var vm = new LmVm(new MemoryScriptSource()); var inspector = new VariableInspector(vm, new(false));
+        vm.Expressions.Variables.Declare("HP", OperandType.Integer, VariableScope.Global, () => 150);
+        var array = vm.Expressions.Variables.Declare("Values", OperandType.Integer, VariableScope.Global, () => 0); array.Resize(100); array.Set(75, 50);
+        Assert.Contains(inspector.ControlFind(new(Search: "HP", Category: "global", Match: "both", Limit: 20)).Rows, row => row.Address == "global:HP");
+        Assert.Contains(inspector.ControlFind(new(Search: ">= 100", Category: "global", Match: "both", Limit: 20)).Rows, row => row.Address == "global:HP");
+        Assert.Contains(inspector.ControlFind(new(Search: "100..50", Category: "global", Match: "value", Limit: 20)).Rows, row => row.Address == "global:Values[50]");
+        Assert.Contains(inspector.ControlFind(new(Search: "!= 150", Category: "global", Match: "value", Limit: 20)).Rows, row => row.Address == "global:Values[0]");
+        Assert.DoesNotContain(inspector.ControlFind(new(Search: "1", Category: "global", Match: "value", Type: "array", Limit: 20)).Rows, row => row.Expandable);
+    }
+
+    [Fact]
+    public void RecentSamplingAndMissingLocksAreVisibleAndPersistentCountsAreAccurate()
+    {
+        using var vm = new LmVm(new MemoryScriptSource()); var inspector = new VariableInspector(vm, new(false));
+        var hp = vm.Expressions.Variables.Declare("HP", OperandType.Integer, VariableScope.Global, () => 1);
+        vm.Expressions.Variables.Declare("Flag", OperandType.Boolean, VariableScope.Status, () => true);
+        inspector.ControlFind(new(Limit: 20)); hp.SetScalar(2); Thread.Sleep(380);
+        var recent = inspector.ControlFind(new(Category: "recent", Limit: 20)); Assert.Contains(recent.Rows, row => row.Address == "global:HP");
+        vm.Expressions.Variables.Declare("gone", OperandType.Integer, VariableScope.Local, () => 1); inspector.Lock("local:0:gone"); vm.Expressions.Variables.ReturnFrom(0);
+        var locked = inspector.ControlFind(new(Category: "locked", Limit: 20)); Assert.Contains(locked.Rows, row => row.Address == "local:0:gone");
+        Assert.True(locked.Counts["persistent"] >= 1);
+    }
 }

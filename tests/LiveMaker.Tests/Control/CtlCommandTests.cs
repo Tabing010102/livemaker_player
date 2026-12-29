@@ -50,6 +50,60 @@ public sealed class CtlCommandTests
         Assert.Equal(0, result.Code); Assert.Contains("10x8", result.Output, StringComparison.Ordinal); Assert.DoesNotContain("THIS_MUST_NOT_BE_PRINTED", result.Output, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task PositionalValuesAndRawConsoleArgumentsAreForwarded()
+    {
+        using var scope = new DataScope(); var requests = new List<ControlIpcRequest>(); await using var server = Start(requests);
+        string pid = Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal(0, Execute("var-set", "global:HP", "90", "--pid", pid).Code);
+        Assert.Equal("90", requests.Last(r => r.Method == "var_set").Params.GetProperty("value").GetString());
+        Assert.Equal(0, Execute("var-lock", "status:Flag", "true", "--pid", pid).Code);
+        Assert.Equal("true", requests.Last(r => r.Method == "var_lock").Params.GetProperty("value").GetString());
+        Assert.Equal(0, Execute("cmd", "set", "global:Text", "a\nb", "--escaped", "--pid", pid).Code);
+        Assert.Contains("--escaped", requests.Last(r => r.Method == "cmd").Params.GetProperty("command").GetString(), StringComparison.Ordinal);
+        Assert.Equal(0, Execute("quit", "--pid", pid).Code); Assert.Equal("quit", requests.Last().Method);
+    }
+
+    [Fact]
+    public async Task WaitMenuAndLocalHelpValidateWithoutSendingGarbage()
+    {
+        using var scope = new DataScope(); var requests = new List<ControlIpcRequest>(); await using var server = Start(requests);
+        string pid = Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal(0, Execute("wait", "--menu", "--pid", pid).Code);
+        Assert.True(requests.Last(r => r.Method == "wait").Params.GetProperty("menu").GetBoolean());
+        int before = requests.Count; var extra = Execute("wait", "--menu", "--idle", "true", "unexpected", "--pid", pid);
+        Assert.Equal(2, extra.Code); Assert.Equal(before, requests.Count);
+        var help = Execute("click", "--help"); Assert.Equal(0, help.Code); Assert.Contains("click [TARGET]", help.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task HumanAndJsonOutputUseDifferentStableRepresentations()
+    {
+        using var scope = new DataScope(); var requests = new List<ControlIpcRequest>();
+        await using var server = Start(requests, resultFactory: request => request.Method switch
+        {
+            "status" => new JsonObject { ["state"] = "Running", ["location"] = "main:1", ["paused"] = false, ["readOnly"] = false, ["waitingForInput"] = true, ["width"] = 800, ["height"] = 600 },
+            "vars_get" => new JsonObject { ["address"] = "global:HP", ["category"] = "global", ["type"] = "integer", ["value"] = "90", ["writable"] = true, ["expandable"] = false, ["locked"] = false },
+            "vars_locks" => new JsonObject { ["locks"] = new JsonArray(new JsonObject { ["address"] = "global:HP", ["category"] = "global", ["value"] = "90", ["blocked"] = 0 }) },
+            _ => new JsonObject { ["ok"] = true }
+        });
+        string pid = Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var status = Execute("status", "--pid", pid); Assert.Contains("State: Running", status.Output, StringComparison.Ordinal); Assert.DoesNotContain("{\"state\"", status.Output, StringComparison.Ordinal);
+        var get = Execute("var-get", "global:HP", "--pid", pid); Assert.Contains("global:HP", get.Output, StringComparison.Ordinal); Assert.DoesNotContain("{\"address\"", get.Output, StringComparison.Ordinal);
+        var locks = Execute("locks", "--pid", pid); Assert.Contains("global:HP", locks.Output, StringComparison.Ordinal); Assert.DoesNotContain("{\"locks\"", locks.Output, StringComparison.Ordinal);
+        var json = Execute("status", "--pid", pid, "--json"); Assert.StartsWith("{\"state\"", json.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FindPlayerUsesThePublishedToolsLayout()
+    {
+        string root = Path.Combine(Environment.GetEnvironmentVariable("LM_TEST_OUTPUT") ?? Path.Combine("tmp", "ctl-tests"), "find-player-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(root, "tools"));
+        string expected = Path.Combine(root, "LiveMaker.Player.exe"); File.WriteAllBytes(expected, []);
+        try { Assert.Equal(Path.GetFullPath(expected), CtlCommand.FindPlayer(Path.Combine(root, "tools"))); }
+        finally { try { Directory.Delete(root, true); } catch (IOException) { } }
+    }
+
     private static (int Code, string Output, string Error) Execute(params string[] arguments)
     {
         var output = new StringWriter(); var error = new StringWriter();
@@ -57,13 +111,14 @@ public sealed class CtlCommandTests
         return (code, output.ToString(), error.ToString());
     }
 
-    private static ControlIpcServer Start(List<ControlIpcRequest> requests, JsonObject? result = null)
+    private static ControlIpcServer Start(List<ControlIpcRequest> requests, JsonObject? result = null, Func<ControlIpcRequest, JsonObject>? resultFactory = null)
     {
         string endpoint = ControlInstanceRegistry.EndpointFor(Environment.ProcessId);
         var server = new ControlIpcServer(endpoint, "ctl-test-token", (request, _) =>
         {
             requests.Add(request);
-            return Task.FromResult(new ControlIpcResponse(request.Jsonrpc, request.Id, ControlJson.ToElement(result ?? new JsonObject { ["state"] = "Running" })));
+            JsonObject payload = resultFactory?.Invoke(request) ?? result ?? new JsonObject { ["state"] = "Running" };
+            return Task.FromResult(new ControlIpcResponse(request.Jsonrpc, request.Id, ControlJson.ToElement(payload)));
         });
         server.Start();
         ControlInstanceRegistry.Publish(ControlInstanceRegistry.Create("game/Game.exe", "Test", true, true, false, null, false,
