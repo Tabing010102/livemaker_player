@@ -350,9 +350,9 @@ public static class GameApplication
             });
         using var debugger = debugHost = new GameDebugger(options, vm, log, consoleShortcut, controls, rayLog, consoleLocale, dialogs, pathCommands, settings, offscreenConsole, snapshots, saveLocations) { InspectorTranslations = translations };
         using var agentControl = new AgentControlHost(options, options.Game, project?.ProjectName.Text, dataDirectory, log, command => debugHost?.ExecuteConsole(command));
-        if (agentControl.Settings.CliEnabled || agentControl.Settings.McpEnabled || agentControl.Settings.HttpEnabled)
+        if (options.AllowsDeveloperWindows || agentControl.Settings.CliEnabled || agentControl.Settings.McpEnabled || agentControl.Settings.HttpEnabled)
         {
-            agentControl.Start();
+            if (agentControl.Settings.CliEnabled || agentControl.Settings.McpEnabled || agentControl.Settings.HttpEnabled) agentControl.Start();
             debugger.AttachAgentControl(agentControl);
             if (debugger.Session is { } agentSession) agentControl.AttachSession(agentSession, snapshots);
         }

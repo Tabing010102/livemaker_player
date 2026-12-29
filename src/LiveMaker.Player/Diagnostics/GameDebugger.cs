@@ -55,7 +55,7 @@ internal sealed class GameDebugger : IDisposable
     {
         if (windows is null)
         {
-            var queue = new DebugCommandQueue { Locale = locale, GameDialogOpen = GameDialogOpen };
+            var queue = session?.CommandQueue ?? new DebugCommandQueue { Locale = locale, GameDialogOpen = GameDialogOpen };
             try
             {
                 if (OperatingSystem.IsWindows()) windows = new Win32DebugWindows(queue, log, dialogs);
@@ -66,9 +66,18 @@ internal sealed class GameDebugger : IDisposable
             }
             catch (InvalidOperationException ex) { log.Write(LogLevel.Error, LogSource.Player, ex.Message); return; }
             if (saveLocations is not null) saveLocations.OpenWindow = snapshot => windows.OpenSaveLocation(snapshot);
-            session = new(vm, queue, log, windows.OpenInspector) { ToggleConsole = windows.ToggleConsole, OpenCache = windows.OpenCache, OpenSnapshots = windows.OpenSnapshots,
-                Player = player, RayLog = rayLog, Settings = settings, Snapshots = snapshots, SaveLocations = saveLocations };
+            if (session is null)
+            {
+                session = new(vm, queue, log, windows.OpenInspector) { ToggleConsole = windows.ToggleConsole, OpenCache = windows.OpenCache, OpenSnapshots = windows.OpenSnapshots,
+                    Player = player, RayLog = rayLog, Settings = settings, Snapshots = snapshots, SaveLocations = saveLocations };
+            }
+            else session.AttachWindows(windows);
             if (player is not null) player.OpenSpeedDialog = windows.OpenSpeedDialog;
+            if (session.AgentControl is { } agent)
+            {
+                windows.AttachAgentControl(agent);
+                agent.AttachWindow(() => windows?.OpenAgentControl(agent));
+            }
             log.Write(LogLevel.Info, LogSource.Console, locale[UiText.Ready]);
         }
         windows.ToggleConsole();

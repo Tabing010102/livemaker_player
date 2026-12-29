@@ -291,7 +291,7 @@ public sealed class ControlIpcServer : IAsyncDisposable
 }
 
 /// <summary>Client used by both the control CLI and the stdio MCP bridge.</summary>
-public sealed class ControlIpcClient : IAsyncDisposable
+public sealed class ControlIpcClient : IAsyncDisposable, IDisposable
 {
     private readonly ControlInstance instance;
     private readonly string client;
@@ -334,6 +334,7 @@ public sealed class ControlIpcClient : IAsyncDisposable
         RequestAsync(method, ControlJson.ToElement(parameters), cancellationToken).GetAwaiter().GetResult();
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    public void Dispose() => DisposeAsync().GetAwaiter().GetResult();
 
     private static JsonElement EmptyObject() => JsonDocument.Parse("{}").RootElement.Clone();
 }

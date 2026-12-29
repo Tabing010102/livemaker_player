@@ -99,10 +99,10 @@ public sealed class DebugSession : IDisposable
     private LmVm vm;
     private readonly DebugCommandQueue queue;
     private readonly PlayerLog log;
-    private readonly Action? openInspector;
-    internal Action? ToggleConsole { get; init; }
-    internal Action<CacheDialogSnapshot>? OpenCache { get; init; }
-    internal Func<string, string, Task>? OpenSnapshots { get; init; }
+    private Action? openInspector;
+    internal Action? ToggleConsole { get; set; }
+    internal Action<CacheDialogSnapshot>? OpenCache { get; set; }
+    internal Func<string, string, Task>? OpenSnapshots { get; set; }
     internal IDebugPlayer? Player { get; init; }
     internal PlayerPathCommands? Paths { get; init; }
     internal RaylibLog? RayLog { get; init; }
@@ -113,6 +113,14 @@ public sealed class DebugSession : IDisposable
     internal SaveLocationController? SaveLocations { get; set; }
     internal AgentControlHost? AgentControl { get; set; }
     internal bool AtPresentedFrame => queue.AtPresentedFrame;
+    internal DebugCommandQueue CommandQueue => queue;
+    internal void AttachWindows(IDebugWindows windows)
+    {
+        openInspector = windows.OpenInspector;
+        ToggleConsole = windows.ToggleConsole;
+        OpenCache = windows.OpenCache;
+        OpenSnapshots = windows.OpenSnapshots;
+    }
     internal void Rebind(LmVm next, VariableInspector variables)
     {
         Variables.Close(); vm = next; Variables = variables; Variables.HistoryChanged = queue.VariablesChanged; queue.VariablesChanged();
