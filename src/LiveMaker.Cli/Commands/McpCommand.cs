@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LiveMaker.Core.Control;
@@ -14,74 +15,89 @@ public sealed class McpCommand : ICliCommand
     {
         try
         {
-            int? pid = null;
-            for (int i = 0; i < arguments.Length; i++)
-            {
-                if (arguments[i] != "--pid" || ++i >= arguments.Length || !int.TryParse(arguments[i], out int value)) { context.Error.WriteLine("Usage: lmplayer mcp [--pid PID]"); return 2; }
-                pid = value;
-            }
+            int? pid = ParseArguments(arguments);
             while (true)
             {
                 string? line = context.Input?.ReadLine();
                 if (line is null) break;
-                var request = JsonSerializer.Deserialize(line, ControlJsonContext.Default.McpJsonRpcRequest);
-                if (request is null) { context.Error.WriteLine("Invalid MCP request."); continue; }
-                var response = Handle(request, pid, context);
+                if (string.IsNullOrWhiteSpace(line)) continue;
+                McpJsonRpcResponse? response;
+                try
+                {
+                    var request = JsonSerializer.Deserialize(line, ControlJsonContext.Default.McpJsonRpcRequest);
+                    response = request is null
+                        ? null
+                        : McpRouter.Route(request, new(
+                            Instances: () => Task.FromResult(Instances()),
+                            Launch: args => Task.FromResult(Launch(args)),
+                            Control: (method, args) => Task.FromResult(Send(pid, method, args))));
+                    if (request is null) context.Error.WriteLine("Invalid MCP request.");
+                }
+                catch (JsonException e)
+                {
+                    context.Error.WriteLine("Invalid MCP JSON: " + e.Message);
+                    continue;
+                }
                 if (response is not null) context.Output.WriteLine(JsonSerializer.Serialize(response, ControlJsonContext.Default.McpJsonRpcResponse));
             }
             return 0;
         }
+        catch (CtlUsageException e) { context.Error.WriteLine(e.Message); return 2; }
         catch (Exception e) { context.Error.WriteLine(e.Message); return 1; }
     }
 
-    private static McpJsonRpcResponse? Handle(McpJsonRpcRequest request, int? pid, CommandContext context)
+    private static int? ParseArguments(string[] arguments)
     {
-        if (request.Method.StartsWith("notifications/", StringComparison.Ordinal)) return null;
-        if (request.Method == "initialize") return Ok(request, ControlJson.McpInitialize());
-        if (request.Method == "ping") return Ok(request, ControlJson.Empty());
-        if (request.Method == "tools/list") return Ok(request, ControlJson.McpTools(McpToolCatalog.Tools));
-        if (request.Method != "tools/call") return Error(request, -32601, "Unknown MCP method.");
-        string name = request.Params.TryGetProperty("name", out var nameValue) ? nameValue.GetString() ?? "" : "";
-        if (McpToolCatalog.Find(name) is null) return Error(request, -32602, "Unknown MCP tool: " + name);
-        JsonElement toolArguments = request.Params.TryGetProperty("arguments", out var args) ? args : JsonDocument.Parse("{}").RootElement.Clone();
-        try
+        int? pid = null;
+        for (int i = 0; i < arguments.Length; i++)
         {
-            if (name == "lm_instances") return Ok(request, ControlJson.McpContent(new McpContentBlock("text", JsonSerializer.Serialize(ControlInstanceRegistry.List(), ControlJsonContext.Default.ControlInstanceArray))));
-            if (name == "lm_launch")
-            {
-                string game = toolArguments.GetProperty("game").GetString() ?? throw new InvalidOperationException("lm_launch requires game.");
-                bool hidden = toolArguments.TryGetProperty("hidden", out var hiddenNode) && hiddenNode.ValueKind == JsonValueKind.True;
-                var launched = CtlCommand.LaunchInstance(game, hidden, false, true, false, 0, 10000);
-                return Ok(request, ControlJson.McpContent(new McpContentBlock("text", JsonSerializer.Serialize(launched, ControlJsonContext.Default.ControlInstance))));
-            }
-            ControlInstance instance = Select(toolArguments, pid);
-            var client = new ControlIpcClient(instance, "mcp-stdio");
-            string method = name switch
-            {
-                "lm_observe" => toolArguments.TryGetProperty("view", out var view) ? view.GetString() switch { "scene" or "targets" => "scene", "vars" => "vars_find", "logs" => "logs", _ => "status" } : "status",
-                "lm_screenshot" => "screenshot", "lm_input" => toolArguments.GetProperty("action").GetString() ?? "click",
-                "lm_wait" => "wait", "lm_flow" => toolArguments.GetProperty("action").GetString() ?? "status", "lm_vars" => toolArguments.GetProperty("action").GetString() ?? "vars_find",
-                "lm_snapshot" => "snapshots_" + (toolArguments.TryGetProperty("action", out var action) ? action.GetString() : "list"),
-                "lm_command" => "cmd", _ => name
-            };
-            var response = client.Request(method, toolArguments);
-            if (response.Error is { } error) return Error(request, -32000, error.Message);
-            if (name == "lm_screenshot" && response.Result is { } image && image.TryGetProperty("base64", out var data))
-                return Ok(request, ControlJson.McpContent(new McpContentBlock("image", Data: data.GetString(), MimeType: "image/png")));
-            return Ok(request, ControlJson.McpContent(new McpContentBlock("text", response.Result?.GetRawText() ?? "null")));
+            if (arguments[i] != "--pid" || ++i >= arguments.Length || !int.TryParse(arguments[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out int value))
+                throw new CtlUsageException("Usage: lmplayer mcp [--pid PID]");
+            pid = value;
         }
-        catch (Exception e) { return Error(request, -32000, e.Message); }
+        return pid;
+    }
+
+    private static JsonObject Instances() => new()
+    {
+        ["instances"] = JsonSerializer.SerializeToNode(ControlInstanceRegistry.List(), ControlJsonContext.Default.ControlInstanceArray)
+    };
+
+    private static JsonObject Launch(JsonElement arguments)
+    {
+        string game = arguments.GetProperty("game").GetString() ?? throw new InvalidOperationException("lm_launch requires game.");
+        bool hidden = Bool(arguments, "hidden");
+        bool readOnly = Bool(arguments, "readonly");
+        bool mcpHttp = Bool(arguments, "mcpHttp");
+        int port = Int(arguments, "mcpHttpPort", 0);
+        int timeout = Int(arguments, "timeoutMs", 10000);
+        ControlInstance launched = CtlCommand.LaunchInstance(game, hidden, readOnly, true, mcpHttp, port, timeout);
+        return new() { ["instance"] = JsonSerializer.SerializeToNode(launched, ControlJsonContext.Default.ControlInstance) };
+    }
+
+    private static ControlIpcResponse Send(int? pid, string method, JsonElement arguments)
+    {
+        ControlInstance instance = Select(arguments, pid);
+        using var client = new ControlIpcClient(instance, "mcp-stdio");
+        return client.Request(method, arguments);
     }
 
     private static ControlInstance Select(JsonElement arguments, int? pid)
     {
         int? requested = pid;
-        if (arguments.TryGetProperty("pid", out var value) && value.TryGetInt32(out int explicitPid)) requested = explicitPid;
+        if (arguments.TryGetProperty("pid", out var value))
+        {
+            if (!value.TryGetInt32(out int explicitPid)) throw new CtlUsageException("The MCP pid must be an integer.");
+            requested = explicitPid;
+        }
         if (requested is int id) return ControlInstanceRegistry.Read(id) ?? throw new InvalidOperationException($"No running Player instance with PID {id}.");
         var instances = ControlInstanceRegistry.List();
-        return instances.Length == 1 ? instances[0] : throw new InvalidOperationException(instances.Length == 0 ? "No running Player instances." : "More than one Player is running; specify pid.");
+        return instances.Length == 1 ? instances[0] : throw new InvalidOperationException(instances.Length == 0
+            ? "No running Player instances."
+            : "More than one Player is running; specify pid.");
     }
 
-    private static McpJsonRpcResponse Ok(McpJsonRpcRequest request, JsonObject result) => new("2.0", request.Id, ControlJson.ToElement(result));
-    private static McpJsonRpcResponse Error(McpJsonRpcRequest request, int code, string message) => new("2.0", request.Id, Error: new McpError(code, message));
+    private static bool Bool(JsonElement value, string name) => value.TryGetProperty(name, out var node) && node.ValueKind == JsonValueKind.True;
+    private static int Int(JsonElement value, string name, int fallback) => value.TryGetProperty(name, out var node) && node.TryGetInt32(out int result) ? result : fallback;
+    private sealed class CtlUsageException(string message) : Exception(message);
 }
