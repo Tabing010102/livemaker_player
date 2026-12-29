@@ -139,6 +139,8 @@ internal sealed unsafe partial class Win32DebugWindows
             "成功" or "OK" or "ok" => Ui[UiText.AgentResultOk], "只读拒绝" or "Blocked (read-only)" or "read_only" => Ui[UiText.AgentResultDenied],
             "暂停拒绝" or "Blocked (paused)" or "paused" => Ui[UiText.AgentResultPaused],
             "timeout" => Ui[UiText.AgentResultTimeout],
+            "invalid_params" => Ui[UiText.AgentResultInvalid],
+            "not_found" => Ui[UiText.AgentResultNotFound],
             var failed when failed.StartsWith("failed:", StringComparison.OrdinalIgnoreCase) => Ui[UiText.AgentResultFailed] + failed[7..],
             _ => result
         };

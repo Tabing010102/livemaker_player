@@ -91,7 +91,7 @@ public static class McpRouter
                 blocks.Add(new("text", $"Screenshot {size}" + (path.Length == 0 ? "" : $" saved to {path}")));
                 return Ok(request, ControlJson.McpContent(blocks.ToArray()));
             }
-            return Text(request, reply.Result is { } result ? JsonNode.Parse(result.GetRawText()) as JsonObject ?? new() : new());
+            return TextRaw(request, reply.Result?.GetRawText() ?? "null");
         }
         catch (McpParameterException e) { return Error(request, -32602, e.Message); }
         catch (Exception e) { return Error(request, -32000, e.Message); }
@@ -158,5 +158,7 @@ public static class McpRouter
     private static McpJsonRpcResponse Error(McpJsonRpcRequest request, int code, string message) => new("2.0", request.Id, Error: new(code, message));
     private static McpJsonRpcResponse Text(McpJsonRpcRequest request, JsonObject value) =>
         Ok(request, ControlJson.McpContent(new McpContentBlock("text", ControlJson.Serialize(value))));
+    private static McpJsonRpcResponse TextRaw(McpJsonRpcRequest request, string value) =>
+        Ok(request, ControlJson.McpContent(new McpContentBlock("text", value)));
     private sealed class McpParameterException(string message) : FormatException(message);
 }

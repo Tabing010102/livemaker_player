@@ -91,7 +91,8 @@ internal sealed class AgentControlHost : IDisposable
     {
         if (args.Length == 0)
         {
-            openWindow?.Invoke();
+            if (openWindow is null) throw new FormatException("Agent control window is unavailable.");
+            openWindow.Invoke();
             return "Opened Agent Control.";
         }
         if (args[0].Equals("status", StringComparison.OrdinalIgnoreCase))
@@ -155,7 +156,7 @@ internal sealed class AgentControlHost : IDisposable
         if (request.Client == "cli" && !current.CliEnabled) return Task.FromResult(Failure(request, "disabled", "CLI control is disabled."));
         if (request.Client.StartsWith("mcp", StringComparison.Ordinal) && !current.McpEnabled)
             return Task.FromResult(Failure(request, "disabled", "MCP is disabled. Enable it in Agent control or launch with --mcp."));
-        if (controlSuspended && request.Method is not ("ping" or "status" or "scene" or "vars_find" or "vars_get" or "vars_locks" or "logs" or "history" or "slots" or "snapshot_list" or "snapshots_list" or "screenshot" or "resume" or "step"))
+        if (controlSuspended && request.Method is not ("ping" or "status" or "scene" or "vars_find" or "vars_get" or "vars_locks" or "logs" or "history" or "slots" or "snapshot_list" or "snapshots_list" or "screenshot" or "resume"))
             return Task.FromResult(Failure(request, "paused", "External control is paused by the user."));
         return RunAndAuditAsync(request, source, cancellationToken);
     }
@@ -202,6 +203,7 @@ internal sealed class AgentControlHost : IDisposable
         bool http = args.TryGetProperty("mcpHttp", out var httpNode) && httpNode.ValueKind == JsonValueKind.True;
         int port = args.TryGetProperty("mcpHttpPort", out var portNode) && portNode.TryGetInt32(out int parsedPort) ? parsedPort : 0;
         int timeout = args.TryGetProperty("timeoutMs", out var timeoutNode) && timeoutNode.TryGetInt32(out int parsedTimeout) ? parsedTimeout : 10000;
+        if (http && port is not 0 and < 1024 or > 65535) throw new FormatException("MCP HTTP port must be 0 (auto) or 1024–65535.");
         string path = Environment.ProcessPath ?? throw new InvalidOperationException("Player path is unavailable.");
         var psi = new ProcessStartInfo(path) { UseShellExecute = false, CreateNoWindow = hidden };
         psi.ArgumentList.Add(Path.GetFullPath(game)); psi.ArgumentList.Add("--control"); psi.ArgumentList.Add("--mcp");
@@ -213,6 +215,7 @@ internal sealed class AgentControlHost : IDisposable
         ControlInstance? launched = null;
         while (launched is null && Environment.TickCount64 < deadline)
         {
+            if (process.HasExited) throw new InvalidOperationException($"LiveMaker.Player exited before publishing its endpoint (exit code {process.ExitCode}).");
             launched = ControlInstanceRegistry.List().FirstOrDefault(item => item.Pid == process.Id);
             if (launched is null) await Task.Delay(25).ConfigureAwait(false);
         }
@@ -224,8 +227,10 @@ internal sealed class AgentControlHost : IDisposable
     {
         string summary = request.Method switch
         {
-            "var_get" or "var_set" or "var_lock" or "var_unlock" => request.Params.TryGetProperty("address", out var address) && address.ValueKind == JsonValueKind.String
+            "vars_get" or "var_set" or "var_lock" or "var_unlock" => request.Params.TryGetProperty("address", out var address) && address.ValueKind == JsonValueKind.String
                 ? request.Method + " " + address.GetString() : request.Method,
+            "vars_find" => request.Params.TryGetProperty("search", out var search) && search.ValueKind == JsonValueKind.String
+                ? request.Method + " " + search.GetString() : request.Method,
             "click" or "move" or "drag" => request.Params.TryGetProperty("target", out var target) && target.ValueKind == JsonValueKind.String
                 ? request.Method + " " + target.GetString() : request.Method,
             "cmd" => request.Params.TryGetProperty("command", out var command) && command.ValueKind == JsonValueKind.String

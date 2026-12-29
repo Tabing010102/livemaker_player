@@ -1,5 +1,15 @@
 const state = {value:null};
 function agentLanguage() { return translate(state.language); }
+function agentResult(result) {
+    if (result === 'ok') return labels.AgentResultOk;
+    if (result === 'read_only') return labels.AgentResultDenied;
+    if (result === 'paused') return labels.AgentResultPaused;
+    if (result === 'timeout') return labels.AgentResultTimeout;
+    if (result === 'invalid_params') return labels.AgentResultInvalid;
+    if (result === 'not_found') return labels.AgentResultNotFound;
+    if (result.startsWith('failed:')) return `${labels.AgentResultFailed}${result.slice(7)}`;
+    return result;
+}
 function render(snapshot) {
     state.value = snapshot.state;
     const s = state.value, rows = s.requests || [];
@@ -7,7 +17,7 @@ function render(snapshot) {
     document.querySelector('#pause').textContent = labels[s.paused ? 'AgentResumeBtn' : 'AgentPauseBtn'];
     document.querySelector('#cli').checked = s.cliEnabled; document.querySelector('#mcp').checked = s.mcpEnabled; document.querySelector('#http').checked = s.httpEnabled; document.querySelector('#readonly').checked = s.readOnly;
     document.querySelector('#port').value = String(s.httpPort || 0); document.querySelector('#address').value = s.httpUrl || `lmplayer mcp --pid ${s.pid}`;
-    document.querySelector('#log').replaceChildren(...rows.slice().reverse().map(r => el('div', 'agent-log', `${new Date(r.time).toLocaleTimeString()}  ${r.source}  ${r.action}  ${Number(r.durationMs).toFixed(1)} ms  ${r.result}`)));
+    document.querySelector('#log').replaceChildren(...rows.slice().reverse().map(r => el('div', 'agent-log', `${new Date(r.time).toLocaleTimeString()}  ${r.source}  ${r.action}  ${Number(r.durationMs).toFixed(1)} ms  ${agentResult(r.result)}`)));
 }
 async function opened() { Object.assign(state, await request('open')); await translate(state.language); render(state); }
 function build() {
