@@ -60,6 +60,7 @@ internal sealed class AgentControlHost : IDisposable
     internal ControlInstance Instance { get { lock (gate) return instance; } }
     internal AgentControlSnapshot Snapshot() => Volatile.Read(ref snapshot);
     internal void SetSnapshotForTesting(AgentControlSnapshot value) => Volatile.Write(ref snapshot, value);
+    internal ControlVariableRow InspectVariableForTesting(string address) => runtime.InspectVariableForTesting(address);
     internal bool Paused => Snapshot().Paused;
     internal bool VmPausedByAgent => Volatile.Read(ref vmPausedByAgent);
     internal void AttachWindow(Action open) => openWindow = open;
@@ -354,6 +355,7 @@ internal sealed class AgentControlRuntime
         return tcs.Task;
     }
     internal void AttachSession(Func<VariableInspector?> variables, SnapshotCommands? snapshots) { inspector = variables; this.snapshots = snapshots; }
+    internal ControlVariableRow InspectVariableForTesting(string address) => (inspector() ?? throw new InvalidOperationException("The debug variable session is unavailable.")).ControlGet(address);
     internal void Drain(GameFrame current, PresentationRenderer currentRenderer)
     {
         frame = current; renderer = currentRenderer; startedAt = current.Now;

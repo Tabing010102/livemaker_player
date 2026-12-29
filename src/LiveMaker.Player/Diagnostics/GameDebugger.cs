@@ -35,17 +35,20 @@ internal sealed class GameDebugger : IDisposable
     private readonly DialogSlot? dialogs;
     private readonly SnapshotCommands? snapshots;
     private readonly SaveLocationController? saveLocations;
+    private readonly Func<DebugCommandQueue, PlayerLog, DialogSlot?, IDebugWindows?>? windowFactory;
     private bool GameDialogOpen() => vm.SystemHost is PlayerSystemHost { DialogOpen: true } || dialogs?.Busy == true;
     internal bool ConsoleVisible => windows?.ConsoleVisible == true;
     internal AgentControlHost? AgentControl => session?.AgentControl;
     internal DebugSession? Session => session;
 
     public GameDebugger(GameOptions options, LmVm vm, PlayerLog log, Win32ConsoleShortcut? shortcut, PlayerCommands? player, RaylibLog rayLog, ConsoleLocale locale, DialogSlot? dialogs = null, PlayerPathCommands? paths = null,
-        PerformanceSettings? settings = null, DebugCommandQueue? offscreenConsole = null, SnapshotCommands? snapshots = null, SaveLocationController? saveLocations = null)
+        PerformanceSettings? settings = null, DebugCommandQueue? offscreenConsole = null, SnapshotCommands? snapshots = null, SaveLocationController? saveLocations = null,
+        Func<DebugCommandQueue, PlayerLog, DialogSlot?, IDebugWindows?>? windowFactory = null)
     {
         this.vm = vm; this.log = log; this.snapshots = snapshots; this.saveLocations = saveLocations;
         this.shortcut = shortcut; this.player = player; this.rayLog = rayLog;
         this.locale = locale; this.dialogs = dialogs; this.settings = settings;
+        this.windowFactory = windowFactory;
         log.View = new(options.ConsoleLevel);
         if ((offscreenConsole ?? options.DebugCommands) is { } port) { port.Locale = locale; port.GameDialogOpen = GameDialogOpen; session = new(vm, port, log) { Player = player, RayLog = rayLog, Paths = paths, Settings = settings, Snapshots = snapshots, SaveLocations = saveLocations }; }
         else if (options.DebugConsole && options.AllowsDeveloperWindows) Toggle();
@@ -58,13 +61,15 @@ internal sealed class GameDebugger : IDisposable
             var queue = session?.CommandQueue ?? new DebugCommandQueue { Locale = locale, GameDialogOpen = GameDialogOpen };
             try
             {
-                if (OperatingSystem.IsWindows()) windows = new Win32DebugWindows(queue, log, dialogs);
+                if (windowFactory is not null) windows = windowFactory(queue, log, dialogs);
+                else if (OperatingSystem.IsWindows()) windows = new Win32DebugWindows(queue, log, dialogs);
 #if MAC_TOOLS
                 else if (OperatingSystem.IsMacOS()) windows = new MacDebugWindows(queue, log, dialogs);
 #endif
                 else return;
             }
             catch (InvalidOperationException ex) { log.Write(LogLevel.Error, LogSource.Player, ex.Message); return; }
+            if (windows is null) return;
             if (saveLocations is not null) saveLocations.OpenWindow = snapshot => windows.OpenSaveLocation(snapshot);
             if (session is null)
             {

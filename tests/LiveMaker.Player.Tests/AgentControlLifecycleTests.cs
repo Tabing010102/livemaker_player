@@ -1,5 +1,6 @@
 using System.Runtime.Versioning;
 using LiveMaker.Core.Control;
+using LiveMaker.Core.Expressions;
 using LiveMaker.Core.Vm;
 using LiveMaker.Player.Control;
 using LiveMaker.Player.Diagnostics;
@@ -39,13 +40,47 @@ public sealed class AgentControlLifecycleTests
         using var rayLog = new RaylibLog(log);
         var queue = new DebugCommandQueue { Locale = new(false) };
         var options = new GameOptions("synthetic") { Hidden = true, ControlEnabled = false };
-        using var debugger = new GameDebugger(options, vm, log, null, null, rayLog, new(false), offscreenConsole: queue);
+        var windows = new StubDebugWindows();
+        using var debugger = new GameDebugger(options, vm, log, null, null, rayLog, new(false), offscreenConsole: queue,
+            windowFactory: (_, _, _) => windows);
         using var host = new AgentControlHost(options, "synthetic/Game.exe", "Synthetic", scope.Directory, log);
         debugger.AttachAgentControl(host);
         var session = debugger.Session!; var variables = session.Variables;
         debugger.Toggle();
         Assert.Same(variables, debugger.Session!.Variables);
         Assert.Same(host, debugger.Session.AgentControl);
+        Assert.Same(host, windows.AttachedHost);
+        Assert.Equal("Opened Agent Control.", host.ExecuteConsole([])); Assert.Same(host, windows.OpenedHost);
+    }
+
+    [Fact]
+    public void RebindUpdatesTheAgentVariableProviderToTheNewSession()
+    {
+        using var scope = new DataScope();
+        using var oldVm = new LmVm(new MemoryScriptSource()); oldVm.Expressions.Variables.Declare("Old", LiveMaker.Core.Formats.Lsb.OperandType.Integer, VariableScope.Global, () => 1);
+        using var newVm = new LmVm(new MemoryScriptSource()); newVm.Expressions.Variables.Declare("New", LiveMaker.Core.Formats.Lsb.OperandType.Boolean, VariableScope.Status, () => true);
+        var log = new PlayerLog(new StringWriter()); var queue = new DebugCommandQueue { Locale = new(false) }; using var session = new DebugSession(oldVm, queue, log);
+        var options = new GameOptions("synthetic") { Hidden = true, ControlEnabled = false };
+        using var host = new AgentControlHost(options, "synthetic/Game.exe", "Synthetic", scope.Directory, log); host.AttachSession(session, null);
+        var replacement = new VariableInspector(newVm, new(false)); session.Rebind(newVm, replacement);
+        Assert.Equal("status:New", host.InspectVariableForTesting("status:New").Address);
+        Assert.Throws<FormatException>(() => host.InspectVariableForTesting("global:Old"));
+    }
+
+    private sealed class StubDebugWindows : IDebugWindows
+    {
+        internal AgentControlHost? AttachedHost { get; private set; }
+        internal AgentControlHost? OpenedHost { get; private set; }
+        public bool ConsoleVisible => false;
+        public void ToggleConsole() { }
+        public void OpenInspector() { }
+        public void OpenCache(CacheDialogSnapshot snapshot) { }
+        public void OpenSpeedDialog(SpeedDialogSnapshot snapshot) { }
+        public Task OpenSnapshots(string directory, string reply) => Task.CompletedTask;
+        public void OpenSaveLocation(SaveLocationUiSnapshot snapshot) { }
+        public void AttachAgentControl(AgentControlHost host) => AttachedHost = host;
+        public void OpenAgentControl(AgentControlHost host) => OpenedHost = host;
+        public void Dispose() { }
     }
 
     private sealed class DataScope : IDisposable
