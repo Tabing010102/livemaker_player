@@ -23,6 +23,7 @@ public sealed class PlayerWindow : IDisposable
     internal Action<double>? ScaleSelected { get; set; }
     internal double SelectedScale => scale;
     private bool disposed;
+    internal Action? ToggleMute { get; set; }
     public int LogicalWidth { get; }
     public int LogicalHeight { get; }
     public int FramebufferWidth => Math.Max(1, Raylib.GetRenderWidth());
@@ -98,6 +99,11 @@ public sealed class PlayerWindow : IDisposable
     public PlayerInput ApplyShortcuts(PlayerInput input)
     {
         bool alt = input.DownKeys.Any(k => k is 342 or 346), control = input.DownKeys.Any(k => k is 341 or 345);
+        if (!alt && control && input.PressedKeys.Contains((int)KeyboardKey.M) && ToggleMute is not null)
+        {
+            ToggleMute();
+            return input with { PressedKeys = input.PressedKeys.Where(k => k != (int)KeyboardKey.M).ToArray(), DownKeys = input.DownKeys.Where(k => k != (int)KeyboardKey.M).ToArray(), Text = "" };
+        }
         int key = input.PressedKeys.FirstOrDefault(k => k == 300 || alt && k == 257 || control && k is 61 or 45);
         if (key == 0) return input;
         if (key is 300 or 257) SetFullscreen(!Fullscreen);

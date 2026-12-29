@@ -8,7 +8,9 @@ LiveMaker 3 Player @VERSION@ — Windows x64 使用说明
      的图标上即可游玩。双击播放器会显示启动器，可打开游戏或从最近列表开始。
      可以拖含 Game.exe / 数据归档的目录，也可以拖含 live.lpb 或 live.lpr 和
      启动脚本的资源目录。请保持游戏文件及分卷的原始目录结构。
-  4. 也可在播放器目录打开 PowerShell，执行（把示例路径换成自己的）：
+      启动器会列出最近游戏；列表中右键可打开游戏目录或复制路径，右上角按钮可切换界面语言，
+      底部会显示常用快捷键速览。
+   4. 也可在播放器目录打开 PowerShell，执行（把示例路径换成自己的）：
        .\LiveMaker.Player.exe 'D:\我的游戏\My Game\Game.exe'
        .\LiveMaker.Player.exe 'D:\我的游戏\My Game' --fullscreen
      --scale 1.5 设置初始缩放；--no-audio 关闭声音输出。
@@ -16,22 +18,22 @@ LiveMaker 3 Player @VERSION@ — Windows x64 使用说明
      然后用记事本打开 %TEMP%\lm-help.txt。
 
 存档、设置和日志
-  都在播放器目录的 data 文件夹里（与 LiveMaker.Player.exe 同级）：
-    data\saves\  每个游戏一个子文件夹，里面是 save.dat、截图和缓存
-    data\logs\player.log  最近一次运行的 UTF-8 日志
-    data\settings.json、data\recent-games.json  播放器设置和最近游戏列表
-  换新版本时，把旧版本目录里的 data 文件夹复制到新版本目录即可保留存档和设置。
-  首次运行时，如果以前的版本在 %LOCALAPPDATA%\LiveMakerPlayer 里留有存档和
-  设置，会自动复制一份过来，原文件不动。播放器目录不可写时（例如放在
-  Program Files 下）改用 %LOCALAPPDATA%\LiveMakerPlayer。
+  每款游戏的数据和存档默认保存在游戏文件夹内的 lmplayer_data\：
+    lmplayer_data\save\、snapshots\、screenshots\、player-settings.json
+  播放器目录的 data\ 存放全局 settings.json、recent-games.json、logs\player.log；
+  选择「播放器数据目录」模式时，存档会放在 data\saves\。
+  可通过 F3「文件 → 存档位置…」或 savedir 切换三种模式：游戏文件夹内、播放器数据目录，
+  以及游戏默认直接读写原版 save.dat。首次覆盖原版存档前会自动备份到 lmplayer_data\；
+  也可以在窗口中指定自定义目录。目标目录不可写时自动回退到
+  %LOCALAPPDATA%\LiveMakerPlayer。
+  换新版本时，把旧版本目录里的 data 文件夹复制到新版本即可保留全局设置和最近列表。
   游戏按所在目录的绝对路径区分；移动游戏后可能看到空槽位。也可启动时加
-  --save-dir 'D:\我的存档\游戏A'，每款游戏选一个独立目录，须与游戏资源目录
-  分开。首次可只读导入游戏目录的 save.dat。
+  --save-dir 'D:\我的存档\游戏A'，每款游戏选一个独立目录，须与游戏资源目录分开。
   日志每次启动游戏会覆盖，默认只记 info 及以上。排查问题时可加
   --file-log-level debug（或 trace）；--log 'D:\日志\game.log' 指定其他文件。
 
 游戏窗口快捷键
-  F11 或 Alt+Enter：切换无边框全屏。Ctrl 加主键盘的 =/+ 或 - 键：逐档调整
+  F11 或 Alt+Enter：切换无边框全屏。Ctrl+M：一键静音或恢复当前音量。Ctrl 加主键盘的 =/+ 或 - 键：逐档调整
     窗口大小（50%、75%、100%、150%、200%）。Alt+F4 关闭游戏。
   F4：标题轮换「帧率 / 1% low → VM → .NET 进程 → 关闭」。游戏标题后还会
     显示非 100% 的画面缩放率和非 1 倍的游戏速度。.NET 页的 CPU 按单核计：
@@ -49,6 +51,8 @@ F3 调试控制台（交互游玩）
     清屏和切换自动换行。输入 help 查看分类命令与快捷键，help font 查看具体
     用法和示例。界面默认跟随系统语言；lang zh 或 lang en 切换控制台语言。
     language 切换的是游戏译文，font pick 打开字体选择窗口。
+  「游戏 → 声音」或 volume / mute 命令控制全局主音量和静音；Ctrl+M 也可在游戏窗口直接切换。
+  speed 支持 0.01–100×、max 和自定义速度窗口，标题栏会显示实际速度。
   要换游戏，用「文件 → 打开游戏…」、最近列表，或把游戏 EXE、游戏目录拖进
     游戏窗口，确认后切换。
   变量修改器（Ctrl+E 或 vars）：左侧按全局、永久、局部、系统、数据表等分类；
@@ -88,7 +92,8 @@ F3 调试控制台（交互游玩）
     游戏弹出对话框、正在播放视频、按住按键或输入法组字时不能保存。每次恢复
     前，当前进度会自动另存一份「恢复前自动保存」。
   也可在控制台输入 snapshot save、snapshot list、snapshot restore 编号。
-    快照文件在 data\saves\ 下对应游戏文件夹的 snapshots 子文件夹里。
+  快照文件在当前游戏数据目录的 snapshots 子文件夹里，默认是游戏文件夹内的
+  lmplayer_data\snapshots\。
 
 外置翻译（VNTT JSON）
   1. 导出：
@@ -103,8 +108,18 @@ F3 调试控制台（交互游玩）
      放进游戏目录的 translations\，或在启动时指定：
        .\LiveMaker.Player.exe 'D:\我的游戏\My Game' --translations 'D:\译文' --lang zh-Hans
      --translations 指向语言目录的上一级，--lang 填语言目录名。
-  播放器按游戏记住来源和语言；F7 切回原文，改好译文按 F9 重载。离线回填脚本用
-  .\tools\lmplayer.exe import-vntt，参数见 help import-vntt。
+      播放器按游戏记住来源和语言；F7 切回原文，改好译文按 F9 重载。离线回填脚本用
+      .\tools\lmplayer.exe import-vntt，参数见 help import-vntt。
+
+多媒体替换包
+  可把包含 assets.json、files\ 或媒体文件的资源包目录拖入游戏窗口，或在 F3「本地化 →
+  多媒体替换包」中添加、移除和清空。启动时可用 --asset-pack 'D:\媒体包' 挂载；
+  也可使用 tools\lmplayer.exe export-media 和 import-media 导出或导入媒体资源。
+
+外部 Agent 控制接口
+  在 F3「工具 → Agent 控制接口…」中开启本地 CLI、MCP（stdio / 本地 HTTP）和只读模式。
+  命令行可用 lmplayer ctl，MCP 可用 lmplayer mcp --pid PID；窗口会显示当前端点和最近请求。
+  只读模式允许查询、日志和截图，暂停控制可暂时阻止外部修改。
 
 声音与视频
   WAV、Ogg Vorbis 和 MIDI 不需要安装 ffmpeg。MIDI 默认可用 Windows 自带的

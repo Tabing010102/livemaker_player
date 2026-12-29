@@ -268,10 +268,16 @@ public static class GameApplication
             {
                 log.FileMinimum = settings.FileLevel.Value; rayLog.Minimum = settings.RayLevel.Value;
                 tuning.Restore(); window.RestoreSize(options, settings.Scale, initial: false);
-            });
+            }, audio.Mixer);
             controls = new(window, perfTitle, localization, vm, tuning, saveDirectory, pathCommands, recent?.Read() ?? [], commands, dataDirectory, saveLocations, files, fontSettings);
         }
-        bool presented = false, replaced = false, historicalDisplay = false;
+        window.ToggleMute = () =>
+        {
+            bool muted = !audio.Mixer.Muted; int volume = audio.Mixer.MasterVolume;
+            audio.Mixer.SetMasterAudio(volume, muted); settings.MasterVolume.Set(volume); settings.Muted.Set(muted); settings.SaveGlobal();
+            localization.Notify(muted ? consoleLocale[UiText.AudioMutedToast] : consoleLocale.Format(UiText.AudioUnmutedToast, volume));
+        };
+        bool presented = false, replaced = false, historicalDisplay = false, startupHintShown = false;
         (int Width, int Height)? restoreWindow = null;
         long virtualOffset = 0, frameTime = 0;
         PlaybackTime lastClock = playbackClock.Capture(0);
@@ -316,6 +322,7 @@ public static class GameApplication
                 if (state.HistoricalDisplay) next.HistoricalSummary = metadata.Text;
                 return new(normal.Flush, () =>
                 {
+                    next.Audio.Mixer.SetMasterAudio(audio.Mixer.MasterVolume, audio.Mixer.Muted);
                     output?.UseMixer(next.Audio.Mixer); var previous = owner.Replace(next); world = next;
                     files = world.Files; translations = world.Translations; scripts = world.Scripts; vm = world.Vm; presenter = world.Presenter;
                     renderer = world.Renderer; media = world.Media; audio = world.Audio; fonts = world.Fonts; text = world.Text; input = world.Input; localization = world.Overlay;
@@ -415,7 +422,7 @@ public static class GameApplication
                 actual = actual with { PressedKeys = Without(actual.PressedKeys, KeyboardKey.F12), DownKeys = Without(actual.DownKeys, KeyboardKey.F12), ReleasedKeys = Without(actual.ReleasedKeys, KeyboardKey.F12) };
             if (perfTitle is not null) actual = perfTitle.FilterInput(actual);
             bool wasFullscreen = window.Fullscreen;
-            if (!localization.ChoosingPath) actual = window.ApplyShortcuts(actual);
+            if (!localization.BlocksGameInput && !localization.ChoosingPath) actual = window.ApplyShortcuts(actual);
             if (wasFullscreen != window.Fullscreen) vm.Expressions.Resolve("@FullScr")!.Set(window.Fullscreen);
             void RouteInput(PlayerInput snapshot)
             {
@@ -532,6 +539,11 @@ public static class GameApplication
                 renderer.Render(TimeSpan.FromMilliseconds(startup.GameTime));
                 if (snapshotLayers) renderer.RenderGameLayer(TimeSpan.FromMilliseconds(startup.GameTime), overlayDrawn);
                 presented = !startup.Playing; lastClock = playbackClock.Capture(now);
+                if (presented && options.AllowsDeveloperWindows && !options.Hidden && options.Scenario is null && !options.VirtualTime && !options.DebugConsole && offscreenConsole is null &&
+                    !startupHintShown && !localization.HasActiveToast && !localization.Visible && !localization.DialogOpen && !localization.ChoosingPath)
+                {
+                    localization.Notify(consoleLocale[UiText.StartupShortcutHint]); startupHintShown = true;
+                }
                 recording?.Presented();
                 if (tuning is { } observed)
                 {

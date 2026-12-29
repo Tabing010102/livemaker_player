@@ -79,8 +79,10 @@ public sealed class P1PolishTests
         {
             try
             {
-                nint button = GetDlgItem(hwnd, 104); Assert.Equal("EN", Text(button));
+               nint button = GetDlgItem(hwnd, 104); Assert.Equal("EN", Text(button));
+                Assert.Equal(new ConsoleLocale(true)[UiText.LauncherShortcuts], Text(GetDlgItem(hwnd, Win32Launcher.ShortcutHintId)));
                 SendMessageW(hwnd, 0x111, 104, button); Assert.Equal("中文", Text(button));
+                Assert.Equal(new ConsoleLocale(false)[UiText.LauncherShortcuts], Text(GetDlgItem(hwnd, Win32Launcher.ShortcutHintId)));
                 nint header = SendMessageW(GetDlgItem(hwnd, Win32Launcher.ListId), 0x101f, 0, 0);
                 Assert.Equal("Game", UiSnapshotVarNamesTests.Header(header, 0));
                 Assert.Equal("Translation", UiSnapshotVarNamesTests.Header(header, 1));

@@ -92,6 +92,8 @@ public sealed class UiSnapshotConsoleTests
         string zhMenus = File.ReadAllText(Path.Combine(root, "console-menus-zh.txt"));
         Assert.Contains("1: pack&&one", zhMenus, StringComparison.Ordinal);
         Assert.Contains("移除此替换包(&R)", zhMenus, StringComparison.Ordinal);
+        Assert.Contains("声音（100%）", zhMenus, StringComparison.Ordinal);
+        Assert.Contains("静音(&M)\tCtrl+M", zhMenus, StringComparison.Ordinal);
         var rows = File.ReadAllLines(Path.Combine(root, "console-menus-zh.txt")).SkipWhile(s => !s.Contains("字号（110%）", StringComparison.Ordinal)).Take(4).ToArray();
         Assert.Equal(["字号（110%）", "[ ] 放大 5%", "[ ] 缩小 5%", "[ ] 恢复 100%"], rows.Select(s => s.Trim()));
         File.WriteAllLines(Path.Combine(root, "font-scale-menu-zh.txt"), rows);
@@ -105,6 +107,8 @@ public sealed class UiSnapshotConsoleTests
         string enMenus = File.ReadAllText(Path.Combine(root, "console-menus-en.txt"));
         Assert.Contains("1: pack&&one", enMenus, StringComparison.Ordinal);
         Assert.Contains("&Remove this pack", enMenus, StringComparison.Ordinal);
+        Assert.Contains("Audio (100%)", enMenus, StringComparison.Ordinal);
+        Assert.Contains("&Mute\tCtrl+M", enMenus, StringComparison.Ordinal);
         _ = port.Submit("lang zh"); session.RunPending(); Until(() => Text(hwnd).EndsWith("调试控制台", StringComparison.Ordinal), "Chinese UI");
         Input("font pi"); Until(() => Text(hint).StartsWith("font 【", StringComparison.Ordinal), "font usage");
         SetWindowTextW(find, "本編"); Until(() => Text(count).EndsWith("/ 4", StringComparison.Ordinal), "search count");

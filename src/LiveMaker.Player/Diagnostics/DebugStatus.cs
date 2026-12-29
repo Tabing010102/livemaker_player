@@ -30,6 +30,8 @@ public sealed record DebugPlayerStatus(bool Fullscreen, double Scale, double Spe
     internal int IdleSeconds { get; init; } = CacheLifetime.DefaultIdleSeconds;
     internal int? RecordingLeft { get; init; }
     internal ImmutableArray<AssetPackMount> AssetPacks { get; init; } = [];
+    internal int MasterVolume { get; init; } = 100;
+    internal bool Muted { get; init; }
 }
 
 /// <summary>Interactive game-thread operations. A headless command session needs none of these.</summary>

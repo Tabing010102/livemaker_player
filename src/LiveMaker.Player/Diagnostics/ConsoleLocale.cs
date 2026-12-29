@@ -83,6 +83,9 @@ internal enum UiText
      AgentExpectedOnOff, AgentUnknownSetting, SaveLocChooseFolder, AssetsChooseFolder, AssetsRemoveItem,
      // UI-P1: shared launcher, snapshot and localization-panel labels.
      PathOpenFolder, PathCopyPath, SnapNoPreview, PathAssetPackCount,
+     // P2-UX: global audio and shortcut discovery.
+     AudioMenu, AudioMenuMuted, AudioMute, AudioUp, AudioDown, AudioReset, AudioVolumeStatus, AudioMuteStatus,
+     AudioMutedToast, AudioUnmutedToast, AudioSettingVolume, AudioSettingMute, LauncherShortcuts, StartupShortcutHint,
 }
 
 /// <summary>One game/UI-thread language choice; no CultureInfo construction or satellite resources in invariant/AOT builds.</summary>
@@ -417,7 +420,18 @@ internal sealed class ConsoleLocale(bool chinese)
          [UiText.SaveLocChooseFolder] = ("Choose a save folder", "选择存档文件夹"), [UiText.AssetsChooseFolder] = ("Choose a media pack folder", "选择多媒体替换包文件夹"),
           [UiText.AssetsRemoveItem] = ("&Remove this pack", "移除此替换包(&R)"),
           // UI-P1
-          [UiText.PathOpenFolder] = ("Open game &folder", "打开所在文件夹(&F)"), [UiText.PathCopyPath] = ("&Copy path", "复制路径(&C)"),
-          [UiText.SnapNoPreview] = ("No preview", "无画面预览"), [UiText.PathAssetPackCount] = (" · {0} media packs", " · 替换包 {0} 个"),
-     };
+           [UiText.PathOpenFolder] = ("Open game &folder", "打开所在文件夹(&F)"), [UiText.PathCopyPath] = ("&Copy path", "复制路径(&C)"),
+           [UiText.SnapNoPreview] = ("No preview", "无画面预览"), [UiText.PathAssetPackCount] = (" · {0} media packs", " · 替换包 {0} 个"),
+           // P2-UX
+           [UiText.AudioMenu] = ("Audio ({0}%)", "声音（{0}%）"), [UiText.AudioMenuMuted] = ("Audio (muted)", "声音（已静音）"),
+           [UiText.AudioMute] = ("&Mute", "静音(&M)"), [UiText.AudioUp] = ("Volume +10%", "音量 +10%"),
+           [UiText.AudioDown] = ("Volume −10%", "音量 −10%"), [UiText.AudioReset] = ("Reset to 100%", "恢复 100%"),
+           [UiText.AudioVolumeStatus] = ("Volume: {0}%", "音量：{0}%"), [UiText.AudioMuteStatus] = ("Mute: {0} (volume {1}%)", "静音：{0}（音量 {1}%）"),
+           [UiText.AudioMutedToast] = ("Muted (Ctrl+M to unmute)", "已静音（Ctrl+M 恢复）"), [UiText.AudioUnmutedToast] = ("Volume: {0}%", "音量：{0}%"),
+           [UiText.AudioSettingVolume] = ("Master volume", "主音量"), [UiText.AudioSettingMute] = ("Mute", "静音"),
+           [UiText.LauncherShortcuts] = ("Shortcuts: F3 Console & menu · F6 Localization · F8 Font · F11 Fullscreen · F12 Screenshot · Ctrl+M Mute",
+               "快捷键：F3 菜单与控制台 · F6 本地化 · F8 字体 · F11 全屏 · F12 截图 · Ctrl+M 静音"),
+           [UiText.StartupShortcutHint] = ("Press F3 for menu & settings · F6 Localization · F8 Font · F11 Fullscreen",
+               "按 F3 打开菜单与设置 · F6 本地化 · F8 字体 · F11 全屏"),
+      };
 }

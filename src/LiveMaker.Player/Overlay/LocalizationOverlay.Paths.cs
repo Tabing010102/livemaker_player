@@ -16,6 +16,7 @@ public sealed partial class LocalizationOverlay
     internal TimeProvider FeedbackTime { get; init; } = TimeProvider.System;
     internal bool ChoosingPath => OperatingSystem.IsWindows() && PathDialogs?.Pending == true;
     internal bool DialogOpen => ChoosingFont || Dialogs.Busy;
+    internal bool HasActiveToast => toast is { } current && FeedbackTime.GetElapsedTime(current.Started).TotalMilliseconds < 3000;
     internal string GameDirectory => files.GameDirectory;
     internal string? CurrentSource => session.Sources.Find(Language)?.Source;
     private (string Text, bool Error, long Started)? toast;

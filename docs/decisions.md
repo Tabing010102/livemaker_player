@@ -2,6 +2,18 @@
 
 本文记录现行选择、理由和取代关系；原版行为及可信度查[兼容性登记](compatibility.md)。早期备选与历史测量按编号查[冻结决策记录](archive/docs/decisions.md)。
 
+### D-P2-UX-01：全局音量与快捷键引导保持在播放器层（2026-12-30）
+
+全局主音量和静音属于用户输出偏好，由 `AudioMixer` 在最终混音后统一应用。单个声道的
+`Voice.Gain`、游戏存档和会话快照不受影响；静音仍推进声道消费时钟，恢复后从当前播放位置
+继续输出。交互模式将 `masterVolume` 与 `muted` 保存在全局 `settings.json`，自动化、场景、
+隐藏和无头模式使用默认的 100%/未静音状态。快照重建世界时复制当前混音器状态，避免用户
+偏好因世界替换而改变。
+
+`Ctrl+M` 在游戏窗口输入过滤阶段消费，控制台的 `mute` / `volume` 命令、F3「游戏 → 声音」
+菜单和启动器速览条使用同一组本地化文本。普通交互首帧在没有面板或现有 Toast 时显示一次
+快捷键提示；调试控制台、隐藏运行和自动化运行不显示，以保持回归场景和截图基线稳定。
+
 ### D-AGENT-CONTROL-01：本地 Agent 控制复用一套认证协议与工具目录（2026-12-28）
 
 Player、`lmplayer ctl`、stdio MCP 和本地 HTTP MCP 共用 `LiveMaker.Core/Control` 的实例注册表、NDJSON JSON-RPC 传输和 MCP 工具目录。Windows 使用 `PipeOptions.CurrentUserOnly` Named Pipe；Unix 使用本地 Socket 并设为 `0600`。HTTP 使用 loopback `TcpListener`，主动校验 Bearer token 与 Origin，避免 `HttpListener` URL ACL 和浏览器跨域风险。请求进入 Player 后只排入游戏线程队列，VM、输入和截图在帧边界执行；工具窗口只读取不可变快照。

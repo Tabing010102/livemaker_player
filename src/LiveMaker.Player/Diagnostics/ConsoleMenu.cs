@@ -22,7 +22,7 @@ internal static class ConsoleMenu
         new("language next", "F7", 0x76), new("font pick", "F8", 0x77), new("font next", "Shift+F8", 0x77, Shift), new("reload", "F9", 0x78),
         new("layout", "F10", 0x79), new(nameof(UiText.CFind), "Ctrl+F", 'F', Ctrl), new(nameof(UiText.CFindNext), "Ctrl+G", 'G', Ctrl),
         new(nameof(UiText.CFindPrevious), "Ctrl+Shift+G", 'G', Ctrl | Shift), new(nameof(UiText.CCopy), "Ctrl+C", 'C', Ctrl),
-        new(nameof(UiText.CClear), "Ctrl+L", 'L', Ctrl), new("vars", "Ctrl+E", 'E', Ctrl)];
+        new(nameof(UiText.CClear), "Ctrl+L", 'L', Ctrl), new("vars", "Ctrl+E", 'E', Ctrl), new("mute", "Ctrl+M", 'M', Ctrl)];
     private static readonly Dictionary<string, string> Captions = Keys.ToDictionary(k => k.Id, k => "\t" + k.Caption, StringComparer.Ordinal);
     public static string Caption(ConsoleMenuItem item) => item.Text + Captions.GetValueOrDefault(item.Id);
 
@@ -79,7 +79,8 @@ internal static class ConsoleMenu
                         ? [new("custom-speed", ui.Format(UiText.SpeedCustomItem, N(p.Speed)), Enabled: false, Checked: true, Radio: true)]
                         : Array.Empty<ConsoleMenuItem>()),
                     ConsoleMenuItem.Separator, new("speed edit", ui[UiText.SpeedCustomMenu], "speed edit", p is not null)]),
-                Menu(UiText.CCap, [.. caps]), Cmd(UiText.CVsync, p?.Vsync == true ? "vsync off" : "vsync on", p?.Vsync == true) with { Id = nameof(UiText.CVsync) },
+                 AudioMenu(ui, p),
+                 Menu(UiText.CCap, [.. caps]), Cmd(UiText.CVsync, p?.Vsync == true ? "vsync off" : "vsync on", p?.Vsync == true) with { Id = nameof(UiText.CVsync) },
                 Cmd(UiText.PsMinimized, p?.MinimizedCap == true ? "minimized off" : "minimized on", p?.MinimizedCap == true) with { Id = nameof(UiText.PsMinimized) },
                 Cmd(UiText.MemSaver, p?.MemorySaver == true ? "memsaver off" : "memsaver on", p?.MemorySaver == true) with { Id = nameof(UiText.MemSaver) },
                 Menu(UiText.PsCache, [.. cache, sep, Menu(UiText.CacheIdle, [.. idle]), sep, new("cache edit", ui[UiText.CacheEdit] + "\tcache edit", "cache edit", p is not null),
@@ -104,6 +105,28 @@ internal static class ConsoleMenu
                  Menu(UiText.CTools, Cmd(UiText.CInspector, "vars", enabled: snapshot?.CanInspect == true),
                      new(nameof(UiText.AgentMenu), ui[UiText.AgentMenu] + "\tagent", "agent", snapshot?.Player is not null)), Menu(UiText.CHelp, Cmd(UiText.CCommands, "help", enabled: true),
                 Menu(UiText.CUiLanguage, Radio(ui[UiText.CChinese], "lang zh", snapshot?.InterfaceLanguage == "zh", true), Radio(ui[UiText.CEnglish], "lang en", snapshot?.InterfaceLanguage == "en", true)))];
+    }
+
+    private static ConsoleMenuItem AudioMenu(ConsoleLocale ui, DebugPlayerStatus? p)
+    {
+        int volume = p?.MasterVolume ?? 100;
+        bool muted = p?.Muted == true;
+        var items = new List<ConsoleMenuItem>
+        {
+            new("mute", ui[UiText.AudioMute], "mute", p is not null, muted),
+            ConsoleMenuItem.Separator
+        };
+        int[] presets = [100, 75, 50, 25];
+        foreach (int preset in presets)
+            items.Add(new($"volume {preset}", preset + "%", $"volume {preset}", p is not null && !muted, !muted && volume == preset, Radio: true));
+        if (p is not null && !muted && !presets.Contains(volume))
+            items.Add(new("custom-audio", ui.Format(UiText.CCustom, volume + "%"), Enabled: false, Checked: true, Radio: true));
+        items.Add(ConsoleMenuItem.Separator);
+        items.Add(new("volume +10", ui[UiText.AudioUp], "volume +10", p is not null && (muted || volume < 100)));
+        items.Add(new("volume -10", ui[UiText.AudioDown], "volume -10", p is not null && volume > 0));
+        items.Add(new("volume reset", ui[UiText.AudioReset], "volume reset", p is not null && (muted || volume != 100)));
+        string title = muted ? ui[UiText.AudioMenuMuted] : ui.Format(UiText.AudioMenu, volume);
+        return new(nameof(UiText.AudioMenu), title, Items: [.. items], Enabled: p is not null);
     }
 
     public static ConsoleMenuItem[] Context(ConsoleLocale ui, bool selection, bool scroll, bool wrap, bool hasFile)

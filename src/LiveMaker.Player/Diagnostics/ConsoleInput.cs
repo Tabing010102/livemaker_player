@@ -89,7 +89,9 @@ internal sealed record CompletionWord(string Text, string Command, int Index, in
             2 when Command == "savedir" && Text[..Start].TrimEnd().EndsWith(" game", StringComparison.OrdinalIgnoreCase) => ["default", "game-data", "player-data", "game-native"],
             2 when Command == "cache" && Text[..Start].TrimEnd().EndsWith(" idle", StringComparison.OrdinalIgnoreCase) => ["10", "30", "60", "300", "off", "0"],
             1 when Command == "minimized" => ["on", "off"],
-            1 when Command == "speed" => ["0.25", "0.5", "1", "2", "4", "8", "max", "edit"],
+             1 when Command == "speed" => ["0.25", "0.5", "1", "2", "4", "8", "max", "edit"],
+             1 when Command == "mute" => ["on", "off"],
+             1 when Command == "volume" => ["0", "25", "50", "75", "100", "+10", "-10", "reset"],
             1 when Command == "agent" => ["status", "cli", "mcp", "http", "readonly"],
             2 when Command == "agent" && Text[..Start].TrimEnd() is var agentText &&
                 (agentText.EndsWith(" cli", StringComparison.OrdinalIgnoreCase) || agentText.EndsWith(" mcp", StringComparison.OrdinalIgnoreCase) ||

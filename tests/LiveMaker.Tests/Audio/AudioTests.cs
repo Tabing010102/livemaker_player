@@ -32,6 +32,44 @@ public sealed class AudioTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void MasterAudioScalesOutputMutesWithoutStoppingPlaybackAndRestoresSound()
+    {
+        using var mixer = new AudioMixer(4);
+        var clip = new AudioClip(4, 1, [0.8f, 0.8f, 0.8f, 0.8f]);
+        mixer.Play("music", clip, new(Loop: true));
+
+        mixer.SetMasterAudio(50, false);
+        var half = new float[2]; mixer.Render(half);
+        Assert.Equal([0.4f, 0.4f], half);
+        Assert.Equal(50, mixer.MasterVolume); Assert.False(mixer.Muted);
+        Assert.Equal(TimeSpan.FromSeconds(.25), mixer.GetState("music")!.Position);
+        Assert.Equal(1, mixer.GetState("music")!.Volume);
+
+        mixer.SetMasterAudio(50, true);
+        var silent = new float[] { 1, 1 }; mixer.Render(silent);
+        Assert.Equal([0f, 0f], silent);
+        Assert.True(mixer.Muted);
+        Assert.Equal(TimeSpan.FromSeconds(.5), mixer.GetState("music")!.Position);
+
+        mixer.SetMasterAudio(100, false);
+        var restored = new float[2]; mixer.Render(restored);
+        Assert.Equal([0.8f, 0.8f], restored);
+        Assert.False(mixer.Muted); Assert.Equal(100, mixer.MasterVolume);
+    }
+
+    [Fact]
+    public void MasterAudioVolumeIsClampedWithoutChangingMuteStateOrVoiceGain()
+    {
+        using var mixer = new AudioMixer(4);
+        mixer.Play("music", new AudioClip(4, 1, [1, 1]), new(Volume: .25f));
+        mixer.SetMasterAudio(-20, false);
+        Assert.Equal(0, mixer.MasterVolume); Assert.False(mixer.Muted);
+        Assert.Equal(.25f, mixer.GetState("music")!.Volume);
+        mixer.SetMasterAudio(200, true);
+        Assert.Equal(100, mixer.MasterVolume); Assert.True(mixer.Muted);
+    }
+
+    [Fact]
     public void FadesPauseSeekAndLoopAreSampleAccurate()
     {
         var mixer = new AudioMixer(4);

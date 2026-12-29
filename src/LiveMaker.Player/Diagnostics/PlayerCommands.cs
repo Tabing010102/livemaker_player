@@ -12,13 +12,18 @@ internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title
     string? dataDirectory = null, SaveLocationController? saveLocations = null, GameFileSystem? files = null, PlayerFontSettings? fontSettings = null) : IDebugPlayer
 {
     internal Action<SpeedDialogSnapshot>? OpenSpeedDialog { get; set; }
-    internal void Rebind(GameWorld world) { overlay = world.Overlay; vm = world.Vm; files = world.Files; fontFamilies = null; }
+    internal void Rebind(GameWorld world) { overlay = world.Overlay; vm = world.Vm; files = world.Files; fontFamilies = null; performance.Rebind(world.Audio.Mixer); }
     public string Execute(CommandSpec cmd, string? arg, ConsoleLocale ui, string? operand = null)
     {
         if (PlayerPathCommands.Handles(cmd.Name)) return paths.Execute(cmd, arg, ui, operand);
         if (cmd.Name == "savedir") return saveLocations?.Execute(arg, operand, ui) ?? throw new FormatException(ui.Format(UiText.Unavailable, cmd.Name));
         string? option = arg?.ToLowerInvariant();
-        if (cmd.Name is "cache" or "gc" or "settings" or "memsaver" || cmd.Name == "perf" && option == "record") return performance.Execute(cmd, option, operand, ui);
+        if (cmd.Name is "cache" or "gc" or "settings" or "memsaver" or "mute" or "volume" || cmd.Name == "perf" && option == "record")
+        {
+            string reply = performance.Execute(cmd, option, operand, ui);
+            if (cmd.Name == "volume" && option is not null) overlay.Notify(ui.Format(UiText.AudioUnmutedToast, performance.MasterVolume));
+            return reply;
+        }
         if (cmd.Name == "assets") return Assets(arg, operand, cmd, ui);
         if (operand is not null) throw cmd.Invalid(ui);
         switch (cmd.Name)
@@ -116,7 +121,7 @@ internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title
         FontScale = overlay.FontScale, GameDirectory = overlay.GameDirectory,
         DataDirectory = dataDirectory ?? saveDirectory, Recent = [.. recent],
             MinimizedCap = tuning.MinimizedCap, MemorySaver = performance.MemorySaver, Budgets = performance.Budgets, IdleSeconds = performance.IdleSeconds, RecordingLeft = performance.RecordingLeft,
-            AssetPacks = files is null ? [] : [.. files.AssetPacks] };
+            AssetPacks = files is null ? [] : [.. files.AssetPacks], MasterVolume = performance.MasterVolume, Muted = performance.Muted };
 
     public CacheDialogSnapshot CacheSnapshot() => performance.Snapshot();
 

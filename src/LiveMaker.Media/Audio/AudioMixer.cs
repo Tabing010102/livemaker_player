@@ -28,11 +28,29 @@ public sealed partial class AudioMixer : IDisposable
     public int OutputSampleRate { get; }
     private long underrunFrames;
     public long UnderrunFrames => Interlocked.Read(ref underrunFrames);
+    private int masterVolume = 100;
+    private int muted;
+    private float effectiveGain = 1f;
+
+    /// <summary>Global output gain in percent. Voice gains remain unchanged.</summary>
+    public int MasterVolume => Volatile.Read(ref masterVolume);
+
+    /// <summary>Whether the final mixed output is muted.</summary>
+    public bool Muted => Volatile.Read(ref muted) != 0;
 
     public AudioMixer(int outputSampleRate = 48000)
     {
         if (outputSampleRate is < 1 or > 384000) throw new ArgumentOutOfRangeException(nameof(outputSampleRate));
         OutputSampleRate = outputSampleRate;
+    }
+
+    /// <summary>Updates the global output gain without changing any individual voice.</summary>
+    public void SetMasterAudio(int volume, bool muted)
+    {
+        volume = Math.Clamp(volume, 0, 100);
+        Volatile.Write(ref masterVolume, volume);
+        Volatile.Write(ref this.muted, muted ? 1 : 0);
+        Volatile.Write(ref effectiveGain, muted ? 0f : volume / 100f);
     }
 
     public void Play(string name, AudioClip clip, PlaybackOptions? options = null)
@@ -174,6 +192,8 @@ public sealed partial class AudioMixer : IDisposable
     {
         if (interleavedStereo.Length % 2 != 0) throw new ArgumentException("Expected stereo frames.", nameof(interleavedStereo));
         interleavedStereo.Clear();
+        float outputGain = Volatile.Read(ref effectiveGain);
+        bool silent = outputGain == 0f;
         lock (gate)
         {
             foreach (var v in voices.Values)
@@ -204,7 +224,7 @@ public sealed partial class AudioMixer : IDisposable
                         }
                         else { a = v.Clip.Sample(frame, channel); b = v.Clip.Sample(next, channel); }
                         float pan = channel == 0 ? 1 - Math.Max(0, v.Pan) : 1 + Math.Min(0, v.Pan);
-                        interleavedStereo[i + channel] += (a + (b - a) * fraction) * v.Gain * pan;
+                        if (!silent) interleavedStereo[i + channel] += (a + (b - a) * fraction) * v.Gain * pan;
                     }
                     if (!ready) Interlocked.Increment(ref underrunFrames);
                     v.Phase += v.Clip.SampleRate;
@@ -223,7 +243,9 @@ public sealed partial class AudioMixer : IDisposable
                 }
                 v.Cursor?.Request(v.Phase / OutputSampleRate, v.Loop, v.LoopStart, v.LoopEnd);
             }
-            for (int i = 0; i < interleavedStereo.Length; i++) interleavedStereo[i] = Math.Clamp(interleavedStereo[i], -1, 1);
+            if (!silent)
+                for (int i = 0; i < interleavedStereo.Length; i++)
+                    interleavedStereo[i] = Math.Clamp(interleavedStereo[i], -1, 1) * outputGain;
         }
     }
 
