@@ -75,7 +75,7 @@ internal enum UiText
     AgentMenu, AgentTitle, AgentOpened, AgentRunning, AgentPaused, AgentStopped, AgentPauseBtn, AgentResumeBtn, AgentReadOnly,
     AgentCliGroup, AgentCliEnable, AgentCopyCmd, AgentMcpGroup, AgentMcpEnable, AgentHttpEnable, AgentHttpPort, AgentHttpApply,
     AgentHttpListening, AgentHttpOff, AgentCopyStdio, AgentCopyHttp, AgentLogTitle, AgentLogClear, AgentColTime, AgentColSource,
-    AgentColAction, AgentColDuration, AgentColResult, AgentCopied, AgentPortError, AgentResultOk, AgentResultDenied, AgentResultPaused,
+     AgentColAction, AgentColDuration, AgentColResult, AgentCopied, AgentPortError, AgentResultOk, AgentResultDenied, AgentResultPaused, AgentResultTimeout, AgentResultFailed,
     // MEDIA-ASSETS: independent media override packs.
     AssetsMenu, AssetsAddMenu, AssetsClearMenu, AssetsEmpty, AssetsAdded, AssetsRemoved, AssetsCleared, AssetsNotFound, AssetsInvalid, AssetsNoneActive,
 }
@@ -391,7 +391,8 @@ internal sealed class ConsoleLocale(bool chinese)
         [UiText.AgentColTime] = ("Time", "时间"), [UiText.AgentColSource] = ("Source", "来源"), [UiText.AgentColAction] = ("Action", "操作"),
         [UiText.AgentColDuration] = ("Duration", "耗时"), [UiText.AgentColResult] = ("Result", "结果"), [UiText.AgentCopied] = ("Copied to clipboard.", "已复制到剪贴板。"),
         [UiText.AgentPortError] = ("Port must be 0 (auto) or 1024–65535.", "端口须为 0（自动）或 1024–65535。"),
-        [UiText.AgentResultOk] = ("OK", "成功"), [UiText.AgentResultDenied] = ("Blocked (read-only)", "已拒绝（只读）"), [UiText.AgentResultPaused] = ("Blocked (paused)", "已拒绝（已暂停）"),
+         [UiText.AgentResultOk] = ("OK", "成功"), [UiText.AgentResultDenied] = ("Blocked (read-only)", "已拒绝（只读）"), [UiText.AgentResultPaused] = ("Blocked (paused)", "已拒绝（已暂停）"),
+         [UiText.AgentResultTimeout] = ("Timed out", "超时"), [UiText.AgentResultFailed] = ("Failed", "失败"),
         // MEDIA-ASSETS
         [UiText.AssetsMenu] = ("&Media packs", "多媒体替换包(&M)"), [UiText.AssetsAddMenu] = ("&Add media pack…", "添加替换包(&A)…"),
         [UiText.AssetsClearMenu] = ("&Clear media packs", "清空替换包(&C)"), [UiText.AssetsEmpty] = ("(none)", "（无）"),

@@ -14,10 +14,11 @@ function build() {
     const status = el('strong'); status.id = 'status'; const pause = button('AgentPauseBtn', () => request('pause', !state.value.paused)); pause.id = 'pause';
     const ro = check('AgentReadOnly'); ro.box.id = 'readonly'; ro.box.onchange = () => request('readonly', ro.box.checked);
     const cli = check('AgentCliEnable'); cli.box.id = 'cli'; cli.box.onchange = () => request('cli', cli.box.checked);
-    const copyCmd = button('AgentCopyCmd', () => request('copy', `lmplayer ctl --pid ${state.value.pid} status`));
+    const copyCmd = button('AgentCopyCmd', () => request('copy', `lmplayer ctl status --pid ${state.value.pid}`));
     const mcp = check('AgentMcpEnable'); mcp.box.id = 'mcp'; mcp.box.onchange = () => request('mcp', mcp.box.checked);
     const http = check('AgentHttpEnable'); http.box.id = 'http'; const port = field(); port.id = 'port'; const apply = button('AgentHttpApply', () => request('http', {enabled:http.box.checked, port:Number(port.value)||0})); const address = field(); address.id = 'address'; address.readOnly = true;
-    const copyStdio = button('AgentCopyStdio', () => request('copy', JSON.stringify({mcpServers:{livemaker:{command:'lmplayer',args:['mcp','--pid',String(state.value.pid)]}}}))); const copyHttp = button('AgentCopyHttp', () => request('copy', JSON.stringify({mcpServers:{livemaker:{type:'streamable-http',url:state.value.httpUrl,headers:{Authorization:'Bearer <token>'}}}})));
+    const copyStdio = button('AgentCopyStdio', () => request('copy', state.stdioConfiguration || ''));
+    const copyHttp = button('AgentCopyHttp', () => request('copy', state.httpConfiguration || ''));
     const title = tr(el('h3'), 'AgentLogTitle'); const clear = button('AgentLogClear', () => request('clear')); const log = el('div'); log.id = 'log';
     main.append(row(status, pause), ro.label, tr(el('h3'), 'AgentCliGroup'), row(cli.label, copyCmd), labeled('AgentMcpGroup', el('span')), row(mcp.label), row(http.label, labeled('AgentHttpPort', port), apply), address, row(copyStdio, copyHttp), row(title, clear), log);
     document.addEventListener('keydown', e => { if (e.isComposing) return; if (e.key === 'Escape') request('hide'); });

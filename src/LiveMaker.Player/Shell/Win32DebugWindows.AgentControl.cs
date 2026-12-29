@@ -19,6 +19,7 @@ internal sealed unsafe partial class Win32DebugWindows
         private bool updating, columnsCreated, feedbackError;
         private string? displayedLanguage;
         private int displayedRequestCount = -1;
+        private long displayedAuditSequence = -1;
 
         internal AgentControlDialog(DebugCommandQueue commands, PlayerLog log, nint anchor, AgentControlHost host, bool activate)
             : base(commands, log, anchor, activate, "AgentControl", 640, 520, resizable: true, minimumWidth: 580, minimumHeight: 440)
@@ -103,14 +104,15 @@ internal sealed unsafe partial class Win32DebugWindows
             try
             {
                 SetCheck(cliEnable, snapshot.CliEnabled); SetCheck(mcpEnable, snapshot.McpEnabled); SetCheck(httpEnable, snapshot.HttpEnabled); SetCheck(readOnly, snapshot.ReadOnly);
-                 SetWindowTextW(cliCommand, snapshot.CliEnabled ? $"lmplayer ctl --pid {snapshot.Pid} status" : Ui[UiText.AgentHttpOff]);
+                 SetWindowTextW(cliCommand, snapshot.CliEnabled ? $"lmplayer ctl status --pid {snapshot.Pid}" : Ui[UiText.AgentHttpOff]);
                 if (GetFocus() != portEdit) SetWindowTextW(portEdit, snapshot.HttpPort.ToString(CultureInfo.InvariantCulture)); SetWindowTextW(httpStatus, snapshot.HttpEnabled ? Ui[UiText.AgentHttpListening] : Ui[UiText.AgentHttpOff]);
                 SetWindowTextW(address, snapshot.HttpEnabled ? snapshot.HttpUrl ?? "" : $"lmplayer mcp --pid {snapshot.Pid}");
                 EnableWindow(httpEnable, snapshot.McpEnabled); EnableWindow(apply, snapshot.McpEnabled); EnableWindow(httpCopy, snapshot.HttpEnabled);
                 EnableWindow(cliCopy, snapshot.CliEnabled); SetWindowTextW(logTitle, Ui.Format(UiText.AgentLogTitle, snapshot.Requests.Count));
             }
             finally { updating = false; }
-            if (force || displayedRequestCount != snapshot.Requests.Count) { displayedRequestCount = snapshot.Requests.Count; FillRows(snapshot.Requests); }
+             if (force || displayedRequestCount != snapshot.Requests.Count || displayedAuditSequence != snapshot.AuditSequence)
+             { displayedRequestCount = snapshot.Requests.Count; displayedAuditSequence = snapshot.AuditSequence; FillRows(snapshot.Requests); }
         }
 
         private void Translate()
@@ -125,7 +127,7 @@ internal sealed unsafe partial class Win32DebugWindows
         private void FillRows(IReadOnlyList<AgentRequestLog> requests)
         {
             SendMessageW(list, 0x1009, 0, 0);
-            foreach (var item in requests.Reverse())
+            foreach (var item in requests)
             {
                 string[] columns = [item.Time.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture), item.Source, item.Action, item.DurationMs.ToString("0.0", CultureInfo.InvariantCulture) + " ms", ResultLabel(item.Result)];
                 InsertRow(columns);
@@ -134,15 +136,18 @@ internal sealed unsafe partial class Win32DebugWindows
 
         private string ResultLabel(string result) => result switch
         {
-            "成功" or "OK" => Ui[UiText.AgentResultOk], "只读拒绝" or "Blocked (read-only)" => Ui[UiText.AgentResultDenied],
-            "暂停拒绝" or "Blocked (paused)" => Ui[UiText.AgentResultPaused], _ => result
+            "成功" or "OK" or "ok" => Ui[UiText.AgentResultOk], "只读拒绝" or "Blocked (read-only)" or "read_only" => Ui[UiText.AgentResultDenied],
+            "暂停拒绝" or "Blocked (paused)" or "paused" => Ui[UiText.AgentResultPaused],
+            "timeout" => Ui[UiText.AgentResultTimeout],
+            var failed when failed.StartsWith("failed:", StringComparison.OrdinalIgnoreCase) => Ui[UiText.AgentResultFailed] + failed[7..],
+            _ => result
         };
 
         private void AddColumns()
         {
             if (list == 0) return;
             string[] headers = [Ui[UiText.AgentColTime], Ui[UiText.AgentColSource], Ui[UiText.AgentColAction], Ui[UiText.AgentColDuration], Ui[UiText.AgentColResult]];
-             int[] widths = [72, 96, 250, 68, 110];
+             int[] widths = [72, 96, 230, 92, 110];
              for (int i = 0; i < headers.Length; i++) { var column = new ListViewColumn { Mask = 7, Fmt = i == 3 ? 1 : 0, Width = S(widths[i]), Text = Marshal.StringToCoTaskMemUni(headers[i]) }; try { SendMessageW(list, columnsCreated ? 0x1060u : 0x1061u, (nint)i, (nint)(&column)); } finally { Marshal.FreeCoTaskMem(column.Text); } }
             columnsCreated = true;
         }

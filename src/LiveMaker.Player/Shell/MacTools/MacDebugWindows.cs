@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.Versioning;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using LiveMaker.Core.Host;
 using LiveMaker.Player.Diagnostics;
 using LiveMaker.Player.Overlay;
@@ -245,8 +246,8 @@ internal sealed class MacDebugWindows(DebugCommandQueue port, PlayerLog log, Dia
         if (agentHost is null) return null;
         switch (action)
         {
-            case "open": return new { state = agentHost.Snapshot(), language = Ui.Code };
-            case "state": return new { state = agentHost.Snapshot(), language = Ui.Code };
+            case "open": return AgentState();
+            case "state": return AgentState();
             case "cli": agentHost.SetCli(args.GetBoolean()); break;
             case "mcp": agentHost.SetMcp(args.GetBoolean()); break;
             case "readonly": agentHost.SetReadOnly(args.GetBoolean()); break;
@@ -257,7 +258,27 @@ internal sealed class MacDebugWindows(DebugCommandQueue port, PlayerLog log, Dia
             case "closed": return null;
             default: throw new ArgumentException(action);
         }
-        return new { state = agentHost.Snapshot(), language = Ui.Code };
+        return AgentState();
+
+        JsonObject AgentState()
+        {
+            var snapshot = agentHost.Snapshot();
+            return new JsonObject
+            {
+                ["state"] = new JsonObject
+                {
+                    ["pid"] = snapshot.Pid, ["endpoint"] = snapshot.Endpoint, ["httpUrl"] = snapshot.HttpUrl,
+                    ["cliEnabled"] = snapshot.CliEnabled, ["mcpEnabled"] = snapshot.McpEnabled, ["httpEnabled"] = snapshot.HttpEnabled,
+                    ["httpPort"] = snapshot.HttpPort, ["readOnly"] = snapshot.ReadOnly, ["paused"] = snapshot.Paused,
+                    ["requests"] = new JsonArray(snapshot.Requests.Select(request => (JsonNode?)new JsonObject
+                    {
+                        ["time"] = request.Time, ["source"] = request.Source, ["action"] = request.Action,
+                        ["durationMs"] = request.DurationMs, ["result"] = request.Result
+                    }).ToArray()), ["auditSequence"] = snapshot.AuditSequence
+                },
+                ["language"] = Ui.Code, ["stdioConfiguration"] = agentHost.StdioConfiguration(), ["httpConfiguration"] = agentHost.HttpConfiguration()
+            };
+        }
     }
 
     private object? SpeedAction(DebugSession session, string action, JsonElement args)
