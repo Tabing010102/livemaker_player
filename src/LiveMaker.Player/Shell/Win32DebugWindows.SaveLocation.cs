@@ -169,8 +169,8 @@ internal sealed unsafe partial class Win32DebugWindows
             int pad = S(10), gap = S(6), labelWidth = S(145), width = client.Right;
             void Put(nint control, int x, int y, int controlWidth, int controlHeight) => Move(control, x, y, controlWidth, controlHeight);
             int browseWidth = ButtonWidth(Text(browse)), okWidth = ButtonWidth(Text(ok)), cancelWidth = ButtonWidth(Text(cancel));
-            Put(defaultLabel, pad, S(10), labelWidth, S(26)); Put(defaultCombo, pad + labelWidth + gap, S(10), width - 2 * pad - labelWidth - gap, S(26));
-            Put(gameLabel, pad, S(46), labelWidth, S(26)); Put(gameCombo, pad + labelWidth + gap, S(46), width - 2 * pad - labelWidth - gap, S(26));
+            Put(defaultLabel, pad, S(10), labelWidth, S(26)); Put(defaultCombo, pad + labelWidth + gap, S(10), width - 2 * pad - labelWidth - gap, S(180));
+            Put(gameLabel, pad, S(46), labelWidth, S(26)); Put(gameCombo, pad + labelWidth + gap, S(46), width - 2 * pad - labelWidth - gap, S(180));
             SendMessageW(defaultCombo, 0x153, -1, S(24)); SendMessageW(gameCombo, 0x153, -1, S(24));
             Put(pathLabel, pad, S(82), labelWidth, S(26)); Put(pathEdit, pad + labelWidth + gap, S(82), width - 2 * pad - labelWidth - gap - browseWidth - gap, S(26)); Put(browse, width - pad - browseWidth, S(82), browseWidth, S(26));
             Put(active, pad, S(118), width - 2 * pad, S(22));
