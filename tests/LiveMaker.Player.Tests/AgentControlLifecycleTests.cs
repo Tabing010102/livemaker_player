@@ -1,4 +1,6 @@
+using System.Runtime.Versioning;
 using LiveMaker.Core.Control;
+using LiveMaker.Core.Vm;
 using LiveMaker.Player.Control;
 using LiveMaker.Player.Diagnostics;
 
@@ -24,6 +26,26 @@ public sealed class AgentControlLifecycleTests
 
         host.SetCli(false); host.SetMcp(false);
         Assert.Null(ControlInstanceRegistry.Read(Environment.ProcessId));
+    }
+
+    [Fact]
+    [SupportedOSPlatform("windows")]
+    public void FirstDebuggerTogglePreservesTheHeadlessSessionAndAgentControl()
+    {
+        if (!OperatingSystem.IsWindows()) Assert.Skip("The Win32 debug window is only available on Windows.");
+        using var scope = new DataScope();
+        using var vm = new LmVm(new MemoryScriptSource());
+        var log = new PlayerLog(new StringWriter());
+        using var rayLog = new RaylibLog(log);
+        var queue = new DebugCommandQueue { Locale = new(false) };
+        var options = new GameOptions("synthetic") { Hidden = true, ControlEnabled = false };
+        using var debugger = new GameDebugger(options, vm, log, null, null, rayLog, new(false), offscreenConsole: queue);
+        using var host = new AgentControlHost(options, "synthetic/Game.exe", "Synthetic", scope.Directory, log);
+        debugger.AttachAgentControl(host);
+        var session = debugger.Session!; var variables = session.Variables;
+        debugger.Toggle();
+        Assert.Same(variables, debugger.Session!.Variables);
+        Assert.Same(host, debugger.Session.AgentControl);
     }
 
     private sealed class DataScope : IDisposable
