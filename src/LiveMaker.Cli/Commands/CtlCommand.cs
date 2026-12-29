@@ -300,7 +300,7 @@ public sealed class CtlCommand : ICliCommand
         output.WriteLine("State: " + Text(value, "state", "unknown"));
         output.WriteLine("Location: " + Text(value, "location", "-"));
         output.WriteLine($"Paused: {Bool(value, "paused")}  Read-only: {Bool(value, "readOnly")}  Waiting for input: {Bool(value, "waitingForInput")}");
-        output.WriteLine($"Size: {Int(value, "width")}x{Int(value, "height")}  Game time: {Int(value, "gameTimeMs")} ms  Instructions: {Int(value, "instructionCount")}");
+        output.WriteLine($"Size: {Int(value, "width")}x{Int(value, "height")}  Game time: {Long(value, "gameTimeMs")} ms  Instructions: {Long(value, "instructionCount")}");
     }
 
     private static void WriteScene(TextWriter output, JsonElement value, string command)
@@ -335,13 +335,22 @@ public sealed class CtlCommand : ICliCommand
         output.WriteLine($"{Text(row, "address", ""),-28} {Text(row, "type", ""),-8} = {Text(row, "value", "")}" +
             (Bool(row, "locked") ? " [locked]" : "") + (Bool(row, "persistent") ? " [persistent]" : ""));
 
-    private static void WriteMutation(TextWriter output, JsonElement value) =>
-        output.WriteLine($"{Text(value, "address", "")}: {Text(value, "value", "")} ({Text(value, "result", "completed")})");
+    private static void WriteMutation(TextWriter output, JsonElement value)
+    {
+        string address = Text(value, "address", "");
+        string result = Text(value, "result", "completed");
+        if (!value.TryGetProperty("value", out _))
+        {
+            output.WriteLine(address.Length == 0 ? result : $"{address}: {result}");
+            return;
+        }
+        output.WriteLine($"{address}: {Text(value, "value", "")} ({result})");
+    }
 
     private static void WriteLocks(TextWriter output, JsonElement value)
     {
         if (!value.TryGetProperty("locks", out var locks) || locks.GetArrayLength() == 0) { output.WriteLine("No locks."); return; }
-        foreach (var item in locks.EnumerateArray()) output.WriteLine($"{Text(item, "address", "")} = {Text(item, "value", "")} [{Text(item, "category", "")}] blocked={Int(item, "blocked")}");
+        foreach (var item in locks.EnumerateArray()) output.WriteLine($"{Text(item, "address", "")} = {Text(item, "value", "")} [{Text(item, "category", "")}] blocked={Long(item, "blocked")}");
     }
 
     private static void WriteSlots(TextWriter output, JsonElement value)
@@ -352,6 +361,11 @@ public sealed class CtlCommand : ICliCommand
 
     private static void WriteSnapshots(TextWriter output, JsonElement value)
     {
+        if (value.TryGetProperty("message", out var message) && message.ValueKind == JsonValueKind.String)
+        {
+            output.WriteLine(message.GetString());
+            return;
+        }
         if (!value.TryGetProperty("snapshots", out var snapshots) || snapshots.GetArrayLength() == 0) { output.WriteLine("No snapshots."); return; }
         foreach (var item in snapshots.EnumerateArray()) output.WriteLine($"{Text(item, "id", "")}  {Text(item, "text", "")}  {Text(item, "reason", "")}");
     }
@@ -367,6 +381,7 @@ public sealed class CtlCommand : ICliCommand
     private static string Text(JsonElement value, string property, string fallback) => value.TryGetProperty(property, out var node) && node.ValueKind == JsonValueKind.String ? node.GetString() ?? fallback : fallback;
     private static bool Bool(JsonElement value, string property) => value.TryGetProperty(property, out var node) && node.ValueKind == JsonValueKind.True;
     private static int Int(JsonElement value, string property) => value.TryGetProperty(property, out var node) && node.TryGetInt32(out int number) ? number : 0;
+    private static long Long(JsonElement value, string property) => value.TryGetProperty(property, out var node) && node.TryGetInt64(out long number) ? number : 0L;
 
     private static void PrintHelp(TextWriter output, string? subcommand)
     {

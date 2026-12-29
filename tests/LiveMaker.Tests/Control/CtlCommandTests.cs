@@ -51,6 +51,47 @@ public sealed class CtlCommandTests
     }
 
     [Fact]
+    public async Task HumanOutputShowsSnapshotMutationMessagesAndPreservesLongCounters()
+    {
+        using var scope = new DataScope(); var requests = new List<ControlIpcRequest>();
+        await using var server = Start(requests, resultFactory: request => request.Method switch
+        {
+            "snapshots_save" => new JsonObject { ["success"] = true, ["message"] = "Snapshot saved." },
+            "var_unlock" => new JsonObject { ["address"] = "global:HP", ["unlocked"] = true, ["result"] = "Unlocked." },
+            "status" => new JsonObject
+            {
+                ["state"] = "Running", ["location"] = "main:1", ["paused"] = false, ["readOnly"] = false,
+                ["waitingForInput"] = false, ["width"] = 800, ["height"] = 600,
+                ["gameTimeMs"] = 5_000_000_000L, ["instructionCount"] = 5_000_000_001L
+            },
+            "vars_locks" => new JsonObject
+            {
+                ["locks"] = new JsonArray(new JsonObject
+                {
+                    ["address"] = "global:HP", ["value"] = "90", ["category"] = "global", ["blocked"] = 5_000_000_002L
+                })
+            },
+            _ => new JsonObject { ["ok"] = true }
+        });
+        string pid = Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        var snapshot = Execute("snapshot", "save", "--pid", pid);
+        Assert.Equal(0, snapshot.Code); Assert.Equal("Snapshot saved.\r\n", snapshot.Output);
+        Assert.DoesNotContain("No snapshots.", snapshot.Output, StringComparison.Ordinal);
+
+        var unlock = Execute("var-unlock", "global:HP", "--pid", pid);
+        Assert.Equal(0, unlock.Code); Assert.Contains("global:HP: Unlocked.", unlock.Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("global:HP:  (", unlock.Output, StringComparison.Ordinal);
+
+        var status = Execute("status", "--pid", pid);
+        Assert.Equal(0, status.Code); Assert.Contains("Game time: 5000000000 ms", status.Output, StringComparison.Ordinal);
+        Assert.Contains("Instructions: 5000000001", status.Output, StringComparison.Ordinal);
+
+        var locks = Execute("locks", "--pid", pid);
+        Assert.Equal(0, locks.Code); Assert.Contains("blocked=5000000002", locks.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task PositionalValuesAndRawConsoleArgumentsAreForwarded()
     {
         using var scope = new DataScope(); var requests = new List<ControlIpcRequest>(); await using var server = Start(requests);

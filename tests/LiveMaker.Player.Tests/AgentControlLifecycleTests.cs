@@ -1,4 +1,3 @@
-using System.Runtime.Versioning;
 using LiveMaker.Core.Control;
 using LiveMaker.Core.Expressions;
 using LiveMaker.Core.Vm;
@@ -30,10 +29,8 @@ public sealed class AgentControlLifecycleTests
     }
 
     [Fact]
-    [SupportedOSPlatform("windows")]
     public void FirstDebuggerTogglePreservesTheHeadlessSessionAndAgentControl()
     {
-        if (!OperatingSystem.IsWindows()) Assert.Skip("The Win32 debug window is only available on Windows.");
         using var scope = new DataScope();
         using var vm = new LmVm(new MemoryScriptSource());
         var log = new PlayerLog(new StringWriter());
