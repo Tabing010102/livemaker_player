@@ -31,14 +31,26 @@ agent readonly on|off
 
 ```powershell
 lmplayer ctl list --json
+lmplayer ctl --pid 1234 --json status
 lmplayer ctl status --pid 1234 --json
 lmplayer ctl scene --pid 1234 --json
 lmplayer ctl click --pid 1234 --target '回想'
 lmplayer ctl wait --pid 1234 --text '下一页' --timeout-ms 10000 --json
-lmplayer ctl screenshot --pid 1234 --json
+lmplayer ctl screenshot --pid 1234 --path "$env:TEMP\frame.png"
+lmplayer ctl vars --scope persistent --match value --search '>100' --offset 5 --limit 20
+lmplayer ctl var-get --pid 1234 'table:Score[0,1]'
+lmplayer ctl var-set --pid 1234 'global:HP' --value 90
+lmplayer ctl var-lock --pid 1234 'status:ClearFlag'
+lmplayer ctl var-unlock --pid 1234 all
 ```
 
 `lmplayer mcp --pid 1234` 是 stdio MCP 桥接。窗口中的「复制 stdio 配置」可直接粘贴到 OpenCode、Claude、Cursor 或其它 MCP 客户端；启用 HTTP 后，「复制 HTTP 配置」提供本地 Streamable HTTP 地址和 Bearer Header。HTTP 只接受 loopback Origin，并且不会通过系统 `HttpListener` 申请 URL ACL。
+
+`ctl` 的 `--pid`、`--timeout-ms`、`--json` 可放在子命令前或后。`vars` 的完整形式是 `vars [SEARCH] [--search S] [--category|--scope C] [--type T] [--match name|value|both] [--parent ADDRESS] [--offset N] [--limit N]`；默认按地址/名称/译名匹配，`value` 支持数值条件如 `>100`、`10..50`，`both` 同时检查名称和值。分类包括 `global`、`status`（永久变量，兼容 `persistent`）、`local`、`auto`、`system`、`frame`、`table`、`locked` 和 `recent`。地址前缀为 `global:`、`status:`、`local:<depth>:`、`auto:<depth>:`、`system:`、`frame:<depth>:`、`table:`，系统名也可用 `@Name`；数组使用 `[i]`，表使用 `[row,column]`。`var-get` 会返回标量、单元格或根容器的分页子项；`var-lock` 省略值时锁当前值，`var-unlock all` 解锁全部。
+
+`key` 接受 `ENTER`、`SPACE`、`ESC`、`TAB`、`UP`、`DOWN`、`LEFT`、`RIGHT`、`CTRL+S`、`A` 等命名按键，也接受 Raylib 整数键码或数字字符串。缺少参数、未知选项、无效分类/类型/匹配方式和无法识别的按键会在请求 Player 前报用法错误。默认输出是对齐的摘要；`--json` 输出纯 JSON，截图摘要不会把 base64 刷到终端。
+
+MCP stdio 与 HTTP 共用同一套路由和校验：`lm_observe` 的 `view` 为 `status`、`scene`、`targets`、`text`、`vars`、`locks`、`history`、`slots`、`logs`；`lm_vars` 的动作支持短名和旧 IPC 名；`lm_flow` 支持 `status`、`pause`、`resume`、`step`、`quit`；`lm_input` 支持 `click`、`move`、`drag`、`key`、`text`、`advance`；`lm_snapshot` 支持 `list`、`save`、`restore`、`delete`。`lm_screenshot` 返回 PNG image block，并附带尺寸及保存路径的 text block。
 
 只读模式和「暂停控制」即时生效。只读模式允许状态、场景、变量读取、日志和截图，拒绝点击、按键、文本输入、变量写入、F3 命令和快照修改；暂停控制拒绝外部改状态请求，便于用户接管游戏。所有请求记录都在游戏线程安全点审计，窗口只消费分离快照。完整命令与 MCP 工具目录见 [Agent Skill](agent-skill/SKILL.md)。
 
