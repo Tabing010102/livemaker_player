@@ -9,7 +9,7 @@ internal sealed unsafe partial class Win32DebugWindows
     {
         internal const int DefaultId = 100, GameId = 101, PathId = 102, BrowseId = 103, ActiveId = 104, CliId = 105,
             WarningId = 106, ErrorId = 107;
-        private const int Width = 540, Height = 310;
+        private const int Width = 540, Height = 282;
         private readonly DialogSlot picker = new();
         private SaveLocationUiSnapshot? opening;
         private SaveLocationUiSnapshot? draft;
@@ -31,7 +31,7 @@ internal sealed unsafe partial class Win32DebugWindows
             defaultLabel = ChildWindow("STATIC", 80, 0x200); gameLabel = ChildWindow("STATIC", 81, 0x200); pathLabel = ChildWindow("STATIC", 82, 0x200);
             defaultCombo = ChildWindow("COMBOBOX", DefaultId, TabStop | VScroll | 3); gameCombo = ChildWindow("COMBOBOX", GameId, TabStop | VScroll | 3);
             pathEdit = ChildWindow("EDIT", PathId, TabStop | 0x80, 0x200); browse = ChildWindow("BUTTON", BrowseId, TabStop);
-            active = ChildWindow("STATIC", ActiveId, 0xc280); cli = ChildWindow("STATIC", CliId, 0x4280); warning = ChildWindow("STATIC", WarningId, 0x2000);
+            active = ChildWindow("STATIC", ActiveId, 0x8280); cli = ChildWindow("STATIC", CliId, 0x4280); warning = ChildWindow("STATIC", WarningId, 0x2000);
             error = ChildWindow("STATIC", ErrorId, 0x2000); ok = ChildWindow("BUTTON", 1, TabStop | 1); cancel = ChildWindow("BUTTON", 2, TabStop);
         }
 
@@ -168,12 +168,21 @@ internal sealed unsafe partial class Win32DebugWindows
             if (cancel == 0) return;
             const int pad = 10, gap = 6, labelWidth = 145;
             void Put(nint c, int x, int y, int width, int height = 26) => Move(c, S(x), S(y), S(width), S(height));
+            int browseWidth = ButtonWidth(Text(browse)), okWidth = ButtonWidth(Text(ok)), cancelWidth = ButtonWidth(Text(cancel));
             Put(defaultLabel, pad, 10, labelWidth); Put(defaultCombo, pad + labelWidth + gap, 10, Width - pad * 2 - labelWidth - gap, 180);
-            Put(gameLabel, pad, 44, labelWidth); Put(gameCombo, pad + labelWidth + gap, 44, Width - pad * 2 - labelWidth - gap, 180);
-            SendMessageW(defaultCombo, 0x153, -1, S(26) - S(6)); SendMessageW(gameCombo, 0x153, -1, S(26) - S(6));
-            Put(pathLabel, pad, 78, labelWidth); Put(pathEdit, pad + labelWidth + gap, 78, Width - pad * 2 - labelWidth - gap - 86 - gap); Put(browse, Width - pad - 86, 78, 86);
-            Put(active, pad, 114, Width - pad * 2); Put(cli, pad, 136, Width - pad * 2); Put(warning, pad, 160, Width - pad * 2, 44); Put(error, pad, 212, Width - pad * 2, 26);
-            Put(cancel, Width - pad - 80, 274, 80); Put(ok, Width - pad - 80 - gap - 80, 274, 80);
+            Put(gameLabel, pad, 46, labelWidth); Put(gameCombo, pad + labelWidth + gap, 46, Width - pad * 2 - labelWidth - gap, 180);
+            SendMessageW(defaultCombo, 0x153, -1, S(24)); SendMessageW(gameCombo, 0x153, -1, S(24));
+            Put(pathLabel, pad, 82, labelWidth); Put(pathEdit, pad + labelWidth + gap, 82, Width - pad * 2 - labelWidth - gap - browseWidth - gap); Put(browse, Width - pad - browseWidth, 82, browseWidth);
+            Put(active, pad, 118, Width - pad * 2); Put(cli, pad, 140, Width - pad * 2); Put(warning, pad, 164, Width - pad * 2, 44); Put(error, pad, 212, Width - pad * 2, 24);
+            Put(cancel, Width - pad - cancelWidth, 246, cancelWidth); Put(ok, Width - pad - cancelWidth - gap - okWidth, 246, okWidth);
+        }
+
+        private int ButtonWidth(string text) => Math.Max(S(80), MeasureText(text) + S(24));
+        private int MeasureText(string text)
+        {
+            string plain = text.Replace("&", "", StringComparison.Ordinal); nint dc = GetDC(hwnd); if (dc == 0) return 0; nint old = SelectObject(dc, uiFont);
+            try { return GetTextExtentPoint32W(dc, plain, plain.Length, out var size) ? size.A : 0; }
+            finally { SelectObject(dc, old); ReleaseDC(hwnd, dc); }
         }
 
     }

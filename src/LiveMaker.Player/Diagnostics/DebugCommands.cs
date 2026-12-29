@@ -195,7 +195,7 @@ public sealed class DebugSession : IDisposable
                 if (openInspector is null) throw Unavailable(); openInspector(); return Ui[UiText.OpenInspector];
             case "agent":
                 if (AgentControl is null) throw Unavailable();
-                return AgentControl.ExecuteConsole(parts[1..]);
+                return AgentControl.ExecuteConsole(parts[1..], Ui);
             case "cache" when string.Equals(arg, "edit", StringComparison.OrdinalIgnoreCase):
                 if (parts.Length != 2) throw cmd.Invalid(Ui);
                 if (OpenCache is null) throw new FormatException(Ui.Format(UiText.Unavailable, "cache edit"));

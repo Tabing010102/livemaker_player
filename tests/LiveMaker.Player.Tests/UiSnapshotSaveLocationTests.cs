@@ -25,6 +25,11 @@ public sealed class UiSnapshotSaveLocationTests
         Until(() => IsWindowVisible(handle));
         Assert.True(GetWindowRect(handle, out var rect) && rect.Right < 0);
         Assert.NotEqual(handle, GetForegroundWindow());
+        Assert.True(GetClientRect(handle, out var client));
+        int dpi = (int)GetDpiForWindow(handle); Assert.InRange(client.Bottom, 282 * dpi / 96 - 2, 282 * dpi / 96 + 2);
+        nint active = GetDlgItem(handle, Win32DebugWindows.SaveLocationDialog.ActiveId);
+        Assert.Equal(0x8280, (long)(GetWindowLongPtrW(active, -16) & 0xffff));
+        Assert.Contains("lmplayer_data", WindowText(active), StringComparison.Ordinal);
         UiSnapshotFontDialogTests.Capture(handle, directory, "save-location-zh");
 
         port.Locale.Chinese = false;
@@ -34,6 +39,8 @@ public sealed class UiSnapshotSaveLocationTests
         nint browse = GetDlgItem(handle, Win32DebugWindows.SaveLocationDialog.BrowseId);
         Assert.True((long)SendMessageW(defaultCombo, 0x147, 0, 0) >= 0);
         Assert.True((long)SendMessageW(gameCombo, 0x147, 0, 0) >= 0);
+        Assert.True((long)SendMessageW(defaultCombo, 0x154, -1, 0) >= 24 * dpi / 96);
+        Assert.True((long)SendMessageW(gameCombo, 0x154, -1, 0) >= 24 * dpi / 96);
         Assert.True(IsWindowEnabled(browse));
         UiSnapshotFontDialogTests.Capture(handle, directory, "save-location-en");
 
@@ -48,6 +55,9 @@ public sealed class UiSnapshotSaveLocationTests
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
     [DllImport("user32")] private static extern bool IsWindowVisible(nint hwnd);
     [DllImport("user32")] private static extern bool GetWindowRect(nint hwnd, out Rect rect);
+    [DllImport("user32")] private static extern bool GetClientRect(nint hwnd, out Rect rect);
+    [DllImport("user32")] private static extern uint GetDpiForWindow(nint hwnd);
+    [DllImport("user32")] private static extern nint GetWindowLongPtrW(nint hwnd, int index);
     [DllImport("user32")] private static extern nint GetForegroundWindow();
     [DllImport("user32")] private static extern nint GetDlgItem(nint hwnd, int id);
     [DllImport("user32")] private static extern bool IsWindowEnabled(nint hwnd);

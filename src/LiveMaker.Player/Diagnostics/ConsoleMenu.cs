@@ -46,7 +46,9 @@ internal static class ConsoleMenu
             "language " + CompletionWord.Quote(l.Language), string.Equals(p.Language, l.Language, StringComparison.OrdinalIgnoreCase), !l.Missing)));
         var recent = p?.Recent.Take(10).Select(g => new ConsoleMenuItem("recent:" + g.Path, g.Title.Replace("&", "&&", StringComparison.Ordinal), "open " + CompletionWord.Quote(g.Path, true)) { OpenTitle = g.Title }).ToArray();
         var assets = p?.AssetPacks.Length > 0
-            ? p.AssetPacks.Select((pack, i) => new ConsoleMenuItem("asset:" + pack.Id, $"{i + 1}: {pack.Id}", "assets remove " + CompletionWord.Quote(pack.Id), Checked: true)).ToArray()
+            ? p.AssetPacks.Select((pack, i) => new ConsoleMenuItem($"asset:{pack.Id}", $"{i + 1}: {pack.Id.Replace("&", "&&", StringComparison.Ordinal)}", Items:
+                [new($"asset-path:{pack.Id}", LocalizationOverlay.ShortPath(pack.Directory, 48).Replace("&", "&&", StringComparison.Ordinal), Enabled: false),
+                 new($"asset-remove:{pack.Id}", ui[UiText.AssetsRemoveItem], "assets remove " + CompletionWord.Quote(pack.Id, true))])).ToArray()
             : [Local(UiText.AssetsEmpty, false)];
         bool external = p?.Languages.Any(l => StringComparer.OrdinalIgnoreCase.Equals(l.Language, p.Language) && l.Source != null) == true;
         var cache = CacheBudgets.Tiers.Select(n => Radio(CacheBudgets.Label(ui, n, true), "cache " + N(n), p?.Budgets.Tier == n, p is not null)).ToList();

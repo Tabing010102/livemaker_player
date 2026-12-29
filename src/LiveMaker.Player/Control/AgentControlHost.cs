@@ -88,32 +88,36 @@ internal sealed class AgentControlHost : IDisposable
         if (stepFrames > 0 && Interlocked.Decrement(ref stepFrames) <= 0) SetVmPaused(true);
     }
 
-    internal string ExecuteConsole(string[] args)
+    internal string ExecuteConsole(string[] args, ConsoleLocale ui)
     {
         if (args.Length == 0)
         {
-            if (openWindow is null) throw new FormatException("Agent control window is unavailable.");
+            if (openWindow is null) throw new FormatException(ui.Format(UiText.Unavailable, "agent"));
             openWindow.Invoke();
-            return "Opened Agent Control.";
+            return ui[UiText.AgentOpened];
         }
         if (args[0].Equals("status", StringComparison.OrdinalIgnoreCase))
         {
-            var s = Snapshot(); return string.Create(CultureInfo.InvariantCulture, $"CLI={(s.CliEnabled ? "on" : "off")} MCP={(s.McpEnabled ? "on" : "off")} HTTP={(s.HttpEnabled ? s.HttpUrl ?? "starting" : "off")} Readonly={(s.ReadOnly ? "on" : "off")} Paused={(s.Paused ? "yes" : "no")}");
+            if (args.Length != 1) throw ConsoleHelp.Find("agent")!.Invalid(ui);
+            return SnapshotLine(ui);
         }
-        if (args.Length < 2 && args[0] is not "status") throw new FormatException("Usage: agent [status|cli on|off|mcp on|off|http on|off [PORT]|readonly on|off]");
+        if (args.Length < 2 || args.Length > 3) throw ConsoleHelp.Find("agent")!.Invalid(ui);
         bool enabled = args[1].Equals("on", StringComparison.OrdinalIgnoreCase);
-        if (!enabled && !args[1].Equals("off", StringComparison.OrdinalIgnoreCase)) throw new FormatException("Expected on or off.");
-        switch (args[0].ToLowerInvariant())
+        if (!enabled && !args[1].Equals("off", StringComparison.OrdinalIgnoreCase)) throw new FormatException(ui[UiText.AgentExpectedOnOff]);
+        string setting = args[0].ToLowerInvariant();
+        if (setting != "http" && args.Length != 2) throw ConsoleHelp.Find("agent")!.Invalid(ui);
+        switch (setting)
         {
             case "cli": SetCli(enabled); break;
             case "mcp": SetMcp(enabled); break;
             case "http":
-                int port = args.Length > 2 ? int.Parse(args[2], CultureInfo.InvariantCulture) : Settings.HttpPort;
+                int port = args.Length > 2 ? ParsePort(args[2], ui) : Settings.HttpPort;
+                if (enabled && !Snapshot().McpEnabled) throw new InvalidOperationException(ui[UiText.AgentEnableMcpFirst]);
                 SetHttp(enabled, port); break;
             case "readonly": SetReadOnly(enabled); break;
-            default: throw new FormatException("Unknown agent setting: " + args[0]);
+            default: throw new FormatException(ui.Format(UiText.AgentUnknownSetting, args[0]));
         }
-        return SnapshotLine();
+        return SnapshotLine(ui);
     }
 
     internal void SetCli(bool enabled) => Change(s => s with { CliEnabled = enabled });
@@ -296,7 +300,18 @@ internal sealed class AgentControlHost : IDisposable
         Interlocked.Exchange(ref stepFrames, Math.Max(1, frames) + boundary);
         SetVmPaused(false);
     }
-    private string SnapshotLine() { var s = Snapshot(); return string.Create(CultureInfo.InvariantCulture, $"CLI={(s.CliEnabled ? "on" : "off")} MCP={(s.McpEnabled ? "on" : "off")} HTTP={(s.HttpEnabled ? s.HttpUrl : "off")} Readonly={(s.ReadOnly ? "on" : "off")} Paused={(s.Paused ? "yes" : "no")}"); }
+    private string SnapshotLine(ConsoleLocale ui)
+    {
+        var s = Snapshot();
+        string service = s.Paused ? ui.Format(UiText.AgentPaused, s.Pid) :
+            !s.CliEnabled && !s.McpEnabled ? ui.Format(UiText.AgentStopped, s.Pid) :
+            s.CliEnabled && s.McpEnabled ? ui.Format(UiText.AgentRunningBoth, s.Pid) :
+            s.CliEnabled ? ui.Format(UiText.AgentRunningCli, s.Pid) : ui.Format(UiText.AgentRunningMcp, s.Pid);
+        string http = s.HttpEnabled ? ui.Format(UiText.AgentHttpApplied, s.HttpUrl ?? s.HttpPort.ToString(CultureInfo.InvariantCulture)) : ui[UiText.AgentHttpOff];
+        return string.Create(CultureInfo.InvariantCulture, $"{service}; HTTP: {http}; CLI: {ui.State(s.CliEnabled)}; MCP: {ui.State(s.McpEnabled)}; Read-only: {ui.State(s.ReadOnly)}");
+    }
+    private static int ParsePort(string value, ConsoleLocale ui) => int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int port) && port is 0 or >= 1024 and <= 65535
+        ? port : throw new FormatException(ui[UiText.AgentPortError]);
     private AgentControlSettings Resolve(GameOptions options)
     {
         string settingsPath = AgentControlSettingsStore.PathFor(Core.Host.PlayerDataPaths.Root);

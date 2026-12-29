@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Text;
 using LiveMaker.Player.Control;
 using LiveMaker.Player.Diagnostics;
 using LiveMaker.Player.Shell;
@@ -13,7 +14,7 @@ namespace LiveMaker.Player.Tests;
 public sealed class UiSnapshotAgentControlTests
 {
     [Fact]
-    public void AgentControlWindowProducesFourOffscreenLanguageAndEndpointSnapshots()
+    public void AgentControlWindowProducesOffscreenLanguageEndpointAndEmptySnapshots()
     {
         string? output = Environment.GetEnvironmentVariable("LM_UI_SNAPSHOT_DIR");
         if (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(output)) Assert.Skip("Set LM_UI_SNAPSHOT_DIR on Windows for offscreen PrintWindow snapshots.");
@@ -22,10 +23,11 @@ public sealed class UiSnapshotAgentControlTests
         Capture(output, chinese: false, http: false, "agent-control-default-en");
         Capture(output, chinese: true, http: true, "agent-control-mcp-http-zh");
         Capture(output, chinese: false, http: true, "agent-control-mcp-http-en");
+        Capture(output, chinese: true, http: false, "agent-control-empty-zh", empty: true);
     }
 
     [SupportedOSPlatform("windows")]
-    private static void Capture(string output, bool chinese, bool http, string name)
+    private static void Capture(string output, bool chinese, bool http, string name, bool empty = false)
     {
         string root = Path.GetFullPath(Path.Combine(Environment.GetEnvironmentVariable("LM_TEST_OUTPUT") ?? Path.Combine("tmp", "feat-agent-control"), "ui-data-" + Guid.NewGuid().ToString("N")));
         Directory.CreateDirectory(root);
@@ -34,7 +36,7 @@ public sealed class UiSnapshotAgentControlTests
         var log = new PlayerLog(logFile);
         using var host = new AgentControlHost(options, "synthetic/Game.exe", "Snapshot game", root, log);
         DateTimeOffset now = DateTimeOffset.Now;
-        var requests = new[]
+        var requests = empty ? Array.Empty<AgentRequestLog>() : new[]
         {
             new AgentRequestLog(now, "CLI", "scene", 1.2, "成功"),
             new AgentRequestLog(now.AddSeconds(1), "MCP-stdio", "lm_click target=回想", 18.4, "成功"),
@@ -44,11 +46,21 @@ public sealed class UiSnapshotAgentControlTests
             true, http, http, http ? 18745 : 0, http, false, requests));
         var queue = new DebugCommandQueue { Locale = new(chinese) };
         using var windows = new Win32DebugWindows(queue, log);
+        windows.AttachAgentControl(host);
+        Assert.Equal(0, windows.AgentControlHandle);
         windows.OpenAgentControl(host, activate: false);
         nint hwnd = 0;
         var wait = Stopwatch.StartNew();
         while ((hwnd = windows.AgentControlHandle) == 0 && wait.ElapsedMilliseconds < 5000) Thread.Sleep(10);
         Assert.NotEqual(0, hwnd);
+        Thread.Sleep(50);
+        int[] buttons = [301, 306, 312, 315, 316, 318, 321];
+        foreach (int id in buttons) Assert.Equal(0, (long)(GetWindowLongPtrW(GetDlgItem(hwnd, id), -16) & 0xf));
+        string statusText = Text(GetDlgItem(hwnd, 300));
+        Assert.Contains(http ? (chinese ? "CLI + MCP 已启用" : "CLI + MCP enabled") : (chinese ? "CLI 已启用" : "CLI enabled"), statusText, StringComparison.Ordinal);
+        Assert.Equal(chinese ? (http ? "http://127.0.0.1:18745/mcp" : "未启用") : (http ? "http://127.0.0.1:18745/mcp" : "Off"), Text(GetDlgItem(hwnd, 314)));
+        Assert.Equal(http, IsWindowEnabled(GetDlgItem(hwnd, 315)));
+        Assert.Equal(http, IsWindowEnabled(GetDlgItem(hwnd, 316)));
         nint header = SendMessageW(GetDlgItem(hwnd, 319), 0x101f, 0, 0);
         int columnCount = (int)SendMessageW(header, 0x1200, 0, 0); Assert.Equal(5, columnCount);
         for (int i = 0; i < columnCount; i++)
@@ -57,6 +69,13 @@ public sealed class UiSnapshotAgentControlTests
         }
         Thread.Sleep(650); // one refresh tick and the first layout pass
         Assert.True(GetWindowRect(hwnd, out var rect)); Assert.True(rect.Right < 0, "Agent Control must stay off-screen.");
+        if (!empty)
+        {
+            SelectRow(GetDlgItem(hwnd, 319), 1);
+            host.SetSnapshotForTesting(host.Snapshot() with { AuditSequence = 1 });
+            Thread.Sleep(650);
+            Assert.Equal(1, (int)SendMessageW(GetDlgItem(hwnd, 319), 0x100c, -1, 2));
+        }
         Print(hwnd, rect.Right - rect.Left, rect.Bottom - rect.Top, Path.Combine(output, name + ".png"));
         Assert.True(File.Exists(Path.Combine(output, name + ".png")));
         try { Directory.Delete(root, true); } catch (IOException) { }
@@ -89,11 +108,29 @@ public sealed class UiSnapshotAgentControlTests
         }
     }
 
+    private static string Text(nint hwnd)
+    {
+        int length = GetWindowTextLengthW(hwnd); var buffer = new StringBuilder(length + 1);
+        GetWindowTextW(hwnd, buffer, buffer.Capacity); return buffer.ToString();
+    }
+
+    private static void SelectRow(nint list, int row)
+    {
+        var state = new ListViewState { Mask = 8, State = 3, StateMask = 3 }; nint pointer = Marshal.AllocHGlobal(Marshal.SizeOf<ListViewState>());
+        try { Marshal.StructureToPtr(state, pointer, false); SendMessageW(list, 0x102b, row, pointer); }
+        finally { Marshal.FreeHGlobal(pointer); }
+    }
+
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] private struct Point { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] private struct BitmapInfo { public uint Size; public int Width, Height; public ushort Planes, Bits; public uint Compression, ImageSize; public int XPels, YPels; public uint Used, Important, Color; }
     [StructLayout(LayoutKind.Sequential)] private struct HeaderItem { public uint Mask; public int Width; public nint Text; public nint Bitmap; public int TextMax; public int Format; public nint Param; public int Image; public int Order; public int Type; public nint Filter; public int State; }
+    [StructLayout(LayoutKind.Sequential)] private struct ListViewState { public uint Mask; public int Item; public int SubItem; public uint State; public uint StateMask; }
     [DllImport("user32")] private static extern bool GetWindowRect(nint hwnd, out Rect rect);
+    [DllImport("user32")] private static extern nint GetWindowLongPtrW(nint hwnd, int index);
+    [DllImport("user32")] private static extern bool IsWindowEnabled(nint hwnd);
+    [DllImport("user32")] private static extern int GetWindowTextLengthW(nint hwnd);
+    [DllImport("user32", CharSet = CharSet.Unicode)] private static extern int GetWindowTextW(nint hwnd, StringBuilder text, int count);
     [DllImport("user32")] private static extern nint GetDlgItem(nint hwnd, int id);
     [DllImport("user32")] private static extern bool PrintWindow(nint hwnd, nint dc, uint flags);
     [DllImport("user32")] private static extern bool RedrawWindow(nint hwnd, nint rect, nint region, uint flags);

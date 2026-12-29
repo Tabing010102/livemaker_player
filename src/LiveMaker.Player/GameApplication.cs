@@ -395,8 +395,17 @@ public static class GameApplication
             if (options.AllowsDeveloperWindows && (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()) && Raylib.IsFileDropped())
                 HandleDrop(Raylib.GetDroppedFiles(), localization, path => GameOpening.Confirm(window.Handle, Path.GetFileName(path), consoleLocale), OpenGame, pack =>
                 {
-                    try { files.MountAssetPack(pack); fontSettings?.RememberAssetPacks(files.AssetPacks.Select(p => p.Directory)); }
-                    catch (Exception e) { log.Write(LogLevel.Warn, LogSource.Resource, e.Message); }
+                    try
+                    {
+                        string id = files.MountAssetPack(pack);
+                        fontSettings?.RememberAssetPacks(files.AssetPacks.Select(p => p.Directory));
+                        localization.Notify(consoleLocale.Format(UiText.AssetsAdded, id));
+                    }
+                    catch (Exception e)
+                    {
+                        log.Write(LogLevel.Warn, LogSource.Resource, e.Message);
+                        localization.Notify(consoleLocale.Format(UiText.Failure, e.Message.Split(['\r', '\n'], 2)[0]), error: true);
+                    }
                 });
             if (actual.PressedKeys.Contains((int)KeyboardKey.F12) && !localization.DialogOpen)
             {

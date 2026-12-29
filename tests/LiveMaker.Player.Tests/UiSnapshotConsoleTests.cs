@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
+using LiveMaker.Core.Archive;
 using LiveMaker.Core.Formats.Image;
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Vm;
@@ -22,7 +23,11 @@ public sealed class UiSnapshotConsoleTests
 
     private sealed class SamplePlayer(string path) : IDebugPlayer
     {
-        public DebugPlayerStatus Status() => ConsoleInteractionTests.ExamplePlayer(path) with { FontScale = 110 };
+        public DebugPlayerStatus Status() => ConsoleInteractionTests.ExamplePlayer(path) with
+        {
+            FontScale = 110,
+            AssetPacks = [new AssetPackMount("pack&one", Path.Combine(path, "media-pack"), Path.Combine(path, "media-pack"), MediaOverrideManifest.Default)]
+        };
         public IEnumerable<string> Candidates(string command) => command == "font" ? ["Microsoft YaHei", "SimHei", "MS Gothic"] : [];
         public string Execute(CommandSpec command, string? argument, ConsoleLocale ui, string? operand = null) => command.Name == "reload" ? throw new FormatException("first line\nsecond line") : command.Name;
     }
@@ -84,6 +89,9 @@ public sealed class UiSnapshotConsoleTests
         Input("font pi"); Until(() => Text(hint).Contains("【pick|cancel|list|next|prev|default|NAME】", StringComparison.Ordinal), "Chinese usage hint");
         int pitch = CheckRowPitch(output);
         Image("console-zh.png"); DumpMenus(hwnd, port.Locale, Path.Combine(root, "console-menus-zh.txt"));
+        string zhMenus = File.ReadAllText(Path.Combine(root, "console-menus-zh.txt"));
+        Assert.Contains("1: pack&&one", zhMenus, StringComparison.Ordinal);
+        Assert.Contains("移除此替换包(&R)", zhMenus, StringComparison.Ordinal);
         var rows = File.ReadAllLines(Path.Combine(root, "console-menus-zh.txt")).SkipWhile(s => !s.Contains("字号（110%）", StringComparison.Ordinal)).Take(4).ToArray();
         Assert.Equal(["字号（110%）", "[ ] 放大 5%", "[ ] 缩小 5%", "[ ] 恢复 100%"], rows.Select(s => s.Trim()));
         File.WriteAllLines(Path.Combine(root, "font-scale-menu-zh.txt"), rows);
@@ -94,6 +102,9 @@ public sealed class UiSnapshotConsoleTests
         Image("console-en.png");
         // Let the menu read the post-command snapshot (asynchronous and independent of the UI locale).
         Until(() => IsEnglishMenuChecked(hwnd), "English language radio"); DumpMenus(hwnd, port.Locale, Path.Combine(root, "console-menus-en.txt"));
+        string enMenus = File.ReadAllText(Path.Combine(root, "console-menus-en.txt"));
+        Assert.Contains("1: pack&&one", enMenus, StringComparison.Ordinal);
+        Assert.Contains("&Remove this pack", enMenus, StringComparison.Ordinal);
         _ = port.Submit("lang zh"); session.RunPending(); Until(() => Text(hwnd).EndsWith("调试控制台", StringComparison.Ordinal), "Chinese UI");
         Input("font pi"); Until(() => Text(hint).StartsWith("font 【", StringComparison.Ordinal), "font usage");
         SetWindowTextW(find, "本編"); Until(() => Text(count).EndsWith("/ 4", StringComparison.Ordinal), "search count");

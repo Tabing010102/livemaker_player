@@ -23,15 +23,17 @@ internal sealed unsafe class ShellFileDialog : IPathDialog
     private static readonly Guid OpenClass = new("dc1c5a9c-e88a-4dde-a5a1-60f82a20aef7"), OpenId = new("d57c7288-d4ad-4768-be02-9d969532d960"),
         SaveClass = new("c0b4e2f3-ba21-4773-8dba-335ec946eb8b"), SaveId = new("84bccd23-5fde-4cdb-aea4-af64b83d78ab"), ShellItem = new("43826d1e-e718-42ee-bc55-a1e261c37bfe");
     private static readonly Guid[] Clients = [new("18652a20-da47-45c5-88eb-7da553846209"), new("89259084-ae7d-4734-a121-f92423208292"), new("1af0556e-8b78-4226-ada9-b39e58c164ef"), new("ba6c2e44-1ea8-4f3a-9a80-f0b3bbd0f407")];
-    private static readonly Guid AssetPackClient = new("18652a20-da47-45c5-88eb-7da553846209");
+    private static readonly Guid AssetPackClient = new("4f8c2a19-6c3e-4b7d-9a41-3e8d7f5b2c10");
     private nint dialog;
     private bool initialized;
+    private readonly PathPurpose purpose;
     private static nint* Table(nint obj) => *(nint**)obj;
     private static void Check(int hr) { if (hr < 0) throw new COMException(Marshal.GetExceptionForHR(hr)?.Message, hr); }
     private static void Release(nint obj) { if (obj != 0) ((delegate* unmanaged[Stdcall]<nint, uint>)Table(obj)[2])(obj); }
 
     internal ShellFileDialog(PathRequest request)
     {
+        purpose = request.Purpose;
         Check(CoInitializeEx(0, 2)); initialized = true; // COINIT_APARTMENTTHREADED (S_FALSE also needs balancing)
         try
         {
@@ -43,8 +45,7 @@ internal sealed unsafe class ShellFileDialog : IPathDialog
             flags |= 0x40 | 8; // FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR
             flags |= request.Purpose switch { PathPurpose.Translation or PathPurpose.SaveLocation or PathPurpose.AssetPack => 0x20u, PathPurpose.Game => 0x1000u, _ => 2u }; // PICKFOLDERS, FILEMUSTEXIST, OVERWRITEPROMPT
             Check(((delegate* unmanaged[Stdcall]<nint, uint, int>)Table(dialog)[9])(dialog, flags));
-            if (request.Purpose == PathPurpose.Translation || request.Purpose == PathPurpose.AssetPack) LabelTranslation(request.Chinese);
-            else if (request.Purpose == PathPurpose.SaveLocation) Text(17, ui[UiText.SaveLocBrowse]);
+            if (request.Purpose is PathPurpose.Translation or PathPurpose.AssetPack or PathPurpose.SaveLocation) LabelTranslation(request.Chinese);
             else
             {
                 Text(17, ui[save ? UiText.PathSaveShot : UiText.PathChooseGame]);
@@ -68,7 +69,17 @@ internal sealed unsafe class ShellFileDialog : IPathDialog
     private void Text(int slot, string value)
     { fixed (char* p = value) Check(((delegate* unmanaged[Stdcall]<nint, char*, int>)Table(dialog)[slot])(dialog, p)); }
     public void LabelTranslation(bool chinese)
-    { var ui = new ConsoleLocale(chinese); Text(17, ui[UiText.PathChooseTranslation]); Text(18, ui[UiText.PathLoad]); }
+    {
+        var ui = new ConsoleLocale(chinese);
+        var labels = LabelsFor(purpose); Text(17, ui[labels.Title]); Text(18, ui[labels.Button]);
+    }
+
+    internal static (UiText Title, UiText Button) LabelsFor(PathPurpose purpose) => purpose switch
+    {
+        PathPurpose.AssetPack => (UiText.AssetsChooseFolder, UiText.PathLoad),
+        PathPurpose.SaveLocation => (UiText.SaveLocChooseFolder, UiText.PathLoad),
+        _ => (UiText.PathChooseTranslation, UiText.PathLoad)
+    };
 
     public string? Show(nint owner)
     {

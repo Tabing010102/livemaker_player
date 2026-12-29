@@ -1,4 +1,5 @@
 using System.Globalization;
+using LiveMaker.Core.Archive;
 using LiveMaker.Core.Expressions;
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Vm;
@@ -126,6 +127,26 @@ public sealed class ConsoleInteractionTests
         Assert.All(absent.Where(i => i.Command is "full" or "vars" or "raylevel trace" or "font pick" or "gc" or "snapshot"), i => Assert.False(i.Enabled));
         Assert.Contains(absent, i => i.Command == "level error" && i.Enabled);
         Assert.False(absent.Single(i => i.Id == nameof(UiText.SizeMenu)).Enabled);
+    }
+
+    [Fact]
+    public void MountedMediaPacksUseAProtectedTwoLevelMenuInBothLocales()
+    {
+        var pack = new AssetPackMount("pack&one", @"D:\Media Packs\pack&one", @"D:\Media Packs\pack&one", MediaOverrideManifest.Default);
+        var player = ExamplePlayer(".") with { AssetPacks = [pack] };
+        var status = new DebugStatus(VmState.Running, null, player, new(LogLevel.Info), LogLevel.Info, LogLevel.Info, false, "en", true, null);
+        foreach (bool chinese in new[] { false, true })
+        {
+            var ui = new ConsoleLocale(chinese);
+            var menu = ConsoleMenu.Build(ui, status, true, false).Single(item => item.Id == nameof(UiText.CLocalization)).Items!
+                .Single(item => item.Id == nameof(UiText.AssetsMenu));
+            var packMenu = Assert.Single(menu.Items!, item => item.Id == "asset:pack&one");
+            Assert.Equal("1: pack&&one", packMenu.Text);
+            Assert.Equal(2, packMenu.Items!.Length);
+            Assert.False(packMenu.Items[0].Enabled);
+            Assert.Equal(chinese ? "移除此替换包(&R)" : "&Remove this pack", packMenu.Items[1].Text);
+            Assert.Equal("assets remove \"pack&one\"", packMenu.Items[1].Command);
+        }
     }
 
     [Fact]

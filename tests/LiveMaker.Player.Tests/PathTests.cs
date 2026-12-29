@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Text.Json;
 using LiveMaker.Cli;
 using LiveMaker.Cli.Commands;
@@ -118,6 +120,18 @@ public sealed class PathTests
         string root = Scratch(); Exception? failure = null;
         var thread = new Thread(() => { try { foreach (var p in Enum.GetValues<PathPurpose>()) using (new ShellFileDialog(new(p, true, root, p == PathPurpose.Screenshot ? "frame.png" : null))) { } } catch (Exception e) { failure = e; } });
         thread.SetApartmentState(ApartmentState.STA); thread.Start(); thread.Join(); Assert.Null(failure);
+    }
+
+    [Fact]
+    [SupportedOSPlatform("windows")]
+    public void FolderDialogPurposesHaveSeparateLabelsAndAssetPackMruGuid()
+    {
+        Assert.Equal((UiText.PathChooseTranslation, UiText.PathLoad), ShellFileDialog.LabelsFor(PathPurpose.Translation));
+        Assert.Equal((UiText.AssetsChooseFolder, UiText.PathLoad), ShellFileDialog.LabelsFor(PathPurpose.AssetPack));
+        Assert.Equal((UiText.SaveLocChooseFolder, UiText.PathLoad), ShellFileDialog.LabelsFor(PathPurpose.SaveLocation));
+        var assetGuid = (Guid)typeof(ShellFileDialog).GetField("AssetPackClient", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        var clients = (Guid[])typeof(ShellFileDialog).GetField("Clients", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        Assert.DoesNotContain(assetGuid, clients);
     }
 
     [Fact]

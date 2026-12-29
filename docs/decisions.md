@@ -504,3 +504,8 @@ Player、`lmplayer ctl`、stdio MCP 和本地 HTTP MCP 共用 `LiveMaker.Core/Co
 - 交互默认使用 `game-data`，把 `save.dat` 与 Player 附属文件集中在游戏目录的 `lmplayer_data` 下；`player-data` 保留便携集中目录；`game-native` 只把原生 `save.dat` 留在游戏根目录，并在第一次覆盖前保存 `.orig.bak`。`--save-dir` 仍提供明确的每游戏目录覆盖，并允许游戏目录的子目录。
 - `LM_DATA_DIR` 在没有命令行覆盖时强制 `player-data`，用于测试、场景和 trace 的只读隔离。不可写目标统一回退到 LocalApplicationData 的每游戏目录；自动化只记日志，普通交互显示一次警告。
 - `lmplayer_data`、每游戏数据目录和存档目录从 loose VFS 与快照哈希中排除。`game-data` 首次运行从旧集中目录原子复制保存档与玩家设置，原文件保留；`--fresh` 跳过迁移。
+<a id="d-ui-p0-agent-and-paths"></a>
+### D-UI-P0：工具窗口按窗口 DPI 测量并隔离审计/文件夹状态（2026-12-30）
+
+- Agent 控制窗口只在首次打开时创建，显示期间才运行审计刷新定时器；隐藏或关闭立即停止定时器。窗口线程消费不可变 Agent 快照，列表重建时按请求记录恢复选区和顶部可见项。
+- Agent 控件的按钮、复选框和静态标签宽度使用当前窗口字体的 GDI 度量，并以窗口自己的 DPI 缩放。媒体替换包在菜单中使用二级子菜单，文件夹选择框为媒体包分配独立的 Shell Client GUID，避免与译文目录共享 MRU。

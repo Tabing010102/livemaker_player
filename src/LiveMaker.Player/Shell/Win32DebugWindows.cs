@@ -58,9 +58,14 @@ internal sealed unsafe partial class Win32DebugWindows : IDebugWindows
     internal void OpenSpeedDialog(SpeedDialogSnapshot snapshot, bool activate) => (speedDialog ??= new(commands, log, console, activate)).Show(snapshot);
     internal nint SpeedHandle => speedDialog?.Handle ?? 0;
     private AgentControlDialog? agentDialog;
-    public void AttachAgentControl(AgentControlHost host) => agentDialog ??= new(commands, log, console, host, activate: true);
+    private AgentControlHost? agentHost;
+    public void AttachAgentControl(AgentControlHost host) => agentHost = host;
     public void OpenAgentControl(AgentControlHost host) => OpenAgentControl(host, activate: true);
-    internal void OpenAgentControl(AgentControlHost host, bool activate) => (agentDialog ??= new(commands, log, console, host, activate)).Show();
+    internal void OpenAgentControl(AgentControlHost host, bool activate)
+    {
+        agentHost = host;
+        (agentDialog ??= new(commands, log, console, host, activate)).Show();
+    }
     internal nint AgentControlHandle => agentDialog?.Handle ?? 0;
     public void Dispose() { shuttingDown = true; cacheDialog?.Dispose(); snapshotDialog?.Dispose(); saveLocationDialog?.Dispose(); speedDialog?.Dispose(); agentDialog?.Dispose(); Win32PathDialogs.CancelModal(Volatile.Read(ref modalReceiver)); PostMessageW(console, Shutdown, 0, 0); thread.Join(); ready.Dispose(); }
 
