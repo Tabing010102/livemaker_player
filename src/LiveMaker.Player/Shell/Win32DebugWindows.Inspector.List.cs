@@ -21,9 +21,9 @@ internal sealed unsafe partial class Win32DebugWindows
         void Values() { Col(VarColumn.Value, UiText.VarValue, 280); if (browser.Compare != VarCompare.All) Col(VarColumn.Snapshot, UiText.VarSnapshotValue, 160); }
         if (s.Parent is null)
         {
-            Col(VarColumn.Name, UiText.VarName, 200); TranslatedName(); Col(VarColumn.Category, UiText.VarCategory, 76); Col(VarColumn.Type, UiText.VarType, 100);
-            Values(); Parallel(); Col(VarColumn.Locked, UiText.VarLockColumn, 54);
-            Col(VarColumn.Location, browser.Category == VarCategory.Locked ? UiText.VarStatus : UiText.VarLocation, 150);
+            Col(VarColumn.Name, UiText.VarName, 190); TranslatedName(); Col(VarColumn.Category, UiText.VarCategory, 68); Col(VarColumn.Type, UiText.VarType, 92);
+            Values(); Parallel(); Col(VarColumn.Locked, UiText.VarLockColumn, 52);
+            Col(VarColumn.Location, browser.Category == VarCategory.Locked ? UiText.VarStatus : UiText.VarLocation, 146);
         }
         else if (s.Grid)
         {
@@ -249,7 +249,8 @@ internal sealed unsafe partial class Win32DebugWindows
         var headerRect = new Rect(); SendMessageW(SendMessageW(list, LvHeader, 0, 0), 0x1207, sub, (nint)(&headerRect));
         rect.Right = rect.Left + headerRect.Right - headerRect.Left;
         bool active = grid && sub == gridColumn + 1;
-        FillRect(dc, ref rect, active ? GetSysColorBrush(13) : selected ? lightBrush : GetSysColorBrush(5));
+         bool focused = GetFocus() == list;
+         FillRect(dc, ref rect, active ? GetSysColorBrush(13) : selected ? focused ? lightBrush : GetSysColorBrush(15) : GetSysColorBrush(5));
         rect.Left += E(6); rect.Right -= E(3); SetBkMode(dc, 1);
         string text = CellText(line, sub);
         if (key == VarColumn.Parallel && row is not null)

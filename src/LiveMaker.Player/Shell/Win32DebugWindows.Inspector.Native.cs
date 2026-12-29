@@ -37,6 +37,7 @@ internal sealed unsafe partial class Win32DebugWindows
     [DllImport("gdi32")] private static extern uint SetTextColor(nint dc, uint color);
     [DllImport("gdi32")] private static extern int SetBkMode(nint dc, int mode);
     [DllImport("user32")] private static extern bool ScreenToClient(nint hwnd, ref Pair point);
+    [DllImport("user32")] private static extern nint GetFocus();
     [DllImport("user32")] private static extern bool GetWindowRect(nint hwnd, out Rect rect);
     [DllImport("user32")] private static extern int TrackPopupMenu(nint menu, uint flags, int x, int y, int reserved, nint hwnd, nint rect);
     [DllImport("user32")] private static extern bool OpenClipboard(nint owner);

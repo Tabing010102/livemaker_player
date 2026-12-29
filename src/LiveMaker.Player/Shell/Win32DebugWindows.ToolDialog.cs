@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using LiveMaker.Player.Diagnostics;
+using LiveMaker.Player.Input;
 
 namespace LiveMaker.Player.Shell;
 
@@ -61,15 +62,19 @@ internal sealed partial class Win32DebugWindows
                     if (RegisterClassW(ref cls) == 0) throw new Win32Exception(Marshal.GetLastWin32Error());
                 }
                 registered = true;
-                Rect at = default;
-                if (activate) GetWindowRect(anchor, out at);
-                hwnd = Checked(CreateWindowExW(ExStyle, className, "", Style, activate ? at.Left : -20000, activate ? at.Top : 0, 1, 1, 0, 0, instance, 0));
+                hwnd = Checked(CreateWindowExW(ExStyle, className, "", Style, activate ? 0 : -20000, 0, 1, 1, 0, 0, instance, 0));
                 dpi = GetDpiForWindow(hwnd); var outer = OuterSize(width, height);
-                int x = activate ? at.Left + (at.Right - at.Left - outer.A) / 2 : -20000, y = activate ? at.Top + (at.Bottom - at.Top - outer.B) / 2 : 0;
-                SetWindowPos(hwnd, 0, x, y, outer.A, outer.B, CNoZOrder | CNoActivate);
+                var position = PositionOnScreen(anchor, outer.A, outer.B);
+                SetWindowPos(hwnd, 0, position.A, position.B, outer.A, outer.B, CNoZOrder | CNoActivate);
                 CreateControls(); RecreateFont(); ready.SetResult();
+                var shortcut = new Win32ConsoleShortcut();
                 while (GetMessageW(out var msg, 0, 0, 0) > 0)
                 {
+                    if (shortcut.Consume(msg.Id, msg.W, msg.L))
+                    {
+                        if (shortcut.TakePress() && anchor != 0) PostMessageW(anchor, Toggle, 0, 0);
+                        continue;
+                    }
                     if (msg.Id is >= 0x100 and <= 0x109 && IsWindowVisible(hwnd) && (PreTranslate(ref msg) || IsDialogMessageW(hwnd, ref msg))) continue;
                     DispatchNormally(ref msg);
                 }
@@ -120,6 +125,47 @@ internal sealed partial class Win32DebugWindows
             Rect r = new() { Right = S(w), Bottom = S(h) }; AdjustWindowRectExForDpi(ref r, Style, false, ExStyle, dpi);
             return new() { A = r.Right - r.Left, B = r.Bottom - r.Top };
         }
+        private Pair PositionOnScreen(nint targetWindow, int outerW, int outerH)
+        {
+            if (!activate) return new() { A = -20000, B = 0 };
+
+            Rect anchorRect = default; Pair cursor = default; nint monitor;
+            if (targetWindow != 0 && IsWindowVisible(targetWindow) && GetWindowRect(targetWindow, out anchorRect))
+            {
+                monitor = MonitorFromRect(ref anchorRect, 2); // MONITOR_DEFAULTTONEAREST
+                cursor = new() { A = anchorRect.Left + (anchorRect.Right - anchorRect.Left) / 2, B = anchorRect.Top + (anchorRect.Bottom - anchorRect.Top) / 2 };
+            }
+            else if (GetCursorPos(out cursor))
+            {
+                monitor = MonitorFromPoint(ref cursor, 2); // MONITOR_DEFAULTTONEAREST
+            }
+            else
+            {
+                SystemParametersInfoW(0x30, 0, out var primary, 0); // SPI_GETWORKAREA
+                return ClampPosition(primary, primary.Left + (primary.Right - primary.Left) / 2, primary.Top + (primary.Bottom - primary.Top) / 2, outerW, outerH);
+            }
+            if (monitor == 0)
+            {
+                SystemParametersInfoW(0x30, 0, out var primary, 0);
+                return ClampPosition(primary, cursor.A, cursor.B, outerW, outerH);
+            }
+            var info = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
+            if (!GetMonitorInfoW(monitor, ref info))
+            {
+                SystemParametersInfoW(0x30, 0, out var primary, 0);
+                return ClampPosition(primary, cursor.A, cursor.B, outerW, outerH);
+            }
+            return ClampPosition(info.Work, cursor.A, cursor.B, outerW, outerH);
+        }
+        private static Pair ClampPosition(Rect work, int centerX, int centerY, int outerW, int outerH)
+        {
+            var position = ClampToWorkArea(work.Left, work.Top, work.Right, work.Bottom, centerX, centerY, outerW, outerH);
+            return new() { A = position.X, B = position.Y };
+        }
+        internal static (int X, int Y) ClampToWorkArea(int workLeft, int workTop, int workRight, int workBottom,
+            int centerX, int centerY, int outerW, int outerH) =>
+            (Math.Clamp(centerX - outerW / 2, workLeft, Math.Max(workLeft, workRight - outerW)),
+             Math.Clamp(centerY - outerH / 2, workTop, Math.Max(workTop, workBottom - outerH)));
         private unsafe void TrackSize(CMinMax* sizes)
         {
             if (resizable) sizes->MinTrack = OuterSize(minimumWidth, minimumHeight);
@@ -141,4 +187,10 @@ internal sealed partial class Win32DebugWindows
     [DllImport("user32")] private static extern nint GetLastActivePopup(nint hwnd);
     [DllImport("user32")] private static extern bool EndDialog(nint dialog, nint result);
     [DllImport("user32")] private static extern bool AdjustWindowRectExForDpi(ref Rect r, uint style, bool menu, uint ex, uint dpi);
+    [StructLayout(LayoutKind.Sequential)] private struct MonitorInfo { public uint Size; public Rect Monitor, Work; public uint Flags; }
+    [DllImport("user32")] private static extern nint MonitorFromRect(ref Rect rect, uint flags);
+    [DllImport("user32")] private static extern nint MonitorFromPoint(ref Pair point, uint flags);
+    [DllImport("user32")] private static extern bool GetMonitorInfoW(nint monitor, ref MonitorInfo info);
+    [DllImport("user32")] private static extern bool GetCursorPos(out Pair point);
+    [DllImport("user32")] private static extern bool SystemParametersInfoW(uint action, uint parameter, out Rect rect, uint flags);
 }

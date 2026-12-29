@@ -75,7 +75,7 @@ savedir game "D:\Games\MyGame\player-saves"
 | 按键 | 操作和等价命令 |
 |---|---|
 | F3 / F4 | `console`；`perf next` 轮换性能页（`perf off\|1\|2\|3` 可指定）。 |
-| F6 / F7 | `overlay [on\|off]` 本地化面板；`language next` 换游戏语言。面板 ↑↓ 选行、←→ 改值，Enter/点击执行，Esc 关闭。 |
+| F6 / F7 | `overlay [on\|off]` 本地化面板；`language next` 换游戏语言。面板 ↑↓ 选行、←→ 改值，Enter/点击执行，Esc 关闭。普通六行面板支持鼠标悬停选行，右上角 × 关闭，点击面板外部关闭且不穿透到游戏。 |
 | F8 / Shift+F8 | `font pick` 选择字体和字号 / `font next` 循环。 |
 | F9 / F10 | `reload` 重载译文并重排当前页；`layout [on\|off]` 显示边界与溢出。 |
 | F11 / Alt+Enter | `full [on\|off]` 无边框全屏/窗口。 |
@@ -83,11 +83,15 @@ savedir game "D:\Games\MyGame\player-saves"
 | F12 | `shot [文件.png]` 保存最近呈现帧，默认本游戏存档的 `screenshots/shot-yyyyMMdd-HHmmss-fff-N.png`；菜单可另存，显式绝对/相对路径可覆盖。 |
 | Alt+F4 | 游戏窗口正常退出（`quit`）。 |
 
+F6 普通面板的布局行使用「布局边框：开/关」或 `Layout bounds: on/off`；非 100% 字号会附在字体名后，例如 `Microsoft YaHei（110%）` / `Microsoft YaHei (110%)`。存在独立多媒体替换包时，底部诊断提示会追加替换包数量。v1 场景四行面板保持原有绘制和交互。
+
 **换译文。** `language list|next|prev|original|ID` 查询/选包；`language add PATH`、F6 或拖放可添加语言包、翻译软件只含译文的输出文件夹、多包目录或其 `translations` 上一级。无 manifest 用包的文件夹名。首个新包成为当前语言，重复添加则切换，同名目录 ID 加 `#2` 等后缀。`language sources` 列来源/状态；`language remove [ID]` 取消整个外部来源注册，不删除文件，内置来源不能移除。离线来源标「找不到」。`player-settings.json` 记来源与最后主动选择；不可用回原文并记原因，`--translations DIR` / `--lang ID` 为本次覆盖。外部包同样支持名字表、字体、热重载（[译包协议与查找顺序](design/localization.md)）。
 
 **多媒体替换包。** `assets list` 按生效顺序列出独立资源包；`assets add PATH` 挂载一个含 `assets.json`、`files/` 或媒体文件的目录，`assets remove ID` 移除指定包，`assets clear` 清空全部。包优先级按添加顺序排列，列表第一项先匹配；语言包的 `files/` 仍在独立包之后生效。F3 → 本地化 → 多媒体替换包提供相同操作，拖入纯资源包目录也会自动挂载。`--asset-pack DIR` 只影响本次启动，设置文件中的 `assetPacks` 供之后交互启动恢复。F9 或检测到包内容变化时重建索引并使图片、动画、音频和视频缓存失效。
 
 **换游戏。** 无参数启动器显示最近 20 款；双击/Enter 开始、Ctrl+O 打开、Delete 只删记录、Esc 退出。游玩中选最近 10 项、打开或拖 `.exe/.ext/.dat` 或游戏目录，先试读再确认切换，失败保留当前游戏。`open "D:\Games\Foo\Game.exe"` 直接切换不确认。失败提示原因、路径和日志；正常退出不返回启动器。
+
+启动器标题行右侧的按钮即时切换界面语言，当前列表、列标题、空态、日期和路径提示会一并刷新。列表可用菜单键或 Shift+F10 打开右键菜单：开始游戏、打开所在文件夹、复制路径和从列表中移除；缺少游戏文件时开始游戏不可用。
 
 **字体与字号。** Windows F8 独立窗口按默认/译包推荐/常用/其余分组，族名用自身字形显示，符号或缺字字体回退界面字体。`lang` 可切主副名顺序。Ctrl+F / Alt+S 搜中英文名，↓ 回列表；取消按语言筛选可见缺字字体。✓ 是打开时选择，高亮是草稿；↑↓、PgUp/PgDn、Home/End 浏览。字号输入 50–200%，微调或输入框滚轮每次 5%。固定字高例文与可选游戏内实时重排独立；恢复默认也将字号设为 100%。确定/Enter/双击保存，Esc/F8/×/`font cancel` 恢复打开时两项；换语言、重载前也取消。游戏窗口点击或再按触发键可找回系统对话框，Esc 取消；游戏内回退列表还可点框外取消。选择期间不穿透输入，平时 Esc 归游戏。
 
@@ -150,6 +154,8 @@ Ctrl+F 查找当前缓冲（忽略大小写、约150ms）；Enter/Shift+Enter �
 点「保存新快照」保存当前游戏帧；选中可恢复的快照后，点「恢复」、双击该行或按 Enter 直接恢复。点「删除」或按 Delete，经确认后删除所选项。操作在控制台回显等价命令，窗口底部显示同一条回复；保存、恢复、删除后列表会刷新，在别处新建的快照也会出现。关闭此窗口可继续游玩。
 
 `snapshot [save|list|restore ID|delete ID]`。例如 `snapshot save` 保存，`snapshot list` 在控制台列出编号，再用 `snapshot restore ID` 恢复或 `snapshot delete ID` 删除。
+
+快照窗口的最小尺寸为 680×300（按窗口自身 DPI 缩放）。列表列宽随窗口调整，预览画布使用深灰背景；没有缩略图时显示「无画面预览」/ `No preview`。状态列中的损坏或不兼容原因使用错误红色显示。工具窗口首次打开会钳制在当前显示器工作区内，窗口中按 F3 仍可切换控制台。
 
 快照与游戏自己的存档分开保存。恢复后，游戏内存档、已读标记、CG/回想解锁等全局进度照常读写正常的存档，不被快照回退。每次恢复前，当前进度自动保存为编号 `before-restore` 的快照（每次覆盖；当前状态不能保存时跳过，不提示）。[格式与恢复边界](design/snapshot.md)。
 

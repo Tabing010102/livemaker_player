@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -10,12 +11,12 @@ namespace LiveMaker.Player.Shell;
 internal sealed unsafe partial class Win32Launcher(RecentGames store, ConsoleLocale ui, string logPath, Action<string> log)
 {
     private const uint Style = 0xcf0000, Lv = 0x1000;
-    private const int OpenId = 101, RemoveId = 102, PlayId = 1;
+    private const int OpenId = 101, RemoveId = 102, PlayId = 1, LanguageId = 104;
     internal const int ListId = 103;
     private readonly string className = "LiveMaker.Launcher." + Guid.NewGuid().ToString("N");
     [ThreadStatic] private static Win32Launcher? current;
     private readonly DialogSlot slot = new();
-    private nint hwnd, instance, heading, list, pathLine, open, remove, play, font, bold, largeIcon, smallIcon;
+    private nint hwnd, instance, heading, list, pathLine, open, remove, play, langSwitch, font, bold, largeIcon, smallIcon;
     private uint dpi = 96;
     private RecentGame[] games = [];
     private bool[] available = [];
@@ -47,14 +48,11 @@ internal sealed unsafe partial class Win32Launcher(RecentGames store, ConsoleLoc
             if (smallIcon != 0) SendMessageW(hwnd, 0x80, 0, smallIcon);
             dpi = GetDpiForWindow(hwnd); var size = Outer(640, 400);
             PathNative.SetWindowPos(hwnd, 0, activate ? (work.Left + work.Right - size.X) / 2 : -20000, (work.Top + work.Bottom - size.Y) / 2, size.X, size.Y, 0x14);
-            heading = Control("STATIC", ui[UiText.PathRecent], 0x200); list = Control("SysListView32", "", 0x10000 | 1 | 4 | 8, ListId, 0x200);
-            SendMessageW(list, Lv + 54, 0, 0x10020); SetWindowTheme(list, "Explorer", null);
+            heading = Control("STATIC", ui[UiText.PathRecent], 0x200); CreateListControl();
             pathLine = Control("STATIC", "", 0x8000 | 0x200 | 0x80); // SS_PATHELLIPSIS | CENTERIMAGE | NOPREFIX
             open = Control("BUTTON", ui[UiText.PathOpen], 0x10000, OpenId); remove = Control("BUTTON", ui[UiText.PathRemoveRecent], 0x10000, RemoveId);
-            play = Control("BUTTON", ui[UiText.PathPlay], 0x10001, PlayId);
-            foreach (var (id, i) in new[] { UiText.PathGame, UiText.PathTranslation, UiText.PathLastPlayed }.Select((v, i) => (v, i)))
-                fixed (char* p = ui[id]) { var c = new Column { Mask = 4, Text = p }; SendMessageW(list, Lv + 97, i, (nint)(&c)); }
-            Refont(); Refresh(0); DragAcceptFiles(hwnd, true); ShowWindow(hwnd, activate ? 5 : 4);
+            play = Control("BUTTON", ui[UiText.PathPlay], 0x10001, PlayId); langSwitch = Control("BUTTON", ui.Select("中文", "EN"), 0x10000, LanguageId);
+            SetHeaders(insert: true); Refont(); Refresh(0); DragAcceptFiles(hwnd, true); ShowWindow(hwnd, activate ? 5 : 4);
             if (activate) { PathNative.SetForegroundWindow(hwnd); SetFocus(list); }
             if (shown != null) PathNative.PostMessageW(hwnd, 0x8159, 0, 0);
             while (PathNative.GetMessageW(out var m, 0, 0, 0) > 0)
@@ -85,7 +83,7 @@ internal sealed unsafe partial class Win32Launcher(RecentGames store, ConsoleLoc
         var old = (font, bold);
         nint Make(int weight) => CreateFontW(-S(14), 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, "Microsoft YaHei UI");
         font = Make(400); bold = Make(700);
-        foreach (var h in new[] { list, SendMessageW(list, Lv + 31, 0, 0), heading, pathLine, open, remove, play }) SendMessageW(h, 0x30, h == heading ? bold : font, 1);
+        foreach (var h in new[] { list, SendMessageW(list, Lv + 31, 0, 0), heading, pathLine, open, remove, play, langSwitch }) SendMessageW(h, 0x30, h == heading ? bold : font, 1);
         if (old.font != 0) DeleteObject(old.font); if (old.bold != 0) DeleteObject(old.bold);
     }
     private void Layout()
@@ -93,8 +91,10 @@ internal sealed unsafe partial class Win32Launcher(RecentGames store, ConsoleLoc
         if (play == 0) return;
         GetClientRect(hwnd, out var r); int pad = S(10), gap = S(6), width = r.Right - 2 * pad, buttons = r.Bottom - pad - S(26), path = buttons - gap - S(20), listH = path - gap - S(36);
         void Place(nint h, int x, int y, int w, int height) => PathNative.SetWindowPos(h, 0, x, y, Math.Max(1, w), Math.Max(1, height), 0x14);
-        Place(heading, pad, pad, width, S(20)); Place(list, pad, S(36), width, listH); Place(pathLine, pad, path, width, S(20));
-        GetClientRect(list, out var lc); int a = S(280), b = S(170); SendMessageW(list, Lv + 30, 0, a); SendMessageW(list, Lv + 30, 1, b); SendMessageW(list, Lv + 30, 2, Math.Max(1, lc.Right - a - b));
+        int languageWidth = S(48); Place(heading, pad, pad, Math.Max(1, width - languageWidth - gap), S(22)); Place(langSwitch, r.Right - pad - languageWidth, pad, languageWidth, S(22));
+        Place(list, pad, S(36), width, listH); Place(pathLine, pad, path, width, S(20));
+        GetClientRect(list, out var lc); int c = S(136), rest = Math.Max(S(380), lc.Right - c); int a = Math.Max(S(240), rest * 62 / 100), b = Math.Max(S(140), rest - a);
+        SendMessageW(list, Lv + 30, 0, a); SendMessageW(list, Lv + 30, 1, b); SendMessageW(list, Lv + 30, 2, c);
         nint dc = GetDC(hwnd), old = SelectObject(dc, font);
         int W(UiText id) { string text = ui[id].Replace("&", "", StringComparison.Ordinal); GetTextExtentPoint32W(dc, text, text.Length, out var size); return Math.Max(S(80), size.X + S(24)); }
         try { int ow = W(UiText.PathOpen), pw = W(UiText.PathPlay); Place(open, pad, buttons, ow, S(26)); Place(remove, pad + ow + gap, buttons, W(UiText.PathRemoveRecent), S(26)); Place(play, r.Right - pad - pw, buttons, pw, S(26)); }
@@ -118,6 +118,32 @@ internal sealed unsafe partial class Win32Launcher(RecentGames store, ConsoleLoc
         int i = Selected; var g = (uint)i < games.Length ? games[i] : null;
         bool exists = g != null && (available[i] = g.Exists); string text = g is null ? "" : exists ? g.Path : ui.Format(UiText.PathMissingGame, g.Path);
         SetWindowTextW(pathLine, text); EnableWindow(remove, g != null); EnableWindow(play, exists);
+    }
+    private void SetHeaders(bool insert)
+    {
+        if (!insert)
+        {
+            for (int i = 2; i >= 0; i--) SendMessageW(list, Lv + 28, i, 0); // LVM_DELETECOLUMN
+            insert = true;
+        }
+        foreach (var (id, i) in new[] { UiText.PathGame, UiText.PathTranslation, UiText.PathLastPlayed }.Select((v, i) => (v, i)))
+            fixed (char* p = ui[id])
+            {
+                var c = new Column { Mask = 4, Text = p }; SendMessageW(list, Lv + (insert ? 97u : 96u), i, (nint)(&c));
+                var header = SendMessageW(list, Lv + 31, 0, 0); var item = new HeaderItem { Mask = 2, Text = p, Capacity = 256 };
+                SendMessageW(header, 0x120c, i, (nint)(&item)); // HDM_SETITEMW keeps relabeling explicit.
+            }
+    }
+    private void CreateListControl()
+    {
+        list = Control("SysListView32", "", 0x10000 | 1 | 4 | 8, ListId, 0x200);
+        SendMessageW(list, Lv + 54, 0, 0x10020); SetWindowTheme(list, "Explorer", null);
+    }
+    private void Relabel()
+    {
+        SetWindowTextW(heading, ui[UiText.PathRecent]); SetWindowTextW(open, ui[UiText.PathOpen]);
+        SetWindowTextW(remove, ui[UiText.PathRemoveRecent]); SetWindowTextW(play, ui[UiText.PathPlay]); SetWindowTextW(langSwitch, ui.Select("中文", "EN"));
+        PathNative.DestroyWindow(list); CreateListControl(); SetHeaders(insert: true); Refont();
     }
     private static bool Composing(nint h)
     { nint im = ImmGetContext(h); if (im == 0) return false; try { return ImmGetCompositionStringW(im, 8, 0, 0) > 0; } finally { ImmReleaseContext(h, im); } }
@@ -173,7 +199,9 @@ internal sealed unsafe partial class Win32Launcher(RecentGames store, ConsoleLoc
                 dpi = (uint)(w & 0xffff); var r = *(PathNative.Rect*)l; if (play != 0) Refont();
                 PathNative.SetWindowPos(hwnd, 0, r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top, 0x14); Layout(); return 0;
             case 0x111:
-                switch ((int)(w & 0xffff)) { case OpenId: Browse(); break; case RemoveId: Remove(); break; case PlayId: Play(); break; case 2: PostQuitMessage(0); break; } return 0;
+                switch ((int)(w & 0xffff)) { case OpenId: Browse(); break; case RemoveId: Remove(); break; case PlayId: Play(); break; case LanguageId: ToggleLanguage(); break; case 2: PostQuitMessage(0); break; } return 0;
+            case 0x7b when (nint)w == list:
+                ShowContextMenu(l); return 0;
             case 0x138 when l == pathLine:
                 int selected = Selected; uint color = (uint)selected < available.Length && !available[selected] ? 0x1c2bc4u : GetSysColor(17);
                 SetTextColor((nint)w, color); SetBkColor((nint)w, GetSysColor(15)); return GetSysColorBrush(15);
@@ -201,5 +229,63 @@ internal sealed unsafe partial class Win32Launcher(RecentGames store, ConsoleLoc
                 finally { DragFinish(w); } return 0;
         }
         return null;
+    }
+    private void ToggleLanguage()
+    {
+        int selected = Math.Max(0, Selected); ui.Chinese = !ui.Chinese; Relabel(); Refresh(selected);
+    }
+    private int ContextSelection(nint messagePoint)
+    {
+        if (messagePoint != -1)
+        {
+            var point = new PathNative.Point { X = (short)(long)messagePoint, Y = (short)((long)messagePoint >> 16) };
+            ScreenToClient(list, ref point);
+            var hit = new HitInfo { Point = point }; int index = (int)SendMessageW(list, Lv + 57, 0, (nint)(&hit));
+            if (index < 0 || index >= games.Length) return -1;
+            var state = new Item { State = 3, StateMask = 3 }; SendMessageW(list, Lv + 43, index, (nint)(&state)); Selection(); return index;
+        }
+        return GetFocus() == list || IsChild(hwnd, GetFocus()) ? Selected : -1;
+    }
+    private void ShowContextMenu(nint messagePoint)
+    {
+        int index = ContextSelection(messagePoint); if ((uint)index >= games.Length) return;
+        var game = games[index]; bool exists = game.Exists; bool folder = File.Exists(game.Path) || Directory.Exists(game.Path);
+        nint menu = CreatePopupMenu();
+        try
+        {
+            AppendMenuW(menu, exists ? 0u : 1u, 1, ui[UiText.PathPlay]);
+            AppendMenuW(menu, folder ? 0u : 1u, 2, ui[UiText.PathOpenFolder]);
+            AppendMenuW(menu, 0, 3, ui[UiText.PathCopyPath]); AppendMenuW(menu, 0x800u, 0, null);
+            AppendMenuW(menu, 0, 4, ui[UiText.PathRemoveRecent]);
+            var point = new PathNative.Point { X = (short)(long)messagePoint, Y = (short)((long)messagePoint >> 16) };
+            if (messagePoint == -1)
+            {
+                var rect = new PathNative.Rect(); SendMessageW(list, Lv + 14, Selected, (nint)(&rect));
+                point = new() { X = rect.Left, Y = rect.Bottom }; ClientToScreen(list, ref point);
+            }
+            int picked = TrackPopupMenuEx(menu, 0x102, point.X, point.Y, hwnd, 0);
+            switch (picked) { case 1: Play(); break; case 2: OpenFolder(game.Path); break; case 3: CopyPath(game.Path); break; case 4: Remove(); break; }
+        }
+        finally { DestroyMenu(menu); }
+    }
+    private void OpenFolder(string path)
+    {
+        string? folder = Directory.Exists(path) ? path : File.Exists(path) ? Path.GetDirectoryName(path) : null;
+        if (string.IsNullOrEmpty(folder)) return;
+        try { Process.Start(new ProcessStartInfo(folder) { UseShellExecute = true })?.Dispose(); }
+        catch (Exception e) { log(e.ToString()); }
+    }
+    private static unsafe void CopyPath(string value)
+    {
+        if (!OpenClipboard(0)) return;
+        nint memory = 0;
+        try
+        {
+            memory = GlobalAlloc(0x42, (nuint)((value.Length + 1) * sizeof(char))); if (memory == 0) return;
+            char* destination = (char*)GlobalLock(memory); if (destination == null) return;
+            value.AsSpan().CopyTo(new Span<char>(destination, value.Length)); destination[value.Length] = '\0'; GlobalUnlock(memory);
+            if (EmptyClipboard() && SetClipboardData(13, memory) != 0) memory = 0;
+        }
+        finally { if (memory != 0) GlobalFree(memory); CloseClipboard(); }
     }
 }

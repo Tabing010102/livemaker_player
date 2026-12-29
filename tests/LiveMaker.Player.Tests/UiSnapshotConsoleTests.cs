@@ -69,7 +69,7 @@ public sealed class UiSnapshotConsoleTests
         using var windows = new Win32DebugWindows(port, log); nint hwnd = windows.ConsoleHandle;
         var module = new StringBuilder(512); GetModuleFileNameW(GetClassLongPtrW(GetDlgItem(hwnd, 119), -16), module, module.Capacity);
         Assert.True(FileVersionInfo.GetVersionInfo(module.ToString()).FileMajorPart >= 6, "Snapshot must use the Player's common-controls v6 theme: " + module);
-        nint edit = GetDlgItem(hwnd, 102), find = GetDlgItem(hwnd, 109), hint = GetDlgItem(hwnd, 117), output = GetDlgItem(hwnd, 101), count = GetDlgItem(hwnd, 112);
+         nint edit = GetDlgItem(hwnd, 102), find = GetDlgItem(hwnd, 109), hint = GetDlgItem(hwnd, 117), output = GetDlgItem(hwnd, 101), count = GetDlgItem(hwnd, 112), clear = GetDlgItem(hwnd, 114);
         windows.ShowConsoleOffscreen();
         void Until(Func<bool> done, string stage)
         {
@@ -115,12 +115,17 @@ public sealed class UiSnapshotConsoleTests
         Image("console-find.png");
         SetWindowTextW(find, ""); Input("font ");
         Until(() => Text(hint).StartsWith("font 【", StringComparison.Ordinal), "font argument");
-        for (int i = 0; i < 3; i++) PostMessageW(edit, 0x100, 9, 0);
-        Until(() => Text(hint).Contains("[list]", StringComparison.Ordinal) && Text(edit) == "font list", "Tab cycle"); Image("console-completion.png");
-        Input("speed 1"); Until(() => Text(hint).StartsWith("speed 【", StringComparison.Ordinal), "speed argument");
-        int dpi = (int)GetDpiForWindow(hwnd);
-        SetWindowPos(hwnd, 0, -20000, 0, 640 * dpi / 96, 380 * dpi / 96, 0x14); // no activation or z-order change
-        Until(() => !IsWindowVisible(count), "narrow layout"); Image("console-narrow.png");
+         for (int i = 0; i < 3; i++) PostMessageW(edit, 0x100, 9, 0);
+         Until(() => Text(hint).Contains("[list]", StringComparison.Ordinal) && Text(edit) == "font list", "Tab cycle"); Image("console-completion.png");
+         SetWindowTextW(find, "本編"); Until(() => Text(count).EndsWith("/ 4", StringComparison.Ordinal), "restored search count");
+         Input("speed 1"); Until(() => Text(hint).StartsWith("speed 【", StringComparison.Ordinal), "speed argument");
+         int dpi = (int)GetDpiForWindow(hwnd);
+         SetWindowPos(hwnd, 0, -20000, 0, 640 * dpi / 96, 380 * dpi / 96, 0x14); // no activation or z-order change
+         Until(() => IsWindowVisible(count) && Text(count).Contains('/', StringComparison.Ordinal), "narrow layout search count"); Image("console-narrow.png");
+         Assert.True(GetWindowRect(count, out var countRect)); Assert.True(GetWindowRect(clear, out var clearRect));
+         Assert.Equal(clearRect.Top, countRect.Top);
+         Assert.True(GetWindowRect(hwnd, out var narrowRect) && countRect.Right <= narrowRect.Right,
+             "The narrow two-row toolbar must keep its match count on the second row.");
         Assert.True(GetWindowRect(hwnd, out var rect) && rect.Right < 0);
 
         // Exercise the real accelerator/command dispatch and the RichEdit's wrapping/clear behavior.

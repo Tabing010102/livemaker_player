@@ -40,6 +40,8 @@ public sealed partial class LocalizationOverlay : IDisposable
     private string status = "F6: localization / 本地化";
     private readonly HashSet<int> swallowedKeys = [];
     private bool blockedFrame;
+    private Vector2 mouse;
+    private bool mouseInside;
     public bool Visible { get; private set; }
     private FontPicker? picker;
     private ConsoleLocale? pickerLocale;
@@ -72,6 +74,7 @@ public sealed partial class LocalizationOverlay : IDisposable
 
     public PlayerInput Update(PlayerInput input, long now)
     {
+        mouse = input.Mouse; mouseInside = input.MouseInside;
         bool wasPath = ChoosingPath, wasVisible = Visible || ChoosingFont || wasPath, wasNative = dialogModel is not null;
         while (actions.TryPeek(out var action) && now >= action.TimeMs) { actions.Dequeue(); Perform(action.Action, action.Value); }
         DrainDialogEvents(); DrainPathResult();
@@ -118,8 +121,21 @@ public sealed partial class LocalizationOverlay : IDisposable
                 case KeyboardKey.Enter when Visible: ActivateRow(1, enter: true); break;
             }
         }
-        if (Visible && !wasNative && !wasPath && dialog is null && !ChoosingFont && !ChoosingPath && input.MouseInside && input.LeftPressed && input.Mouse.X >= 23 && input.Mouse.X < 9 + PanelWidth && input.Mouse.Y is >= 65 and < 301)
-        { int hit = (int)((input.Mouse.Y - 65) / 40); if ((input.Mouse.Y - 65) % 40 < 36 && RowEnabled(hit)) { row = hit; ActivateRow(1, enter: true); } }
+        if (Visible && !wasNative && !wasPath && dialog is null && !ChoosingFont && !ChoosingPath && !ScenarioPanelV1)
+        {
+            bool inside = input.MouseInside && input.Mouse.X >= 16 && input.Mouse.X < 16 + PanelWidth && input.Mouse.Y >= 16 && input.Mouse.Y < 386;
+            bool close = input.MouseInside && input.Mouse.X >= 16 + PanelWidth - 36 && input.Mouse.X < 16 + PanelWidth - 8 && input.Mouse.Y >= 20 && input.Mouse.Y < 48;
+            if (input.MouseInside && !close && input.Mouse.X >= 23 && input.Mouse.X < 9 + PanelWidth && input.Mouse.Y is >= 65 and < 301)
+            {
+                int hit = (int)((input.Mouse.Y - 65) / 40);
+                if ((input.Mouse.Y - 65) % 40 < 36 && RowEnabled(hit))
+                {
+                    row = hit;
+                    if (input.LeftPressed) ActivateRow(1, enter: true);
+                }
+            }
+            if (input.LeftPressed && (close || !inside)) Visible = false;
+        }
         if (now >= nextPoll)
         {
             nextPoll = now + 1000;
@@ -299,9 +315,14 @@ public sealed partial class LocalizationOverlay : IDisposable
             drawingPanel = true;
             var ui = PickerLocale; TextColor blue = new(170, 205, 240);
             items.Add(new SolidItem(new(16, 16, PanelWidth, 370), new(18, 24, 38, 245)));
+            bool closeHover = mouseInside && mouse.X >= 16 + PanelWidth - 36 && mouse.X < 16 + PanelWidth - 8 && mouse.Y >= 20 && mouse.Y < 48;
+            if (closeHover) items.Add(new SolidItem(new(16 + PanelWidth - 36, 20, 28, 28), new(44, 66, 95)));
             Label(ui[UiText.PathPanel], new(30, 28), 22, TextColor.White);
+            string font = text.FontOverride ?? ui[UiText.DefaultFont];
+            if (text.FontScale != 100) font += ui.Chinese ? $"（{text.FontScale}%）" : $" ({text.FontScale}%)";
+            string summary = ui.Format(UiText.PathHint, Warnings.Count) + (files.AssetPacks.Count > 0 ? ui.Format(UiText.PathAssetPackCount, files.AssetPacks.Count) : "");
             string[] rows = [ui.Format(UiText.PathLanguage, session.Package?.Manifest.DisplayName ?? ui[UiText.COriginal]),
-                ui.Format(UiText.PathFont, text.FontOverride ?? ui[UiText.DefaultFont]), ui[UiText.PathReload], ui.Format(UiText.PathLayout, DebugLayout ? "ON" : "OFF"),
+                ui.Format(UiText.PathFont, font), ui[UiText.PathReload], ui.Format(UiText.PathLayout, ui.State(DebugLayout)),
                 ui[UiText.PathAddRow], ui[UiText.PathRemoveRow]];
             for (int i = 0; i < rows.Length; i++)
             {
@@ -312,7 +333,8 @@ public sealed partial class LocalizationOverlay : IDisposable
             }
             var lang = languages.FirstOrDefault(l => StringComparer.OrdinalIgnoreCase.Equals(l.Language, Language));
             Label(SourceLabel(lang), new(30, 314), 14, lang?.Missing == true ? new(255, 133, 128) : blue);
-            Label(ui.Format(UiText.PathHint, Warnings.Count), new(30, 344), 14, TextColor.White);
+            Label("×", new(16 + PanelWidth - 31, 20), 24, TextColor.White);
+            Label(summary, new(30, 344), 14, TextColor.White);
         }
         if (picker is not null) items.AddRange(picker.Items(fonts, text.OutputScale, PickerLocale));
         float toastTop = 12;

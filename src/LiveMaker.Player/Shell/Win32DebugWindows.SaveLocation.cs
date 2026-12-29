@@ -137,7 +137,7 @@ internal sealed unsafe partial class Win32DebugWindows
         {
             chinese = Ui.Chinese; SetWindowTextW(hwnd, Ui[UiText.SaveLocTitle]); SetWindowTextW(defaultLabel, Ui[UiText.SaveLocDefaultLabel]);
             SetWindowTextW(gameLabel, Ui[UiText.SaveLocGameLabel]); SetWindowTextW(pathLabel, Ui[UiText.SaveLocPathLabel]); SetWindowTextW(browse, Ui[UiText.SaveLocBrowse]);
-            SetWindowTextW(ok, Ui[UiText.SaveLocOk]); SetWindowTextW(cancel, Ui[UiText.SaveLocCancel]);
+            SetWindowTextW(ok, Ui[UiText.FontOk]); SetWindowTextW(cancel, Ui[UiText.FontCancel]);
             SetWindowTextW(active, Ui.Format(UiText.SaveLocCurrent, draft!.ActiveDirectory)); SetWindowTextW(cli, draft.CommandLineOverride ? Ui[UiText.SaveLocCliOverride] : "");
             updating = true;
             try

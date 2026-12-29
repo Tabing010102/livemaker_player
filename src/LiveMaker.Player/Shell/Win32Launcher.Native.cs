@@ -15,8 +15,12 @@ internal sealed unsafe partial class Win32Launcher
     { public Header Header; public uint Stage; public nint Dc; public PathNative.Rect Rect; public nuint Item; public uint State; public nint Param; public uint Color, Background; }
     [StructLayout(LayoutKind.Sequential)] private struct Column
     { public uint Mask; public int Format, Width; public char* Text; public int Capacity, Sub, Image, Order, MinWidth, DefaultWidth, IdealWidth; }
+    [StructLayout(LayoutKind.Sequential)] private struct HeaderItem
+    { public uint Mask; public int Width; public char* Text, Bitmap; public int Capacity, Format; public nint Param; public int Image, Order; public uint Type; public nint Filter; public uint State; }
     [StructLayout(LayoutKind.Sequential)] private struct Item
     { public uint Mask; public int Row, Sub; public uint State, StateMask; public char* Text; public int Capacity, Image; public nint Param; public int Indent, Group; public uint Count; public nint Columns, Formats; public int GroupIndex; }
+    [StructLayout(LayoutKind.Sequential)] private struct HitInfo
+    { public PathNative.Point Point; public uint Flags; public int Item, Sub, Group; }
     [DllImport("comctl32")] private static extern bool InitCommonControlsEx(ref PathNative.Point init);
     [DllImport("uxtheme", CharSet = CharSet.Unicode)] private static extern int SetWindowTheme(nint hwnd, string app, string? id);
     [DllImport("kernel32", CharSet = CharSet.Unicode)] private static extern nint GetModuleHandleW(string? name);
@@ -40,6 +44,22 @@ internal sealed unsafe partial class Win32Launcher
     [DllImport("user32")] private static extern short GetKeyState(int key);
     [DllImport("user32")] private static extern nint SetFocus(nint hwnd);
     [DllImport("user32")] private static extern nint SendMessageW(nint hwnd, uint msg, nint w, nint l);
+    [DllImport("user32")] private static extern bool ScreenToClient(nint hwnd, ref PathNative.Point point);
+    [DllImport("user32")] private static extern bool ClientToScreen(nint hwnd, ref PathNative.Point point);
+    [DllImport("user32")] private static extern nint GetFocus();
+    [DllImport("user32")] private static extern bool IsChild(nint parent, nint child);
+    [DllImport("user32")] private static extern nint CreatePopupMenu();
+    [DllImport("user32", CharSet = CharSet.Unicode)] private static extern bool AppendMenuW(nint menu, uint flags, nuint id, string? text);
+    [DllImport("user32")] private static extern int TrackPopupMenuEx(nint menu, uint flags, int x, int y, nint owner, nint parameters);
+    [DllImport("user32")] private static extern bool DestroyMenu(nint menu);
+    [DllImport("user32")] private static extern bool OpenClipboard(nint owner);
+    [DllImport("user32")] private static extern bool CloseClipboard();
+    [DllImport("user32")] private static extern bool EmptyClipboard();
+    [DllImport("user32")] private static extern nint SetClipboardData(uint format, nint memory);
+    [DllImport("kernel32")] private static extern nint GlobalAlloc(uint flags, nuint bytes);
+    [DllImport("kernel32")] private static extern nint GlobalLock(nint memory);
+    [DllImport("kernel32")] private static extern bool GlobalUnlock(nint memory);
+    [DllImport("kernel32")] private static extern nint GlobalFree(nint memory);
     [DllImport("user32", CharSet = CharSet.Unicode)] private static extern bool SetWindowTextW(nint hwnd, string s);
     [DllImport("user32")] private static extern uint GetSysColor(int index);
     [DllImport("user32")] private static extern nint GetSysColorBrush(int index);

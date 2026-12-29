@@ -81,6 +81,8 @@ internal enum UiText
      // UI-P0: Agent, save-folder and media-pack fixes.
      AgentRunningCli, AgentRunningMcp, AgentRunningBoth, AgentHttpApplied, AgentPortSaved, AgentEmptyLog, AgentCopyDetails, AgentEnableMcpFirst,
      AgentExpectedOnOff, AgentUnknownSetting, SaveLocChooseFolder, AssetsChooseFolder, AssetsRemoveItem,
+     // UI-P1: shared launcher, snapshot and localization-panel labels.
+     PathOpenFolder, PathCopyPath, SnapNoPreview, PathAssetPackCount,
 }
 
 /// <summary>One game/UI-thread language choice; no CultureInfo construction or satellite resources in invariant/AOT builds.</summary>
@@ -172,7 +174,7 @@ internal sealed class ConsoleLocale(bool chinese)
         [UiText.InvalidValue] = ("Invalid value for {0}", "无效的类型或值：{0}"), [UiText.QueueFull] = ("Debug command queue is full.", "调试命令队列已满。"),
 
         // P6-VARS
-        [UiText.VarFind] = ("&Find", "查找(&F)"), [UiText.VarCue] = ("Name or value, e.g. >100, 10..20 (Ctrl+F)", "名称或值，如 >100、10..20（Ctrl+F）"),
+        [UiText.VarFind] = ("&Find", "查找(&F)"), [UiText.VarCue] = ("Name or value, e.g. >100, 10..20", "名称或值，如 >100、10..20"),
         [UiText.VarMatch] = ("&Match", "匹配(&M)"), [UiText.VarText] = ("Te&xt", "文本(&X)"), [UiText.VarType] = ("Type", "类型"), [UiText.VarRefresh] = ("&Refresh", "刷新(&R)"),
         [UiText.VarBoth] = ("Name and value", "名称和值"), [UiText.VarNameOnly] = ("Name only", "仅名称"), [UiText.VarValueOnly] = ("Value only", "仅值"),
         [UiText.VarCurrent] = ("Current value", "当前值"), [UiText.VarOriginal] = ("Original", "原文"), [UiText.VarTranslation] = ("Translation", "译文"),
@@ -262,7 +264,7 @@ internal sealed class ConsoleLocale(bool chinese)
         [UiText.PathAddMenu] = ("L&oad a translation from another folder…", "载入其他位置的译文(&O)…"), [UiText.PathRemoveMenu] = ("&Remove the current translation source", "移除当前译文来源(&R)"),
         [UiText.PathAddRow] = ("Load a translation from another folder… (or drop a folder on the game)", "载入其他位置的译文…（也可以把文件夹拖进游戏窗口）"), [UiText.PathRemoveRow] = ("Remove this translation source", "移除此译文来源"),
         [UiText.PathPanel] = ("Localization  ·  F6 close", "本地化设置  ·  F6 关闭"), [UiText.PathLanguage] = ("Language: {0}", "语言：{0}"), [UiText.PathFont] = ("Font: {0}", "字体：{0}"),
-        [UiText.PathReload] = ("Reload translations (also watches file changes)", "重新加载译文（文件变化时自动重载）"), [UiText.PathLayout] = ("Layout bounds: {0}", "布局边界：{0}"),
+        [UiText.PathReload] = ("Reload translations (also watches file changes)", "重新加载译文（文件变化时自动重载）"), [UiText.PathLayout] = ("Layout bounds: {0}", "布局边框：{0}"),
         [UiText.PathHint] = ("↑↓ select, ←→ change, Enter to run; {0} diagnostics", "↑↓ 选择，←→ 切换，Enter 执行；诊断 {0} 条"),
         [UiText.PathOriginal] = ("Source: original (game files)", "来源：原文（游戏文件）"), [UiText.PathBuiltInDir] = ("game folder", "游戏目录"), [UiText.PathSource] = ("Source: {0}", "来源：{0}"), [UiText.PathMissing] = (" (missing)", "（找不到）"),
         [UiText.PathNoPackages] = ("No translation package or VNTT message folder was found in “{0}”.", "“{0}”里没有找到译文包或 VNTT 译文文件夹。"),
@@ -275,7 +277,7 @@ internal sealed class ConsoleLocale(bool chinese)
         [UiText.PathFaultTitle] = ("LiveMaker Player — Cannot open the game", "LiveMaker Player — 无法打开游戏"), [UiText.PathFault] = ("Cannot open this game:\n{0}\n\nReason: {1}\n\nLog: {2}", "无法打开这个游戏：\n{0}\n\n原因：{1}\n\n详细日志：{2}"),
         [UiText.PathOneDrop] = ("Drop only one file or folder at a time.", "一次只能拖入一个文件或文件夹。"), [UiText.PathBadDrop] = ("Unrecognized item: {0}. Drop a translation folder, game EXE or game folder.", "不能识别拖入的内容：{0}。可以拖入译文文件夹、游戏 EXE 或游戏文件夹。"),
 
-        [UiText.SizeLabel] = ("Text size(&Z)", "字号(&Z)"), [UiText.SizeMenu] = ("Text size ({0}%)", "字号（{0}%）"),
+        [UiText.SizeLabel] = ("Text si&ze", "字号(&Z)"), [UiText.SizeMenu] = ("Text size ({0}%)", "字号（{0}%）"),
         [UiText.SizeUp] = ("Larger (+5%)", "放大 5%"), [UiText.SizeDown] = ("Smaller (−5%)", "缩小 5%"), [UiText.SizeReset] = ("Reset to 100%", "恢复 100%"),
         [UiText.SizeStatus] = ("Text size: {0}% ({1})", "字号缩放：{0}%（{1}）"), [UiText.SizeOriginal] = ("original", "原文"),
         [UiText.SizeHans] = ("Simplified Chinese", "简体中文"), [UiText.SizeHant] = ("Traditional Chinese", "繁体中文"),
@@ -340,7 +342,7 @@ internal sealed class ConsoleLocale(bool chinese)
         [UiText.RedoSkipped] = ("Redo: changed {0:N0}; {1:N0} changed by the game, left as is", "重做：修改 {0:N0} 项，{1:N0} 项已被游戏改动，未修改"),
         [UiText.UndoSingle] = ("Undo: {0}: {1} → {2}", "撤销：{0}：{1} → {2}"), [UiText.RedoSingle] = ("Redo: {0}: {1} → {2}", "重做：{0}：{1} → {2}"),
         [UiText.NoUndo] = ("Nothing to undo", "没有可撤销的修改"), [UiText.NoRedo] = ("Nothing to redo", "没有可重做的修改"),
-        [UiText.BatchCopyAddress] = ("Copy a&ddress", "复制完整地址"),
+        [UiText.BatchCopyAddress] = ("Copy a&ddress", "复制完整地址(&D)"),
 
         // P6-VARS3
         [UiText.VarSortBy] = ("Sort by {0}", "按“{0}”排序"), [UiText.VarAscending] = ("Ascending", "升序"),
@@ -350,7 +352,7 @@ internal sealed class ConsoleLocale(bool chinese)
         [UiText.VarChanged] = ("Changed", "已变化"), [UiText.VarUnchanged] = ("Unchanged", "未变化"), [UiText.VarIncreased] = ("Increased", "增加"), [UiText.VarDecreased] = ("Decreased", "减少"),
         [UiText.VarSnapshotValue] = ("Snapshot", "快照值"), [UiText.VarSnapshotLimit] = ("The snapshot holds the first 200,000 values", "快照只记录了前 200,000 个值"),
         // SAVE-LOCATIONS
-        [UiText.SaveLocMenu] = ("Save &location…", "存档位置(&L)…"), [UiText.SaveLocTitle] = ("Save Location", "存档位置"),
+        [UiText.SaveLocMenu] = ("Save lo&cation…", "存档位置(&C)…"), [UiText.SaveLocTitle] = ("Save Location", "存档位置"),
         [UiText.SaveLocOpened] = ("Opened Save Location.", "已打开存档位置设置。"), [UiText.SaveLocCurrent] = ("Active save directory: {0}", "当前存档目录：{0}"),
         [UiText.SaveLocDefaultLabel] = ("Default for &all games", "所有游戏默认(&A)"), [UiText.SaveLocGameLabel] = ("This &game", "当前游戏(&G)"),
         [UiText.SaveLocModeGameData] = ("Inside game folder (lmplayer_data)", "游戏文件夹内（lmplayer_data）"),
@@ -372,7 +374,7 @@ internal sealed class ConsoleLocale(bool chinese)
         [UiText.SpeedMax] = ("Max", "最高"), [UiText.SpeedCustomMenu] = ("&Custom speed…", "自定义速度(&C)…"),
         [UiText.SpeedCustomItem] = ("Custom ({0}×)", "自定义（{0}×）"), [UiText.SpeedDialogTitle] = ("Custom Speed", "自定义速度"),
         [UiText.SpeedOpened] = ("Opened Custom Speed.", "已打开自定义速度。"), [UiText.SpeedInputLabel] = ("&Multiplier (0.01–100)", "速度倍率（0.01–100）(&M)"),
-        [UiText.SpeedUseMax] = ("Run at &maximum speed", "以最高速度运行(&X)"),
+        [UiText.SpeedUseMax] = ("Run at ma&ximum speed", "以最高速度运行(&X)"),
         [UiText.SpeedHint] = ("Audio and video stay at normal speed. Actual speed depends on CPU load.", "音频与外部视频保持原速。实际速度受硬件性能限制。"),
         [UiText.SpeedRangeError] = ("Enter a number between 0.01 and 100.", "请输入 0.01 到 100 之间的数值。"),
         [UiText.SpeedStatusActual] = ("Speed: {0} (actual {1}×)", "速度：{0}（实际 {1}×）"),
@@ -413,6 +415,9 @@ internal sealed class ConsoleLocale(bool chinese)
          [UiText.AgentEnableMcpFirst] = ("Enable MCP before enabling HTTP.", "请先允许 MCP 连接，再启用 HTTP。"),
          [UiText.AgentExpectedOnOff] = ("Expected on or off.", "参数须为 on 或 off。"), [UiText.AgentUnknownSetting] = ("Unknown agent setting: {0}", "未知的 agent 设置：{0}"),
          [UiText.SaveLocChooseFolder] = ("Choose a save folder", "选择存档文件夹"), [UiText.AssetsChooseFolder] = ("Choose a media pack folder", "选择多媒体替换包文件夹"),
-         [UiText.AssetsRemoveItem] = ("&Remove this pack", "移除此替换包(&R)"),
+          [UiText.AssetsRemoveItem] = ("&Remove this pack", "移除此替换包(&R)"),
+          // UI-P1
+          [UiText.PathOpenFolder] = ("Open game &folder", "打开所在文件夹(&F)"), [UiText.PathCopyPath] = ("&Copy path", "复制路径(&C)"),
+          [UiText.SnapNoPreview] = ("No preview", "无画面预览"), [UiText.PathAssetPackCount] = (" · {0} media packs", " · 替换包 {0} 个"),
      };
 }

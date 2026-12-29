@@ -68,7 +68,7 @@ internal static class ConsoleMenu
         return [Menu(UiText.CFile, Local(UiText.PathOpen, p is not null), Menu(UiText.PathRecent, recent is { Length: > 0 } ? recent : [Local(UiText.PathEmpty, false)]) with { Enabled = p is not null },
                 new("snapshot", ui[UiText.SnapMenu] + "\tsnapshot", "snapshot", p is not null), sep,
                  Cmd(UiText.CShot, "shot"), Local(UiText.PathShotAs, p is not null), Local(UiText.CShotFolder, p is not null), Local(UiText.CSaveFolder, p is not null),
-                 Local(UiText.SaveLocMenu, p is not null),
+                 new(nameof(UiText.SaveLocMenu), ui[UiText.SaveLocMenu] + "\tsavedir", "savedir edit", p is not null),
                 Local(UiText.CLogFile, snapshot?.LogPath is not null), Local(UiText.CLogFolder, snapshot?.LogPath is not null), sep, Local(UiText.CHide), Cmd(UiText.CQuit, "quit")),
             Menu(UiText.CGame, Cmd(UiText.CFull, "full", p?.Fullscreen == true),
                 Menu(UiText.CSize, [.. WindowSizing.Scales.Select(s => Radio(N(s * 100) + "%", "scale " + N(s), p is not null && Math.Abs(p.Scale - s) < .00001, p is not null)),
@@ -101,7 +101,8 @@ internal static class ConsoleMenu
                     Radio(s.ToString(), "filter " + s, snapshot?.View.Source == s, snapshot is not null))]), Levels(UiText.CFileLevel, "filelevel", snapshot?.FileLevel), Levels(UiText.CRayLevel, "raylevel", snapshot?.RayLevel),
                 Cmd(UiText.CTrace, snapshot?.Trace == true ? "trace off" : "trace on", snapshot?.Trace == true, snapshot is not null) with { Id = nameof(UiText.CTrace) }, sep,
                 Local(UiText.CFind), Local(UiText.CFindNext), Local(UiText.CFindPrevious), sep, Local(UiText.CCopy), Local(UiText.CCopyAll), Local(UiText.CClear), Local(UiText.CScroll, check: scroll), Local(UiText.CWrap, check: wrap)),
-                Menu(UiText.CTools, Cmd(UiText.CInspector, "vars", enabled: snapshot?.CanInspect == true), Cmd(UiText.AgentMenu, "agent", enabled: snapshot?.Player is not null)), Menu(UiText.CHelp, Cmd(UiText.CCommands, "help", enabled: true),
+                 Menu(UiText.CTools, Cmd(UiText.CInspector, "vars", enabled: snapshot?.CanInspect == true),
+                     new(nameof(UiText.AgentMenu), ui[UiText.AgentMenu] + "\tagent", "agent", snapshot?.Player is not null)), Menu(UiText.CHelp, Cmd(UiText.CCommands, "help", enabled: true),
                 Menu(UiText.CUiLanguage, Radio(ui[UiText.CChinese], "lang zh", snapshot?.InterfaceLanguage == "zh", true), Radio(ui[UiText.CEnglish], "lang en", snapshot?.InterfaceLanguage == "en", true)))];
     }
 

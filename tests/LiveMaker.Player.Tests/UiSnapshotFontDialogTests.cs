@@ -170,9 +170,13 @@ public sealed class UiSnapshotFontDialogTests
 
             bool PaintedClient()
             {
-                var values = new HashSet<byte>();
+                var values = new HashSet<uint>();
                 for (int y = height / 5; y < height - height / 10; y += 2)
-                    for (int x = width / 15; x < width - width / 15; x += 2) values.Add(pixels[(y * width + x) * 4]);
+                    for (int x = width / 15; x < width - width / 15; x += 2)
+                    {
+                        int i = (y * width + x) * 4;
+                        values.Add((uint)(pixels[i] | pixels[i + 1] << 8 | pixels[i + 2] << 16));
+                    }
                 return values.Count > 16;
             }
         }

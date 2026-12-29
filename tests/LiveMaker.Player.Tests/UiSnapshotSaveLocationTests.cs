@@ -41,10 +41,11 @@ public sealed class UiSnapshotSaveLocationTests
         nint browse = GetDlgItem(handle, Win32DebugWindows.SaveLocationDialog.BrowseId);
         Assert.True((long)SendMessageW(defaultCombo, 0x147, 0, 0) >= 0);
         Assert.True((long)SendMessageW(gameCombo, 0x147, 0, 0) >= 0);
-        Assert.True((long)SendMessageW(defaultCombo, 0x154, -1, 0) >= 24 * dpi / 96);
-        Assert.True((long)SendMessageW(gameCombo, 0x154, -1, 0) >= 24 * dpi / 96);
-        Assert.True(IsWindowEnabled(browse));
-        UiSnapshotFontDialogTests.Capture(handle, directory, "save-location-en");
+         Assert.True((long)SendMessageW(defaultCombo, 0x154, -1, 0) >= 24 * dpi / 96);
+         Assert.True((long)SendMessageW(gameCombo, 0x154, -1, 0) >= 24 * dpi / 96);
+         Assert.True(IsWindowEnabled(browse));
+         Assert.Equal("OK", WindowText(GetDlgItem(handle, 1))); Assert.Equal("Cancel", WindowText(GetDlgItem(handle, 2)));
+         UiSnapshotFontDialogTests.Capture(handle, directory, "save-location-en");
 
         static string WindowText(nint hwnd)
         {

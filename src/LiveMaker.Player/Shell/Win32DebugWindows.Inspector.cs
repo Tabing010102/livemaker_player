@@ -165,7 +165,7 @@ internal sealed unsafe partial class Win32DebugWindows
         int ButtonWidth(nint h) => Math.Max(E(80), Measure(Text(h)) + E(24));
         void Place(nint h, int w, int height) { Move(h, x, y, w, height); x += w + gap; }
         int labels = LabelWidth(searchLabel) + LabelWidth(matchLabel) + LabelWidth(textLabel) + LabelWidth(typeLabel), refreshW = ButtonWidth(refresh);
-        int mw = E(Ui.Chinese ? 99 : 136), tw = E(Ui.Chinese ? 116 : 175), fw = E(Ui.Chinese ? 84 : 93);
+        int mw = E(Ui.Chinese ? 99 : 124), tw = E(Ui.Chinese ? 116 : 146), fw = E(Ui.Chinese ? 84 : 84);
         int automaticW = Measure(Text(automatic)) + E(24);
         int available = width - labels - refreshW - automaticW - 9 * gap, shrink = Math.Max(0, E(200) + mw + tw + fw - available);
         mw -= shrink / 3; tw -= shrink / 3; fw -= shrink - 2 * (shrink / 3);

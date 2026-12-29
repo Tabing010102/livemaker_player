@@ -31,6 +31,7 @@ internal sealed class ConsoleHistory
 internal sealed record CompletionWord(string Text, string Command, int Index, int Start, int End, string Prefix)
 {
     public bool IsDynamic => Index == 1 && Command is "language" or "font" or "get" or "set" or "find" ||
+        Index == 2 && Command == "assets" && Text[..Start].TrimEnd().EndsWith(" remove", StringComparison.OrdinalIgnoreCase) ||
         Index == 2 && (Command == "language" && Text[..Start].TrimEnd().EndsWith("remove", StringComparison.OrdinalIgnoreCase) ||
             Command == "snapshot" && (Text[..Start].TrimEnd().EndsWith(" restore", StringComparison.OrdinalIgnoreCase) || Text[..Start].TrimEnd().EndsWith(" delete", StringComparison.OrdinalIgnoreCase)));
 
@@ -89,6 +90,11 @@ internal sealed record CompletionWord(string Text, string Command, int Index, in
             2 when Command == "cache" && Text[..Start].TrimEnd().EndsWith(" idle", StringComparison.OrdinalIgnoreCase) => ["10", "30", "60", "300", "off", "0"],
             1 when Command == "minimized" => ["on", "off"],
             1 when Command == "speed" => ["0.25", "0.5", "1", "2", "4", "8", "max", "edit"],
+            1 when Command == "agent" => ["status", "cli", "mcp", "http", "readonly"],
+            2 when Command == "agent" && Text[..Start].TrimEnd() is var agentText &&
+                (agentText.EndsWith(" cli", StringComparison.OrdinalIgnoreCase) || agentText.EndsWith(" mcp", StringComparison.OrdinalIgnoreCase) ||
+                 agentText.EndsWith(" http", StringComparison.OrdinalIgnoreCase) || agentText.EndsWith(" readonly", StringComparison.OrdinalIgnoreCase)) => ["on", "off"],
+            1 when Command == "assets" => ["list", "add", "remove", "clear"],
             1 when ConsoleHelp.Find(Command) is { Args: var args } && args.StartsWith('[') => args.Trim('[', ']').Split('|')
                 .Where(s => s.Length > 0 && (s.All(char.IsAsciiLetterLower) || decimal.TryParse(s, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out _))),
             _ => []

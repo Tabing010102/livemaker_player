@@ -103,10 +103,24 @@ internal sealed unsafe partial class Win32DebugWindows
         int findWidth = Math.Clamp(twoRows ? available - first - arrows : room - (showCount ? gap + countWidth : 0), ConsoleScale(120), ConsoleScale(220));
         foreach (var combo in new[] { level, source }) SendMessageW(combo, 0x153, -1, h - ConsoleScale(6)); // CB_SETITEMHEIGHT (selection)
         Put(levelLabel, levelText); Put(level, ConsoleScale(90), h * 7); Put(sourceLabel, sourceText); Put(source, ConsoleScale(110), h * 10); Divider(separator1);
-        Put(findBox, findWidth); Put(findUp, arrow); Put(findDown, arrow); ShowWindow(findCount, showCount ? 4 : 0); if (showCount) Put(findCount, countWidth);
+        Put(findBox, findWidth); Put(findUp, arrow); Put(findDown, arrow);
+        ShowWindow(findCount, !twoRows && showCount ? 4 : 0); if (!twoRows && showCount) Put(findCount, countWidth);
         ShowWindow(separator2, twoRows ? 0 : 4);
-        if (twoRows) { y += h + gap; x = pad; } else Divider(separator2);
+        if (twoRows)
+        {
+            y += h + gap; x = pad;
+        }
+        else Divider(separator2);
         Put(clear, button); Put(scrollCheck, scrollWidth); Put(wrapCheck, wrapWidth);
+        if (twoRows)
+        {
+            int secondRoom = r.Right - pad - x;
+            if (secondRoom >= countWidth)
+            {
+                Move(findCount, r.Right - pad - countWidth, y, countWidth, h); ShowWindow(findCount, 4);
+            }
+            else ShowWindow(findCount, 0);
+        }
         int top = y + h + gap, commandY = r.Bottom - bar.Bottom - pad - h, hintY = commandY - gap - ConsoleScale(20), editX = pad + ConsoleScale(16) + gap;
         Move(output, pad, top, available, hintY - gap - top); Move(hintLabel, editX, hintY, r.Right - pad - editX, ConsoleScale(20));
         Move(prompt, pad, commandY, ConsoleScale(16), h); Move(input, editX, commandY, r.Right - pad - runWidth - gap - editX, h); Move(send, r.Right - pad - runWidth, commandY, runWidth, h);

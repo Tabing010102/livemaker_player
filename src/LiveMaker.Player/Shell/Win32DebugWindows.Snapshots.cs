@@ -26,7 +26,7 @@ internal sealed unsafe partial class Win32DebugWindows
         private string? opening;
 
         internal SnapshotDialog(DebugCommandQueue port, PlayerLog log, nint anchor, bool activate, string directory)
-            : base(port, log, anchor, activate, "SessionSnapshots", 960, 344, resizable: true)
+            : base(port, log, anchor, activate, "SessionSnapshots", 960, 344, resizable: true, minimumWidth: 680, minimumHeight: 300)
         {
             this.directory = directory;
             Start(wait: false);
@@ -68,9 +68,10 @@ internal sealed unsafe partial class Win32DebugWindows
                 case WmDrawItem when (int)w == PreviewId: DrawPreview((DrawItem*)l); return 1;
                 case WmNotify when l != 0 && ((NotifyHeader*)l)->From == list && !rebuilding:
                     var notification = (ListNotification*)l;
-                    if (notification->Header.Code == ItemChanged) UpdateSelection();
-                    else if (notification->Header.Code == -3 && notification->Item >= 0) RunAction(RestoreId); // NM_DBLCLK
-                    break;
+                     if (notification->Header.Code == ItemChanged) UpdateSelection();
+                     else if (notification->Header.Code == -3 && notification->Item >= 0) RunAction(RestoreId); // NM_DBLCLK
+                     else if (notification->Header.Code == CustomDraw) return SnapshotCustomDraw((ListDraw*)l);
+                     break;
             }
             return null;
         }
@@ -214,6 +215,15 @@ internal sealed unsafe partial class Win32DebugWindows
             }
         }
 
+        private nint SnapshotCustomDraw(ListDraw* draw)
+        {
+            if (draw->Draw.Stage is 1 or 0x10001) return 0x20; // notify item and subitem drawing
+            if (draw->Draw.Stage == 0x30001 && draw->Sub == 2 && draw->Draw.Item < (nuint)rows.Length &&
+                !string.IsNullOrEmpty(rows[(int)draw->Draw.Item].StatusLabel(Ui)))
+                draw->Color = (uint)Rgb(196, 43, 28);
+            return 0;
+        }
+
         private void Labels()
         {
             chinese = Ui.Chinese; SetWindowTextW(hwnd, Ui[UiText.SnapTitle]);
@@ -237,18 +247,36 @@ internal sealed unsafe partial class Win32DebugWindows
             int statusY = r.Bottom - pad - S(22), buttonsY = statusY - gap - S(28), body = buttonsY - gap - pad;
             int listWidth = width * 3 / 4;
             Move(list, pad, pad, listWidth, body); Move(preview, pad + listWidth + gap, pad, width - listWidth - gap, body);
-            GetClientRect(list, out var left); int savedWidth = S(320), statusWidth = Math.Max(S(150), left.Right / 4);
-            SendMessageW(list, Lv + 30, 0, savedWidth); SendMessageW(list, Lv + 30, 1, Math.Max(S(120), left.Right - savedWidth - statusWidth));
-            SendMessageW(list, Lv + 30, 2, statusWidth);
+            GetClientRect(list, out var left);
+            int savedWidth = Math.Clamp(left.Right * 42 / 100, S(180), S(300));
+            int statusWidth = Math.Clamp(left.Right * 24 / 100, S(110), S(180));
+            int textWidth = Math.Max(S(100), left.Right - savedWidth - statusWidth);
+            SendMessageW(list, Lv + 30, 0, savedWidth); SendMessageW(list, Lv + 30, 1, textWidth); SendMessageW(list, Lv + 30, 2, statusWidth);
             int x = pad;
-            foreach (var (button, logicalWidth) in new[] { (save, 166), (restore, 90), (delete, 90) })
-            { int w = S(logicalWidth); Move(button, x, buttonsY, w, S(28)); x += w + gap; }
-            Move(close, r.Right - pad - S(90), buttonsY, S(90), S(28)); Move(status, pad, statusY, width, S(22));
+            int ButtonWidth(nint control) => Math.Max(S(84), MeasureText(Text(control)) + S(24));
+            foreach (var button in new[] { save, restore, delete })
+            { int w = ButtonWidth(button); Move(button, x, buttonsY, w, S(26)); x += w + gap; }
+            int closeWidth = ButtonWidth(close); Move(close, r.Right - pad - closeWidth, buttonsY, closeWidth, S(26)); Move(status, pad, statusY, width, S(22));
+        }
+        private int MeasureText(string text)
+        {
+            string plain = text.Replace("&", "", StringComparison.Ordinal); nint dc = GetDC(hwnd); if (dc == 0) return 0;
+            nint old = SelectObject(dc, uiFont);
+            try { return GetTextExtentPoint32W(dc, plain, plain.Length, out var size) ? size.A : 0; }
+            finally { SelectObject(dc, old); ReleaseDC(hwnd, dc); }
         }
         private void DrawPreview(DrawItem* draw)
         {
-            var box = draw->Rect; FillRect(draw->Dc, ref box, GetSysColorBrush(5)); // COLOR_WINDOW, including letterbox margins
-            if (thumbnail is not { } image || dibPixels is null) return;
+            var box = draw->Rect;
+            nint background = CreateSolidBrush((uint)Rgb(34, 38, 46));
+            FillRect(draw->Dc, ref box, background); DeleteObject(background);
+            if (thumbnail is not { } image || dibPixels is null)
+            {
+                SetBkMode(draw->Dc, 1); SetTextColor(draw->Dc, (uint)Rgb(170, 178, 190));
+                nint old = SelectObject(draw->Dc, uiFont);
+                DrawTextW(draw->Dc, Ui[UiText.SnapNoPreview], -1, ref box, 0x25); // centered, vertically centered, single line
+                SelectObject(draw->Dc, old); return;
+            }
             int w = box.Right - box.Left, h = box.Bottom - box.Top;
             double scale = Math.Min((double)w / image.Width, (double)h / image.Height);
             int width = Math.Max(1, (int)Math.Round(image.Width * scale)), height = Math.Max(1, (int)Math.Round(image.Height * scale));
@@ -258,6 +286,13 @@ internal sealed unsafe partial class Win32DebugWindows
         }
         [StructLayout(LayoutKind.Sequential)] private struct BitmapHeader
         { public int Size, Width, Height; public ushort Planes, Bits; public int Compression, ImageSize, X, Y, Used, Important; }
+        [DllImport("gdi32")] private static extern nint CreateSolidBrush(uint color);
+        [DllImport("gdi32")] private static extern bool DeleteObject(nint obj);
+        [DllImport("gdi32")] private static extern nint SelectObject(nint dc, nint obj);
+        [DllImport("gdi32")] private static extern uint SetTextColor(nint dc, uint color);
+        [DllImport("gdi32")] private static extern int SetBkMode(nint dc, int mode);
+        [DllImport("gdi32", CharSet = CharSet.Unicode)] private static extern bool GetTextExtentPoint32W(nint dc, string text, int length, out Pair size);
+        [DllImport("user32", CharSet = CharSet.Unicode)] private static extern int DrawTextW(nint dc, string text, int length, ref Rect rect, uint format);
         [DllImport("gdi32")] private static extern int StretchDIBits(nint dc, int x, int y, int width, int height, int fromX, int fromY,
             int fromWidth, int fromHeight, byte* bits, ref BitmapHeader info, uint usage, uint rasterOp);
     }

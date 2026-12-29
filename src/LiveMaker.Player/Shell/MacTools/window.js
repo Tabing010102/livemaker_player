@@ -1,6 +1,6 @@
 'use strict';
 const main = document.querySelector('main');
-const error = document.querySelector('#error');
+const globalError = document.querySelector('#global-error');
 let serial = 0, active = false, built = false, labels = {}, locale;
 const pending = new Map();
 function request(action, args) {
@@ -16,9 +16,9 @@ function reply({id, result, error: message}) {
     pending.delete(id);
     if (message) job.reject(new Error(message)); else job.resolve(result);
 }
-function showError(message) { error.textContent = message; error.hidden = !message; }
+function showError(message) { globalError.textContent = message; globalError.hidden = !message; }
 window.addEventListener('unhandledrejection', e => { showError(e.reason.message || String(e.reason)); e.preventDefault(); });
-error.onclick = () => showError('');
+globalError.onclick = () => showError('');
 function el(tag, cls, text) {
     const n = document.createElement(tag);
     if (cls) n.className = cls;

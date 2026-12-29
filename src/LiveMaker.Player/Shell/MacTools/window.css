@@ -23,7 +23,7 @@ tr.selected, option:checked { background: Highlight !important; color: Highlight
 pre { margin: 0; padding: 6px; font: 12px/1.5 ui-monospace, monospace; }
 #log { overflow-anchor: none; }
 small, footer { color: GrayText; font-size: 12px; }
-#error { position: fixed; bottom: 0; inset-inline: 0; padding: 8px 12px; color: CanvasText; background: Canvas; border-top: 2px solid #c54940; user-select: text; }
+#error, #global-error { position: fixed; bottom: 0; inset-inline: 0; padding: 8px 12px; color: CanvasText; background: Canvas; border-top: 2px solid #c54940; user-select: text; }
 select.fontlist { flex: 1; min-height: 80px; width: 100%; }
 .split { flex: 1; min-height: 0; display: flex; gap: 8px; }
 .split > .scroll { flex: 3; min-width: 0; }
