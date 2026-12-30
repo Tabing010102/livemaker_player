@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using LiveMaker.Core.Formats.Gal;
 using LiveMaker.Core.Formats.Image;
+using LiveMaker.Core.Host;
 using LiveMaker.Core.Imaging;
 using LiveMaker.Media.Audio;
 using LiveMaker.Media.Text;
@@ -31,6 +32,14 @@ public static class DemoApplication
         }
         try { using var rayLog = log is null ? null : new RaylibLog(log); return Execute(args); }
         catch (Exception exception) { Console.Error.WriteLine(exception.Message); return 1; }
+    }
+
+    internal static Action? ConfigureAudio(AudioMixer mixer, bool hidden, bool noAudio, string? root = null)
+    {
+        if (hidden || noAudio) return null;
+        var settings = new PerformanceSettings(new("demo"), root ?? PlayerDataPaths.Root, null, Console.Error.WriteLine, Console.Error.WriteLine, root);
+        settings.MasterAudio.Rebind(mixer);
+        return settings.MasterAudio.ToggleMute;
     }
 
     private static int Execute(string[] args)
@@ -71,7 +80,8 @@ public static class DemoApplication
         using var window = new PlayerWindow(logicalWidth, logicalHeight, width, height, hidden);
         using var fonts = new FontProvider(SystemFontCatalog.ScanSystem());
         using var renderer = new PresentationRenderer(logicalWidth, logicalHeight, window.FramebufferWidth, window.FramebufferHeight, fonts);
-        var mixer = new AudioMixer();
+        using var mixer = new AudioMixer();
+        window.ToggleMute = ConfigureAudio(mixer, hidden, noAudio);
         using var output = noAudio || clips.Length == 0 ? null : new RaylibAudioOutput(mixer);
         for (int i = 0; i < clips.Length; i++) mixer.Play($"demo-{i}", clips[i], new(true, .5f / clips.Length, TimeSpan.FromMilliseconds(250)));
         Raylib.SetTargetFPS(60);
@@ -82,7 +92,7 @@ public static class DemoApplication
         string lastText = "";
         for (int frame = 0; frame < frames && !window.ShouldClose; frame++)
         {
-            var input = window.ReadInput();
+            var input = window.FilterMuteShortcut(window.ReadInput()).Input;
             if (input.PressedKeys.Contains((int)KeyboardKey.Escape)) break;
             entered += string.Concat(input.Text.Where(ch => !char.IsControl(ch)));
             string inputText = entered + input.Composition;

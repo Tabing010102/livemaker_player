@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Globalization;
-using LiveMaker.Media.Audio;
 using LiveMaker.Media.Diagnostics;
 
 namespace LiveMaker.Player.Diagnostics;
@@ -8,24 +7,15 @@ namespace LiveMaker.Player.Diagnostics;
 /// <summary>Called only by the game-thread consumer. Reading other diagnostics does not advance the
 /// cache command's counter baseline, and changing one budget does not save the other three.</summary>
 internal sealed class PerformanceCommands(PerformanceSettings settings, PerformanceRecording recording, Func<Dictionary<string, CacheStatistics>> stats,
-    Action<CacheBudgets> applyBudgets, Func<double> scale, bool explicitSize, Action restore, AudioMixer? mixer = null)
+    Action<CacheBudgets> applyBudgets, Func<double> scale, bool explicitSize, Action restore)
 {
     private Dictionary<string, CacheStatistics>? previous;
     internal CacheBudgets Budgets => settings.Budgets;
     internal int IdleSeconds => settings.IdleSeconds.Value;
     internal bool MemorySaver => settings.MemorySaver.Value;
-    internal int MasterVolume => mixer?.MasterVolume ?? settings.MasterVolume.Value;
-    internal bool Muted => mixer?.Muted ?? settings.Muted.Value;
-    internal void Rebind(AudioMixer next) => mixer = next;
-    internal void SetAudio(int volume, bool muted)
-    {
-        volume = Math.Clamp(volume, 0, 100);
-        int previousVolume = MasterVolume; bool previousMuted = Muted;
-        mixer?.SetMasterAudio(volume, muted);
-        if (previousVolume != volume) settings.MasterVolume.Set(volume);
-        if (previousMuted != muted) settings.Muted.Set(muted);
-        settings.SaveGlobal();
-    }
+    internal int MasterVolume => settings.MasterAudio.Volume;
+    internal bool Muted => settings.MasterAudio.Muted;
+    internal long AudioVersion => settings.MasterAudio.Version;
     internal CacheDialogSnapshot Snapshot()
     {
         var current = stats();
@@ -43,7 +33,7 @@ internal sealed class PerformanceCommands(PerformanceSettings settings, Performa
                 return $"{ui[UiText.MemSaverName]}: {settings.MemorySaverState(ui)}";
             case "mute":
                 bool nextMuted = option switch { null => !Muted, "on" => true, "off" => false, _ => throw cmd.Invalid(ui) };
-                SetAudio(MasterVolume, nextMuted);
+                settings.MasterAudio.SetMuted(nextMuted);
                 return ui.Format(UiText.AudioMuteStatus, ui.State(nextMuted), MasterVolume);
             case "volume":
                 return AudioVolume(cmd, option, ui);
@@ -52,7 +42,7 @@ internal sealed class PerformanceCommands(PerformanceSettings settings, Performa
                 int seconds = operand is null ? 30 : int.TryParse(operand, NumberStyles.None, CultureInfo.InvariantCulture, out int duration) && duration is >= 5 and <= 600 ? duration : throw cmd.Invalid(ui);
                 return recording.Start(seconds, ui);
             case "settings" when operand is null && option is null or "reset":
-                if (option == "reset") { settings.Reset(); applyBudgets(settings.Budgets); mixer?.SetMasterAudio(100, false); restore(); }
+                if (option == "reset") { settings.Reset(); applyBudgets(settings.Budgets); restore(); }
                 return settings.Describe(ui, scale(), explicitSize);
             case "cache":
                 if (option is null && operand is null)
@@ -90,8 +80,7 @@ internal sealed class PerformanceCommands(PerformanceSettings settings, Performa
         if (option is null)
             return Muted ? ui.Format(UiText.AudioMuteStatus, ui.State(true), MasterVolume) : ui.Format(UiText.AudioVolumeStatus, MasterVolume);
         int volume;
-        bool muted = Muted;
-        if (option.Equals("reset", StringComparison.OrdinalIgnoreCase)) { volume = 100; muted = false; }
+        if (option.Equals("reset", StringComparison.OrdinalIgnoreCase)) volume = 100;
         else if (option.Length > 1 && option[0] is '+' or '-' && long.TryParse(option[1..], NumberStyles.None, CultureInfo.InvariantCulture, out long delta))
         {
             delta = Math.Min(delta, 100L);
@@ -100,8 +89,7 @@ internal sealed class PerformanceCommands(PerformanceSettings settings, Performa
         else if (int.TryParse(option, NumberStyles.None, CultureInfo.InvariantCulture, out int absolute) && absolute is >= 0 and <= 100)
             volume = absolute;
         else throw cmd.Invalid(ui);
-        if (volume > 0) muted = false;
-        SetAudio(volume, muted);
+        settings.MasterAudio.SetVolume(volume);
         return ui.Format(UiText.AudioVolumeStatus, volume);
     }
 

@@ -12,7 +12,7 @@ internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title
     string? dataDirectory = null, SaveLocationController? saveLocations = null, GameFileSystem? files = null, PlayerFontSettings? fontSettings = null) : IDebugPlayer
 {
     internal Action<SpeedDialogSnapshot>? OpenSpeedDialog { get; set; }
-    internal void Rebind(GameWorld world) { overlay = world.Overlay; vm = world.Vm; files = world.Files; fontFamilies = null; performance.Rebind(world.Audio.Mixer); }
+    internal void Rebind(GameWorld world) { overlay = world.Overlay; vm = world.Vm; files = world.Files; fontFamilies = null; }
     public string Execute(CommandSpec cmd, string? arg, ConsoleLocale ui, string? operand = null)
     {
         if (PlayerPathCommands.Handles(cmd.Name)) return paths.Execute(cmd, arg, ui, operand);
@@ -124,7 +124,7 @@ internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title
         FontScale = overlay.FontScale, GameDirectory = overlay.GameDirectory,
         DataDirectory = dataDirectory ?? saveDirectory, Recent = [.. recent],
             MinimizedCap = tuning.MinimizedCap, MemorySaver = performance.MemorySaver, Budgets = performance.Budgets, IdleSeconds = performance.IdleSeconds, RecordingLeft = performance.RecordingLeft,
-            AssetPacks = files is null ? [] : [.. files.AssetPacks], MasterVolume = performance.MasterVolume, Muted = performance.Muted };
+            AssetPacks = files is null ? [] : [.. files.AssetPacks], MasterVolume = performance.MasterVolume, Muted = performance.Muted, AudioVersion = performance.AudioVersion };
 
     public CacheDialogSnapshot CacheSnapshot() => performance.Snapshot();
 

@@ -41,7 +41,9 @@ internal sealed class PerformanceSettings
     internal PerformanceSetting<bool> Minimized { get; } = new(false);
     internal PerformanceSetting<bool> MemorySaver { get; } = new(false);
     internal PerformanceSetting<UiThemeMode> Theme { get; }
-    // P2-1: global audio preferences; these are independent of game/session state.
+    private MasterAudioController? masterAudio;
+    internal MasterAudioController MasterAudio => masterAudio ??= new(this);
+    internal event Action? GlobalSaved;
     internal PerformanceSetting<int> MasterVolume { get; } = new(100);
     internal PerformanceSetting<bool> Muted { get; } = new(false);
     internal PerformanceSetting<long> Image { get; }
@@ -159,30 +161,34 @@ internal sealed class PerformanceSettings
     internal void Reset()
     {
         if (OperatingSystem.IsWindows()) { Theme.Set(UiThemeMode.Auto); UiTheme.Set(Theme.Value); }
-        FrameCap.Reset(); Vsync.Reset(); Minimized.Reset(); MasterVolume.Reset(); Muted.Reset(); Image.Reset(); Texture.Reset(); Audio.Reset(); Atlas.Reset(); IdleSeconds.Reset(); FileLevel.Reset(); RayLevel.Reset(); Scale.Reset();
-        if (persistent) game?.SetWindowScale(1);
-        SaveGlobal(memorySaver: false);
+        FrameCap.Reset(); Vsync.Reset(); Minimized.Reset(); MasterAudio.Reset(); Image.Reset(); Texture.Reset(); Audio.Reset(); Atlas.Reset(); IdleSeconds.Reset(); FileLevel.Reset(); RayLevel.Reset(); Scale.Reset();
+        if (persistent && game?.WindowScale is not null) game.SetWindowScale(1);
+        SaveGlobal(memorySaver: false, skipUnchanged: true);
     }
-    internal void SaveGlobal(bool? memorySaver = null)
+    internal void SaveGlobal(bool? memorySaver = null, bool skipUnchanged = false)
     {
         if (!persistent) return;
         try
         {
-            document["version"] = 1;
-            if (OperatingSystem.IsWindows()) WriteTheme(document, Theme.ForFile ?? UiThemeMode.Auto);
-            Put(document, "frameCap", FrameCap.ForFile); Put(document, "vsync", Vsync.ForFile); Put(document, "minimizedCap", Minimized.ForFile);
-            Put(document, "masterVolume", MasterVolume.ForFile); Put(document, "muted", Muted.ForFile);
+            var next = (JsonObject)document.DeepClone();
+            if (OperatingSystem.IsWindows()) WriteTheme(next, Theme.ForFile ?? UiThemeMode.Auto);
+            Put(next, "frameCap", FrameCap.ForFile); Put(next, "vsync", Vsync.ForFile); Put(next, "minimizedCap", Minimized.ForFile);
+            Put(next, "masterVolume", MasterVolume.ForFile); Put(next, "muted", Muted.ForFile);
             bool enabled = memorySaver ?? MemorySaver.Value;
-            Put(document, MemorySaverKey, enabled ? true : null);
-            var cache = document["cache"] as JsonObject ?? new();
+            Put(next, MemorySaverKey, enabled ? true : null);
+            var cache = next["cache"] as JsonObject ?? new();
             Put(cache, "imageMb", Image.ForFile / CacheBudgets.MiB); Put(cache, "textureMb", Texture.ForFile / CacheBudgets.MiB);
             Put(cache, "audioMb", Audio.ForFile / CacheBudgets.MiB); Put(cache, "atlasMb", Atlas.ForFile / CacheBudgets.MiB);
             Put(cache, "idleSeconds", IdleSeconds.ForFile);
-            var log = document["log"] as JsonObject ?? new();
+            var log = next["log"] as JsonObject ?? new();
             Put(log, "file", FileLevel.ForFile?.ToString().ToLowerInvariant()); Put(log, "raylib", RayLevel.ForFile?.ToString().ToLowerInvariant());
-            Put(document, "cache", cache.Count == 0 ? null : cache); Put(document, "log", log.Count == 0 ? null : log);
-            PlayerJsonFile.Replace(GlobalPath, document, PerformanceSettingsJson.Default.JsonObject);
+            Put(next, "cache", cache.Count == 0 ? null : cache); Put(next, "log", log.Count == 0 ? null : log);
+            if (skipUnchanged && JsonNode.DeepEquals(document, next)) return;
+            next["version"] = 1;
+            PlayerJsonFile.Replace(GlobalPath, next, PerformanceSettingsJson.Default.JsonObject);
+            document = next;
             MemorySaver.Set(enabled); // The menu represents what the next process can actually read.
+            GlobalSaved?.Invoke();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException) { Warn(e); }
         static void Put(JsonObject o, string name, JsonNode? n) { if (n is null) o.Remove(name); else o[name] = n; }

@@ -193,6 +193,8 @@ public static class GameApplication
         var world = owner.Current;
         var vm = world.Vm; var presenter = world.Presenter; var renderer = world.Renderer; var media = world.Media;
         var text = world.Text; var fonts = world.Fonts; var audio = world.Audio; var input = world.Input; var localization = world.Overlay;
+        var masterAudio = settings.MasterAudio;
+        masterAudio.Rebind(audio.Mixer);
         using var output = audio.VirtualClock ? null : new RaylibAudioOutput(audio.Mixer);
         PresentationList? beforeFlip = null, beforeLoad = null;
         var pages = new Queue<(VmTraceEntry Entry, PresentationList Scene, IReadOnlyList<ScenarioControl> Controls)>();
@@ -271,15 +273,14 @@ public static class GameApplication
             {
                 log.FileMinimum = settings.FileLevel.Value; rayLog.Minimum = settings.RayLevel.Value;
                 tuning.Restore(); window.RestoreSize(options, settings.Scale, initial: false);
-            }, audio.Mixer);
+            });
             controls = new(window, perfTitle, localization, vm, tuning, saveDirectory, pathCommands, recent?.Read() ?? [], commands, dataDirectory, saveLocations, files, fontSettings);
+            window.ToggleMute = () =>
+            {
+                masterAudio.ToggleMute();
+                localization.Notify(PlayerCommands.AudioToast(commands, consoleLocale));
+            };
         }
-        if (options.AllowsDeveloperWindows) window.ToggleMute = () =>
-        {
-            bool muted = !audio.Mixer.Muted; int volume = audio.Mixer.MasterVolume;
-            audio.Mixer.SetMasterAudio(volume, muted); settings.Muted.Set(muted); settings.SaveGlobal();
-            localization.Notify(muted ? consoleLocale[UiText.AudioMutedToast] : consoleLocale.Format(UiText.AudioUnmutedToast, volume));
-        };
         bool presented = false, replaced = false, historicalDisplay = false, startupHintShown = false;
         (int Width, int Height)? restoreWindow = null;
         long virtualOffset = 0, frameTime = 0;
@@ -325,7 +326,8 @@ public static class GameApplication
                 if (state.HistoricalDisplay) next.HistoricalSummary = metadata.Text;
                 return new(normal.Flush, () =>
                 {
-                    next.Audio.Mixer.SetMasterAudio(audio.Mixer.MasterVolume, audio.Mixer.Muted);
+                    masterAudio.FlushPendingSave(clock.ElapsedMilliseconds, force: true);
+                    masterAudio.Rebind(next.Audio.Mixer);
                     output?.UseMixer(next.Audio.Mixer); var previous = owner.Replace(next); world = next;
                     files = world.Files; translations = world.Translations; scripts = world.Scripts; vm = world.Vm; presenter = world.Presenter;
                     renderer = world.Renderer; media = world.Media; audio = world.Audio; fonts = world.Fonts; text = world.Text; input = world.Input; localization = world.Overlay;
@@ -387,6 +389,7 @@ public static class GameApplication
             bool limit = exitMs > 0 && now > exitMs || wallTimeout > 0 && totalClock.ElapsedMilliseconds >= wallTimeout;
             if (limit && scenario is null) break;
             startup.Advance(now);
+            masterAudio.FlushPendingSave(clock.ElapsedMilliseconds);
             debugger.BetweenFrames();
             if (replaced)
             {
@@ -429,7 +432,8 @@ public static class GameApplication
                 actual = actual with { PressedKeys = Without(actual.PressedKeys, KeyboardKey.F12), DownKeys = Without(actual.DownKeys, KeyboardKey.F12), ReleasedKeys = Without(actual.ReleasedKeys, KeyboardKey.F12) };
             if (perfTitle is not null) actual = perfTitle.FilterInput(actual);
             bool wasFullscreen = window.Fullscreen;
-            if (!localization.ChoosingPath) actual = window.ApplyShortcuts(actual, allowMute: !localization.BlocksGameInput);
+            actual = localization.ChoosingPath ? window.FilterMuteShortcut(actual, allowMute: false).Input
+                : window.ApplyShortcuts(actual, allowMute: !localization.BlocksGameInput);
             if (wasFullscreen != window.Fullscreen) vm.Expressions.Resolve("@FullScr")!.Set(window.Fullscreen);
             void RouteInput(PlayerInput snapshot)
             {
@@ -567,6 +571,7 @@ public static class GameApplication
                     { Controls = controls ?? GameScenarioHost.CaptureControls(vm) });
             }
         }
+        masterAudio.FlushPendingSave(clock.ElapsedMilliseconds, force: true);
         if (scenario is { Finished: false } && lastFrame is not null)
         {
             scenario.Fail(scenarioHost!, "Window closed before scenario completion.");

@@ -96,7 +96,7 @@ function build() {
     };
     document.addEventListener('keydown', e => {
         if (e.isComposing) return;
-        const id = shortcut(e) ? ({o:'PathOpen', e:'vars', f:'CFind', g:e.shiftKey?'CFindPrevious':'CFindNext', l:'CClear','=':'scale +','-':'scale -'})[e.key.toLowerCase()]
+        const id = shortcut(e) ? ({o:'PathOpen', e:'vars', f:'CFind', g:e.shiftKey?'CFindPrevious':'CFindNext', l:'CClear', m:'mute','=':'scale +','-':'scale -'})[e.key.toLowerCase()]
             : ({F4:'perf next',F6:'overlay',F7:'language next',F8:e.shiftKey?'font next':'font pick',F9:'reload',F10:'layout',F11:'full',F12:'shot'})[e.key];
         if (id) { handled(e); if (!e.repeat) invoke(id); }
     });

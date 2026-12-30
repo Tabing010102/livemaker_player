@@ -32,6 +32,7 @@ public sealed record DebugPlayerStatus(bool Fullscreen, double Scale, double Spe
     internal ImmutableArray<AssetPackMount> AssetPacks { get; init; } = [];
     internal int MasterVolume { get; init; } = 100;
     internal bool Muted { get; init; }
+    internal long AudioVersion { get; init; }
 }
 
 /// <summary>Interactive game-thread operations. A headless command session needs none of these.</summary>

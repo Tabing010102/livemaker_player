@@ -32,6 +32,7 @@ public sealed class PlayerWindow : IDisposable
         Win32Theme.ApplyFrame(Handle);
     }
     internal Action? ToggleMute { get; set; }
+    private bool swallowMute;
     public int LogicalWidth { get; }
     public int LogicalHeight { get; }
     public int FramebufferWidth => Math.Max(1, Raylib.GetRenderWidth());
@@ -104,19 +105,32 @@ public sealed class PlayerWindow : IDisposable
         }
         if (full) SetFullscreen(true);
     }
-    internal static (PlayerInput Input, bool Handled) ApplyMuteShortcut(PlayerInput input, bool allowMute, Action? toggleMute)
+    internal (PlayerInput Input, bool Handled) FilterMuteShortcut(PlayerInput input, bool allowMute = true) =>
+        ApplyMuteShortcut(input, allowMute, ToggleMute, ref swallowMute);
+
+    internal static (PlayerInput Input, bool Handled) ApplyMuteShortcut(PlayerInput input, bool allowMute, Action? toggleMute, ref bool swallowKey)
     {
-        bool alt = input.DownKeys.Any(k => k is 342 or 346), control = input.DownKeys.Any(k => k is 341 or 345);
-        if (!allowMute || alt || !control || !input.PressedKeys.Contains((int)KeyboardKey.M) || toggleMute is null)
-            return (input, false);
-        toggleMute();
-        return (input with { PressedKeys = input.PressedKeys.Where(k => k != (int)KeyboardKey.M).ToArray(), DownKeys = input.DownKeys.Where(k => k != (int)KeyboardKey.M).ToArray(), Text = "" }, true);
+        const int key = (int)KeyboardKey.M;
+        bool triggered = !swallowKey;
+        if (triggered)
+        {
+            if (!allowMute || toggleMute is null || !input.PressedKeys.Contains(key) ||
+                input.DownKeys.Any(k => k is 342 or 346) || !input.DownKeys.Any(k => k is 341 or 345)) return (input, false);
+            toggleMute();
+        }
+        // Ctrl can be released first, or a dialog can open while M is still down.
+        swallowKey = !input.ReleasedKeys.Contains(key) && (input.DownKeys.Contains(key) || input.PressedKeys.Contains(key));
+        return (input with { PressedKeys = WithoutM(input.PressedKeys), DownKeys = WithoutM(input.DownKeys),
+            ReleasedKeys = WithoutM(input.ReleasedKeys), Text = triggered ? "" : input.Text }, triggered);
+
+        static IReadOnlyList<int> WithoutM(IReadOnlyList<int> keys) => !keys.Contains(key) ? keys :
+            keys.Count == 1 ? [] : keys.Where(k => k != key).ToArray();
     }
 
     public PlayerInput ApplyShortcuts(PlayerInput input, bool allowMute = true)
     {
         bool alt = input.DownKeys.Any(k => k is 342 or 346), control = input.DownKeys.Any(k => k is 341 or 345);
-        var mute = ApplyMuteShortcut(input, allowMute, ToggleMute);
+        var mute = FilterMuteShortcut(input, allowMute);
         if (mute.Handled) return mute.Input;
         input = mute.Input;
         int key = input.PressedKeys.FirstOrDefault(k => k == 300 || alt && k == 257 || control && k is 61 or 45);

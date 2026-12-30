@@ -35,7 +35,9 @@ public sealed class P2AudioUxTests
         using var mixer = new AudioMixer();
         using var recording = new PerformanceRecording(root, () => "test", () => default,
             () => PerformanceSettingsTests.Example(settings.Budgets), TimeProvider.System);
-        var performance = new PerformanceCommands(settings, recording, () => PerformanceSettingsTests.Example(settings.Budgets), _ => { }, () => 1, false, () => { }, mixer);
+        settings.MasterAudio.Rebind(mixer);
+        var performance = new PerformanceCommands(settings, recording, () => PerformanceSettingsTests.Example(settings.Budgets), _ => { }, () => 1, false, () => { });
+        int writes = 0; settings.GlobalSaved += () => writes++;
         using var vm = new LmVm(new MemoryScriptSource());
         var queue = new DebugCommandQueue { Locale = new(false) };
         using var session = new DebugSession(vm, queue, new()) { Player = new Host(performance) };
@@ -47,7 +49,10 @@ public sealed class P2AudioUxTests
         }
 
         Assert.Equal("Volume: 100%", (await Run("volume")).Text);
+        Assert.True((await Run("volume 100")).Success); Assert.True((await Run("mute off")).Success);
+        Assert.Equal(0, writes); Assert.False(File.Exists(settings.GlobalPath));
         Assert.True((await Run("mute on")).Success);
+        Assert.True((await Run("mute on")).Success); Assert.Equal(1, writes);
         Assert.Equal(UiText.PsDefault, settings.MasterVolume.Source);
         Assert.Equal("Mute: on (volume 100%)", (await Run("volume")).Text);
         Assert.Equal("Muted (Ctrl+M to unmute)", PlayerCommands.AudioToast(performance, new(false)));
@@ -72,6 +77,13 @@ public sealed class P2AudioUxTests
 
         Assert.True((await Run("volume +9223372036854775807")).Success);
         Assert.Equal(100, mixer.MasterVolume);
+        Assert.True((await Run("volume 0")).Success); Assert.Equal((0, false), (mixer.MasterVolume, mixer.Muted));
+        Assert.True((await Run("mute on")).Success); Assert.True((await Run("volume 0")).Success);
+        Assert.Equal((0, true), (mixer.MasterVolume, mixer.Muted));
+        settings.MasterAudio.SubmitLiveVolume(37); settings.MasterAudio.FlushPendingSave(1);
+        Assert.Equal((37, false), (performance.MasterVolume, performance.Muted));
+        long version = performance.AudioVersion; int beforeReset = writes;
+        settings.MasterAudio.SubmitLiveVolume(15);
         var reset = await Run("settings reset");
         Assert.True(reset.Success);
         Assert.Contains("Master volume: 100% (default)", reset.Text, StringComparison.Ordinal);
@@ -79,6 +91,10 @@ public sealed class P2AudioUxTests
         Assert.Equal(UiText.PsDefault, settings.MasterVolume.Source);
         Assert.Equal(UiText.PsDefault, settings.Muted.Source);
         Assert.Equal((100, false), (mixer.MasterVolume, mixer.Muted));
+        Assert.True((await Run("settings reset")).Success);
+        settings.MasterAudio.FlushPendingSave(1000, force: true);
+        Assert.Equal(beforeReset + 1, writes); Assert.Equal(version + 1, performance.AudioVersion);
+        Assert.Equal((100, false), (performance.MasterVolume, performance.Muted));
     }
 
     [Fact]
@@ -99,17 +115,63 @@ public sealed class P2AudioUxTests
     [Fact]
     public void MuteShortcutConsumesOnlyCtrlMWhenAllowed()
     {
-        int toggles = 0;
+        int toggles = 0; bool swallow = false;
+        const int m = (int)KeyboardKey.M, ctrl = (int)KeyboardKey.LeftControl, other = (int)KeyboardKey.F11;
         var input = LocalizationOverlay.EmptyInput with
         {
-            PressedKeys = [(int)KeyboardKey.M], DownKeys = [(int)KeyboardKey.LeftControl], Text = "m"
+            PressedKeys = [m], DownKeys = [ctrl, m], Text = "m"
         };
-        var allowed = PlayerWindow.ApplyMuteShortcut(input, true, () => toggles++);
-        Assert.True(allowed.Handled); Assert.Equal(1, toggles); Assert.Empty(allowed.Input.PressedKeys); Assert.DoesNotContain((int)KeyboardKey.M, allowed.Input.DownKeys); Assert.Contains((int)KeyboardKey.LeftControl, allowed.Input.DownKeys); Assert.Equal("", allowed.Input.Text);
+        var allowed = Filter(input);
+        Assert.True(allowed.Handled); Assert.True(swallow); Assert.Empty(allowed.Input.PressedKeys);
+        Assert.Equal([ctrl], allowed.Input.DownKeys); Assert.Equal("", allowed.Input.Text);
+        var held = Filter(input with { PressedKeys = [other, m], DownKeys = [other, m], ReleasedKeys = [ctrl], Text = "x" }, false);
+        Assert.False(held.Handled); Assert.True(swallow); Assert.Equal("x", held.Input.Text);
+        Assert.Equal([other], held.Input.DownKeys); Assert.Equal([other], held.Input.PressedKeys); Assert.Equal([ctrl], held.Input.ReleasedKeys);
+        Assert.Empty(Filter(input with { PressedKeys = [], DownKeys = [m], Text = "" }).Input.DownKeys);
+        var release = Filter(LocalizationOverlay.EmptyInput with { ReleasedKeys = [m, other] });
+        Assert.Equal([other], release.Input.ReleasedKeys); Assert.False(swallow);
+        var plain = input with { DownKeys = [m] }; Assert.Same(plain, Filter(plain).Input);
+        var blockedInput = input with { PressedKeys = [m, other] };
+        Assert.Same(blockedInput, Filter(blockedInput, false).Input);
+        var alt = input with { DownKeys = [ctrl, m, (int)KeyboardKey.LeftAlt] }; Assert.Same(alt, Filter(alt).Input);
+        Assert.Equal(1, toggles);
+        var tap = Filter(input with { ReleasedKeys = [m], DownKeys = [ctrl] });
+        Assert.Empty(tap.Input.ReleasedKeys); Assert.False(swallow); Assert.Equal(2, toggles);
+        Assert.Contains("Ctrl+M", LocalizationPlayerOptions.Shortcuts, StringComparison.Ordinal);
 
-        var blockedInput = input with { PressedKeys = [(int)KeyboardKey.M, (int)KeyboardKey.F11] };
-        var blocked = PlayerWindow.ApplyMuteShortcut(blockedInput, false, () => toggles++);
-        Assert.False(blocked.Handled); Assert.Equal(1, toggles); Assert.Contains((int)KeyboardKey.F11, blocked.Input.PressedKeys);
+        (PlayerInput Input, bool Handled) Filter(PlayerInput frame, bool allow = true) =>
+            PlayerWindow.ApplyMuteShortcut(frame, allow, () => toggles++, ref swallow);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void OnlyVisibleAudioDemoLoadsAndTogglesGlobalPreferences(bool hidden, bool noAudio)
+    {
+        string root = PerformanceSettingsTests.Scratch();
+        string path = Path.Combine(root, "settings.json");
+        const string initial = """{"masterVolume":35,"muted":true,"frameCap":30,"future":42}""";
+        File.WriteAllText(path, initial);
+        using var mixer = new AudioMixer();
+        var toggle = DemoApplication.ConfigureAudio(mixer, hidden, noAudio, root);
+        Assert.Equal(initial, File.ReadAllText(path));
+        if (hidden || noAudio)
+        {
+            Assert.Null(toggle); Assert.Equal((100, false), (mixer.MasterVolume, mixer.Muted));
+            return;
+        }
+        Assert.NotNull(toggle); Assert.Equal((35, true), (mixer.MasterVolume, mixer.Muted));
+        mixer.Play("demo", new(48000, 1, [1f]), new(Loop: true));
+        var frame = new float[2]; mixer.Render(frame); Assert.Equal([0f, 0f], frame);
+        bool swallow = false;
+        var shortcut = LocalizationOverlay.EmptyInput with { PressedKeys = [(int)KeyboardKey.M], DownKeys = [(int)KeyboardKey.RightControl] };
+        Assert.True(PlayerWindow.ApplyMuteShortcut(shortcut, true, toggle, ref swallow).Handled);
+        Assert.Equal((35, false), (mixer.MasterVolume, mixer.Muted));
+        var saved = PerformanceSettingsTests.Load(root);
+        Assert.Equal((35, false, 30), (saved.MasterVolume.Value, saved.Muted.Value, saved.FrameCap.Value));
+        Assert.Equal(42, (int)System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!["future"]!);
     }
 
     [Fact]

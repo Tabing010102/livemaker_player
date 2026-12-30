@@ -66,7 +66,6 @@ internal sealed class GameWorld : IDisposable
             };
             Text = new(Fonts, Media, options.Font ?? translations.Package?.Manifest.Fonts.FirstOrDefault()) { OutputScale = Renderer.Viewport.Scale };
             Audio = Own(new MixerAudioHost(new AudioMixer(), options.VirtualTime || options.NoAudio, bank, settings.Audio.Value, backend, cache));
-            Audio.Mixer.SetMasterAudio(settings.MasterVolume.Value, settings.Muted.Value);
             var video = Own(new FfmpegVideoHost(backend, Audio) { ImageInvalidated = Renderer.Invalidate, DebugDiagnostic = message => log.Write(LogLevel.Debug, LogSource.Media, message) });
             if (perf is not null) { Media.Operation = perf.Operation; Audio.Operation = perf.Operation; Fonts.Operation = perf.Operation; Renderer.Operation = perf.Operation; }
             var capture = new RendererScreenCapture { Renderer = Renderer };
