@@ -223,10 +223,15 @@ public sealed partial class LmVm
         string source = cinema.ResolveResource(sound.Source);
         if (Files?.Exists(source) != true) { ReportUnimplemented("resource", source); return; }
         string name = $"\0cinema:{item.Order}:{sound.RootTrackIndex}";
-        Audio.Load(name, source, Files.ReadAllBytes(source), Now); Audio.Play(name, false, Now);
+        Audio.Load(name, source, Files.ReadAllBytes(source), Now);
+        ApplyCinemaVolume(item, name, sound);
+        Audio.Play(name, false, Now);
         Audio.Seek(name, sound.PositionFrames * 1000.0 / 60, Now);
         cinema.Sounds[sound.RootTrackIndex] = name;
     }
+
+    private void ApplyCinemaVolume(SceneObject item, string name, CinemaSoundState sound) =>
+        Audio.SetVolume(name, sound.Volume * item.Get(PropertyType.PR_VOLUME).AsFloat() / 1000000, sound.Pan / 10000.0);
 
     private void SynchronizeCinemaSounds(SceneObject item)
     {
@@ -238,7 +243,8 @@ public sealed partial class LmVm
         {
             StartCinemaSound(item, sound);
             if (!cinema.Sounds.TryGetValue(sound.RootTrackIndex, out var name)) continue;
-            Audio.SetVolume(name, sound.Volume * item.Get(PropertyType.PR_VOLUME).AsFloat() / 1000000, sound.Pan / 10000.0);
+            // SetVolume would replace MovieStop's active fade envelope.
+            if (!mediaStops.ContainsKey(item.Name)) ApplyCinemaVolume(item, name, sound);
             Audio.SetPaused(name, cinema.Clock.Paused, Now);
             // Newly started/seeked tracks and large VM steps must agree with the virtual movie position.
             double position = sound.PositionFrames * 1000.0 / 60;

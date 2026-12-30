@@ -5,6 +5,7 @@ using LiveMaker.Core.Formats.Lcm;
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Host;
 using LiveMaker.Core.Vm;
+using LiveMaker.Media.Audio;
 using LiveMaker.Tests.Cinema;
 using LiveMaker.Tests.TestSupport;
 using static LiveMaker.Tests.Vm.ExecutionTests;
@@ -73,7 +74,7 @@ public sealed class CinemaIntegrationTests
         using var files = GameFileSystem.Open(TestResources.FixturePath("render"));
         files.WriteAllBytes("mem:test/movie.lcm", CinemaFixture.Document(112, false, 2, default, false,
             new CinemaFixture.Track(CinemaFixture.Box(), 6),
-            new CinemaFixture.Track(new CinemaSound("tone.wav", new(1000, 500), new(0, 1000), 0, 0), 5)).OriginalBytes.Span);
+            new CinemaFixture.Track(new CinemaSound("tone.wav", new(1000, 500), new(2500, 1000), 0, 0), 5)).OriginalBytes.Span);
         files.WriteAllBytes("mem:test/tone.wav", [1]);
         var scripts = new MemoryScriptSource(); scripts.Add("main.lsb", Script(Wait("TRUE", 10000)));
         scripts.Add("play.lsb", Script(Command(CommandType.MediaPlay, ("Target", ExpressionParser.Parse("\"movie\""))), Wait("TRUE", 10000)));
@@ -82,6 +83,7 @@ public sealed class CinemaIntegrationTests
         vm.Scene.Create("movie", SceneObjectKind.Cinema); vm.SetProperty("movie", PropertyType.PR_SOURCE, "mem:test/movie.lcm");
         vm.SetProperty("movie", PropertyType.PR_REPEAT, true); vm.SetProperty("movie", PropertyType.PR_VOLUME, 500);
         vm.Update(0); Assert.Single(audio.Loaded); Assert.Equal(.5, audio.Volume);
+        Assert.Equal((.5, .25), audio.AtPlay);
         vm.Update(100); Assert.Equal(2, vm.GetProperty("movie", PropertyType.PR_INDEX).AsInt()); Assert.Equal(2, audio.Loaded.Count);
         vm.SetProperty("movie", PropertyType.PR_PAUSED, true); vm.Update(1000); Assert.Equal(2, vm.GetProperty("movie", PropertyType.PR_INDEX).AsInt()); Assert.True(audio.Paused);
         vm.SetProperty("movie", PropertyType.PR_PAUSED, false); vm.SetProperty("movie", PropertyType.PR_INDEX, 4);
@@ -93,6 +95,31 @@ public sealed class CinemaIntegrationTests
         vm.Scene.Reparent(vm.Scene.Find("movie")!, ""); vm.Update(5017);
         Assert.Equal(1, vm.GetProperty("movie", PropertyType.PR_INDEX).AsInt()); Assert.False(audio.Paused);
         vm.Start("stop.lsb"); vm.Update(5018); Assert.Null(vm.Scene.Find("movie")); Assert.Empty(audio.Active);
+        Assert.Empty(vm.Diagnostics.Errors);
+    }
+
+    [Fact]
+    public void MovieStopRetainsCinemaFadeAcrossTimelineAndPropertyUpdates()
+    {
+        using var files = GameFileSystem.Open(TestResources.FixturePath("render"));
+        files.WriteAllBytes("mem:test/movie.lcm", CinemaFixture.Document(
+            new CinemaFixture.Track(new CinemaSound("tone.wav", new(800, 1000), new(-5000, 0), 0, 0), 60)).OriginalBytes.Span);
+        files.WriteAllBytes("mem:test/tone.wav", MediaHostTests.ConstantWave());
+        var scripts = new MemoryScriptSource();
+        scripts.Add("main.lsb", Script(New(CommandType.Cinema, "movie", "mem:test/movie.lcm", (PropertyType.PR_VOLUME, "500")),
+            Command(CommandType.MovieStop, ("Target", ExpressionParser.Parse("\"movie\"")), ("Time", ExpressionParser.Parse("200"))), Wait("TRUE", 10000)));
+        using var audio = new MixerAudioHost(new(1000), virtualClock: true);
+        using var vm = new LmVm(scripts, audio: audio) { Files = files };
+        vm.Start("main.lsb"); vm.Update(0);
+        var start = Assert.Single(audio.Mixer.CaptureVoices());
+        Assert.Equal((.4f, -.5f), (start.Gain, start.Pan)); Assert.True(start.StopAfterFade);
+        vm.Update(50); vm.SetProperty("movie", PropertyType.PR_VOLUME, 1000);
+        vm.Update(100);
+        var middle = Assert.Single(audio.Mixer.CaptureVoices());
+        Assert.True(middle.StopAfterFade); Assert.Equal(100, middle.FadeElapsed);
+        Assert.Equal(start.Gain * Math.Pow(1e-5 / start.Gain, .25), middle.Gain, 6);
+        vm.Update(199); Assert.True(Assert.Single(audio.Mixer.CaptureVoices()).Gain < middle.Gain);
+        vm.Update(200); Assert.Null(vm.Scene.Find("movie")); Assert.Empty(audio.Mixer.CaptureVoices());
         Assert.Empty(vm.Diagnostics.Errors);
     }
 
@@ -170,14 +197,16 @@ public sealed class CinemaIntegrationTests
         public List<string> Loaded { get; } = [];
         public HashSet<string> Active { get; } = [];
         public double Volume { get; private set; }
+        private double pan;
+        public (double Volume, double Pan) AtPlay { get; private set; }
         public double Position { get; private set; }
         public bool Paused { get; private set; }
-        public void Load(string name, string source, ReadOnlyMemory<byte> data, long now) { Loaded.Add(source); Active.Add(name); }
-        public void Play(string name, bool repeat, long now, double fadeInMs = 0) { }
+        public void Load(string name, string source, ReadOnlyMemory<byte> data, long now) { Loaded.Add(source); Active.Add(name); Volume = 1; pan = 0; }
+        public void Play(string name, bool repeat, long now, double fadeInMs = 0) => AtPlay = (Volume, pan);
         public void Stop(string name) => Active.Remove(name);
         public void SetPaused(string name, bool paused, long now) => Paused = paused;
         public void Seek(string name, double positionMs, long now) => Position = positionMs;
-        public void SetVolume(string name, double volume, double balance) => Volume = volume;
+        public void SetVolume(string name, double volume, double balance) => (Volume, pan) = (volume, balance);
         public AudioPlayback GetPlayback(string name) => new(10000, Position, true, Paused, 0);
         public void Update(long now) { }
     }

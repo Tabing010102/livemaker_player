@@ -12,6 +12,35 @@ namespace LiveMaker.Tests.Vm;
 
 public sealed class VideoVmTests
 {
+    [Theory]
+    [InlineData(CommandType.Sound)]
+    [InlineData(CommandType.Movie)]
+    public void ReplacingSourceThenReplayingKeepsObjectAttenuationAndBalance(CommandType type)
+    {
+        using var files = GameFileSystem.Open(TestResources.FixturePath("render"));
+        using var audio = new MixerAudioHost(new(1000), virtualClock: true);
+        using var video = new TimelineVideo();
+        string extension = type == CommandType.Sound ? ".wav" : ".avi";
+        string first = "mem:first" + extension, next = "mem:next" + extension;
+        files.WriteAllBytes(first, File.ReadAllBytes(TestResources.FixturePath("se.wav")));
+        files.WriteAllBytes(next, MediaHostTests.ConstantWave());
+        var scripts = new MemoryScriptSource();
+        scripts.Add("start.lsb", Script(CinemaIntegrationTests.New(type, "clip", first), Wait("TRUE", 10000)));
+        scripts.Add("play.lsb", Script(Command(CommandType.MediaPlay, ("Target", ExpressionParser.Parse("\"clip\""))), Wait("TRUE", 10000)));
+        using var vm = new LmVm(scripts, audio: audio, video: video) { Files = files };
+        vm.Start("start.lsb"); vm.Update(0);
+        vm.SetProperty("clip", PropertyType.PR_VOLUME, 600); vm.SetProperty("clip", PropertyType.PR_BALANCE, -2500);
+        var mixer = type == CommandType.Sound ? audio.Mixer : video.Mixer;
+        var original = Assert.Single(mixer.CaptureVoices());
+        Assert.Equal((.1f, -.25f), (original.Gain, original.Pan));
+        vm.SetProperty("clip", PropertyType.PR_SOURCE, next);
+        Assert.Empty(mixer.CaptureVoices());
+        vm.Start("play.lsb"); vm.Update(1);
+        var replay = Assert.Single(mixer.CaptureVoices());
+        Assert.True(replay.Playing); Assert.Equal((original.Gain, original.Pan), (replay.Gain, replay.Pan));
+        Assert.Empty(vm.Diagnostics.Errors);
+    }
+
     [Fact]
     public void MovieUsesMillisecondsAnimationPauseEndEventReplayAndFadeDeletion()
     {
@@ -48,6 +77,7 @@ public sealed class VideoVmTests
     private sealed class TimelineVideo : IVideoHost, IDisposable
     {
         private readonly MixerAudioHost host = new(new(1000), virtualClock: true);
+        public AudioMixer Mixer => host.Mixer;
         public void Load(string name, string source, ReadOnlyMemory<byte> data, long now) => host.LoadClip(name, AudioClip.Silence(1000, 1000));
         public void Play(string name, bool repeat, long now, double fadeInMs = 0) => host.Play(name, repeat, now, fadeInMs);
         public void Stop(string name) => host.Stop(name);

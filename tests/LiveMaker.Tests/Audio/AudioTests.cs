@@ -58,6 +58,65 @@ public sealed class AudioTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void MasterGainStartsAtTheLastPreferenceAndRampsOncePerStereoFrameAcrossBuffers()
+    {
+        using var mixer = new AudioMixer();
+        mixer.Play("constant", new(48000, 1, Enumerable.Repeat(1f, 4800).ToArray()), new(Loop: true));
+        mixer.SetMasterAudio(25, false);
+        mixer.SetMasterAudio(100, true);
+        mixer.Render(Span<float>.Empty);
+        var first = new float[2]; mixer.Render(first);
+        Assert.Equal([0f, 0f], first);
+
+        Ramp(0, 100, false);
+        Ramp(1, 50, false);
+        Ramp(.5f, 50, true);
+        var before = mixer.GetState("constant")!;
+        var silence = new float[960]; silence.AsSpan().Fill(1); mixer.Render(silence);
+        Assert.All(silence, s => Assert.Equal(0, s));
+        Assert.Equal(before.Position + TimeSpan.FromMilliseconds(10), mixer.GetState("constant")!.Position);
+        Assert.Equal(1, mixer.GetState("constant")!.Volume);
+        Ramp(0, 100, false);
+
+        void Ramp(float from, int volume, bool mute)
+        {
+            const int frames = 384;
+            float to = mute ? 0 : volume / 100f;
+            mixer.SetMasterAudio(volume, mute);
+            var pcm = new float[(frames + 40) * 2];
+            mixer.Render(pcm.AsSpan(0, 128)); mixer.Render(pcm.AsSpan(128, 480)); mixer.Render(pcm.AsSpan(608));
+            float previous = from;
+            for (int i = 0; i < frames; i++)
+            {
+                float sample = pcm[2 * i];
+                Assert.Equal(sample, pcm[2 * i + 1]);
+                Assert.True(to > from ? sample > previous : sample < previous);
+                Assert.InRange(Math.Abs(sample - previous), 0, Math.Abs(to - from) / frames + 1e-7f);
+                Assert.InRange(Math.Abs(from + (to - from) * (i + 1) / frames - sample), 0, 1e-7f);
+                previous = sample;
+            }
+            Assert.All(pcm.Skip((frames - 1) * 2), s => Assert.Equal(to, s));
+        }
+    }
+
+    [Fact]
+    public void MasterRampRetargetsFromTheLastSampleAndDoesNotCancelVoiceFades()
+    {
+        using var mixer = new AudioMixer();
+        mixer.Play("a", new(48000, 1, [1f]), new(Loop: true));
+        mixer.SetMasterAudio(50, false);
+        var pcm = new float[384]; mixer.Render(pcm);
+        Assert.All(pcm, s => Assert.Equal(.5f, s));
+        mixer.SetMasterAudio(100, false); mixer.Render(pcm); Assert.Equal(.75f, pcm[^1]);
+        mixer.SetMasterAudio(100, true); mixer.Render(pcm);
+        Assert.Equal(.75f - .75f / 384, pcm[0]); Assert.Equal(.375f, pcm[^1]);
+        mixer.Render(pcm); Assert.Equal(0, pcm[^1]);
+        mixer.Stop("a", TimeSpan.FromMilliseconds(8)); mixer.Render(pcm);
+        Assert.Equal(.5f, mixer.GetState("a")!.Volume); Assert.All(pcm, s => Assert.Equal(0, s));
+        mixer.Render(pcm); Assert.False(mixer.GetState("a")!.Playing);
+    }
+
+    [Fact]
     public void MasterAudioVolumeIsClampedWithoutChangingMuteStateOrVoiceGain()
     {
         using var mixer = new AudioMixer(4);

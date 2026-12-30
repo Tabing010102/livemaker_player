@@ -48,7 +48,7 @@ public sealed class MidiSeekTests
         var pcm = new float[4096]; mixer.Render(pcm); Assert.True(pcm.Max(Math.Abs) > .001f);
     }
 
-    private static byte[] Midi(byte[] track)
+    internal static byte[] Midi(byte[] track)
     {
         byte[] midi = [.. "MThd"u8, 0, 0, 0, 6, 0, 0, 0, 1, 1, 224, .. "MTrk"u8, 0, 0, 0, 0, .. track];
         BinaryPrimitives.WriteInt32BigEndian(midi.AsSpan(18), track.Length); return midi;

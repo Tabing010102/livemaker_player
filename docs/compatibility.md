@@ -524,6 +524,7 @@
 ### COMP-MEDIA-01：声音时长、音量与循环位置
 
 - **官方 `media.html/script.html` 与样例有版本/文档冲突**：手册写 Sound COUNT=100 ns，目标脚本实际 COUNT/INDEX/OGG/WAV REPEATPOS 为毫秒，见 COMP-INT-01（替代旧宿主单位）。VOLUME 0…1000，PAN/BALANCE −10000…10000；DELAY、停播淡出毫秒。PCM 音量曲线见 COMP-STEP4C。
+- **Player 策略，合成回归确认**（`CinemaIntegrationTests`、`VideoVmTests`）：Cinema 在播放前应用 `轨音量 × PR_VOLUME / 1000000` 和 `Pan / 10000`，限时 MovieStop 期间停止常规增益同步，以保留淡出包络。Sound/Movie 换源重播沿用对象的 PR_VOLUME 和 PR_BALANCE；停止中的 Movie 跳过重设。原版内部调用顺序未作推断。
 
 <a id="comp-vm-09"></a>
 ### COMP-VM-09：声音属性单位的冲突证据

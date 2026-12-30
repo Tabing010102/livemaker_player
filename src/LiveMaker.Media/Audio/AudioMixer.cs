@@ -30,7 +30,13 @@ public sealed partial class AudioMixer : IDisposable
     public long UnderrunFrames => Interlocked.Read(ref underrunFrames);
     private int masterVolume = 100;
     private int muted;
-    private float effectiveGain = 1f;
+    private float targetGain = 1f;
+    // Only Render advances the ramp. The device may split it over several callbacks.
+    private readonly int rampFrames;
+    private bool rendered;
+    private float currentGain, rampTarget;
+    private double gainStep;
+    private int rampRemaining;
 
     /// <summary>Global output gain in percent. Voice gains remain unchanged.</summary>
     public int MasterVolume => Volatile.Read(ref masterVolume);
@@ -42,6 +48,7 @@ public sealed partial class AudioMixer : IDisposable
     {
         if (outputSampleRate is < 1 or > 384000) throw new ArgumentOutOfRangeException(nameof(outputSampleRate));
         OutputSampleRate = outputSampleRate;
+        rampFrames = outputSampleRate * 8 / 1000;
     }
 
     /// <summary>Updates the global output gain without changing any individual voice.</summary>
@@ -50,7 +57,7 @@ public sealed partial class AudioMixer : IDisposable
         volume = Math.Clamp(volume, 0, 100);
         Volatile.Write(ref masterVolume, volume);
         Volatile.Write(ref this.muted, muted ? 1 : 0);
-        Volatile.Write(ref effectiveGain, muted ? 0f : volume / 100f);
+        Volatile.Write(ref targetGain, muted ? 0f : volume / 100f);
     }
 
     public void Play(string name, AudioClip clip, PlaybackOptions? options = null)
@@ -191,11 +198,24 @@ public sealed partial class AudioMixer : IDisposable
     public void Render(Span<float> interleavedStereo)
     {
         if (interleavedStereo.Length % 2 != 0) throw new ArgumentException("Expected stereo frames.", nameof(interleavedStereo));
+        if (interleavedStereo.IsEmpty) return;
         interleavedStereo.Clear();
-        float outputGain = Volatile.Read(ref effectiveGain);
-        bool silent = outputGain == 0f;
         lock (gate)
         {
+            float target = Volatile.Read(ref targetGain);
+            if (!rendered || rampFrames == 0)
+            {
+                // Startup and restored sessions must use the latest preference from sample one.
+                currentGain = rampTarget = target;
+                rendered = true;
+            }
+            else if (target != rampTarget)
+            {
+                rampTarget = target;
+                gainStep = ((double)target - currentGain) / rampFrames;
+                rampRemaining = rampFrames;
+            }
+            bool silent = currentGain == 0f && target == 0f;
             foreach (var v in voices.Values)
             {
                 if (!v.Playing || v.Paused) continue;
@@ -243,9 +263,18 @@ public sealed partial class AudioMixer : IDisposable
                 }
                 v.Cursor?.Request(v.Phase / OutputSampleRate, v.Loop, v.LoopStart, v.LoopEnd);
             }
-            if (!silent)
-                for (int i = 0; i < interleavedStereo.Length; i++)
-                    interleavedStereo[i] = Math.Clamp(interleavedStereo[i], -1, 1) * outputGain;
+            if (silent) return;
+            int sample = 0;
+            while (rampRemaining > 0 && sample < interleavedStereo.Length)
+            {
+                // Count back from the exact endpoint to avoid accumulating float rounding error.
+                currentGain = (float)(target - gainStep * --rampRemaining);
+                interleavedStereo[sample] = Math.Clamp(interleavedStereo[sample], -1, 1) * currentGain;
+                interleavedStereo[sample + 1] = Math.Clamp(interleavedStereo[sample + 1], -1, 1) * currentGain;
+                sample += 2;
+            }
+            for (; sample < interleavedStereo.Length; sample++)
+                interleavedStereo[sample] = Math.Clamp(interleavedStereo[sample], -1, 1) * target;
         }
     }
 

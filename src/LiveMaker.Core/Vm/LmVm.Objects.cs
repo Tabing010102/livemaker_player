@@ -215,11 +215,17 @@ public sealed partial class LmVm
         if (version is { CompareContent: false } && imageSizes.TryGetValue(source, out var cached) && cached.Version == version)
         { SetImageSize(item, cached.Size); ResetImageAnimation(item, source, cached.Size.Count); return; }
         var bytes = resolved.IsFrameSequence ? null : Files!.ReadAllBytes(resolved);
-        if (item.Kind == SceneObjectKind.Movie) { LoadMovie(item, source, bytes!); return; }
-        if (item.Kind == SceneObjectKind.Sound)
+        if (item.Kind is SceneObjectKind.Sound or SceneObjectKind.Movie)
         {
-            item.MidiSound = bytes!.AsSpan().StartsWith("MThd"u8);
-            Audio.Load(item.Name, source, bytes, Now); return;
+            if (item.Kind == SceneObjectKind.Movie) LoadMovie(item, source, bytes!);
+            else
+            {
+                item.MidiSound = bytes!.AsSpan().StartsWith("MThd"u8);
+                Audio.Load(item.Name, source, bytes, Now);
+            }
+            // Replacing PR_SOURCE creates a fresh host track even when the scene object survives.
+            if (!(item.Kind == SceneObjectKind.Movie && mediaStops.ContainsKey(item.Name))) ApplyMediaVolume(item);
+            return;
         }
         if (item.Kind == SceneObjectKind.PreviewMenu)
         {

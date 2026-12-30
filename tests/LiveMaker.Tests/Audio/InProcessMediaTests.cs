@@ -40,6 +40,44 @@ public sealed class InProcessMediaTests
     }
 
     [Fact]
+    public async Task MutedMovieKeepsPresentingThroughSeekAndLoopAndResumesAtTheConsumedSample()
+    {
+        var bytes = File.ReadAllBytes(Path.Combine(TestResources.RequireEnvironmentDirectory("LM_TEST_MEDIA"), "movie.avi"));
+        using var audio = new MixerAudioHost(new());
+        using var video = new FfmpegVideoHost(ExternalMediaTests.RequireBackend(), audio);
+        video.Load("v", "movie.avi", bytes, 0); video.Play("v", true, 0);
+        var mixer = audio.Mixer;
+        string voice = Assert.Single(mixer.CaptureVoices()).Name;
+        async Task Ready(double ms) => Assert.True(await mixer.WaitForBufferAsync(voice, TimeSpan.FromMilliseconds(ms), TimeSpan.FromSeconds(10)));
+        await Ready(300);
+        var first = new float[9600]; mixer.Render(first);
+        Assert.Contains(first, s => Math.Abs(s) > .01f);
+        WaitFrame(video, 100, 34);
+        var pixels = video.GetFrame("v", out long initial)!.Pixels.ToArray();
+
+        mixer.SetMasterAudio(50, true);
+        mixer.Render(new float[384 * 2]); // finish the 8 ms ramp
+        audio.Load("new", "constant.wav", Vm.MediaHostTests.ConstantWave(), 108); audio.Play("new", true, 108);
+        var silent = new float[192 * 96]; mixer.Render(silent);
+        Assert.All(silent, s => Assert.Equal(0, s)); Assert.Equal(192, audio.GetPlayback("new").PositionMs);
+        Assert.Equal(300, video.GetPlayback("v").PositionMs);
+        WaitFrame(video, 300, 34);
+        Assert.False(pixels.AsSpan().SequenceEqual(video.GetFrame("v", out long advanced)!.Pixels));
+        Assert.True(advanced > initial);
+        audio.Stop("new");
+
+        video.Seek("v", 2950, 300); WaitFrame(video, 2950, 34);
+        await Ready(2999); await Ready(100);
+        mixer.Render(silent.AsSpan(0, 9600));
+        Assert.All(silent, s => Assert.Equal(0, s)); Assert.Equal(50, video.GetPlayback("v").PositionMs);
+        WaitFrame(video, 50, 34);
+        mixer.SetMasterAudio(50, false);
+        var resumed = new float[50 * 96]; mixer.Render(resumed);
+        Assert.Equal(first.Skip(58 * 96).Select(s => s * .5f), resumed.Skip(8 * 96));
+        Assert.Equal(100, video.GetPlayback("v").PositionMs); Assert.Equal(0, mixer.UnderrunFrames);
+    }
+
+    [Fact]
     public void StalledFirstReadYieldsToPresentationThenShowsTheRequestedSeek()
     {
         using var readable = new ManualResetEventSlim(true);

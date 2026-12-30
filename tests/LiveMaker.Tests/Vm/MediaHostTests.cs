@@ -78,8 +78,7 @@ public sealed class MediaHostTests
         finally { Directory.Delete(saves, true); }
     }
 
-    [Fact]
-    public void MixerHostUsesMillisecondsForSeekPauseRepeatAndFade()
+    internal static byte[] ConstantWave()
     {
         byte[] wave = new byte[44 + 8000];
         "RIFF"u8.CopyTo(wave); BinaryPrimitives.WriteInt32LittleEndian(wave.AsSpan(4), wave.Length - 8);
@@ -88,8 +87,14 @@ public sealed class MediaHostTests
         BinaryPrimitives.WriteInt32LittleEndian(wave.AsSpan(28), 8000); wave[32] = 1; wave[34] = 8;
         "data"u8.CopyTo(wave.AsSpan(36)); BinaryPrimitives.WriteInt32LittleEndian(wave.AsSpan(40), 8000);
         wave.AsSpan(44).Fill(192);
-        var host = new MixerAudioHost(new AudioMixer(), virtualClock: true);
-        host.Load("voice", "test.wav", wave, 0); host.Play("VOICE", false, 0, 100);
+        return wave;
+    }
+
+    [Fact]
+    public void MixerHostUsesMillisecondsForSeekPauseRepeatAndFade()
+    {
+        using var host = new MixerAudioHost(new AudioMixer(), virtualClock: true);
+        host.Load("voice", "test.wav", ConstantWave(), 0); host.Play("VOICE", false, 0, 100);
         host.Update(250); Assert.Equal(1000, host.GetPlayback("Voice").DurationMs); Assert.Equal(250, host.GetPlayback("voice").PositionMs);
         host.SetPaused("voice", true, 250); host.Update(1000); Assert.Equal(250, host.GetPlayback("voice").PositionMs);
         host.Seek("voice", 800, 1000); host.SetRepeat("voice", true, 200); host.SetPaused("voice", false, 1000);
