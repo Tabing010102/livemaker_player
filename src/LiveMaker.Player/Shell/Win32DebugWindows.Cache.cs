@@ -62,8 +62,7 @@ internal sealed unsafe partial class Win32DebugWindows
                     int n = Math.Clamp(Math.Clamp(value, min, max) + Math.Sign(change->Delta) * (row == Idle ? 5 : 16), min, max);
                     SendMessageW(spins[row], SetPos32, 0, n); return 1;
                 case 0x138 when l == error || l == note || Array.IndexOf(currentBytes, l) >= 0 || Array.IndexOf(pinnedBytes, l) >= 0:
-                    SetTextColor((nint)w, l == error ? Rgb(196, 43, 28) : (int)GetSysColor(17));
-                    SetBkColor((nint)w, (int)GetSysColor(15)); return GetSysColorBrush(15);
+                    return Win32Theme.StaticColor((nint)w, l == error ? Win32Theme.Error : Win32Theme.MutedText);
             }
             return null;
         }

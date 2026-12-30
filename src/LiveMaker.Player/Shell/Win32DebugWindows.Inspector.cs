@@ -80,6 +80,8 @@ internal sealed unsafe partial class Win32DebugWindows
             apply = Button(231, UiText.VarApply); batchButton = Button(236, UiText.BatchEdit); hold = Button(232, UiText.VarLock); copy = Button(233, UiText.VarCopyAddress); status = C(234, "STATIC", 0x4200);
             undoButton = Button(237, UiText.VarUndo); redoButton = Button(238, UiText.VarRedo); EnableWindow(undoButton, false); EnableWindow(redoButton, false);
             EditorFonts(); TranslateEditor(); editorInitializing = false; LayoutEditor(); BindEditor(null, false);
+            Win32Theme.SetDividerStyle(snapshotRule);
+            Win32Theme.RefreshIfChanged(editor, ref editorThemeVersion);
             restore = new(browser); rebuild = true;
         }
         if (batchWindow != 0) { if (activate) SetForegroundWindow(batchWindow); return; }
@@ -232,10 +234,11 @@ internal sealed unsafe partial class Win32DebugWindows
             case 0x20b: if (w >> 16 == 1) { Back(); return 1; } break;
             case BrowserUpdate: if (IsWindowVisible(editor)) RefreshEditor(); return 0;
             case 0x138: // WM_CTLCOLORSTATIC
+                if (l == snapshotRule && UiTheme.IsDark) return Win32Theme.BrushBorder;
                 if (l == status || l == gameValue || l == snapshotState)
                 {
-                    uint color = l == snapshotState ? GetSysColor(17) : l == gameValue ? (uint)Rgb(202, 80, 16) : noticeColor;
-                    SetTextColor((nint)w, color); SetBkMode((nint)w, 1); return GetSysColorBrush(15);
+                    uint color = l == snapshotState ? Win32Theme.MutedText : l == gameValue ? Win32Theme.Warning : noticeColor;
+                    return Win32Theme.StaticColor((nint)w, color);
                 }
                 break;
         }
@@ -416,7 +419,7 @@ internal sealed unsafe partial class Win32DebugWindows
     {
         string? notice = slice is { IndexProgress: < 100 } s ? Ui.Format(UiText.VarIndexing, s.IndexProgress) : slice?.IndexError is { } error ? Ui.Format(UiText.VarIndexFailed, error) :
             slice?.Limited == true ? Ui[UiText.VarScanLimit] : browser.Category == VarCategory.Recent && slice?.RecentLimited == true ? Ui[UiText.VarRecentLimit] : null;
-        noticeColor = slice?.MissingParent == true ? GetSysColor(17) : resultText is null || notice is not null ? GetSysColor(18) : (uint)(resultSuccess ? Rgb(16, 124, 16) : Rgb(196, 43, 28));
+        noticeColor = slice?.MissingParent == true ? Win32Theme.MutedText : resultText is null || notice is not null ? Win32Theme.Text : resultSuccess ? Win32Theme.Success : Win32Theme.Error;
         Caption(status, slice?.MissingParent == true ? Ui.Format(UiText.VarUnavailable, browser.Parent!) : string.Join("   ·   ", new[] { resultText, slice?.Snapshot?.Limited == true ? Ui[UiText.VarSnapshotLimit] : null, notice }.OfType<string>()));
     }
 }

@@ -19,7 +19,7 @@ internal sealed unsafe partial class Win32DebugWindows
         if (msg is 0xf or 0x318 && current is { multi: not null, cue.Length: > 0 } ui && GetWindowTextLengthW(h) == 0)
         {
             var dc = w == 0 ? GetDC(h) : (nint)w; GetClientRect(h, out var r); r.Left += ui.E(3); r.Top += ui.E(2);
-            nint font = SelectObject(dc, ui.editorFont); int mode = SetBkMode(dc, 1); uint ink = SetTextColor(dc, GetSysColor(17));
+            nint font = SelectObject(dc, ui.editorFont); int mode = SetBkMode(dc, 1); uint ink = SetTextColor(dc, Win32Theme.MutedText);
             DrawTextW(dc, ui.cue, -1, ref r, 0x820); SetTextColor(dc, ink); SetBkMode(dc, mode); SelectObject(dc, font);
             if (w == 0) ReleaseDC(h, dc);
         }

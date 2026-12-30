@@ -23,7 +23,7 @@ internal sealed unsafe partial class Win32FontDialog
     }
     private void SetControlFont(nint font)
     {
-        foreach (var h in new[] { search, filter, count, list, previewLabel, live, sizeLabel, sizeEdit, percent, restore, ok, cancel })
+        foreach (var h in new[] { search, filter, count, list, previewLabel, live, sizeLabel, sizeEdit, spin, percent, restore, ok, cancel })
             if (h != 0) SendMessageW(h, WmSetFont, font, 0);
     }
     private void DropFonts()
@@ -153,24 +153,24 @@ internal sealed unsafe partial class Win32FontDialog
                 if (d.Index == uint.MaxValue || d.Data >= (nuint)model!.Rows.Length) return;
                 var row = model.Rows[(int)d.Data];
                 bool selected = !row.Header && (d.State & 1) != 0;
-                FillRect(d.Dc, ref d.Bounds, GetSysColorBrush(selected ? Highlight : WindowColor));
+                FillRect(d.Dc, ref d.Bounds, selected ? Win32Theme.BrushSelection : Win32Theme.BrushSurface);
                 if (row.Header)
                 {
                     var r = d.Bounds; r.Left += Scale(10); r.Right -= Scale(10);
-                    Write(d.Dc, uiBold, row.Primary, r, GetSysColor(GrayText));
+                    Write(d.Dc, uiBold, row.Primary, r, Win32Theme.MutedText);
                     r.Left += Width(d.Dc, uiBold, row.Primary) + Scale(6); r.Top = (r.Top + r.Bottom) / 2; r.Bottom = r.Top + 1;
-                    FillRect(d.Dc, ref r, GetSysColorBrush(Light));
+                    FillRect(d.Dc, ref r, Win32Theme.BrushBorder);
                 }
                 else DrawRow(d, row, selected);
             }
             else if (d.Id == PreviewId)
             {
-                FillRect(d.Dc, ref d.Bounds, GetSysColorBrush(WindowColor)); FrameRect(d.Dc, ref d.Bounds, GetSysColorBrush(Shadow));
+                FillRect(d.Dc, ref d.Bounds, Win32Theme.BrushSurface); FrameRect(d.Dc, ref d.Bounds, Win32Theme.BrushBorder);
                 var row = model!.Rows[selection]; var font = FaceFont(d.Dc, row.Value is null ? model.DefaultPreview : row.Face, 24, out _);
                 var old = SelectObject(d.Dc, font); GetTextExtentPoint32W(d.Dc, "Ag", 2, out var extent); SelectObject(d.Dc, old);
                 var r = d.Bounds; r.Left += Scale(10); r.Right -= Scale(10); r.Top += Scale(10);
                 foreach (var line in model.PreviewText.Split('\n').Take(2))
-                { r.Bottom = r.Top + Math.Min(extent.Y, (d.Bounds.Bottom - 2 * Scale(10)) / 2); Write(d.Dc, font, line, r, GetSysColor(WindowText)); r.Top = r.Bottom; }
+                { r.Bottom = r.Top + Math.Min(extent.Y, (d.Bounds.Bottom - 2 * Scale(10)) / 2); Write(d.Dc, font, line, r, Win32Theme.Text); r.Top = r.Bottom; }
             }
         }
         finally { RestoreDC(d.Dc, saved); }
@@ -190,14 +190,14 @@ internal sealed unsafe partial class Win32FontDialog
         }
         var mainFont = ownName ? mapped : uiName;
         var secondFont = ownName && row.Secondary.Length > 0 ? FaceFont(d.Dc, row.Face, 14, out _) : uiFont;
-        uint main = GetSysColor(selected ? HighlightText : WindowText), gray = GetSysColor(selected ? HighlightText : GrayText);
+        uint main = selected ? Win32Theme.SelectionText : Win32Theme.Text, gray = selected ? Win32Theme.SelectionText : Win32Theme.MutedText;
         var r = d.Bounds; r.Left += Scale(22); r.Right -= Scale(10);
         // Allocate tags from right to left to leave the text its own clipping rectangle.
         if (unavailable) Tag(UiText.FontUnavailable, gray);
         if (row.Symbol) Tag(UiText.FontSymbol, gray);
         if (!IsChecked(filter) && row.Missing) Tag(UiText.FontMissingGlyphs, gray);
         if (row.Group == UiText.FontGroupPackage) Tag(UiText.FontRecommended, main);
-        if ((int)d.Data == model!.Current) Tag(UiText.FontCurrent, selected ? main : 0x00b45a00);
+        if ((int)d.Data == model!.Current) Tag(UiText.FontCurrent, selected ? main : Win32Theme.Locked);
         Write(d.Dc, mainFont, row.Primary, r, main);
         if (row.Secondary.Length > 0 || sample.Length > 0)
         {

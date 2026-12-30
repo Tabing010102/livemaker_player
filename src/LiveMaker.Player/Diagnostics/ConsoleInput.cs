@@ -77,6 +77,7 @@ internal sealed record CompletionWord(string Text, string Command, int Index, in
         {
             0 => ConsoleHelp.Names,
             1 when Command == "help" => ConsoleHelp.Names,
+            1 when Command == "theme" && OperatingSystem.IsWindows() => ["auto", "light", "dark"],
             1 when Command == "filter" => ["all", .. Enum.GetNames<LogSource>()],
             1 when Command == "snapshot" => ["save", "list", "restore", "delete"],
             1 when Command == "language" => ["list", "next", "prev", "original", "add", "remove", "sources"],

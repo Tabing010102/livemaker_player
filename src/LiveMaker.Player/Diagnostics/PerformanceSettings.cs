@@ -27,6 +27,7 @@ internal sealed class PerformanceSetting<T>(T fallback, T? launch = null, T? env
 internal sealed class PerformanceSettings
 {
     private const string MemorySaverKey = "memorySaver";
+    private const string ThemeKey = "theme";
     private readonly PlayerFontSettings? game;
     private readonly Action<string> warn, info;
     private readonly ConsoleLocale ui;
@@ -39,6 +40,7 @@ internal sealed class PerformanceSettings
     internal PerformanceSetting<bool> Vsync { get; } = new(false);
     internal PerformanceSetting<bool> Minimized { get; } = new(false);
     internal PerformanceSetting<bool> MemorySaver { get; } = new(false);
+    internal PerformanceSetting<UiThemeMode> Theme { get; }
     // P2-1: global audio preferences; these are independent of game/session state.
     internal PerformanceSetting<int> MasterVolume { get; } = new(100);
     internal PerformanceSetting<bool> Muted { get; } = new(false);
@@ -66,6 +68,7 @@ internal sealed class PerformanceSettings
         FileLevel = LogPreference("LM_FILE_LOG_LEVEL", PlayerLog.DefaultFileMinimum, options.FileLevelOverride);
         RayLevel = LogPreference("LM_RAYLIB_LOG_LEVEL", LogLevel.Info, options.RayLevelOverride);
         Scale = new(1, options.ScaleOverride);
+        Theme = new(UiThemeMode.Auto, options.ThemeOverride);
         if (!persistent) return;
         Scale.Saved = game?.WindowScale;
         try
@@ -75,6 +78,7 @@ internal sealed class PerformanceSettings
             FrameCap.Saved = Read<int>(document, "frameCap", n => Integer(n) is int cap && cap is 0 or >= 15 and <= 360 ? cap : null);
             Vsync.Saved = Read<bool>(document, "vsync", Boolean); Minimized.Saved = Read<bool>(document, "minimizedCap", Boolean);
             MemorySaver.Saved = Read<bool>(document, MemorySaverKey, Boolean);
+            Theme.Saved = Read<UiThemeMode>(document, ThemeKey, ParseTheme);
             MasterVolume.Saved = Read<int>(document, "masterVolume", n => Integer(n) is int volume && volume is >= 0 and <= 100 ? volume : null);
             Muted.Saved = Read<bool>(document, "muted", Boolean);
             var cache = Group("cache");
@@ -88,6 +92,27 @@ internal sealed class PerformanceSettings
 
     private static string GlobalFile(string? root) => Path.GetFullPath(Path.Combine(root ?? PlayerDataPaths.Root, "settings.json"));
     private static JsonObject? ReadGlobal(string path) => File.Exists(path) ? JsonNode.Parse(File.ReadAllBytes(path)) as JsonObject : new();
+
+    private static UiThemeMode? ParseTheme(JsonValue value) => value.TryGetValue<string>(out var s) ? UiTheme.Parse(s) : null;
+    internal static UiThemeMode ReadTheme(string? root = null)
+    {
+        try { return ReadGlobal(GlobalFile(root))?[ThemeKey] is JsonValue value ? ParseTheme(value) ?? UiThemeMode.Auto : UiThemeMode.Auto; }
+        catch (Exception e) when (e is JsonException or ArgumentException or IOException or UnauthorizedAccessException) { return UiThemeMode.Auto; }
+    }
+
+    // The launcher edits just this key, before game-specific preferences have been constructed.
+    internal static void SaveTheme(UiThemeMode mode, string? root = null)
+    {
+        string path = GlobalFile(root);
+        var data = ReadGlobal(path) ?? throw new JsonException(ConsoleLocale.Create()[UiText.PsExpectedObject]);
+        WriteTheme(data, mode);
+        PlayerJsonFile.Replace(path, data, PerformanceSettingsJson.Default.JsonObject);
+    }
+    private static void WriteTheme(JsonObject data, UiThemeMode mode)
+    {
+        if (mode == UiThemeMode.Auto) data.Remove(ThemeKey);
+        else data[ThemeKey] = mode.ToString().ToLowerInvariant();
+    }
 
     // The relay has no game or log yet. Normal startup reports malformed settings to the game log.
     internal static bool ReadMemorySaver(string? root = null)
@@ -133,6 +158,7 @@ internal sealed class PerformanceSettings
     }
     internal void Reset()
     {
+        if (OperatingSystem.IsWindows()) { Theme.Set(UiThemeMode.Auto); UiTheme.Set(Theme.Value); }
         FrameCap.Reset(); Vsync.Reset(); Minimized.Reset(); MasterVolume.Reset(); Muted.Reset(); Image.Reset(); Texture.Reset(); Audio.Reset(); Atlas.Reset(); IdleSeconds.Reset(); FileLevel.Reset(); RayLevel.Reset(); Scale.Reset();
         if (persistent) game?.SetWindowScale(1);
         SaveGlobal(memorySaver: false);
@@ -143,6 +169,7 @@ internal sealed class PerformanceSettings
         try
         {
             document["version"] = 1;
+            if (OperatingSystem.IsWindows()) WriteTheme(document, Theme.ForFile ?? UiThemeMode.Auto);
             Put(document, "frameCap", FrameCap.ForFile); Put(document, "vsync", Vsync.ForFile); Put(document, "minimizedCap", Minimized.ForFile);
             Put(document, "masterVolume", MasterVolume.ForFile); Put(document, "muted", Muted.ForFile);
             bool enabled = memorySaver ?? MemorySaver.Value;
@@ -165,15 +192,18 @@ internal sealed class PerformanceSettings
     {
         string Row(UiText name, object value, UiText source) => ui.Format(UiText.PsSetting, ui[name], value, ui[source]);
         string Budget(UiText name, PerformanceSetting<long> b) => Row(name, MiBLabel(b.Value), b.Source);
-        return string.Join('\n', Row(UiText.CCap, FrameCap.Value == 0 ? ui[UiText.CUnlimited] : FrameCap.Value, FrameCap.Source),
+        string themeValue = ui[UiTheme.Name(Theme.Value)];
+        string[] rows = [Row(UiText.CCap, FrameCap.Value == 0 ? ui[UiText.CUnlimited] : FrameCap.Value, FrameCap.Source),
             Row(UiText.CVsync, ui.State(Vsync.Value), Vsync.Source), Row(UiText.PsMinimized, ui.State(Minimized.Value), Minimized.Source),
             Row(UiText.MemSaverName, MemorySaverState(ui), MemorySaver.Source),
+            .. OperatingSystem.IsWindows() ? new[] { Row(UiText.ThemeMenu, themeValue, Theme.Source) } : [],
             Budget(UiText.PsImage, Image), Budget(UiText.PsTexture, Texture), Budget(UiText.PsAudio, Audio), Budget(UiText.PsAtlas, Atlas),
             Row(UiText.AudioSettingVolume, MasterVolume.Value + "%", MasterVolume.Source), Row(UiText.AudioSettingMute, ui.State(Muted.Value), Muted.Source),
             Row(UiText.CacheIdle, CacheBudgets.IdleLabel(ui, IdleSeconds.Value), IdleSeconds.Source),
             Row(UiText.FileLevel, FileLevel.Value.ToString().ToLowerInvariant(), FileLevel.Source), Row(UiText.RayLevel, RayLevel.Value.ToString().ToLowerInvariant(), RayLevel.Source),
             Row(UiText.CSize, appliedScale.ToString("0.##×", CultureInfo.InvariantCulture), explicitSize && !Scale.Edited ? UiText.PsCli : Scale.Source),
-            ui.Format(UiText.PsGlobalPath, GlobalPath), ui.Format(UiText.PsGamePath, GamePath));
+            ui.Format(UiText.PsGlobalPath, GlobalPath), ui.Format(UiText.PsGamePath, GamePath)];
+        return string.Join('\n', rows);
     }
     internal static string MiBLabel(long bytes) => string.Create(CultureInfo.InvariantCulture, $"{(double)bytes / CacheBudgets.MiB:0.##} MiB");
 }

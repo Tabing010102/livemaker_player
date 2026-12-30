@@ -86,6 +86,9 @@ internal enum UiText
      // P2-UX: global audio and shortcut discovery.
      AudioMenu, AudioMenuMuted, AudioMute, AudioUp, AudioDown, AudioReset, AudioVolumeStatus, AudioMuteStatus,
      AudioMutedToast, AudioUnmutedToast, AudioSettingVolume, AudioSettingMute, LauncherShortcuts, StartupShortcutHint,
+     // Windows interface theme
+     ThemeMenu, ThemeAuto, ThemeLight, ThemeDark, ThemeAutoMenu, ThemeLightMenu, ThemeDarkMenu,
+     ThemeBtnAuto, ThemeBtnLight, ThemeBtnDark, ThemeStatus, ThemeStatusAuto, ThemeNameAuto, ThemeNameLight, ThemeNameDark,
 }
 
 /// <summary>One game/UI-thread language choice; no CultureInfo construction or satellite resources in invariant/AOT builds.</summary>
@@ -433,5 +436,15 @@ internal sealed class ConsoleLocale(bool chinese)
                "快捷键：F3 菜单与控制台 · F6 本地化 · F8 字体 · F11 全屏 · F12 截图 · Ctrl+M 静音"),
            [UiText.StartupShortcutHint] = ("Press F3 for menu & settings · F6 Localization · F8 Font · F11 Fullscreen",
                "按 F3 打开菜单与设置 · F6 本地化 · F8 字体 · F11 全屏"),
+           // Windows interface theme
+           [UiText.ThemeMenu] = ("Interface theme", "界面主题"),
+           [UiText.ThemeAuto] = ("&Auto (system)", "跟随系统(&A)"),
+           [UiText.ThemeLight] = ("&Light", "浅色(&L)"), [UiText.ThemeDark] = ("&Dark", "深色(&D)"),
+           [UiText.ThemeAutoMenu] = ("Auto (system)", "跟随系统"),
+           [UiText.ThemeLightMenu] = ("Light", "浅色"), [UiText.ThemeDarkMenu] = ("Dark", "深色"),
+           [UiText.ThemeBtnAuto] = ("Auto ▾", "自动 ▾"), [UiText.ThemeBtnLight] = ("Light ▾", "浅色 ▾"), [UiText.ThemeBtnDark] = ("Dark ▾", "深色 ▾"),
+           [UiText.ThemeStatus] = ("Interface theme: {0}", "界面主题：{0}"),
+           [UiText.ThemeStatusAuto] = ("Interface theme: auto (active: {0})", "界面主题：跟随系统（当前：{0}）"),
+           [UiText.ThemeNameAuto] = ("auto", "跟随系统"), [UiText.ThemeNameLight] = ("light", "浅色"), [UiText.ThemeNameDark] = ("dark", "深色"),
       };
 }

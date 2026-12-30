@@ -30,6 +30,7 @@ internal sealed unsafe partial class Win32DebugWindows : IDebugWindows
     private nint instance, font;
     private ConsoleLocale Ui => commands.Locale;
     private bool? displayedChinese;
+    private long consoleThemeVersion, editorThemeVersion, batchThemeVersion;
 
     public Win32DebugWindows(DebugCommandQueue commands, PlayerLog log, DialogSlot? dialogs = null)
     {
@@ -83,9 +84,12 @@ internal sealed unsafe partial class Win32DebugWindows : IDebugWindows
                 if (RegisterClassW(ref cls) == 0) throw new Win32Exception(Marshal.GetLastWin32Error());
             }
             registered = true;
+            Win32Theme.Prepare();
             console = Top(Ui[UiText.ConsoleTitle], 960, 600);
+            using var watch = new Win32Theme.Watch(console);
             font = CreateFontW(-Scale(16), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, "Microsoft YaHei UI");
             CreateConsoleControls();
+            Win32Theme.RefreshIfChanged(console, ref consoleThemeVersion);
             SetTimer(console, 1, 120, 0);
             ready.Set();
             var shortcut = new Win32ConsoleShortcut();
@@ -103,7 +107,7 @@ internal sealed unsafe partial class Win32DebugWindows : IDebugWindows
         {
             ready.Set();
             if (editor != 0) DestroyWindow(editor);
-            if (console != 0) DestroyWindow(console);
+            if (console != 0) { Win32Theme.ReleaseClassBrush(console); DestroyWindow(console); }
             if (font != 0) DeleteObject(font);
             if (registered) UnregisterClassW(className, instance);
             if (richEdit != 0) NativeLibrary.Free(richEdit);
@@ -146,6 +150,7 @@ internal sealed unsafe partial class Win32DebugWindows : IDebugWindows
                 {
                     case Toggle: ui.ChangeVisibility(); return 0;
                     case Inspect: ui.ShowEditor(activate: w == 0); return 0;
+                    case Win32Theme.RefreshMessage: ui.RefreshThemes(); return 0;
                     case Shutdown:
                         if (ui.modalReceiver != 0) Win32PathDialogs.CancelModal(ui.modalReceiver); else PostQuitMessage(0);
                         return 0;
@@ -153,6 +158,7 @@ internal sealed unsafe partial class Win32DebugWindows : IDebugWindows
                     case Timer: ui.Tick(); return 0;
                 }
                 if ((hwnd == ui.console ? ui.ConsoleMessage(msg, w, l) : ui.EditorMessage(msg, w, l)) is { } handled) return handled;
+                if (Win32Theme.HandleWindowMessage(hwnd, msg, w, l, hwnd == ui.console ? ui.consoleFont : 0) is { } themed) return themed;
             }
         }
         catch (Exception e) { if (current is { } ui) ui.log.Write(LogLevel.Error, LogSource.Console, ui.Ui.Format(UiText.Failure, e.Message)); }
@@ -168,9 +174,17 @@ internal sealed unsafe partial class Win32DebugWindows : IDebugWindows
     private static void Move(nint hwnd, int x, int y, int w, int h) => MoveWindow(hwnd, x, y, Math.Max(1, w), Math.Max(1, h), true);
     private void Tick()
     {
+        RefreshThemes();
         bool languageChanged = displayedChinese != Ui.Chinese;
         displayedChinese = Ui.Chinese;
         ConsoleTick(languageChanged);
         EditorTick(languageChanged);
+    }
+    private void RefreshThemes()
+    {
+        Win32Theme.RefreshIfChanged(console, ref consoleThemeVersion);
+        if (editor != 0 && editorThemeVersion != UiTheme.Version) { Win32Theme.SetDividerStyle(snapshotRule); UpdateNotice(); }
+        Win32Theme.RefreshIfChanged(editor, ref editorThemeVersion);
+        Win32Theme.RefreshIfChanged(batchWindow, ref batchThemeVersion);
     }
 }

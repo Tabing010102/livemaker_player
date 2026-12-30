@@ -39,10 +39,10 @@ public sealed class UiSnapshotConsoleTests
     }
 
     [SupportedOSPlatform("windows")]
-    private static void Capture(string root)
+    internal static void Capture(string root, bool darkPairOnly = false)
     {
         Directory.CreateDirectory(root);
-        using var file = File.CreateText(Path.Combine(root, "console-snapshot.log"));
+        using var file = File.CreateText(Path.Combine(darkPairOnly ? TestArtifacts.DirectoryFor("theme-console") : root, "console-snapshot.log"));
         var log = new PlayerLog(file, clock: new LogClock()) { View = new(LogLevel.Trace) };
         var port = new DebugCommandQueue { Locale = new(true) };
         var scripts = new MemoryScriptSource(); var script = new LsbScript(); script.Commands.Add(new() { Type = CommandType.Comment, LineNumber = 42 }); scripts.Add("本編.lsb", script);
@@ -85,7 +85,7 @@ public sealed class UiSnapshotConsoleTests
             SetWindowTextW(edit, text); SendMessageW(edit, 0xb1, text.Length, text.Length);
             PostMessageW(edit, 0x100, 0x23, 0); // End: real edit caret + hint update, directed only to our offscreen edit.
         }
-        void Image(string name) => SaveWindow(hwnd, Path.Combine(root, name));
+        void Image(string name) => SaveWindow(hwnd, Path.Combine(root, (darkPairOnly ? "dark-" : "") + name));
         Input("font pi"); Until(() => Text(hint).Contains("【pick|cancel|list|next|prev|default|NAME】", StringComparison.Ordinal), "Chinese usage hint");
         int pitch = CheckRowPitch(output);
         Image("console-zh.png"); DumpMenus(hwnd, port.Locale, Path.Combine(root, "console-menus-zh.txt"));
@@ -96,7 +96,7 @@ public sealed class UiSnapshotConsoleTests
         Assert.Contains("静音(&M)\tCtrl+M", zhMenus, StringComparison.Ordinal);
         var rows = File.ReadAllLines(Path.Combine(root, "console-menus-zh.txt")).SkipWhile(s => !s.Contains("字号（110%）", StringComparison.Ordinal)).Take(4).ToArray();
         Assert.Equal(["字号（110%）", "[ ] 放大 5%", "[ ] 缩小 5%", "[ ] 恢复 100%"], rows.Select(s => s.Trim()));
-        File.WriteAllLines(Path.Combine(root, "font-scale-menu-zh.txt"), rows);
+        if (!darkPairOnly) File.WriteAllLines(Path.Combine(root, "font-scale-menu-zh.txt"), rows);
         var english = port.Submit("lang en"); session.RunPending(); Assert.True(english.IsCompletedSuccessfully);
         Until(() => Text(hwnd).EndsWith("Debug Console", StringComparison.Ordinal) && Text(hint).Contains("Shortcut", StringComparison.Ordinal), "English UI");
         Input("perf 2"); Until(() => Text(hint).StartsWith("perf [【next|off|1|2|3|record】 [5..600|stop]]", StringComparison.Ordinal), "English performance hint");
@@ -109,6 +109,12 @@ public sealed class UiSnapshotConsoleTests
         Assert.Contains("&Remove this pack", enMenus, StringComparison.Ordinal);
         Assert.Contains("Audio (100%)", enMenus, StringComparison.Ordinal);
         Assert.Contains("&Mute\tCtrl+M", enMenus, StringComparison.Ordinal);
+        if (darkPairOnly)
+        {
+            Assert.Contains("界面主题", zhMenus, StringComparison.Ordinal); Assert.Contains("[x] 深色", zhMenus, StringComparison.Ordinal);
+            Assert.Contains("Interface theme", enMenus, StringComparison.Ordinal); Assert.Contains("[x] Dark", enMenus, StringComparison.Ordinal);
+            return;
+        }
         _ = port.Submit("lang zh"); session.RunPending(); Until(() => Text(hwnd).EndsWith("调试控制台", StringComparison.Ordinal), "Chinese UI");
         Input("font pi"); Until(() => Text(hint).StartsWith("font 【", StringComparison.Ordinal), "font usage");
         SetWindowTextW(find, "本編"); Until(() => Text(count).EndsWith("/ 4", StringComparison.Ordinal), "search count");

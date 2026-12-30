@@ -71,8 +71,6 @@ internal sealed unsafe partial class Win32DebugWindows
     // Shared by the console and the inspector.
     [DllImport("user32")] private static extern bool SetWindowPos(nint window, nint after, int x, int y, int w, int h, uint flags);
     [DllImport("user32")] private static extern bool KillTimer(nint hwnd, nuint id);
-    [DllImport("user32")] private static extern nint GetSysColorBrush(int color);
-    [DllImport("user32")] private static extern uint GetSysColor(int color);
     [DllImport("gdi32")] private static extern nint SelectObject(nint dc, nint obj);
     [DllImport("user32")] private static extern bool ClientToScreen(nint hwnd, ref Pair point);
     [DllImport("user32")] private static extern nint CreatePopupMenu();

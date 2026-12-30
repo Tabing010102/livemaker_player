@@ -3,6 +3,7 @@ using System.Text;
 using LiveMaker.Player.Input;
 using LiveMaker.Player.Diagnostics;
 using LiveMaker.Player.Presentation;
+using LiveMaker.Player.Shell;
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Vm;
 using Raylib_cs;
@@ -23,6 +24,13 @@ public sealed class PlayerWindow : IDisposable
     internal Action<double>? ScaleSelected { get; set; }
     internal double SelectedScale => scale;
     private bool disposed;
+    private long themeVersion;
+    internal void RefreshTheme()
+    {
+        if (!OperatingSystem.IsWindows() || themeVersion == UiTheme.Version) return;
+        themeVersion = UiTheme.Version;
+        Win32Theme.ApplyFrame(Handle);
+    }
     internal Action? ToggleMute { get; set; }
     public int LogicalWidth { get; }
     public int LogicalHeight { get; }
@@ -57,7 +65,7 @@ public sealed class PlayerWindow : IDisposable
         Raylib.SetConfigFlags(ConfigFlags.ResizableWindow | ConfigFlags.HighDpiWindow | ConfigFlags.AlwaysRunWindow | (hidden ? ConfigFlags.HiddenWindow : 0));
         Raylib.InitWindow(width, height, Title);
         if (!Raylib.IsWindowReady()) throw new InvalidOperationException("Window initialization failed.");
-        try { if (OperatingSystem.IsWindows()) { textInput = new(Handle) { ConsoleShortcut = consoleShortcut }; cursor = new(Handle); } }
+        try { if (OperatingSystem.IsWindows()) { RefreshTheme(); textInput = new(Handle) { ConsoleShortcut = consoleShortcut }; cursor = new(Handle); } }
         catch { if (OperatingSystem.IsWindows()) textInput?.Dispose(); Raylib.CloseWindow(); throw; }
         Raylib.SetExitKey(KeyboardKey.Null);
     }

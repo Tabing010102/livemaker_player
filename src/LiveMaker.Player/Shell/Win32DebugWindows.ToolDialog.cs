@@ -23,6 +23,7 @@ internal sealed partial class Win32DebugWindows
         protected nint hwnd, uiFont;
         internal nint Handle => hwnd;
         private nint instance;
+        private long themeVersion;
         private readonly List<nint> children = [];
         private readonly TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly string className = "LiveMaker." + name + "." + Guid.NewGuid().ToString("N");
@@ -62,14 +63,20 @@ internal sealed partial class Win32DebugWindows
                     if (RegisterClassW(ref cls) == 0) throw new Win32Exception(Marshal.GetLastWin32Error());
                 }
                 registered = true;
+                Win32Theme.Prepare();
                 hwnd = Checked(CreateWindowExW(ExStyle, className, "", Style, activate ? 0 : -20000, 0, 1, 1, 0, 0, instance, 0));
                 dpi = GetDpiForWindow(hwnd); var outer = OuterSize(width, height);
                 var position = PositionOnScreen(anchor, outer.A, outer.B);
                 SetWindowPos(hwnd, 0, position.A, position.B, outer.A, outer.B, CNoZOrder | CNoActivate);
-                CreateControls(); RecreateFont(); ready.SetResult();
+                using var watch = new Win32Theme.Watch(hwnd);
+                CreateControls(); RecreateFont();
+                themeVersion = UiTheme.Version; Win32Theme.ApplyWindow(hwnd);
+                ready.SetResult();
                 var shortcut = new Win32ConsoleShortcut();
                 while (GetMessageW(out var msg, 0, 0, 0) > 0)
                 {
+                    // Each visible tool already has its own periodic refresh timer.
+                    if (msg.Id is Timer or Open) Win32Theme.RefreshIfChanged(hwnd, ref themeVersion);
                     if (shortcut.Consume(msg.Id, msg.W, msg.L))
                     {
                         if (shortcut.TakePress() && anchor != 0) PostMessageW(anchor, Toggle, 0, 0);
@@ -83,7 +90,8 @@ internal sealed partial class Win32DebugWindows
             finally
             {
                 Closed();
-                if (hwnd != 0) DestroyWindow(hwnd); if (uiFont != 0) DeleteObject(uiFont);
+                if (hwnd != 0) { Win32Theme.ReleaseClassBrush(hwnd); DestroyWindow(hwnd); }
+                if (uiFont != 0) DeleteObject(uiFont);
                 if (registered) UnregisterClassW(className, instance); currentTool = null;
             }
         }
@@ -97,6 +105,8 @@ internal sealed partial class Win32DebugWindows
                 {
                     switch (msg)
                     {
+                        case Win32Theme.RefreshMessage:
+                            Win32Theme.RefreshIfChanged(h, ref d.themeVersion); return 0;
                         case Stop:
                             // Also leave a delete confirmation's nested message loop on game shutdown.
                             nint popup = GetLastActivePopup(h);
@@ -108,6 +118,7 @@ internal sealed partial class Win32DebugWindows
                             SetWindowPos(h, 0, r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top, CNoZOrder | CNoActivate); d.Layout(); return 0;
                     }
                     if (d.MessageForWindow(msg, w, l) is { } result) return result;
+                    if (Win32Theme.HandleWindowMessage(h, msg, w, l) is { } themed) return themed;
                 }
                 catch (Exception e) { d.log.Write(LogLevel.Error, LogSource.Console, d.Ui.Format(UiText.Failure, e.Message)); }
             }

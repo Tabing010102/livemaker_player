@@ -49,6 +49,7 @@ internal sealed unsafe partial class Win32Launcher
     [DllImport("user32")] private static extern nint GetFocus();
     [DllImport("user32")] private static extern bool IsChild(nint parent, nint child);
     [DllImport("user32")] private static extern nint CreatePopupMenu();
+    [DllImport("user32")] private static extern bool CheckMenuRadioItem(nint menu, uint first, uint last, uint selected, uint flags);
     [DllImport("user32", CharSet = CharSet.Unicode)] private static extern bool AppendMenuW(nint menu, uint flags, nuint id, string? text);
     [DllImport("user32")] private static extern int TrackPopupMenuEx(nint menu, uint flags, int x, int y, nint owner, nint parameters);
     [DllImport("user32")] private static extern bool DestroyMenu(nint menu);
@@ -61,7 +62,6 @@ internal sealed unsafe partial class Win32Launcher
     [DllImport("kernel32")] private static extern bool GlobalUnlock(nint memory);
     [DllImport("kernel32")] private static extern nint GlobalFree(nint memory);
     [DllImport("user32", CharSet = CharSet.Unicode)] private static extern bool SetWindowTextW(nint hwnd, string s);
-    [DllImport("user32")] private static extern uint GetSysColor(int index);
     [DllImport("user32")] private static extern nint GetSysColorBrush(int index);
     [DllImport("user32")] private static extern nint GetDC(nint hwnd);
     [DllImport("user32", CharSet = CharSet.Unicode)] private static extern int DrawTextW(nint dc, string text, int count, ref PathNative.Rect rect, uint flags);

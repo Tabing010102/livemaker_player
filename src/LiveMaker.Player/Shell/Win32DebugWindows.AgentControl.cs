@@ -69,7 +69,7 @@ internal sealed unsafe partial class Win32DebugWindows
                 case Size: Layout(); return 0;
                 case Command when !updating: CommandFor((int)(w & 0xffff), (int)(w >> 16)); return 0;
                 case 0x138 when l is var control && control != 0 && (control == status || control == httpStatus || control == feedback):
-                    SetAgentStaticColor((nint)w, control); return GetSysColorBrush(15);
+                    return Win32Theme.StaticColor((nint)w, AgentStaticColor(control));
                 case 0x4e when (int)(w & 0xffff) == ListId: return CustomDraw(l);
                 case 0x7b when (nint)w == list: ContextMenu(l); return 0;
             }
@@ -332,7 +332,7 @@ internal sealed unsafe partial class Win32DebugWindows
             nint oldFont = uiFont == 0 ? 0 : SelectObject(draw.Hdc, uiFont);
             try
             {
-                SetTextColor(draw.Hdc, (int)GetSysColor(17)); SetBkMode(draw.Hdc, 1);
+                SetTextColor(draw.Hdc, (int)Win32Theme.MutedText); SetBkMode(draw.Hdc, 1);
                 DrawTextW(draw.Hdc, Ui[UiText.AgentEmptyLog], -1, ref rect, 0x25); // centered, vertically centered, single line
                 return 0;
             }
@@ -340,11 +340,12 @@ internal sealed unsafe partial class Win32DebugWindows
         }
 
         protected override void Closed() => KillTimer(hwnd, 1);
-        private void SetAgentStaticColor(nint dc, nint control)
+        private uint AgentStaticColor(nint control)
         {
-            int color = control == status ? (host.Snapshot().Paused || !host.Snapshot().CliEnabled && !host.Snapshot().McpEnabled ? (int)GetSysColor(17) : Rgb(16, 124, 16)) :
-                control == httpStatus ? (host.Snapshot().HttpEnabled ? Rgb(16, 124, 16) : (int)GetSysColor(17)) : feedbackError ? Rgb(196, 43, 28) : (int)GetSysColor(17);
-            SetTextColor(dc, color); SetBkColor(dc, (int)GetSysColor(15));
+            var state = host.Snapshot();
+            if (control == status) return state.Paused || !state.CliEnabled && !state.McpEnabled ? Win32Theme.MutedText : Win32Theme.Success;
+            if (control == httpStatus) return state.HttpEnabled ? Win32Theme.Success : Win32Theme.MutedText;
+            return feedbackError ? Win32Theme.Error : Win32Theme.MutedText;
         }
         private string? FindCliPath()
         {

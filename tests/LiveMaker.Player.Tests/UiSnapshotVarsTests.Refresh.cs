@@ -13,7 +13,7 @@ namespace LiveMaker.Player.Tests;
 public sealed partial class UiSnapshotVarsTests
 {
     [SupportedOSPlatform("windows")]
-    private sealed class InspectorFixture : IDisposable
+    internal sealed class InspectorFixture : IDisposable
     {
         internal readonly MemoryScriptSource Scripts = new();
         internal readonly LmVm Vm;

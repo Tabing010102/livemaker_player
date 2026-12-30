@@ -65,6 +65,19 @@ internal static class ConsoleMenu
         var volume = new List<ConsoleMenuItem> { Radio(ui[UiText.PsRecommended], "filelevel info", standard, logLevels) with { Id = "log-standard", SecondCommand = "raylevel info" },
             Radio(ui[UiText.PsQuiet], "filelevel warn", quiet, logLevels) with { Id = "log-quiet", SecondCommand = "raylevel warn" } };
         if (logLevels && !standard && !quiet) volume.Add(new("custom-log", ui.Format(UiText.PsCustomLog, snapshot!.FileLevel.ToString().ToLowerInvariant(), snapshot.RayLevel!.Value.ToString().ToLowerInvariant()), Enabled: false, Checked: true, Radio: true));
+        var help = new List<ConsoleMenuItem>
+        {
+            Cmd(UiText.CCommands, "help", enabled: true),
+            Menu(UiText.CUiLanguage, Radio(ui[UiText.CChinese], "lang zh", snapshot?.InterfaceLanguage == "zh", true),
+                Radio(ui[UiText.CEnglish], "lang en", snapshot?.InterfaceLanguage == "en", true))
+        };
+        if (OperatingSystem.IsWindows())
+        {
+            var theme = snapshot?.Theme ?? UiTheme.Mode;
+            help.Add(Menu(UiText.ThemeMenu, Radio(ui[UiText.ThemeAutoMenu], "theme auto", theme == UiThemeMode.Auto, true),
+                Radio(ui[UiText.ThemeLightMenu], "theme light", theme == UiThemeMode.Light, true),
+                Radio(ui[UiText.ThemeDarkMenu], "theme dark", theme == UiThemeMode.Dark, true)));
+        }
         return [Menu(UiText.CFile, Local(UiText.PathOpen, p is not null), Menu(UiText.PathRecent, recent is { Length: > 0 } ? recent : [Local(UiText.PathEmpty, false)]) with { Enabled = p is not null },
                 new("snapshot", ui[UiText.SnapMenu] + "\tsnapshot", "snapshot", p is not null), sep,
                  Cmd(UiText.CShot, "shot"), Local(UiText.PathShotAs, p is not null), Local(UiText.CShotFolder, p is not null), Local(UiText.CSaveFolder, p is not null),
@@ -102,9 +115,9 @@ internal static class ConsoleMenu
                     Radio(s.ToString(), "filter " + s, snapshot?.View.Source == s, snapshot is not null))]), Levels(UiText.CFileLevel, "filelevel", snapshot?.FileLevel), Levels(UiText.CRayLevel, "raylevel", snapshot?.RayLevel),
                 Cmd(UiText.CTrace, snapshot?.Trace == true ? "trace off" : "trace on", snapshot?.Trace == true, snapshot is not null) with { Id = nameof(UiText.CTrace) }, sep,
                 Local(UiText.CFind), Local(UiText.CFindNext), Local(UiText.CFindPrevious), sep, Local(UiText.CCopy), Local(UiText.CCopyAll), Local(UiText.CClear), Local(UiText.CScroll, check: scroll), Local(UiText.CWrap, check: wrap)),
-                 Menu(UiText.CTools, Cmd(UiText.CInspector, "vars", enabled: snapshot?.CanInspect == true),
-                     new(nameof(UiText.AgentMenu), ui[UiText.AgentMenu] + "\tagent", "agent", snapshot?.Player is not null)), Menu(UiText.CHelp, Cmd(UiText.CCommands, "help", enabled: true),
-                Menu(UiText.CUiLanguage, Radio(ui[UiText.CChinese], "lang zh", snapshot?.InterfaceLanguage == "zh", true), Radio(ui[UiText.CEnglish], "lang en", snapshot?.InterfaceLanguage == "en", true)))];
+            Menu(UiText.CTools, Cmd(UiText.CInspector, "vars", enabled: snapshot?.CanInspect == true),
+                new(nameof(UiText.AgentMenu), ui[UiText.AgentMenu] + "\tagent", "agent", snapshot?.Player is not null)),
+            Menu(UiText.CHelp, [.. help])];
     }
 
     private static ConsoleMenuItem AudioMenu(ConsoleLocale ui, DebugPlayerStatus? p)

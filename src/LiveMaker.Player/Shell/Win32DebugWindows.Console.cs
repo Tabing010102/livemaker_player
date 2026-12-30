@@ -42,12 +42,12 @@ internal sealed unsafe partial class Win32DebugWindows
             case 0x212: menuTracking = false; if (rebuildOnMenuExit) { rebuildOnMenuExit = false; SetConsoleMenu(); } break;
             case 0x7b when (nint)w == output: LogContext(l); return 0;
             case 0x138: // WM_CTLCOLORSTATIC
-                if (l == separator1 || l == separator2) return GetSysColorBrush(16);
+                if (l == separator1 || l == separator2) return Win32Theme.BrushBorder;
                 if (l == hintLabel || l == findCount)
                 {
-                    int color = l == findCount ? noMatch ? Rgb(196, 43, 28) : (int)GetSysColor(18) : hint.Kind switch
-                    { ConsoleHintKind.Warning => Rgb(202, 80, 16), ConsoleHintKind.Error => Rgb(196, 43, 28), _ => (int)GetSysColor(17) };
-                    SetTextColor((nint)w, color); SetBkColor((nint)w, (int)GetSysColor(15)); return GetSysColorBrush(15);
+                    uint color = l == findCount ? noMatch ? Win32Theme.Error : Win32Theme.Text : hint.Kind switch
+                    { ConsoleHintKind.Warning => Win32Theme.Warning, ConsoleHintKind.Error => Win32Theme.Error, _ => Win32Theme.MutedText };
+                    return Win32Theme.StaticColor((nint)w, color);
                 }
                 break;
             case Command:

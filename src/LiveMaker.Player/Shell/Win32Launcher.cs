@@ -8,17 +8,24 @@ using LiveMaker.Player.Diagnostics;
 namespace LiveMaker.Player.Shell;
 
 [SupportedOSPlatform("windows")]
-internal sealed unsafe partial class Win32Launcher(RecentGames store, ConsoleLocale ui, string logPath, Action<string> log)
+internal sealed unsafe partial class Win32Launcher(RecentGames store, ConsoleLocale ui, string logPath, Action<string> log, UiThemeMode? initialTheme = null)
 {
     private const uint Style = 0xcf0000, Lv = 0x1000;
     private const int OpenId = 101, RemoveId = 102, PlayId = 1, LanguageId = 104;
     internal const int ShortcutHintId = 105;
+    internal const int ThemeId = 106;
     internal const int ListId = 103;
     private readonly string className = "LiveMaker.Launcher." + Guid.NewGuid().ToString("N");
     [ThreadStatic] private static Win32Launcher? current;
     private readonly DialogSlot slot = new();
     private nint hwnd, instance, heading, list, pathLine, shortcutHint, open, remove, play, langSwitch, font, bold, shortcutFont, largeIcon, smallIcon;
     private uint dpi = 96;
+    private nint themeSwitch;
+    private long themeVersion;
+    private string ThemeLabel => ui[UiTheme.Mode switch
+    {
+        UiThemeMode.Dark => UiText.ThemeBtnDark, UiThemeMode.Light => UiText.ThemeBtnLight, _ => UiText.ThemeBtnAuto
+    }];
     private RecentGame[] games = [];
     private bool[] available = [];
     private bool rebuilding;
@@ -35,6 +42,7 @@ internal sealed unsafe partial class Win32Launcher(RecentGames store, ConsoleLoc
     private void Run(bool activate, Action<nint>? shown)
     {
         current = this; PathNative.SetThreadDpiAwarenessContext(-4); instance = GetModuleHandleW(null);
+        UiTheme.Set(initialTheme ?? PerformanceSettings.ReadTheme()); Win32Theme.Prepare();
         var init = new PathNative.Point { X = 8, Y = 1 }; InitCommonControlsEx(ref init);
         try
         {
@@ -53,8 +61,12 @@ internal sealed unsafe partial class Win32Launcher(RecentGames store, ConsoleLoc
             pathLine = Control("STATIC", "", 0x8000 | 0x200 | 0x80); // SS_PATHELLIPSIS | CENTERIMAGE | NOPREFIX
             shortcutHint = Control("STATIC", ui[UiText.LauncherShortcuts], 0x4280, ShortcutHintId); // SS_ENDELLIPSIS | SS_CENTERIMAGE | SS_NOPREFIX
             open = Control("BUTTON", ui[UiText.PathOpen], 0x10000, OpenId); remove = Control("BUTTON", ui[UiText.PathRemoveRecent], 0x10000, RemoveId);
-            play = Control("BUTTON", ui[UiText.PathPlay], 0x10001, PlayId); langSwitch = Control("BUTTON", ui.Select("中文", "EN"), 0x10000, LanguageId);
-            SetHeaders(insert: true); Refont(); Refresh(0); DragAcceptFiles(hwnd, true); ShowWindow(hwnd, activate ? 5 : 4);
+            play = Control("BUTTON", ui[UiText.PathPlay], 0x10001, PlayId);
+            themeSwitch = Control("BUTTON", ThemeLabel, 0x10000, ThemeId); langSwitch = Control("BUTTON", ui.Select("中文", "EN"), 0x10000, LanguageId);
+            using var watch = new Win32Theme.Watch(hwnd);
+            SetHeaders(insert: true); Refont(); Refresh(0); DragAcceptFiles(hwnd, true);
+            themeVersion = UiTheme.Version; Win32Theme.ApplyWindow(hwnd);
+            ShowWindow(hwnd, activate ? 5 : 4);
             if (activate) { PathNative.SetForegroundWindow(hwnd); SetFocus(list); }
             if (shown != null) PathNative.PostMessageW(hwnd, 0x8159, 0, 0);
             while (PathNative.GetMessageW(out var m, 0, 0, 0) > 0)
@@ -67,7 +79,8 @@ internal sealed unsafe partial class Win32Launcher(RecentGames store, ConsoleLoc
         }
         finally
         {
-            if (hwnd != 0) PathNative.DestroyWindow(hwnd); UnregisterClassW(className, instance);
+            if (hwnd != 0) { Win32Theme.ReleaseClassBrush(hwnd); PathNative.DestroyWindow(hwnd); }
+            UnregisterClassW(className, instance);
             if (font != 0) DeleteObject(font); if (bold != 0) DeleteObject(bold); if (shortcutFont != 0) DeleteObject(shortcutFont);
             if (largeIcon != 0) DestroyIcon(largeIcon); if (smallIcon != 0) DestroyIcon(smallIcon); current = null;
         }
@@ -85,7 +98,7 @@ internal sealed unsafe partial class Win32Launcher(RecentGames store, ConsoleLoc
         var old = (font, bold, shortcutFont);
         nint Make(int weight, int height = 14) => CreateFontW(-S(height), 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, "Microsoft YaHei UI");
         font = Make(400); bold = Make(700); shortcutFont = Make(400, 12);
-        foreach (var h in new[] { list, SendMessageW(list, Lv + 31, 0, 0), heading, pathLine, shortcutHint, open, remove, play, langSwitch })
+        foreach (var h in new[] { list, SendMessageW(list, Lv + 31, 0, 0), heading, pathLine, shortcutHint, open, remove, play, themeSwitch, langSwitch })
             SendMessageW(h, 0x30, h == heading ? bold : h == shortcutHint ? shortcutFont : font, 1);
         if (old.font != 0) DeleteObject(old.font); if (old.bold != 0) DeleteObject(old.bold); if (old.shortcutFont != 0) DeleteObject(old.shortcutFont);
     }
@@ -95,13 +108,20 @@ internal sealed unsafe partial class Win32Launcher(RecentGames store, ConsoleLoc
         GetClientRect(hwnd, out var r); int pad = S(10), gap = S(6), width = r.Right - 2 * pad;
         int shortcutHintY = r.Bottom - pad - S(18), buttons = shortcutHintY - gap - S(26), path = buttons - gap - S(20), listH = path - gap - S(36);
         void Place(nint h, int x, int y, int w, int height) => PathNative.SetWindowPos(h, 0, x, y, Math.Max(1, w), Math.Max(1, height), 0x14);
-        int languageWidth = S(48); Place(heading, pad, pad, Math.Max(1, width - languageWidth - gap), S(22)); Place(langSwitch, r.Right - pad - languageWidth, pad, languageWidth, S(22));
+        int languageWidth = S(48), languageX = r.Right - pad - languageWidth;
+        Place(langSwitch, languageX, pad, languageWidth, S(22));
         Place(list, pad, S(36), width, listH); Place(pathLine, pad, path, width, S(20)); Place(shortcutHint, pad, shortcutHintY, width, S(18));
         GetClientRect(list, out var lc); int c = S(136), rest = Math.Max(S(380), lc.Right - c); int a = Math.Max(S(240), rest * 62 / 100), b = Math.Max(S(140), rest - a);
         SendMessageW(list, Lv + 30, 0, a); SendMessageW(list, Lv + 30, 1, b); SendMessageW(list, Lv + 30, 2, c);
         nint dc = GetDC(hwnd), old = SelectObject(dc, font);
         int W(UiText id) { string text = ui[id].Replace("&", "", StringComparison.Ordinal); GetTextExtentPoint32W(dc, text, text.Length, out var size); return Math.Max(S(80), size.X + S(24)); }
-        try { int ow = W(UiText.PathOpen), pw = W(UiText.PathPlay); Place(open, pad, buttons, ow, S(26)); Place(remove, pad + ow + gap, buttons, W(UiText.PathRemoveRecent), S(26)); Place(play, r.Right - pad - pw, buttons, pw, S(26)); }
+        try
+        {
+            string label = ThemeLabel; GetTextExtentPoint32W(dc, label, label.Length, out var size);
+            int themeWidth = Math.Max(S(68), size.X + S(20)), themeX = languageX - gap - themeWidth;
+            Place(themeSwitch, themeX, pad, themeWidth, S(22)); Place(heading, pad, pad, themeX - gap - pad, S(22));
+            int ow = W(UiText.PathOpen), pw = W(UiText.PathPlay); Place(open, pad, buttons, ow, S(26)); Place(remove, pad + ow + gap, buttons, W(UiText.PathRemoveRecent), S(26)); Place(play, r.Right - pad - pw, buttons, pw, S(26));
+        }
         finally { SelectObject(dc, old); ReleaseDC(hwnd, dc); }
     }
     private int Selected => (int)SendMessageW(list, Lv + 12, -1, 2);
@@ -147,7 +167,9 @@ internal sealed unsafe partial class Win32Launcher(RecentGames store, ConsoleLoc
     {
         SetWindowTextW(heading, ui[UiText.PathRecent]); SetWindowTextW(open, ui[UiText.PathOpen]); SetWindowTextW(shortcutHint, ui[UiText.LauncherShortcuts]);
         SetWindowTextW(remove, ui[UiText.PathRemoveRecent]); SetWindowTextW(play, ui[UiText.PathPlay]); SetWindowTextW(langSwitch, ui.Select("中文", "EN"));
+        SetWindowTextW(themeSwitch, ThemeLabel);
         PathNative.DestroyWindow(list); CreateListControl(); PathNative.SetWindowPos(list, heading, 0, 0, 0, 0, 0x13); SetHeaders(insert: true); Refont();
+        Win32Theme.ApplyWindow(hwnd);
     }
     private static bool Composing(nint h)
     { nint im = ImmGetContext(h); if (im == 0) return false; try { return ImmGetCompositionStringW(im, 8, 0, 0) > 0; } finally { ImmReleaseContext(h, im); } }
@@ -203,13 +225,14 @@ internal sealed unsafe partial class Win32Launcher(RecentGames store, ConsoleLoc
                 dpi = (uint)(w & 0xffff); var r = *(PathNative.Rect*)l; if (play != 0) Refont();
                 PathNative.SetWindowPos(hwnd, 0, r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top, 0x14); Layout(); return 0;
             case 0x111:
-                switch ((int)(w & 0xffff)) { case OpenId: Browse(); break; case RemoveId: Remove(); break; case PlayId: Play(); break; case LanguageId: ToggleLanguage(); break; case 2: PostQuitMessage(0); break; } return 0;
+                switch ((int)(w & 0xffff)) { case OpenId: Browse(); break; case RemoveId: Remove(); break; case PlayId: Play(); break; case LanguageId: ToggleLanguage(); break; case ThemeId: ThemeMenu(); break; case 2: PostQuitMessage(0); break; } return 0;
+            case Win32Theme.RefreshMessage: RefreshTheme(); return 0;
             case 0x7b when (nint)w == list:
                 ShowContextMenu(l); return 0;
             case 0x138 when l == pathLine || l == shortcutHint:
-                int selected = Selected; uint color = (uint)selected < available.Length && !available[selected] ? 0x1c2bc4u : GetSysColor(17);
-                if (l == shortcutHint) color = GetSysColor(17);
-                SetTextColor((nint)w, color); SetBkColor((nint)w, GetSysColor(15)); return GetSysColorBrush(15);
+                int selected = Selected;
+                bool missing = l == pathLine && (uint)selected < available.Length && !available[selected];
+                return Win32Theme.StaticColor((nint)w, missing ? Win32Theme.Error : Win32Theme.MutedText);
             case 0x4e when ((Header*)l)->Window == list:
                 switch (((Header*)l)->Code)
                 {
@@ -222,10 +245,15 @@ internal sealed unsafe partial class Win32Launcher(RecentGames store, ConsoleLoc
                             string cue = ui[UiText.PathEmptyRecent] + "\r\n" + ui[UiText.PathEmptyHelp];
                             var dc = draw->Dc; var old = SelectObject(dc, font); GetClientRect(list, out var box); var size = box;
                             uint flags = 1 | 0x10 | 0x800; DrawTextW(dc, cue, -1, ref size, flags | 0x400); // CENTER, WORDBREAK, NOPREFIX, CALCRECT
-                            box.Top = (box.Bottom - size.Bottom) / 2; SetTextColor(dc, GetSysColor(17)); SetBkColor(dc, GetSysColor(5));
+                            box.Top = (box.Bottom - size.Bottom) / 2; SetTextColor(dc, Win32Theme.MutedText); SetBkColor(dc, Win32Theme.SurfaceBg);
                             DrawTextW(dc, cue, -1, ref box, flags); SelectObject(dc, old);
                         }
-                        if (draw->Stage == 0x10001 && draw->Item < (nuint)available.Length && !available[(int)draw->Item]) draw->Color = GetSysColor(17);
+                        if (draw->Stage == 0x10001 && draw->Item < (nuint)available.Length)
+                        {
+                            bool picked = Win32Theme.ListSelection(list, draw->Item, ref draw->State, ref draw->Color, ref draw->Background);
+                            if (!available[(int)draw->Item]) draw->Color = Win32Theme.MutedText;
+                            if (picked) return 2; // CDRF_NEWFONT
+                        }
                         return 0;
                 }
                 break;
@@ -233,7 +261,31 @@ internal sealed unsafe partial class Win32Launcher(RecentGames store, ConsoleLoc
                 try { int n = (int)DragQueryFileW(w, 0, null, 0); if (n > 0) { var buf = new char[n + 1]; fixed (char* p = buf) DragQueryFileW(w, 0, p, (uint)buf.Length); Start(new(buf, 0, n), drop: true); } }
                 finally { DragFinish(w); } return 0;
         }
-        return null;
+        return Win32Theme.HandleWindowMessage(hwnd, msg, w, l);
+    }
+    private void RefreshTheme()
+    {
+        if (themeVersion == UiTheme.Version) return;
+        SetWindowTextW(themeSwitch, ThemeLabel); Layout();
+        Win32Theme.RefreshIfChanged(hwnd, ref themeVersion);
+    }
+    private void ThemeMenu()
+    {
+        nint menu = Check(CreatePopupMenu());
+        try
+        {
+            AppendMenuW(menu, 0, 1, ui[UiText.ThemeAuto]); AppendMenuW(menu, 0, 2, ui[UiText.ThemeLight]); AppendMenuW(menu, 0, 3, ui[UiText.ThemeDark]);
+            CheckMenuRadioItem(menu, 1, 3, (uint)UiTheme.Mode + 1, 0);
+            GetClientRect(themeSwitch, out var rect);
+            var point = new PathNative.Point { Y = rect.Bottom }; ClientToScreen(themeSwitch, ref point);
+            int choice = TrackPopupMenuEx(menu, 0x102, point.X, point.Y, hwnd, 0);
+            if (choice is >= 1 and <= 3) SelectTheme((UiThemeMode)(choice - 1));
+        }
+        finally { DestroyMenu(menu); }
+    }
+    internal void SelectTheme(UiThemeMode mode)
+    {
+        UiTheme.Set(mode); RefreshTheme(); PerformanceSettings.SaveTheme(mode);
     }
     private void ToggleLanguage()
     {

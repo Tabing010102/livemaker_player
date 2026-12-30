@@ -28,6 +28,7 @@ internal sealed unsafe partial class Win32FontDialog : IFontDialog
     private int sizePercent, wheelRemainder;
     private bool settingSize;
     private int dpi = 96, selection;
+    private long themeVersion;
     private FontDialogModel? model;
     private ConsoleLocale ui = new(false);
     private int[] visibleRows = [];
@@ -64,6 +65,7 @@ internal sealed unsafe partial class Win32FontDialog : IFontDialog
                 if (RegisterClassW(ref cls) == 0) throw new Win32Exception(Marshal.GetLastWin32Error());
             }
             registered = true;
+            Win32Theme.Prepare();
             owner = Checked(CreateWindowExW(0, className, "", 0x80000000, 0, 0, 0, 0, 0, 0, instance, 0));
             Rect anchor = default;
             if (game != 0) GetWindowRect(game, out anchor);
@@ -73,9 +75,11 @@ internal sealed unsafe partial class Win32FontDialog : IFontDialog
             var size = OuterSize(520, 652);
             if (activate) { x += (anchor.Right - x - size.X) / 2; y += (anchor.Bottom - y - size.Y) / 2; }
             SetWindowPos(window, 0, x, y, size.X, size.Y, 0x14); // NOZORDER | NOACTIVATE
-            CreateControls(); ready.Set();
+            using var watch = new Win32Theme.Watch(window);
+            CreateControls(); Win32Theme.RefreshIfChanged(window, ref themeVersion); ready.Set();
             while (GetMessageW(out var msg, 0, 0, 0) > 0)
             {
+                Win32Theme.RefreshIfChanged(window, ref themeVersion);
                 // Intercept before comctl32's buddy subclass applies the system wheel-lines multiplier.
                 if (model is not null && msg.Id == 0x20a && (msg.Window == sizeEdit || msg.Window == spin)) { SizeWheel(msg.W); continue; }
                 if (model is not null && msg.Id is >= 0x100 and <= 0x109)
@@ -90,7 +94,7 @@ internal sealed unsafe partial class Win32FontDialog : IFontDialog
         finally
         {
             ready.Set();
-            if (window != 0) { CloseView(); DestroyWindow(window); }
+            if (window != 0) { CloseView(); Win32Theme.ReleaseClassBrush(window); DestroyWindow(window); }
             if (owner != 0) DestroyWindow(owner);
             if (registered) UnregisterClassW(className, instance);
             current = null;
@@ -136,6 +140,7 @@ internal sealed unsafe partial class Win32FontDialog : IFontDialog
     {
         switch (msg)
         {
+            case Win32Theme.RefreshMessage: Win32Theme.RefreshIfChanged(window, ref themeVersion); return 0;
             case Wake:
                 while (requests.TryDequeue(out var r)) switch (r.Action)
                 {
@@ -171,7 +176,7 @@ internal sealed unsafe partial class Win32FontDialog : IFontDialog
             case 0x4e when model is not null && l != 0 && ((UpDownNotification*)l)->Header.Control == spin && ((UpDownNotification*)l)->Header.Code == -722: // UDN_DELTAPOS
                 ApplySizeInput(); SetSize(sizePercent + ((UpDownNotification*)l)->Delta); return 1;
         }
-        return null;
+        return Win32Theme.HandleWindowMessage(window, msg, w, l);
     }
     private void OpenView(FontDialogModel snapshot)
     {
@@ -372,8 +377,8 @@ internal sealed unsafe partial class Win32FontDialog : IFontDialog
                 {
                     GetClientRect(hwnd, out var area); Rect last;
                     if (SendMessageW(hwnd, LbItemRect, dlg.visibleRows.Length - 1, (nint)(&last)) != -1) area.Top = Math.Max(area.Top, last.Bottom);
-                    FillRect(dc, ref area, GetSysColorBrush(WindowColor));
-                    SetBkMode(dc, 1); Write(dc, dlg.uiFont, dlg.ui[UiText.FontEmpty], area, GetSysColor(GrayText), 1);
+                    FillRect(dc, ref area, Win32Theme.BrushSurface);
+                    SetBkMode(dc, 1); Write(dc, dlg.uiFont, dlg.ui[UiText.FontEmpty], area, Win32Theme.MutedText, 1);
                 }
                 finally { RestoreDC(dc, saved); if (w == 0) ReleaseDC(hwnd, dc); }
             }

@@ -217,10 +217,11 @@ internal sealed unsafe partial class Win32DebugWindows
 
         private nint SnapshotCustomDraw(ListDraw* draw)
         {
+            if (draw->Draw.Stage == 0x10001 && Win32Theme.ListSelection(list, draw->Draw.Item, ref draw->Draw.State, ref draw->Color, ref draw->Background)) return 0x22;
             if (draw->Draw.Stage is 1 or 0x10001) return 0x20; // notify item and subitem drawing
             if (draw->Draw.Stage == 0x30001 && draw->Sub == 2 && draw->Draw.Item < (nuint)rows.Length &&
                 !string.IsNullOrEmpty(rows[(int)draw->Draw.Item].StatusLabel(Ui)))
-                draw->Color = (uint)Rgb(196, 43, 28);
+                draw->Color = Win32Theme.Error;
             return 0;
         }
 

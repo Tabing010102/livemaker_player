@@ -32,6 +32,7 @@ internal sealed unsafe partial class Win32DebugWindows
         SendMessageW(previewList, Lv + 54, 0, 0x10000 | 0x20); SetWindowTheme(previewList, "Explorer", null);
         batchSummary = ChildControl(609, "STATIC", 0x4200); batchOK = ChildControl(1, "BUTTON", TabStop | 1); batchCancel = ChildControl(2, "BUTTON", TabStop);
         BatchFont(); BatchLabels(); Shown(allColumns, selected.Rows.Grid); creatingBatch = false;
+        batchThemeVersion = UiTheme.Version; Win32Theme.ApplyWindow(batchWindow);
         BatchLayout(); ChangePreview(0); EnableWindow(editor, false); ShowWindow(batchWindow, snapshotMode ? 4 : 5);
         if (!snapshotMode) SetFocus(operation);
     }
@@ -142,6 +143,6 @@ internal sealed unsafe partial class Win32DebugWindows
                 }
                 return 0;
         }
-        return null;
+        return Win32Theme.HandleWindowMessage(batchWindow, msg, w, l);
     }
 }

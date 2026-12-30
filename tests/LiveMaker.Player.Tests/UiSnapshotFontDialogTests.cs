@@ -158,7 +158,7 @@ public sealed class UiSnapshotFontDialogTests
                 int x = origin.X - r.Left, y = origin.Y - r.Top;
                 var bounds = new Rect { Left = x, Top = y, Right = x + client.Right, Bottom = y + client.Bottom };
                 int state = SaveDC(dc); IntersectClipRect(dc, bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
-                FillRect(dc, ref bounds, GetSysColorBrush(15));
+                FillRect(dc, ref bounds, Win32Theme.BrushWindow);
                 SendMessageW(hwnd, 0x317, dc, 0x14); // WM_PRINT: PRF_CLIENT | PRF_CHILDREN (window-relative DC)
                 RestoreDC(dc, state);
                 GdiFlush(); Marshal.Copy(bits, pixels, 0, pixels.Length);

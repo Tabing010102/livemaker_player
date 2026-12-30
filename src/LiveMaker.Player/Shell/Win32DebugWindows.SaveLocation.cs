@@ -58,8 +58,7 @@ internal sealed unsafe partial class Win32DebugWindows
                 case Command when draft is not null && !updating:
                     CommandFor((int)(w & 0xffff), (int)(w >> 16)); return 0;
                 case 0x138 when l == warning || l == error || l == cli || l == active:
-                    SetTextColor((nint)w, l == error ? Rgb(196, 43, 28) : l == warning && NativeSelected() ? Rgb(202, 80, 16) : (int)GetSysColor(17));
-                    SetBkColor((nint)w, (int)GetSysColor(15)); return GetSysColorBrush(15);
+                    return Win32Theme.StaticColor((nint)w, l == error ? Win32Theme.Error : l == warning && NativeSelected() ? Win32Theme.Warning : Win32Theme.MutedText);
             }
             return null;
         }

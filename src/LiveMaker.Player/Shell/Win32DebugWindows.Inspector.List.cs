@@ -229,17 +229,18 @@ internal sealed unsafe partial class Win32DebugWindows
     }
     private nint CustomDrawList(ListDraw* cd)
     {
+        if (cd->Draw.Stage == 0x10001 && slice?.Grid != true && Win32Theme.ListSelection(list, cd->Draw.Item, ref cd->Draw.State, ref cd->Color, ref cd->Background)) return 2;
         if (cd->Draw.Stage is 1 or 0x10001) return 0x20; // prepaint -> notify items -> notify subitems
         if (cd->Draw.Stage != 0x30001 || (uint)cd->Sub >= columns.Length) return 0;
         int i = (int)cd->Draw.Item, sub = cd->Sub; var key = columns[sub].Key;
         var row = ItemAt(i, Math.Max(0, sub - 1)); var dc = cd->Draw.Dc;
         bool grid = slice?.Grid == true;
         bool selected = chosen.Has(i);
-        uint ink = GetSysColor(8);
+        uint ink = Win32Theme.Text;
         if (row is not null && (key is VarColumn.Value or VarColumn.Locked or VarColumn.Grid))
         {
-            if (row.Locks > 0) ink = (uint)Rgb(0, 90, 180);
-            else if (key != VarColumn.Locked && row.Changed >= 0 && Environment.TickCount64 - row.Changed < 3000) ink = (uint)Rgb(202, 80, 16);
+            if (row.Locks > 0) ink = Win32Theme.Locked;
+            else if (key != VarColumn.Locked && row.Changed >= 0 && Environment.TickCount64 - row.Changed < 3000) ink = Win32Theme.Warning;
         }
         cd->Color = ink;
         bool manual = grid && selected || !grid && !selected && key == VarColumn.Parallel && row is not null && (row.Original is not null || row.Translation is not null);
@@ -249,7 +250,7 @@ internal sealed unsafe partial class Win32DebugWindows
         var headerRect = new Rect(); SendMessageW(SendMessageW(list, LvHeader, 0, 0), 0x1207, sub, (nint)(&headerRect));
         rect.Right = rect.Left + headerRect.Right - headerRect.Left;
         bool active = grid && sub == gridColumn + 1;
-        FillRect(dc, ref rect, active ? GetSysColorBrush(13) : GetSysColorBrush(5));
+        FillRect(dc, ref rect, active ? Win32Theme.BrushSelection : Win32Theme.BrushSurface);
         rect.Left += E(6); rect.Right -= E(3); SetBkMode(dc, 1);
         string text = CellText(line, sub);
         if (key == VarColumn.Parallel && row is not null)
@@ -257,25 +258,25 @@ internal sealed unsafe partial class Win32DebugWindows
             string prefix = Ui[row.Original is not null ? UiText.VarOriginalPrefix : UiText.VarTranslationPrefix];
             if (text.StartsWith(prefix, StringComparison.Ordinal))
             {
-                var old = SelectObject(dc, editorSmall); SetTextColor(dc, GetSysColor(17)); DrawTextW(dc, prefix, -1, ref rect, 0x824);
+                var old = SelectObject(dc, editorSmall); SetTextColor(dc, Win32Theme.MutedText); DrawTextW(dc, prefix, -1, ref rect, 0x824);
                 rect.Left += Measure(prefix, editorSmall); SelectObject(dc, old); text = text[prefix.Length..];
             }
         }
-        SetTextColor(dc, active ? GetSysColor(14) : ink); DrawTextW(dc, text, -1, ref rect, key == VarColumn.Locked ? 0x8825u : 0x8824u); return 4; // CDRF_SKIPDEFAULT
+        SetTextColor(dc, active ? Win32Theme.SelectionText : ink); DrawTextW(dc, text, -1, ref rect, key == VarColumn.Locked ? 0x8825u : 0x8824u); return 4; // CDRF_SKIPDEFAULT
     }
     private void DrawCategory(DrawItem* d)
     {
         var r = d->Rect; bool selected = (d->State & 1) != 0; var dc = d->Dc;
-        FillRect(dc, ref r, GetSysColorBrush(selected ? 13 : 5));
+        FillRect(dc, ref r, selected ? Win32Theme.BrushSelection : Win32Theme.BrushSurface);
         if (d->Item > 10) return;
         r.Left += E(8); r.Right -= E(8);
-        if (d->Item == 8) { r.Top = (r.Top + r.Bottom) / 2; r.Bottom = r.Top + 1; FillRect(dc, ref r, GetSysColorBrush(16)); return; }
+        if (d->Item == 8) { r.Top = (r.Top + r.Bottom) / 2; r.Bottom = r.Top + 1; FillRect(dc, ref r, Win32Theme.BrushBorder); return; }
         var cat = CategoryAt((int)d->Item); string label = VariableLabels.Category(Ui, cat);
-        SetBkMode(dc, 1); SetTextColor(dc, GetSysColor(selected ? 14 : 8)); DrawTextW(dc, label, -1, ref r, 0x824);
+        SetBkMode(dc, 1); SetTextColor(dc, selected ? Win32Theme.SelectionText : Win32Theme.Text); DrawTextW(dc, label, -1, ref r, 0x824);
         if (slice?.Counts[(int)cat] is { } count)
         {
             var text = browser.Filtered ? $"{count.Matches}/{count.Total}" : count.Total.ToString(CultureInfo.InvariantCulture);
-            SetTextColor(dc, GetSysColor(selected ? 14 : 17)); DrawTextW(dc, text, -1, ref r, 0x826);
+            SetTextColor(dc, selected ? Win32Theme.SelectionText : Win32Theme.MutedText); DrawTextW(dc, text, -1, ref r, 0x826);
         }
     }
 }

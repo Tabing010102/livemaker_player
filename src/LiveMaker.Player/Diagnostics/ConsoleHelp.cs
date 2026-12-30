@@ -16,10 +16,11 @@ internal static class ConsoleHelp
     private sealed record Group(string En, string Zh, params CommandSpec[] Commands);
     private static readonly Group[] Groups =
     [
-        new("Console", "控制台",
+        new("Console", "控制台", [
             new("help", "[COMMAND]", 0, 1, "List commands and keys, or explain one command.", "列出命令和快捷键，或查看指定命令的用法。", "help font"),
             new("lang", "[zh|en]", 0, 1, "Show or set the console UI language.", "查看或切换控制台界面语言。", "lang zh"),
-            new("console", "", 0, 0, "Show or hide the console.", "显示或隐藏控制台。", "console", "F3")),
+            .. OperatingSystem.IsWindows() ? new CommandSpec[] { new("theme", "[auto|light|dark]", 0, 1, "Show or set the Windows interface theme.", "查看或切换 Windows 界面主题。", "theme auto") } : [],
+            new("console", "", 0, 0, "Show or hide the console.", "显示或隐藏控制台。", "console", "F3")]),
         new("Logs", "日志",
             new("level", $"[{Levels}]", 0, 1, "Show or set the minimum level shown in the console.", "查看或设置控制台显示的最低级别。", "level debug"),
             new("filelevel", $"[{Levels}]", 0, 1, "Show or set the minimum for new player.log entries.", "查看或设置此后写入 player.log 的最低级别。", "filelevel warn"),

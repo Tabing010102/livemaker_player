@@ -114,6 +114,7 @@ public static class GameApplication
         void FontWarning(string message) => log.Write(LogLevel.Warn, LogSource.Resource, message);
         var fontSettings = PlayerFontSettings.ForGame(options, dataDirectory, FontWarning, message => log.Write(LogLevel.Info, LogSource.Resource, message), consoleLocale);
         var settings = new PerformanceSettings(options, dataDirectory, fontSettings, s => log.Write(LogLevel.Warn, LogSource.Player, s), s => log.Write(LogLevel.Info, LogSource.Player, s), locale: consoleLocale);
+        if (OperatingSystem.IsWindows()) UiTheme.Set(settings.Theme.Value);
         log.FileMinimum = settings.FileLevel.Value;
         PlayerDataPaths.Current.ReportOnce(consoleLocale.Chinese, s => log.Write(LogLevel.Info, LogSource.Player, s), s => log.Write(LogLevel.Warn, LogSource.Player, s));
         using var rayLog = new RaylibLog(log, settings.RayLevel.Value);
@@ -366,6 +367,7 @@ public static class GameApplication
         started?.Invoke();
         for (int frame = 0; frame < options.Frames && !window.ShouldClose; frame++)
         {
+            window.RefreshTheme();
             long frameStart = Stopwatch.GetTimestamp();
             var stages = perf is null ? null : new Dictionary<string, double>();
             long stageTick = frameStart;

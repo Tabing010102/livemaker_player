@@ -59,6 +59,7 @@ public sealed record GameOptions(string Game)
     public bool DebugConsole { get; init; } = Environment.GetEnvironmentVariable("LM_DEBUG_CONSOLE") == "1";
     public LogLevel ConsoleLevel { get; init; } = LogLevel.Info;
     public string? ConsoleLanguage { get; init; }
+    public UiThemeMode? ThemeOverride { get; init; }
     internal LogLevel? FileLevelOverride { get; private init; }
     internal LogLevel? RayLevelOverride { get; private init; }
     public LogLevel FileLevel { get => FileLevelOverride ?? PlayerLog.EnvironmentLevel("LM_FILE_LOG_LEVEL", PlayerLog.DefaultFileMinimum); init => FileLevelOverride = value; }
@@ -157,6 +158,7 @@ public static class PlayerCommandLine
         new("--coverage", null, "Include execution coverage with full corpus denominators in the JSON result.", (o,_) => o with { CollectCoverage = true }),
         new("--debug-console", null, "Open the developer console (Windows and macOS, interactive only; F3, or LM_DEBUG_CONSOLE=1).", (o,_) => o with { DebugConsole = true }),
         new("--console-lang", "zh|en", "Console UI language (default: Chinese for zh UI, otherwise English; command: lang).", (o,v) => o with { ConsoleLanguage = v!.ToLowerInvariant() }),
+        new("--theme", "auto|light|dark", "Windows interface theme for this run only.", (o,v) => o with { ThemeOverride = UiTheme.Parse(v) ?? throw new ArgumentException("--theme expects auto, light or dark.") }),
         new("--log-level", "LEVEL", "Developer console minimum: trace, debug, info (default), warn, error; also adjustable in F3.", (o,v) => o with { ConsoleLevel = PlayerLog.ParseName<LogLevel>(v!) }),
         new("--file-log-level", "LEVEL", "Player file minimum (LM_FILE_LOG_LEVEL, default info; command: filelevel).", (o,v) => o with { FileLevel = PlayerLog.ParseName<LogLevel>(v!) }),
         new("--raylib-log-level", "LEVEL", "Native raylib minimum (LM_RAYLIB_LOG_LEVEL, default info; command: raylevel).", (o,v) => o with { RaylibLevel = PlayerLog.ParseName<LogLevel>(v!) }),

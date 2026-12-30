@@ -7,7 +7,6 @@ internal sealed unsafe partial class Win32FontDialog
     private const uint WmSize = 5, WmClose = 0x10, WmMinMax = 0x24, WmDraw = 0x2b, WmMeasure = 0x2c,
         WmCommand = 0x111, WmTimer = 0x113, WmDpi = 0x2e0, WmSetFont = 0x30, WmRedraw = 0xb, Wake = 0x8031;
     private const uint TopStyle = 0xc00000 | 0x80000 | 0x40000, Child = 0x40000000, Visible = 0x10000000, Tab = 0x10000;
-    private const int WindowColor = 5, WindowText = 8, Highlight = 13, HighlightText = 14, Shadow = 16, GrayText = 17, Light = 22;
     private const uint LbAdd = 0x180, LbReset = 0x184, LbSelect = 0x186, LbSelection = 0x188, LbSetTop = 0x197,
         LbItemRect = 0x198, LbFromPoint = 0x1a9, BmGetCheck = 0xf0, BmSetCheck = 0xf1, EmCue = 0x1501;
     internal const int SearchId = 101, FilterId = 102, ListId = 103, LiveId = 104, RestoreId = 105, OkId = 1, CancelId = 2;
@@ -101,8 +100,6 @@ internal sealed unsafe partial class Win32FontDialog
     [DllImport("gdi32")] private static extern int SetBkMode(nint dc, int mode);
     [DllImport("gdi32")] private static extern int SaveDC(nint dc);
     [DllImport("gdi32")] private static extern bool RestoreDC(nint dc, int id);
-    [DllImport("user32")] private static extern uint GetSysColor(int index);
-    [DllImport("user32")] private static extern nint GetSysColorBrush(int index);
     [DllImport("user32")] private static extern int FillRect(nint dc, ref Rect rect, nint brush);
     [DllImport("user32")] private static extern int FrameRect(nint dc, ref Rect rect, nint brush);
     [DllImport("user32")] private static extern bool DrawFocusRect(nint dc, ref Rect rect);

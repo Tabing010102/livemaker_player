@@ -27,7 +27,7 @@ public sealed class UiSnapshotAgentControlTests
     }
 
     [SupportedOSPlatform("windows")]
-    private static void Capture(string output, bool chinese, bool http, string name, bool empty = false)
+    internal static void Capture(string output, bool chinese, bool http, string name, bool empty = false)
     {
         string root = Path.GetFullPath(Path.Combine(Environment.GetEnvironmentVariable("LM_TEST_OUTPUT") ?? Path.Combine("tmp", "feat-agent-control"), "ui-data-" + Guid.NewGuid().ToString("N")));
         Directory.CreateDirectory(root);

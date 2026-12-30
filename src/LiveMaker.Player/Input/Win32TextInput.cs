@@ -86,6 +86,7 @@ public sealed partial class Win32TextInput : IDisposable
             { if (message is 0x100 or 0x104 && (lParam & (1 << 30)) == 0) screenshot = true; return 0; }
             switch (message)
             {
+                case 0x1a or 0x31a: Shell.Win32Theme.SystemMessage(message, wParam, lParam); break;
                 case 0x102: committed.Append((char)wParam); break; // WM_CHAR
                 case 0x109: // WM_UNICHAR
                     if (wParam == 0xffff) return 1;

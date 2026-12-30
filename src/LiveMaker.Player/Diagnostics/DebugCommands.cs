@@ -173,6 +173,17 @@ public sealed class DebugSession : IDisposable
             case "lang":
                 if (arg is not null) Ui.Chinese = arg.ToLowerInvariant() switch { "zh" => true, "en" => false, _ => throw cmd.Invalid(Ui) };
                 return $"{Ui[UiText.ConsoleLanguage]}: {Ui.Code}";
+            case "theme":
+                if (arg is not null)
+                {
+                    var choice = UiTheme.Parse(arg) ?? throw cmd.Invalid(Ui);
+                    UiTheme.Set(choice);
+                    Settings?.Theme.Set(choice);
+                    Settings?.SaveGlobal();
+                }
+                return UiTheme.Mode == UiThemeMode.Auto
+                    ? Ui.Format(UiText.ThemeStatusAuto, Ui[UiTheme.IsDark ? UiText.ThemeNameDark : UiText.ThemeNameLight])
+                    : Ui.Format(UiText.ThemeStatus, Ui[UiTheme.Name(UiTheme.Mode)]);
             case "console":
                 if (ToggleConsole is null) throw Unavailable(); ToggleConsole(); return Ui[UiText.Toggled];
             case "level":
@@ -270,7 +281,7 @@ public sealed class DebugSession : IDisposable
     internal DebugStatus Status() => new(vm.State, vm.Location, Player?.Status(), log.View, log.FileMinimum,
         RayLog?.Minimum, vm.Options.TraceInstructions, Ui.Code, openInspector is not null, log.FilePath,
         vm.State == VmState.Waiting && vm.Scene.Objects.Any(o => o.TextPlayback is { AtPageBoundary: true, Finished: false }
-            || o.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu && vm.IsInputAvailable(o)), AgentControl?.Snapshot());
+            || o.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu && vm.IsInputAvailable(o)), AgentControl?.Snapshot(), UiTheme.Mode);
 
     internal CacheDialogSnapshot CacheSnapshot() => Player?.CacheSnapshot() ?? new(Settings?.Budgets ?? CacheBudgets.Default, Settings?.IdleSeconds.Value ?? CacheLifetime.DefaultIdleSeconds);
 

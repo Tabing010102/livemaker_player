@@ -42,7 +42,6 @@ internal sealed unsafe partial class Win32DebugWindows
     [DllImport("user32")] private static extern bool DestroyAcceleratorTable(nint table);
     [DllImport("user32")] private static extern int TranslateAcceleratorW(nint hwnd, nint table, ref Message msg);
     [DllImport("gdi32")] private static extern int SetTextColor(nint dc, int color);
-    [DllImport("gdi32")] private static extern int SetBkColor(nint dc, int color);
     [DllImport("gdi32")] private static extern int GetTextFaceW(nint dc, int count, char* face);
     [DllImport("gdi32", CharSet = CharSet.Unicode)] private static extern bool GetTextExtentPoint32W(nint dc, string text, int length, out Pair size);
 }

@@ -24,7 +24,7 @@ public sealed class UiSnapshotSessionTests
     }
 
     [SupportedOSPlatform("windows")]
-    private static void Capture(string output)
+    internal static void Capture(string output, bool darkPreviewOnly = false)
     {
         string root = TestArtifacts.DirectoryFor("snapshot-window/" + Guid.NewGuid().ToString("N"));
         string game = Directory.CreateDirectory(Path.Combine(root, "game")).FullName, save = Path.Combine(root, "saves");
@@ -53,14 +53,16 @@ public sealed class UiSnapshotSessionTests
         nint list = H(Dialog.ListId); bool Enabled(int id) => IsWindowEnabled(H(id));
         void Shot(string name, bool hasPreview = false)
         {
+            if (darkPreviewOnly && name != "zh") return;
             Assert.True(GetWindowRect(hwnd, out var bounds) && bounds.Right < 0); Assert.NotEqual(hwnd, GetForegroundWindow());
             var header = SendMessageW(list, 0x101f, 0, 0);
             Assert.Equal(port.Locale.Chinese ? ["保存时间", "画面文字", "状态"] : new[] { "Saved", "Text", "Status" },
                 Enumerable.Range(0, 3).Select(i => UiSnapshotVarNamesTests.Header(header, i)));
-            UiSnapshotFontDialogTests.Capture(hwnd, output, "snapshot-" + name);
+            string stem = (darkPreviewOnly ? "dark-snapshot-" : "snapshot-") + name;
+            UiSnapshotFontDialogTests.Capture(hwnd, output, stem);
             // Count the two horizontal bands in the painted HWND. Aspect ratio, vertical order and
             // red/blue channel order are independently visible; an empty preview contains neither.
-            var png = StandardImageCodec.Decode(File.ReadAllBytes(Path.Combine(output, $"snapshot-{name}.png")));
+            var png = StandardImageCodec.Decode(File.ReadAllBytes(Path.Combine(output, stem + ".png")));
             (int Width, int First, int Last) Band(byte r, byte g, byte b)
             {
                 int width = 0, first = -1, last = -1;
@@ -118,6 +120,7 @@ public sealed class UiSnapshotSessionTests
         Assert.Equal("&Save new snapshot", Text(H(Dialog.SaveId))); Shot("en", hasPreview: true);
         Run("lang zh"); Run("snapshot"); Until(() => Text(hwnd) == "会话快照" && Status() == "已打开会话快照。", "Chinese window");
         Assert.Equal("保存新快照(&S)", Text(H(Dialog.SaveId))); Shot("zh", hasPreview: true);
+        if (darkPreviewOnly) return;
         PostMessageW(list, 0x100, 13, 1); Until(() => Status() == "无法恢复 20261127-132459：按键或鼠标按钮仍按着。", "exact restore reply");
         Assert.True(Enabled(Dialog.DeleteId)); Select(2); Until(() => Enabled(Dialog.DeleteId) && !Enabled(Dialog.RestoreId), "damaged selection");
         File.Delete(badPath); Until(() => Count() == 2 && !Enabled(Dialog.DeleteId) && !Enabled(Dialog.RestoreId), "external deletion");
