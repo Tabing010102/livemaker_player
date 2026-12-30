@@ -46,22 +46,26 @@ public sealed class PlaybackClock
         Now = target;
         return Now;
     }
-    /// <summary>Returns the logical target for this wall-clock sample without executing it.</summary>
-    internal long UpdateTarget(long wall, bool paused)
+    // Before the VM starts, max has no work to drive its clock. Keep the splash on real time.
+    internal long UpdateSplash(long wall, bool paused) => max ? Advance(SampleWall(wall, paused)) : Update(wall, paused);
+
+    private long SampleWall(long wall, bool paused)
     {
         if (wall < lastWall) throw new ArgumentOutOfRangeException(nameof(wall));
         lastWallDelta = wall - lastWall;
-        if (!paused && !wasPaused && !max)
-        {
-            double scaled = lastWallDelta * Speed + fraction;
-            long whole = checked((long)Math.Floor(scaled));
-            fraction = scaled - whole;
-            long target = checked(Now + whole);
-            lastWall = wall; wasPaused = paused;
-            return target;
-        }
+        long elapsed = paused || wasPaused ? 0 : lastWallDelta;
         lastWall = wall; wasPaused = paused;
-        return Now;
+        return elapsed;
+    }
+    /// <summary>Returns the logical target for this wall-clock sample without executing it.</summary>
+    internal long UpdateTarget(long wall, bool paused)
+    {
+        long elapsed = SampleWall(wall, paused);
+        if (max || elapsed == 0) return Now;
+        double scaled = elapsed * Speed + fraction;
+        long whole = checked((long)Math.Floor(scaled));
+        fraction = scaled - whole;
+        return checked(Now + whole);
     }
     /// <summary>Commits one already-budgeted logical step, used by high-rate and max playback.</summary>
     internal long Advance(long milliseconds)

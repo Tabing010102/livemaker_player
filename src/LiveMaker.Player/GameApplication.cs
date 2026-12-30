@@ -252,8 +252,10 @@ public static class GameApplication
         using var recording = perfTitle is null ? null : new PerformanceRecording(PerformanceRecording.DirectoryForLog(log.FilePath ?? options.Log), () => window.Title,
             () => new(vm.Now, vm.InstructionCount, visiblePages, vm.Location?.ToString()), CacheStats, TimeProvider.System);
         PlayerCommands? controls = null; PlaybackTuning? tuning = null;
+        PlaybackScheduler? playbackScheduler = null;
         if (perfTitle is not null)
         {
+            playbackScheduler = new(playbackClock, perfTitle, static start => Stopwatch.GetElapsedTime(start).TotalMilliseconds);
             tuning = new(playbackClock, Raylib.SetTargetFPS, enabled =>
             {
                 if (enabled) Raylib.SetWindowState(ConfigFlags.VSyncHint); else Raylib.ClearWindowState(ConfigFlags.VSyncHint);
@@ -376,9 +378,12 @@ public static class GameApplication
             output?.SetSuspended(paused);
             frameTime = options.VirtualTime ? (long)frame * options.FrameMs : clock.ElapsedMilliseconds;
             cacheLifetime.FrameMilliseconds = frameTime; // Real time continues while paused/minimized; virtual time is the frame clock itself.
-            bool substepClock = !options.VirtualTime && !paused && !startup.Playing && tuning is not null;
-            long targetNow = substepClock ? playbackClock.UpdateTarget(frameTime, paused) : 0;
-            long now = options.VirtualTime ? virtualOffset + frameTime : substepClock ? playbackClock.Now : playbackClock.Update(frameTime, paused);
+            var frameScheduler = !options.VirtualTime && !paused && !startup.Playing ? playbackScheduler : null;
+            long targetNow = frameScheduler is not null ? playbackClock.UpdateTarget(frameTime, paused) : 0;
+            long now = options.VirtualTime ? virtualOffset + frameTime
+                : frameScheduler is not null ? playbackClock.Now
+                : startup.Playing ? playbackClock.UpdateSplash(frameTime, paused)
+                : playbackClock.Update(frameTime, paused);
             bool limit = exitMs > 0 && now > exitMs || wallTimeout > 0 && totalClock.ElapsedMilliseconds >= wallTimeout;
             if (limit && scenario is null) break;
             startup.Advance(now);
@@ -462,53 +467,15 @@ public static class GameApplication
             text.OutputScale = renderer.Viewport.Scale;
             Stage("input");
             bool stationary = false;
-            long executedNow = now;
             if (!paused && !startup.Playing)
             {
-                long gameTimeOffset = startup.GameTime - now;
-                if (substepClock && tuning is { } speedTuning)
+                if (frameScheduler is not null)
                 {
-                    if (speedTuning.IsMax)
-                    {
-                        bool active = vm.State == VmState.Running || vm.HasActiveTimeProgression();
-                        if (!active)
-                        {
-                            stationary = true;
-                            executedNow = playbackClock.Advance(Math.Min(16, playbackClock.LastWallDelta));
-                            vm.Update(checked(executedNow + gameTimeOffset)); perfTitle?.VmUpdated();
-                        }
-                        else
-                        {
-                            bool first = true;
-                            while (first || Stopwatch.GetElapsedTime(frameStart).TotalMilliseconds < 12)
-                            {
-                                if (vm.State is VmState.Completed or VmState.Faulted or VmState.Terminated) break;
-                                executedNow = playbackClock.Advance(16);
-                                vm.Update(checked(executedNow + gameTimeOffset)); perfTitle?.VmUpdated(); first = false;
-                                if (vm.State != VmState.Running && !vm.HasActiveTimeProgression()) break;
-                            }
-                        }
-                    }
-                    else if (targetNow - playbackClock.Now > 16)
-                    {
-                        bool first = true;
-                        while (playbackClock.Now < targetNow && (first || Stopwatch.GetElapsedTime(frameStart).TotalMilliseconds < 12))
-                        {
-                            long step = Math.Min(16, targetNow - playbackClock.Now);
-                            executedNow = playbackClock.Advance(step);
-                            vm.Update(checked(executedNow + gameTimeOffset)); perfTitle?.VmUpdated(); first = false;
-                        }
-                        if (executedNow < targetNow) playbackClock.ClampNow(executedNow);
-                    }
-                    else
-                    {
-                        executedNow = playbackClock.AdvanceTo(targetNow);
-                        vm.Update(checked(executedNow + gameTimeOffset)); perfTitle?.VmUpdated();
-                    }
+                    stationary = frameScheduler.Update(vm, targetNow, startup.GameTime - now, frameStart);
+                    now = playbackClock.Now;
+                    startup.Advance(now);
                 }
                 else { vm.Update(startup.GameTime); perfTitle?.VmUpdated(); }
-                now = executedNow;
-                if (substepClock) startup.Advance(now);
             }
             Stage("vm");
             if (!startup.Playing) window.SetFullscreen(vm.Expressions.Resolve("@FullScr")!.Value.AsBool());
