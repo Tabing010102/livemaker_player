@@ -66,14 +66,16 @@ public sealed class P2AudioUxTests
         Assert.True((await Run("volume +10")).Success);
         Assert.Equal(90, mixer.MasterVolume); Assert.False(mixer.Muted);
         Assert.Equal(["on", "off"], CompletionWord.At("mute ", 5).Candidates());
-        Assert.Equal(["0", "25", "50", "75", "100", "+10", "-10", "reset"], CompletionWord.At("volume ", 7).Candidates());
+        Assert.Equal(["0", "25", "50", "75", "100", "+10", "-10", "reset", "edit"], CompletionWord.At("volume ", 7).Candidates());
 
         var audio = ConsoleMenu.Build(new(false), session.Status(), true, false)[1].Items!.Single(i => i.Id == nameof(UiText.AudioMenu));
         Assert.Equal("Audio (90%)", audio.Text);
         Assert.Equal("&Mute\tCtrl+M", ConsoleMenu.Caption(audio.Items!.Single(i => i.Id == "mute")));
         Assert.Contains(audio.Items!, i => i.Id == "volume 75" && i.Radio && !i.Checked);
         Assert.Contains(audio.Items!, i => i.Id == "custom-audio" && i.Checked && !i.Enabled);
-        Assert.Equal(1, audio.Items!.Count(i => i.Text.Contains("&", StringComparison.Ordinal)));
+        Assert.Equal(["volume edit", "mute", "-", "volume 100", "volume 75", "volume 50", "volume 25", "custom-audio", "-", "volume reset"],
+            audio.Items!.Select(i => i.Id));
+        Assert.True((await Run("volume -10")).Success); Assert.Equal(80, mixer.MasterVolume);
 
         Assert.True((await Run("volume +9223372036854775807")).Success);
         Assert.Equal(100, mixer.MasterVolume);
@@ -98,6 +100,35 @@ public sealed class P2AudioUxTests
     }
 
     [Fact]
+    public async Task VolumeEditOpensWithADetachedSnapshotAndOnlyTheGameThreadAppliesPreviews()
+    {
+        string root = PerformanceSettingsTests.Scratch();
+        var settings = PerformanceSettingsTests.Load(root);
+        using var recording = new PerformanceRecording(root, () => "test", () => default, () => [], TimeProvider.System);
+        var performance = new PerformanceCommands(settings, recording, () => [], _ => { }, () => 1, false, () => { });
+        using var vm = new LmVm(new MemoryScriptSource());
+        var queue = new DebugCommandQueue { Locale = new(false) };
+        using var session = new DebugSession(vm, queue, new()) { Player = new Host(performance) };
+        Assert.False(session.Command("volume edit").Success);
+        Assert.True(session.Command("volume 50").Success); Assert.True(session.Command("mute on").Success);
+        AudioDialogSnapshot? opened = null;
+        performance.OpenAudioDialog = snapshot => opened = snapshot;
+        var reply = queue.Submit("volume EDIT"); Assert.Null(opened);
+        session.RunPending(); Assert.Equal(new DebugReply(true, "Opened Audio Settings."), await reply);
+        Assert.NotNull(opened); Assert.NotNull(opened.SubmitLiveVolume);
+        Assert.Equal((50, true, 2L), (opened.Volume, opened.Muted, opened.Version));
+        opened.SubmitLiveVolume(71, false);
+        Assert.Equal((50, true), (performance.MasterVolume, performance.Muted));
+        settings.MasterAudio.FlushPendingSave(0);
+        Assert.Equal((71, false, 3L), (performance.MasterVolume, performance.Muted, performance.AudioVersion));
+        Assert.Equal((50, true, 2L), (opened.Volume, opened.Muted, opened.Version));
+        queue.Locale.Chinese = true;
+        Assert.Equal(new DebugReply(true, "已打开声音设置。"), session.Command("volume edit"));
+        Assert.Equal((71, false, 3L), (opened.Volume, opened.Muted, opened.Version));
+        Assert.Equal(50, PerformanceSettingsTests.Load(root).MasterVolume.Value);
+    }
+
+    [Fact]
     public void MutedAudioMenuKeepsAllVolumePresetsEnabledAndUnchecked()
     {
         var player = ConsoleInteractionTests.ExamplePlayer(".") with { MasterVolume = 50, Muted = true };
@@ -105,6 +136,9 @@ public sealed class P2AudioUxTests
             false, "en", true, null);
         var audio = ConsoleMenu.Build(new(false), status, true, false)[1].Items!.Single(i => i.Id == nameof(UiText.AudioMenu));
         Assert.Equal("Audio (muted)", audio.Text);
+        Assert.True(audio.Items!.Single(i => i.Id == "mute").Checked);
+        Assert.True(audio.Items!.Single(i => i.Id == "volume reset").Enabled);
+        Assert.DoesNotContain(audio.Items!, i => i.Id == "custom-audio");
         foreach (int preset in new[] { 100, 75, 50, 25 })
         {
             var item = audio.Items!.Single(i => i.Id == $"volume {preset}");
@@ -193,11 +227,11 @@ public sealed class P2AudioUxTests
         Assert.False(Show(ordinary, path: true)); Assert.False(Show(ordinary, shown: true)); Assert.False(Show(ordinary, presented: false));
     }
 
-    private sealed class Host(PerformanceCommands performance) : IDebugPlayer
+    internal sealed class Host(PerformanceCommands performance) : IDebugPlayer
     {
         public DebugPlayerStatus Status() => ConsoleInteractionTests.ExamplePlayer(".") with
         {
-            MasterVolume = performance.MasterVolume, Muted = performance.Muted
+            MasterVolume = performance.MasterVolume, Muted = performance.Muted, AudioVersion = performance.AudioVersion
         };
         public IEnumerable<string> Candidates(string command) => [];
         public string Execute(CommandSpec command, string? argument, ConsoleLocale ui, string? operand = null) =>

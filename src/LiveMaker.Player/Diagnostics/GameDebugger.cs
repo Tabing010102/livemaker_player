@@ -15,6 +15,7 @@ internal interface IDebugWindows : IDisposable
     void OpenInspector();
     void OpenCache(CacheDialogSnapshot snapshot);
     void OpenSpeedDialog(SpeedDialogSnapshot snapshot);
+    void OpenAudioDialog(AudioDialogSnapshot snapshot);
     Task OpenSnapshots(string directory, string reply);
     void OpenSaveLocation(SaveLocationUiSnapshot snapshot);
     void AttachAgentControl(AgentControlHost host) { }
@@ -77,7 +78,11 @@ internal sealed class GameDebugger : IDisposable
                     Player = player, RayLog = rayLog, Settings = settings, Snapshots = snapshots, SaveLocations = saveLocations };
             }
             else session.AttachWindows(windows);
-            if (player is not null) player.OpenSpeedDialog = windows.OpenSpeedDialog;
+            if (player is not null)
+            {
+                player.OpenSpeedDialog = windows.OpenSpeedDialog;
+                player.OpenAudioDialog = windows.OpenAudioDialog;
+            }
             if (session.AgentControl is { } agent)
             {
                 windows.AttachAgentControl(agent);

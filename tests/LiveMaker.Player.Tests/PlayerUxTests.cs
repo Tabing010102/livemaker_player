@@ -39,7 +39,7 @@ public sealed class PlayerUxTests
         var log = new PlayerLog(); using var session = new DebugSession(vm, port, log);
         Task<DebugReply> Run(string command) { var task = port.Submit(command); session.RunPending(); return task; }
         (string Command, string Key)[] keys = [("console", "F3"), ("perf", "F4"), ("overlay", "F6"), ("language", "F7"), ("font", "F8 / Shift+F8"),
-            ("reload", "F9"), ("layout", "F10"), ("full", "F11 / Alt+Enter"), ("scale", "Ctrl+= / Ctrl+-"), ("shot", "F12"), ("quit", "Alt+F4")];
+            ("reload", "F9"), ("layout", "F10"), ("full", "F11 / Alt+Enter"), ("scale", "Ctrl+= / Ctrl+-"), ("shot", "F12"), ("quit", "Alt+F4"), ("mute", "Ctrl+M")];
         foreach (bool chinese in new[] { true, false })
         {
             var change = await Run(chinese ? "lang zh" : "lang en"); Assert.True(change.Success);
@@ -59,6 +59,8 @@ public sealed class PlayerUxTests
             Assert.Contains(chinese ? "双引号" : "quote", (await Run("font \"missing")).Text, StringComparison.Ordinal);
             Assert.False((await Run("help undocumented")).Success); Assert.False((await Run("fps 20 30")).Success);
             Assert.False((await Run("speed 2")).Success); // Headless command port cannot retime automation.
+            Assert.Contains("volume [0..100|+N|-N|reset|edit]", (await Run("help volume")).Text, StringComparison.Ordinal);
+            Assert.False((await Run("volume edit")).Success);
         }
     }
 

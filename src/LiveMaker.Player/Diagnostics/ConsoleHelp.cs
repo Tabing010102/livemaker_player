@@ -55,7 +55,7 @@ internal static class ConsoleHelp
             new("settings", "[reset]", 0, 1, "Show effective performance settings and their sources, or restore defaults.", "查看生效的性能设置和来源，或恢复默认值。", "settings reset"),
              new("speed", "[0.01..100|max|edit]", 0, 1, "Show or set game speed (max for fastest, edit for dialog; audio stays normal).", "查看或设置游戏速度（max 为最高速，edit 打开设置窗口；声音保持原速）。", "speed 8"),
              new("mute", "[on|off]", 0, 1, "Toggle or set global mute.", "切换或开启/关闭全局静音。", "mute on", "Ctrl+M"),
-             new("volume", "[0..100|+N|-N|reset]", 0, 1, "Show or change global volume (values above 0 unmute automatically).", "查看或调整全局音量（设为大于 0 时自动取消静音）。", "volume 80")),
+             new("volume", "[0..100|+N|-N|reset|edit]", 0, 1, "Show or change global volume (values above 0 unmute automatically), or open Audio Settings with edit.", "查看或调整全局音量（设为大于 0 时自动取消静音），edit 打开声音设置。", "volume 80")),
         new("Variables", "变量",
             new("vars", "", 0, 0, "Open the variable inspector.", "打开变量修改器。", "vars"),
             new("agent", "[status|cli on|off|mcp on|off|http on|off [PORT]|readonly on|off]", 0, 3,

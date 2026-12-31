@@ -92,7 +92,7 @@ internal sealed record CompletionWord(string Text, string Command, int Index, in
             1 when Command == "minimized" => ["on", "off"],
              1 when Command == "speed" => ["0.25", "0.5", "1", "2", "4", "8", "max", "edit"],
              1 when Command == "mute" => ["on", "off"],
-             1 when Command == "volume" => ["0", "25", "50", "75", "100", "+10", "-10", "reset"],
+             1 when Command == "volume" => ["0", "25", "50", "75", "100", "+10", "-10", "reset", "edit"],
             1 when Command == "agent" => ["status", "cli", "mcp", "http", "readonly"],
             2 when Command == "agent" && Text[..Start].TrimEnd() is var agentText &&
                 (agentText.EndsWith(" cli", StringComparison.OrdinalIgnoreCase) || agentText.EndsWith(" mcp", StringComparison.OrdinalIgnoreCase) ||

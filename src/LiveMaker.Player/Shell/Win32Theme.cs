@@ -27,12 +27,13 @@ internal static unsafe partial class Win32Theme
     internal static uint Warning => IsDark ? Rgb(252, 185, 75) : Rgb(202, 80, 16);
     internal static uint Locked => IsDark ? Rgb(100, 181, 246) : Rgb(0, 90, 180);
 
-    // These nine immutable brushes live for the process, independent of which STA first uses them.
+    // These immutable brushes live for the process, independent of which STA first uses them.
     private static readonly nint WindowBgBrush = CreateSolidBrush(0x202020), SurfaceBgBrush = CreateSolidBrush(0x191919),
         ControlBgBrush = CreateSolidBrush(0x2d2d2d), HeaderBgBrush = CreateSolidBrush(0x262626),
         MenuHotBgBrush = CreateSolidBrush(0x383838), BorderBrush = CreateSolidBrush(0x444444),
         SelectionBgBrush = CreateSolidBrush(Rgb(38, 79, 120)), TextBrush = CreateSolidBrush(0xf0f0f0),
-        MutedTextBrush = CreateSolidBrush(0xa0a0a0);
+        MutedTextBrush = CreateSolidBrush(0xa0a0a0), ThumbBrush = CreateSolidBrush(0xcdcdcd),
+        HotThumbBrush = CreateSolidBrush(Rgb(96, 165, 250));
     internal static nint BrushWindow => IsDark ? WindowBgBrush : GetSysColorBrush(15);
     internal static nint BrushSurface => IsDark ? SurfaceBgBrush : GetSysColorBrush(5);
     internal static nint BrushSelection => IsDark ? SelectionBgBrush : GetSysColorBrush(13);
@@ -211,6 +212,17 @@ internal static unsafe partial class Win32Theme
                 if (header != 0) Hook(header, Part.Header);
                 break;
             case "MSCTLS_STATUSBAR32": Hook(h, Part.Status); break;
+            case "MSCTLS_TRACKBAR32":
+                NativeTheme(h, null, null);
+                if (IsDark)
+                    SetTrackbarMuted(h, GetWindowSubclass(h, &PaintPart, 1, out var data) && (Part)data == Part.TrackbarMuted);
+                else
+                {
+                    // Discard comctl32's cached bitmap before the first native light/contrast paint.
+                    SendMessageW(h, 0x31a, 0, 0); // WM_THEMECHANGED
+                    RedrawWindow(h, 0, 0, 0x105);
+                }
+                break;
             case "MSCTLS_UPDOWN32": Hook(h, Part.Spin); break;
         }
         return 1;

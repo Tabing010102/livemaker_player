@@ -31,6 +31,7 @@ internal static unsafe partial class Win32Theme
     [DllImport("dwmapi")] private static extern int DwmSetWindowAttribute(nint hwnd, int key, ref int value, int size);
     [DllImport("uxtheme", CharSet = CharSet.Unicode, ExactSpelling = true)] private static extern int SetWindowTheme(nint h, string? name, string? list);
     [DllImport("comctl32")] private static extern bool SetWindowSubclass(nint h, delegate* unmanaged[Stdcall]<nint, uint, nuint, nint, nuint, nuint, nint> proc, nuint id, nuint data);
+    [DllImport("comctl32")] private static extern bool GetWindowSubclass(nint h, delegate* unmanaged[Stdcall]<nint, uint, nuint, nint, nuint, nuint, nint> proc, nuint id, out nuint data);
     [DllImport("comctl32")] private static extern nint DefSubclassProc(nint h, uint msg, nuint w, nint l);
     [DllImport("user32")] private static extern nint DefWindowProcW(nint h, uint msg, nuint w, nint l);
     [DllImport("user32")] private static extern nint SendMessageW(nint h, uint msg, nint w, nint l);
@@ -44,6 +45,7 @@ internal static unsafe partial class Win32Theme
     [DllImport("user32")] private static extern bool GetComboBoxInfo(nint h, ref ComboInfo info);
     [DllImport("user32")] private static extern nint GetParent(nint h);
     [DllImport("user32")] private static extern nint GetFocus();
+    [DllImport("user32")] private static extern nint GetCapture();
     [DllImport("user32")] private static extern nint GetActiveWindow();
     [DllImport("user32")] private static extern bool IsWindowVisible(nint hwnd);
     [DllImport("user32")] private static extern uint GetDpiForWindow(nint h);

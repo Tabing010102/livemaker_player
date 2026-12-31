@@ -5,11 +5,19 @@ namespace LiveMaker.Player.Shell;
 
 internal static unsafe partial class Win32Theme
 {
-    private enum Part { Check, Group, Header, Status, Spin }
+    private enum Part { Check, Group, Header, Status, Spin, Trackbar, TrackbarMuted }
     private const uint SingleLine = 0x24, LabelFlags = SingleLine | 0x800 | 0x8000; // VCENTER, NOPREFIX, END_ELLIPSIS
     private static void Hook(nint h, Part part)
     {
         if (IsDark) SetWindowSubclass(h, &PaintPart, 1, (nuint)part);
+    }
+
+    internal static void SetTrackbarMuted(nint h, bool muted)
+    {
+        // Keep the flag in this subclass's reference data even while native painting is active.
+        var part = muted ? Part.TrackbarMuted : Part.Trackbar;
+        SetWindowSubclass(h, &PaintPart, 1, (nuint)part);
+        if (IsDark) RedrawWindow(h, 0, 0, 0x101);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
@@ -21,8 +29,9 @@ internal static unsafe partial class Win32Theme
         if (msg is not (0xf or 0x318))
         {
             nint result = DefSubclassProc(h, msg, w, l);
-            // Button state changes can cause a native synchronous draw outside WM_PAINT.
-            if ((part == Part.Check && msg is 7 or 8 or 10 or 0xf1 or 0xf3) || (part == Part.Spin && msg == 10))
+            // Native state changes may draw synchronously or invalidate only the old thumb.
+            if ((part == Part.Check && msg is 7 or 8 or 10 or 0xf1 or 0xf3) || (part == Part.Spin && msg == 10) ||
+                (part is Part.Trackbar or Part.TrackbarMuted && msg is 7 or 8 or 10 or 0x100 or 0x200 or 0x201 or 0x202 or 0x215 or 0x405))
                 RedrawWindow(h, 0, 0, 0x101);
             return result;
         }
@@ -45,6 +54,7 @@ internal static unsafe partial class Win32Theme
                 case Part.Header: DrawHeader(h, dc, r, dpi); break;
                 case Part.Status: DrawStatus(h, dc, r, dpi); break;
                 case Part.Spin: DrawSpin(h, dc, r, dpi); break;
+                case Part.Trackbar or Part.TrackbarMuted: DrawTrackbar(h, dc, r, dpi, part == Part.TrackbarMuted); break;
             }
         }
         finally
@@ -56,6 +66,30 @@ internal static unsafe partial class Win32Theme
     }
 
     private static int Scale(int px, int dpi) => (px * dpi + 48) / 96;
+
+    private static void DrawTrackbar(nint h, nint dc, Rect client, int dpi, bool muted)
+    {
+        FillRect(dc, ref client, WindowBgBrush);
+        // Keep the painted geometry aligned with native hit testing, including the end padding.
+        Rect channel = default, thumb = default;
+        SendMessageW(h, 0x41a, 0, (nint)(&channel)); // TBM_GETCHANNELRECT
+        SendMessageW(h, 0x419, 0, (nint)(&thumb));   // TBM_GETTHUMBRECT
+        if (channel.Right > channel.Left)
+        {
+            int height = Scale(4, dpi);
+            channel.Top = (channel.Top + channel.Bottom - height) / 2;
+            channel.Bottom = channel.Top + height;
+            FillRect(dc, ref channel, ControlBgBrush);
+            int fillRight = Math.Clamp((thumb.Left + thumb.Right) / 2, channel.Left, channel.Right);
+            Fill(dc, channel.Left, channel.Top, fillRight, channel.Bottom, muted ? MutedTextBrush : SelectionBgBrush);
+            FrameRect(dc, ref channel, BorderBrush);
+        }
+        bool focused = GetFocus() == h;
+        FillRect(dc, ref thumb, muted ? MutedTextBrush : focused || GetCapture() == h ? HotThumbBrush : ThumbBrush);
+        FrameRect(dc, ref thumb, BorderBrush);
+        if (focused && (SendMessageW(h, 0x129, 0, 0) & 1) == 0) DrawFocusRect(dc, ref client);
+    }
+
     private static void Fill(nint dc, int left, int top, int right, int bottom, nint brush)
     {
         var r = new Rect(left, top, right, bottom); FillRect(dc, ref r, brush);

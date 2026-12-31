@@ -94,6 +94,7 @@ public sealed class AgentControlLifecycleTests
         public void OpenInspector() { }
         public void OpenCache(CacheDialogSnapshot snapshot) { }
         public void OpenSpeedDialog(SpeedDialogSnapshot snapshot) { }
+        public void OpenAudioDialog(AudioDialogSnapshot snapshot) { }
         public Task OpenSnapshots(string directory, string reply) => Task.CompletedTask;
         public void OpenSaveLocation(SaveLocationUiSnapshot snapshot) { }
         public void AttachAgentControl(AgentControlHost host) => AttachedHost = host;

@@ -24,6 +24,14 @@
 
 脚本声道的音量独立处理：Cinema 在 `Load` 与 `Play` 之间设置轨道与宿主的合成音量及声像，避免首个回调抢用默认值。`MovieStop` 带时长淡出期间，时间轴同步保留停止包络。Sound 和 Movie 更换 `PR_SOURCE` 后向新轨道重应用对象音量与平衡，正在停止的 Movie 除外。依据与验证范围见 [COMP-MEDIA-01](compatibility.md#comp-media-01)。
 
+### D-P2-AUDIO-02：非模态声音设置与菜单（2026-12-31）
+
+F3「游戏 → 声音」用「音量设置…」打开 `volume edit`，保留静音、预设、自定义值和恢复 100%；相对调整留给命令行。打开窗口只取音量、静音、版本号和 `SubmitLiveVolume` 委托，不改变偏好或弹出音量提示。Windows 的独立 STA 与 macOS 工具页都复用窗口。连续调节走原子槽，松开或关闭时提交最后的位置；静音和恢复默认走调试命令队列，沿用命令回显和保存逻辑。
+
+窗口每 100 ms 检查游戏线程返回的 `AudioVersion`，拖动中保留本地预览，切换语言和主题也不移动滑块。Windows 复用 `ToolDialog` 的每窗口 DPI 与主题处理。离屏验证中，`NM_CUSTOMDRAW` 路径曾漏画轨道和滑块，切回浅色后还残留深色底图。深色滑条改由 `Win32Theme` 在 `WM_PAINT` 和 `WM_PRINTCLIENT` 中直接绘制，沿用原生轨道和滑块矩形、命中测试与键盘操作；静音态保存在子类回调数据中。切回浅色或高对比度时刷新控件主题与缓存，恢复系统绘制。
+
+实机复核：播放一段持续有声的场景，打开窗口用方向键调音，静音后拖到正值，松开并重开。核对听感、菜单勾选和百分比一致；跨不同 DPI 的显示器移动窗口并切换深浅色，检查文字、轨道和滑块无裁切或残影。macOS 同样核对拖动、关闭和再次打开后的数值。
+
 ### D-AGENT-CONTROL-01：本地 Agent 控制复用一套认证协议与工具目录（2026-12-28）
 
 Player、`lmplayer ctl`、stdio MCP 和本地 HTTP MCP 共用 `LiveMaker.Core/Control` 的实例注册表、NDJSON JSON-RPC 传输和 MCP 工具目录。Windows 使用 `PipeOptions.CurrentUserOnly` Named Pipe；Unix 使用本地 Socket 并设为 `0600`。HTTP 使用 loopback `TcpListener`，主动校验 Bearer token 与 Origin，避免 `HttpListener` URL ACL 和浏览器跨域风险。请求进入 Player 后只排入游戏线程队列，VM、输入和截图在帧边界执行；工具窗口只读取不可变快照。

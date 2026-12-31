@@ -139,6 +139,9 @@ public sealed class DarkThemeTests
                 Assert.Equal(["theme auto", "theme light", "theme dark"], choices.Select(item => item.Command));
                 Assert.All(choices, item => Assert.True(item.Radio && item.Enabled));
                 Assert.Same(choices[(int)mode], Assert.Single(choices, item => item.Checked));
+                var audio = menu[1].Items!.Single(i => i.Id == nameof(UiText.AudioMenu)).Items!;
+                Assert.Equal([ui.Chinese ? 'V' : 'A', 'M'], audio.Where(i => i.Text.Contains('&', StringComparison.Ordinal))
+                    .Select(i => i.Text[i.Text.IndexOf('&', StringComparison.Ordinal) + 1]));
                 CheckAccessKeys(menu);
             }
         }

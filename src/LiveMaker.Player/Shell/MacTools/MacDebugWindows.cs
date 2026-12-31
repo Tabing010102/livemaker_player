@@ -18,6 +18,9 @@ internal sealed class MacDebugWindows(DebugCommandQueue port, PlayerLog log, Dia
     private MacToolWindow? inspector, batch, cache;
     private MacToolWindow? saveLocation;
     private MacToolWindow? speed;
+    private MacToolWindow? audio;
+    private AudioDialogSnapshot? audioSnapshot;
+    private int? pendingVolume;
     private MacToolWindow? agent;
     private AgentControlHost? agentHost;
     private SpeedDialogSnapshot? speedDraft;
@@ -77,13 +80,15 @@ internal sealed class MacDebugWindows(DebugCommandQueue port, PlayerLog log, Dia
         if (cache != null) PollTool(cache, UiText.CacheTitle, CacheAction);
         if (saveLocation != null) PollTool(saveLocation, UiText.SaveLocTitle, SaveLocationAction);
         if (speed != null) PollTool(speed, UiText.SpeedDialogTitle, SpeedAction);
+        if (audio != null) PollTool(audio, UiText.AudioDialogTitle, AudioAction);
         if (agent != null) PollTool(agent, UiText.AgentTitle, AgentAction);
         if (snapshots != null) PollTool(snapshots.Window, UiText.SnapTitle, snapshots.Action);
     }
 
     private void PollTool(MacToolWindow window, UiText title, Func<DebugSession, string, JsonElement, object?> handler)
     {
-        window.Poll((action, args) => port.Post<object?>(s =>
+        // Range input can arrive much faster than frames. Keep it out of the command queue.
+        window.Poll((action, args) => window == audio && action == "volume" ? LiveVolume(args) : port.Post<object?>(s =>
         {
             switch (action)
             {
@@ -238,6 +243,42 @@ internal sealed class MacDebugWindows(DebugCommandQueue port, PlayerLog log, Dia
         speed ??= new("speed", 400, 178); speedDraft = snapshot; speed.Show(Ui[UiText.SpeedDialogTitle]); speed.Changed();
     }
 
+    public void OpenAudioDialog(AudioDialogSnapshot snapshot)
+    {
+        audio ??= new("audio", 380, 154);
+        audioSnapshot = snapshot;
+        bool visible = audio.Visible;
+        audio.Show(Ui[UiText.AudioDialogTitle]);
+        if (visible) audio.Changed();
+    }
+
+    private Task<object?> LiveVolume(JsonElement args)
+    {
+        int volume = args.GetProperty("volume").GetInt32();
+        bool commitNow = args.GetProperty("commitNow").GetBoolean();
+        pendingVolume = commitNow ? null : volume;
+        audioSnapshot?.SubmitLiveVolume?.Invoke(volume, commitNow);
+        return Task.FromResult<object?>(null);
+    }
+
+    private object? AudioAction(DebugSession session, string action, JsonElement args)
+    {
+        switch (action)
+        {
+            case "state":
+                var player = session.Status().Player;
+                return new { volume = player?.MasterVolume ?? audioSnapshot!.Volume, muted = player?.Muted ?? audioSnapshot!.Muted,
+                    version = player?.AudioVersion ?? audioSnapshot!.Version, language = Ui.Code };
+            case "mute": return MacToolWindow.Later(port.Submit(args.GetBoolean() ? "mute on" : "mute off"));
+            case "reset": return MacToolWindow.Later(port.Submit("volume reset"));
+            case "closed":
+                if (pendingVolume is int pos) audioSnapshot?.SubmitLiveVolume?.Invoke(pos, true);
+                pendingVolume = null;
+                return null;
+            default: throw new ArgumentException(action);
+        }
+    }
+
     public void AttachAgentControl(AgentControlHost host) { agentHost = host; agent ??= new("agent-control", 640, 520); }
     public void OpenAgentControl(AgentControlHost host) { AttachAgentControl(host); agent!.Show(Ui[UiText.AgentTitle]); agent.Changed(); }
 
@@ -298,5 +339,5 @@ internal sealed class MacDebugWindows(DebugCommandQueue port, PlayerLog log, Dia
         }
     }
 
-    public void Dispose() { snapshots?.Dispose(); batch?.Dispose(); inspector?.Dispose(); cache?.Dispose(); saveLocation?.Dispose(); speed?.Dispose(); agent?.Dispose(); console.Dispose(); }
+    public void Dispose() { snapshots?.Dispose(); batch?.Dispose(); inspector?.Dispose(); cache?.Dispose(); saveLocation?.Dispose(); speed?.Dispose(); audio?.Dispose(); agent?.Dispose(); console.Dispose(); }
 }

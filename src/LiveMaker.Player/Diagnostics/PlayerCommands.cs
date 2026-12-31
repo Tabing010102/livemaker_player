@@ -12,6 +12,7 @@ internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title
     string? dataDirectory = null, SaveLocationController? saveLocations = null, GameFileSystem? files = null, PlayerFontSettings? fontSettings = null) : IDebugPlayer
 {
     internal Action<SpeedDialogSnapshot>? OpenSpeedDialog { get; set; }
+    internal Action<AudioDialogSnapshot>? OpenAudioDialog { get => performance.OpenAudioDialog; set => performance.OpenAudioDialog = value; }
     internal void Rebind(GameWorld world) { overlay = world.Overlay; vm = world.Vm; files = world.Files; fontFamilies = null; }
     public string Execute(CommandSpec cmd, string? arg, ConsoleLocale ui, string? operand = null)
     {
@@ -21,7 +22,7 @@ internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title
         if (cmd.Name is "cache" or "gc" or "settings" or "memsaver" or "mute" or "volume" || cmd.Name == "perf" && option == "record")
         {
             string reply = performance.Execute(cmd, option, operand, ui);
-            if (cmd.Name == "mute" || cmd.Name == "volume" && option is not null) overlay.Notify(AudioToast(performance, ui));
+            if (cmd.Name == "mute" || cmd.Name == "volume" && option is not (null or "edit")) overlay.Notify(AudioToast(performance, ui));
             return reply;
         }
         if (cmd.Name == "assets") return Assets(arg, operand, cmd, ui);

@@ -89,6 +89,8 @@ internal enum UiText
      // Windows interface theme
      ThemeMenu, ThemeAuto, ThemeLight, ThemeDark, ThemeAutoMenu, ThemeLightMenu, ThemeDarkMenu,
      ThemeBtnAuto, ThemeBtnLight, ThemeBtnDark, ThemeStatus, ThemeStatusAuto, ThemeNameAuto, ThemeNameLight, ThemeNameDark,
+     // Modeless audio settings
+     AudioSettingsMenu, AudioDialogTitle, AudioDialogOpened, AudioDialogVolumeLabel, AudioDialogValueMuted, AudioDialogReset, AudioDialogClose,
 }
 
 /// <summary>One game/UI-thread language choice; no CultureInfo construction or satellite resources in invariant/AOT builds.</summary>
@@ -446,5 +448,13 @@ internal sealed class ConsoleLocale(bool chinese)
            [UiText.ThemeStatus] = ("Interface theme: {0}", "界面主题：{0}"),
            [UiText.ThemeStatusAuto] = ("Interface theme: auto (active: {0})", "界面主题：跟随系统（当前：{0}）"),
            [UiText.ThemeNameAuto] = ("auto", "跟随系统"), [UiText.ThemeNameLight] = ("light", "浅色"), [UiText.ThemeNameDark] = ("dark", "深色"),
+           // Modeless audio settings
+           [UiText.AudioSettingsMenu] = ("&Audio settings…", "音量设置(&V)…"),
+           [UiText.AudioDialogTitle] = ("Audio Settings", "声音设置"),
+           [UiText.AudioDialogOpened] = ("Opened Audio Settings.", "已打开声音设置。"),
+           [UiText.AudioDialogVolumeLabel] = ("&Master volume", "主音量(&V)"),
+           [UiText.AudioDialogValueMuted] = ("{0}% (muted)", "{0}%（已静音）"),
+           [UiText.AudioDialogReset] = ("&Reset", "恢复默认(&R)"),
+           [UiText.AudioDialogClose] = ("&Close", "关闭(&C)"),
       };
 }

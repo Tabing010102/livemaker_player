@@ -204,7 +204,7 @@ public sealed class UiSnapshotConsoleTests
         return pitches[0];
     }
 
-    private static void DumpMenus(nint hwnd, ConsoleLocale ui, string path)
+    internal static void DumpMenus(nint hwnd, ConsoleLocale ui, string path)
     {
         var output = new StringBuilder(MenuText(hwnd)); output.AppendLine().AppendLine(ui.Select("Log context menu", "日志右键菜单"));
         foreach (var item in ConsoleMenu.Context(ui, true, true, false, true)) output.AppendLine(item == ConsoleMenuItem.Separator ? "  ──" : "  " + (item.Checked ? "[x] " : "[ ] ") + item.Text);

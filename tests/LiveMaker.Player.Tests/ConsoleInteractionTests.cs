@@ -18,6 +18,7 @@ public sealed class ConsoleInteractionTests
         Assert.Equal(["font", "fontscale"], End("FoN").Candidates()); Assert.Equal(["speed"], End("help spe").Candidates());
         Assert.Equal(["Media"], End("filter m").Candidates()); Assert.Equal(["next", "off", "1", "2", "3", "record"], End("perf ").Candidates());
         Assert.Equal(["0.25", "0.5", "1", "2", "4", "8", "max", "edit"], End("speed ").Candidates()); Assert.Equal(["unlimited"], End("fps ").Candidates());
+        Assert.Equal(["edit"], End("volume E").Candidates());
         Assert.Empty(End("shot ").Candidates()); Assert.Empty(End("get global:hp ").Candidates());
         Assert.Equal(["zh-Hans"], End("language zh").Candidates(["en", "zh-Hans"]));
         var font = CompletionWord.At("font \"MiX\" tail", 8);
@@ -99,6 +100,11 @@ public sealed class ConsoleInteractionTests
             });
             foreach (var key in ConsoleMenu.Keys) Assert.EndsWith("\t" + key.Caption, ConsoleMenu.Caption(Assert.Single(all, i => i.Id == key.Id)), StringComparison.Ordinal);
             Assert.Contains(all, i => i.Text == (zh ? "游戏(&G)" : "&Game"));
+            var audio = Assert.Single(all, i => i.Id == nameof(UiText.AudioMenu)).Items!;
+            Assert.Equal(("volume edit", true, zh ? "音量设置(&V)…" : "&Audio settings…"), (audio[0].Command, audio[0].Enabled, audio[0].Text));
+            Assert.Equal(zh ? "静音(&M)\tCtrl+M" : "&Mute\tCtrl+M", ConsoleMenu.Caption(audio[1]));
+            Assert.False(audio[^1].Enabled);
+            Assert.Same(audio[3], Assert.Single(audio, i => i.Checked));
             Assert.Contains(all, i => i.Checked && !i.Enabled && i.Text == (zh ? "自定义（90）" : "Custom (90)"));
             Assert.Contains(all, i => i.Command == "language remove" && !i.Enabled);
             Assert.Contains(all, i => i.Command == "gc" && i.Enabled && i.Text == (zh ? "执行完整 GC" : "Run full GC"));
@@ -127,6 +133,7 @@ public sealed class ConsoleInteractionTests
         Assert.All(absent.Where(i => i.Command is "full" or "vars" or "raylevel trace" or "font pick" or "gc" or "snapshot"), i => Assert.False(i.Enabled));
         Assert.Contains(absent, i => i.Command == "level error" && i.Enabled);
         Assert.False(absent.Single(i => i.Id == nameof(UiText.SizeMenu)).Enabled);
+        Assert.All(absent.Single(i => i.Id == nameof(UiText.AudioMenu)).Items!, i => Assert.False(i.Enabled));
     }
 
     [Fact]

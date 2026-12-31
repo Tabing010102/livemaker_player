@@ -41,6 +41,8 @@ public sealed class MasterAudioControllerTests
         using var mixer = new AudioMixer(); control.Rebind(mixer);
         control.SubmitLiveVolume(60); control.FlushPendingSave(0);
         control.SubmitLiveVolume(60, commitNow: true); control.FlushPendingSave(10);
+        // A trackbar can report both THUMBPOSITION and ENDTRACK for the same release.
+        control.SubmitLiveVolume(60, commitNow: true); control.FlushPendingSave(11);
         Assert.Equal(1, writes); Assert.Equal(1, control.Version);
         Assert.Equal(60, PerformanceSettingsTests.Load(root).MasterVolume.Value);
         control.SubmitLiveVolume(5); control.FlushPendingSave(20);

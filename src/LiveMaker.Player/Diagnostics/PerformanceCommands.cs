@@ -4,6 +4,8 @@ using LiveMaker.Media.Diagnostics;
 
 namespace LiveMaker.Player.Diagnostics;
 
+internal sealed record AudioDialogSnapshot(int Volume, bool Muted, long Version, Action<int, bool>? SubmitLiveVolume);
+
 /// <summary>Called only by the game-thread consumer. Reading other diagnostics does not advance the
 /// cache command's counter baseline, and changing one budget does not save the other three.</summary>
 internal sealed class PerformanceCommands(PerformanceSettings settings, PerformanceRecording recording, Func<Dictionary<string, CacheStatistics>> stats,
@@ -16,6 +18,7 @@ internal sealed class PerformanceCommands(PerformanceSettings settings, Performa
     internal int MasterVolume => settings.MasterAudio.Volume;
     internal bool Muted => settings.MasterAudio.Muted;
     internal long AudioVersion => settings.MasterAudio.Version;
+    internal Action<AudioDialogSnapshot>? OpenAudioDialog { get; set; }
     internal CacheDialogSnapshot Snapshot()
     {
         var current = stats();
@@ -79,6 +82,12 @@ internal sealed class PerformanceCommands(PerformanceSettings settings, Performa
     {
         if (option is null)
             return Muted ? ui.Format(UiText.AudioMuteStatus, ui.State(true), MasterVolume) : ui.Format(UiText.AudioVolumeStatus, MasterVolume);
+        if (option.Equals("edit", StringComparison.OrdinalIgnoreCase))
+        {
+            if (OpenAudioDialog is null) throw new FormatException(ui.Format(UiText.Unavailable, "volume edit"));
+            OpenAudioDialog(new(MasterVolume, Muted, AudioVersion, settings.MasterAudio.SubmitLiveVolume));
+            return ui[UiText.AudioDialogOpened];
+        }
         int volume;
         if (option.Equals("reset", StringComparison.OrdinalIgnoreCase)) volume = 100;
         else if (option.Length > 1 && option[0] is '+' or '-' && long.TryParse(option[1..], NumberStyles.None, CultureInfo.InvariantCulture, out long delta))

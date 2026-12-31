@@ -58,6 +58,10 @@ internal sealed unsafe partial class Win32DebugWindows : IDebugWindows
     public void OpenSpeedDialog(SpeedDialogSnapshot snapshot) => OpenSpeedDialog(snapshot, activate: true);
     internal void OpenSpeedDialog(SpeedDialogSnapshot snapshot, bool activate) => (speedDialog ??= new(commands, log, console, activate)).Show(snapshot);
     internal nint SpeedHandle => speedDialog?.Handle ?? 0;
+    private AudioDialog? audioDialog;
+    public void OpenAudioDialog(AudioDialogSnapshot snapshot) => OpenAudioDialog(snapshot, activate: true);
+    internal void OpenAudioDialog(AudioDialogSnapshot snapshot, bool activate) => (audioDialog ??= new(commands, log, console, activate)).Show(snapshot);
+    internal nint AudioHandle => audioDialog?.Handle ?? 0;
     private AgentControlDialog? agentDialog;
     private AgentControlHost? agentHost;
     public void AttachAgentControl(AgentControlHost host) => agentHost = host;
@@ -68,7 +72,7 @@ internal sealed unsafe partial class Win32DebugWindows : IDebugWindows
         (agentDialog ??= new(commands, log, console, host, activate)).Show();
     }
     internal nint AgentControlHandle => agentDialog?.Handle ?? 0;
-    public void Dispose() { shuttingDown = true; cacheDialog?.Dispose(); snapshotDialog?.Dispose(); saveLocationDialog?.Dispose(); speedDialog?.Dispose(); agentDialog?.Dispose(); Win32PathDialogs.CancelModal(Volatile.Read(ref modalReceiver)); PostMessageW(console, Shutdown, 0, 0); thread.Join(); ready.Dispose(); }
+    public void Dispose() { shuttingDown = true; cacheDialog?.Dispose(); snapshotDialog?.Dispose(); saveLocationDialog?.Dispose(); speedDialog?.Dispose(); audioDialog?.Dispose(); agentDialog?.Dispose(); Win32PathDialogs.CancelModal(Volatile.Read(ref modalReceiver)); PostMessageW(console, Shutdown, 0, 0); thread.Join(); ready.Dispose(); }
 
     private void Run()
     {

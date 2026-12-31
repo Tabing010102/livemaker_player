@@ -126,6 +126,7 @@ internal static class ConsoleMenu
         bool muted = p?.Muted == true;
         var items = new List<ConsoleMenuItem>
         {
+            new("volume edit", ui[UiText.AudioSettingsMenu], "volume edit", p is not null),
             new("mute", ui[UiText.AudioMute], "mute", p is not null, muted),
             ConsoleMenuItem.Separator
         };
@@ -135,8 +136,6 @@ internal static class ConsoleMenu
         if (p is not null && !muted && !presets.Contains(volume))
             items.Add(new("custom-audio", ui.Format(UiText.CCustom, volume + "%"), Enabled: false, Checked: true, Radio: true));
         items.Add(ConsoleMenuItem.Separator);
-        items.Add(new("volume +10", ui[UiText.AudioUp], "volume +10", p is not null && (muted || volume < 100)));
-        items.Add(new("volume -10", ui[UiText.AudioDown], "volume -10", p is not null && volume > 0));
         items.Add(new("volume reset", ui[UiText.AudioReset], "volume reset", p is not null && (muted || volume != 100)));
         string title = muted ? ui[UiText.AudioMenuMuted] : ui.Format(UiText.AudioMenu, volume);
         return new(nameof(UiText.AudioMenu), title, Items: [.. items], Enabled: p is not null);
