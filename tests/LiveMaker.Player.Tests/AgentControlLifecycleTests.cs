@@ -85,7 +85,7 @@ public sealed class AgentControlLifecycleTests
         Assert.Equal("未知的 agent 设置：wat", unknown.Message);
     }
 
-    private sealed class StubDebugWindows : IDebugWindows
+    internal sealed class StubDebugWindows : IDebugWindows
     {
         internal AgentControlHost? AttachedHost { get; private set; }
         internal AgentControlHost? OpenedHost { get; private set; }

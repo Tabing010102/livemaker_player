@@ -39,7 +39,7 @@ public sealed class PlayerUxTests
         var log = new PlayerLog(); using var session = new DebugSession(vm, port, log);
         Task<DebugReply> Run(string command) { var task = port.Submit(command); session.RunPending(); return task; }
         (string Command, string Key)[] keys = [("console", "F3"), ("perf", "F4"), ("overlay", "F6"), ("language", "F7"), ("font", "F8 / Shift+F8"),
-            ("reload", "F9"), ("layout", "F10"), ("full", "F11 / Alt+Enter"), ("scale", "Ctrl+= / Ctrl+-"), ("shot", "F12"), ("quit", "Alt+F4"), ("mute", "Ctrl+M")];
+            ("reload", "F9"), ("layout", "F10"), ("full", "F11 / Alt+Enter"), ("scale", "Ctrl+= / Ctrl+-"), ("shot", "F12"), ("quit", "Alt+F4"), ("mute", "Ctrl+M"), ("restart", "Ctrl+Shift+R")];
         foreach (bool chinese in new[] { true, false })
         {
             var change = await Run(chinese ? "lang zh" : "lang en"); Assert.True(change.Success);

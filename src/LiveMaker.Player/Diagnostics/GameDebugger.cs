@@ -29,18 +29,26 @@ internal sealed class GameDebugger : IDisposable
     private readonly Win32ConsoleShortcut? shortcut;
     private readonly ConsoleLocale locale;
     private readonly PlayerCommands? player;
+    private readonly PlayerPathCommands? paths;
     private readonly RaylibLog rayLog;
     private readonly PerformanceSettings? settings;
     private IDebugWindows? windows;
     private DebugSession? session;
+    private bool restartPending;
+    private Func<string>? restartGame;
     private readonly DialogSlot? dialogs;
     private readonly SnapshotCommands? snapshots;
     private readonly SaveLocationController? saveLocations;
     private readonly Func<DebugCommandQueue, PlayerLog, DialogSlot?, IDebugWindows?>? windowFactory;
     private bool GameDialogOpen() => vm.SystemHost is PlayerSystemHost { DialogOpen: true } || dialogs?.Busy == true;
     internal bool ConsoleVisible => windows?.ConsoleVisible == true;
-    internal AgentControlHost? AgentControl => session?.AgentControl;
+    internal AgentControlHost? AgentControl { get; private set; }
     internal DebugSession? Session => session;
+    internal Func<string>? RestartGame
+    {
+        get => restartGame;
+        set { restartGame = value; if (session is not null) session.RestartGame = value; }
+    }
 
     public GameDebugger(GameOptions options, LmVm vm, PlayerLog log, Win32ConsoleShortcut? shortcut, PlayerCommands? player, RaylibLog rayLog, ConsoleLocale locale, DialogSlot? dialogs = null, PlayerPathCommands? paths = null,
         PerformanceSettings? settings = null, DebugCommandQueue? offscreenConsole = null, SnapshotCommands? snapshots = null, SaveLocationController? saveLocations = null,
@@ -49,10 +57,22 @@ internal sealed class GameDebugger : IDisposable
         this.vm = vm; this.log = log; this.snapshots = snapshots; this.saveLocations = saveLocations;
         this.shortcut = shortcut; this.player = player; this.rayLog = rayLog;
         this.locale = locale; this.dialogs = dialogs; this.settings = settings;
-        this.windowFactory = windowFactory;
+        this.windowFactory = windowFactory; this.paths = paths;
         log.View = new(options.ConsoleLevel);
-        if ((offscreenConsole ?? options.DebugCommands) is { } port) { port.Locale = locale; port.GameDialogOpen = GameDialogOpen; session = new(vm, port, log) { Player = player, RayLog = rayLog, Paths = paths, Settings = settings, Snapshots = snapshots, SaveLocations = saveLocations }; }
+        if ((offscreenConsole ?? options.DebugCommands) is { } port) session = CreateSession(port);
         else if (options.DebugConsole && options.AllowsDeveloperWindows) Toggle();
+    }
+
+    private DebugSession CreateSession(DebugCommandQueue queue)
+    {
+        queue.Locale = locale; queue.GameDialogOpen = GameDialogOpen;
+        var created = new DebugSession(vm, queue, log)
+        {
+            Player = player, RayLog = rayLog, Paths = paths, Settings = settings, Snapshots = snapshots,
+            SaveLocations = saveLocations, RestartGame = restartGame, AgentControl = AgentControl
+        };
+        AgentControl?.AttachSession(created, snapshots);
+        return created;
     }
 
     internal void Toggle()
@@ -72,12 +92,8 @@ internal sealed class GameDebugger : IDisposable
             catch (InvalidOperationException ex) { log.Write(LogLevel.Error, LogSource.Player, ex.Message); return; }
             if (windows is null) return;
             if (saveLocations is not null) saveLocations.OpenWindow = snapshot => windows.OpenSaveLocation(snapshot);
-            if (session is null)
-            {
-                session = new(vm, queue, log, windows.OpenInspector) { ToggleConsole = windows.ToggleConsole, OpenCache = windows.OpenCache, OpenSnapshots = windows.OpenSnapshots,
-                    Player = player, RayLog = rayLog, Settings = settings, Snapshots = snapshots, SaveLocations = saveLocations };
-            }
-            else session.AttachWindows(windows);
+            session ??= CreateSession(queue);
+            session.AttachWindows(windows);
             if (player is not null)
             {
                 player.OpenSpeedDialog = windows.OpenSpeedDialog;
@@ -96,6 +112,20 @@ internal sealed class GameDebugger : IDisposable
     public void BetweenFrames()
     {
         while (shortcut?.TakePress() == true) Toggle();
+        if (restartPending)
+        {
+            restartPending = false;
+            if (restartGame is not null)
+            {
+                log.Write(LogLevel.Info, LogSource.Console, "> restart");
+                try { log.Write(LogLevel.Info, LogSource.Console, restartGame()); }
+                catch (Exception e) when (e is not OutOfMemoryException)
+                {
+                    log.Write(LogLevel.Error, LogSource.Console, e is FormatException ? e.Message : locale.Format(UiText.RestartFailed, e.Message));
+                }
+            }
+            return;
+        }
         if (session is not null) session.Variables.Package = InspectorTranslations?.Package;
         // Native tool windows only enqueue work here; a snapshot request still runs first in the frame.
         windows?.Poll();
@@ -108,18 +138,24 @@ internal sealed class GameDebugger : IDisposable
         if (windows is not null) player?.CountFrame();
     }
 
-    internal void AttachAgentControl(AgentControlHost host)
+    internal void AttachAgentControl(AgentControlHost host, bool deferSession = false)
     {
-        if (session is null)
+        AgentControl = host;
+        if (session is not null)
         {
-            var queue = new DebugCommandQueue { Locale = locale, GameDialogOpen = GameDialogOpen };
-            session = new(vm, queue, log) { Player = player, RayLog = rayLog, Settings = settings, Snapshots = snapshots, SaveLocations = saveLocations };
+            session.AgentControl = host; host.AttachSession(session, snapshots);
         }
-        session?.AgentControl = host;
+        else if (!deferSession) session = CreateSession(new());
         windows?.AttachAgentControl(host);
         host.AttachWindow(() => windows?.OpenAgentControl(host));
     }
     internal DebugReply? ExecuteConsole(string command) => session?.Command(command);
+
+    internal void RequestRestart()
+    {
+        if (session is not null) _ = session.CommandQueue.Submit("restart");
+        else restartPending = true;
+    }
 
     public void Dispose() { session?.Dispose(); windows?.Dispose(); }
     internal LiveMaker.Core.Localization.TranslationSession? InspectorTranslations { get; set; }

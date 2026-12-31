@@ -64,11 +64,16 @@ public sealed class Win32Cursor : IDisposable
         if (message == 0x20 && ((long)lParam & 0xffff) == 1 && current != 0) { SetCursor(current); return 1; }
         return CallWindowProcW(previous, hwnd, message, wParam, lParam);
     }
+    internal void Reset()
+    {
+        current = 0; Source = ""; SetCursor(LoadCursorW(0, 32512));
+        foreach (var handle in cursors.Values) DestroyCursor(handle);
+        cursors.Clear();
+    }
     public void Dispose()
     {
         if (disposed) return;
-        disposed = true; SetWindowLongPtrW(window, -4, previous); SetCursor(LoadCursorW(0, 32512));
-        foreach (var handle in cursors.Values) DestroyCursor(handle);
+        disposed = true; SetWindowLongPtrW(window, -4, previous); Reset();
         GC.KeepAlive(procedure);
     }
     [UnmanagedFunctionPointer(CallingConvention.Winapi)] private delegate nint WndProc(nint hwnd, uint message, nuint wParam, nint lParam);

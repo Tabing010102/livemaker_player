@@ -58,8 +58,8 @@ internal static class MacDialogs
 
     internal static void Alert(string title, string message) => Message(title, message, "OK", null);
     internal static bool Alert(string message) => Message("LiveMaker Player", message, "OK", null);
-    internal static bool Confirm(string message, ConsoleLocale ui) =>
-        Message("LiveMaker Player", message, ui[UiText.FontOk], ui[UiText.FontCancel]);
+    internal static bool Confirm(string message, ConsoleLocale ui, string title = "LiveMaker Player") =>
+        Message(title, message, ui[UiText.FontOk], ui[UiText.FontCancel]);
 
     private static bool Message(string title, string message, string ok, string? cancel)
     {

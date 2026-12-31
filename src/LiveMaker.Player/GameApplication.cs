@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using LiveMaker.Core.Archive;
 using LiveMaker.Core.Formats.Image;
+using LiveMaker.Core.Formats.Lpb;
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Host;
 using LiveMaker.Core.Localization;
@@ -92,7 +93,8 @@ public static class GameApplication
     public static GameRunResult Execute(GameOptions options, PlayerLog? log = null) => Execute(options, log, null);
     // The offscreen acceptance host supplies the F3 port without activating a native window. The
     // public --hidden / automation policy is always decided from the original, unmodified options.
-    internal static GameRunResult Execute(GameOptions options, PlayerLog? log, Action? started, DebugCommandQueue? offscreenConsole = null)
+    internal static GameRunResult Execute(GameOptions options, PlayerLog? log, Action? started, DebugCommandQueue? offscreenConsole = null,
+        Func<DebugCommandQueue, PlayerLog, DialogSlot?, IDebugWindows?>? offscreenWindows = null)
     {
         PlayerCommandLine.Validate(options);
         log ??= new PlayerLog(stdout: Console.Out, stderr: Console.Error);
@@ -103,7 +105,8 @@ public static class GameApplication
         var saveDirectory = location.SaveDirectory;
         var dataDirectory = location.DataDirectory;
         var resourceSaveDirectory = location.ResourceSaveDirectory;
-        if (location.IsFallback && Environment.UserInteractive && options.AllowsDeveloperWindows && offscreenConsole is null)
+        bool offscreen = offscreenConsole is not null || offscreenWindows is not null;
+        if (location.IsFallback && Environment.UserInteractive && options.AllowsDeveloperWindows && !offscreen)
         {
             string message = consoleLocale.Format(UiText.SaveLocFallbackMsg, location.RequestedSaveDirectory, location.SaveDirectory);
             if (OperatingSystem.IsWindows()) NativeSystemDialogs.Message(0, message, consoleLocale[UiText.SaveLocFallbackTitle]);
@@ -128,8 +131,11 @@ public static class GameApplication
         long exitMs = scenarioDocument?.TimeoutMs ?? options.ExitMs;
         long wallTimeout = options.WallTimeoutMs > 0 ? options.WallTimeoutMs : scenario is not null ? 120000 : 0;
         var encoding = new LmEncoding(options.Encoding);
-        using var initialFiles = GameFileSystem.Open(options.Game, saveDirectory: resourceSaveDirectory, encoding: encoding.GameEncoding,
-            translationsDirectory: options.TranslationsDirectory, dataDirectory: dataDirectory);
+        string gamePath = Path.GetFullPath(options.Game);
+        PendingMount OpenMount() => new(GameFileSystem.Open(gamePath, saveDirectory: resourceSaveDirectory, encoding: encoding.GameEncoding,
+            translationsDirectory: options.TranslationsDirectory, dataDirectory: dataDirectory));
+        using var initialMount = OpenMount();
+        var files = initialMount.Files;
         foreach (string pack in options.AssetPacks.Concat(fontSettings?.RestoreAssetPacks() ?? []).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             if (!Directory.Exists(pack))
@@ -137,9 +143,8 @@ public static class GameApplication
                 if (options.AssetPacks.Contains(pack, StringComparer.OrdinalIgnoreCase)) throw new DirectoryNotFoundException(pack);
                 log.Write(LogLevel.Warn, LogSource.Resource, $"Saved media pack not found: {pack}"); continue;
             }
-            initialFiles.MountAssetPack(pack);
+            files.MountAssetPack(pack);
         }
-        var files = initialFiles;
         string agentSettingsPath = LiveMaker.Core.Control.AgentControlSettingsStore.PathFor(Core.Host.PlayerDataPaths.Root);
         bool persistedAgentControl = File.Exists(agentSettingsPath) && LiveMaker.Core.Control.AgentControlSettingsStore.Load(Core.Host.PlayerDataPaths.Root) is { } persisted &&
             (persisted.CliEnabled || persisted.McpEnabled || persisted.HttpEnabled);
@@ -149,18 +154,20 @@ public static class GameApplication
         var translations = new TranslationSession(files, scripts, encoding);
         string? language = fontSettings is null ? options.Language : fontSettings.Restore(translations, options.Language);
         translations.Select(language == "original" ? null : language);
-        var midiBank = MidiBank.ForGame(new(options.MidiBank, options.SoundFont, AppContext.BaseDirectory, files.GameDirectory), files,
+        Lazy<MeltySynth.SoundFont?> PrepareBank(GameFileSystem mount) => MidiBank.ForGame(new(options.MidiBank, options.SoundFont, AppContext.BaseDirectory, mount.GameDirectory), mount,
             line => log.Write(LogLevel.Info, LogSource.Audio, line), warning => log.Write(LogLevel.Warn, LogSource.Audio, warning));
+        var midiBank = PrepareBank(files);
         var project = VmProjectLoader.Load(files, encoding);
         Startup("vfs-project-translations");
         var warnings = new List<string>();
-        void ResourceWarning(string warning) { warnings.Add(warning); log.Write(LogLevel.Warn, LogSource.Resource, warning); }
+        Action<string> ReportTo(List<string> destination) => warning => { destination.Add(warning); log.Write(LogLevel.Warn, LogSource.Resource, warning); };
+        var resourceWarning = ReportTo(warnings);
         int width = project?.Width ?? 800, height = project?.Height ?? 600;
         bool explicitSize = options.Width > 0 || options.Height > 0;
         var initialSize = WindowSizing.Size(width, height, !explicitSize && settings.Scale.Source == UiText.PsSaved ? WindowSizing.FitSaved(width, height, settings.Scale.Value) : settings.Scale.Value);
         var consoleShortcut = Win32ConsoleShortcut.ForGame(options);
         using var window = new PlayerWindow(width, height, options.Width > 0 ? options.Width : initialSize.Width, options.Height > 0 ? options.Height : initialSize.Height,
-            options.Hidden || offscreenConsole is not null, project?.ProjectName.Text, consoleShortcut, () => translations.Package?.Manifest.WindowTitle);
+            options.Hidden || offscreen, project?.ProjectName.Text, consoleShortcut, () => translations.Package?.Manifest.WindowTitle);
         window.RestoreSize(options, settings.Scale, initial: true);
         if (options.AllowsDeveloperWindows) window.ScaleSelected = settings.RememberScale;
         window.SetFullscreen(options.Fullscreen);
@@ -173,23 +180,32 @@ public static class GameApplication
         var dialogs = new DialogSlot();
         using var paths = OperatingSystem.IsWindows() && options.AllowsDeveloperWindows ? new Win32PathDialogs(window.Handle, dialogs) : null;
         GameDebugger? debugHost = null;
-        GameWorld CreateWorld(GameFileSystem mount, VfsScriptSource source, TranslationSession translation, Action<LmVm> initialize, SnapshotLocale? selection = null, SessionScheduler? scheduler = null) =>
-            new(options, mount, source, translation, encoding, window, fontCatalog, cacheLifetime, settings, midiBank, log, perf, ResourceWarning,
-                FontWarning, fontSettings, consoleLocale, dialogs, paths, scenarioDocument?.Version == 1, initialize, selection, scheduler, () => debugHost?.Toggle());
+        VmSaveStore OpenSaves(GameFileSystem mount) => new(encoding, dataDirectory, mount.GameDirectory, saveFilePath: location.SaveFilePath, originalBackupPath: location.OriginalBackupPath);
+        GameWorld CreateWorld(PendingMount mount, VfsScriptSource source, TranslationSession translation, Action<LmVm> initialize,
+            LpbProject? config, Lazy<MeltySynth.SoundFont?> bank, Action<string> warn, bool detachOnFailure, SnapshotLocale? selection = null, SessionScheduler? scheduler = null) =>
+            new(options, mount.Take(), source, translation, encoding, window, fontCatalog, cacheLifetime, settings, bank, log, perf, warn,
+                FontWarning, fontSettings, consoleLocale, dialogs, paths, scenarioDocument?.Version == 1, initialize,
+                (config?.Width ?? 800, config?.Height ?? 600), detachOnFailure, selection, scheduler, () => debugHost?.Toggle());
+        StartupPresentation ColdStart(LmVm fresh, GameFileSystem mount, TranslationSession translation, VmSaveStore normal,
+            LpbProject? config, Action<string> warn, int? loadSlot)
+        {
+            fresh.AttachSaves(normal);
+            if (config is not null) fresh.LoadProject(config);
+            return StartupPresentation.Create(options.NoSplash ? null : translation.Package?.Manifest.Splash,
+                config?.Width ?? 800, config?.Height ?? 600, mount, encoding.GameEncoding, warn, () =>
+                {
+                    fresh.Start(config?.InitialScript.Text ?? "ゲームメイン.lsb");
+                    if (loadSlot is { } slot && !fresh.LoadGame(slot)) throw new InvalidDataException($"Save slot {slot} is unavailable.");
+                    fresh.Expressions.Resolve("@FullScr")!.Set(window.Fullscreen);
+                    if (loadSlot is not null) translation.RefreshAfterLoad(fresh);
+                });
+        }
         StartupPresentation startup = null!;
-        using var owner = new GameWorldOwner(CreateWorld(files, scripts, translations, initial =>
+        using var owner = new GameWorldOwner(CreateWorld(initialMount, scripts, translations, initial =>
         {
             Startup("renderer-audio");
-            initial.AttachSaves(new(encoding, dataDirectory, files.GameDirectory, saveFilePath: location.SaveFilePath, originalBackupPath: location.OriginalBackupPath));
-            if (project is not null) initial.LoadProject(project);
-            startup = StartupPresentation.Create(options.NoSplash ? null : translations.Package?.Manifest.Splash, width, height, files, encoding.GameEncoding, ResourceWarning, () =>
-            {
-                initial.Start(project?.InitialScript.Text ?? "ゲームメイン.lsb");
-                if (options.LoadSlot is { } slot && !initial.LoadGame(slot)) throw new InvalidDataException($"Save slot {slot} is unavailable.");
-                initial.Expressions.Resolve("@FullScr")!.Set(window.Fullscreen);
-                if (options.LoadSlot is not null) translations.RefreshAfterLoad(initial);
-            });
-        }));
+            startup = ColdStart(initial, files, translations, OpenSaves(files), project, resourceWarning, options.LoadSlot);
+        }, project, midiBank, resourceWarning, detachOnFailure: false));
         var world = owner.Current;
         var vm = world.Vm; var presenter = world.Presenter; var renderer = world.Renderer; var media = world.Media;
         var text = world.Text; var fonts = world.Fonts; var audio = world.Audio; var input = world.Input; var localization = world.Overlay;
@@ -291,6 +307,48 @@ public static class GameApplication
             var saved = world.Freeze(lastClock, debugHost?.CaptureLocks() ?? [], ReferenceEquals(lastFlip, vm.Flip), historicalDisplay, window.CaptureIme());
             options.SnapshotPause?.Invoke(Stopwatch.GetElapsedTime(at)); return saved;
         }
+        (VfsScriptSource Source, TranslationSession Translation) Remount(GameFileSystem mount, bool rescan)
+        {
+            // Runtime removals also apply to packs originally supplied on the command line.
+            var packs = files.AssetPacks.Select(p => p.Directory);
+            if (rescan) packs = packs.Concat(fontSettings?.RestoreAssetPacks() ?? []);
+            foreach (var pack in packs.Distinct(StringComparer.OrdinalIgnoreCase))
+                if (Directory.Exists(pack)) mount.MountAssetPack(pack);
+            var source = new VfsScriptSource(mount, encoding, deferText: true, trackContent: true);
+            var translation = new TranslationSession(mount, source, encoding);
+            translation.Discover();
+            var known = translations.Sources.Languages;
+            foreach (string root in translations.Sources.External)
+            {
+                if (rescan) translation.Sources.Add(root);
+                translation.Sources.RememberOffline(root, known.Where(p => StringComparer.OrdinalIgnoreCase.Equals(p.Source, root))
+                    .Select(p => (Path.GetRelativePath(root, p.Directory), p.DisplayName)));
+            }
+            return (source, translation);
+        }
+        GameWorld Publish(GameWorld next, VariableInspector inspector)
+        {
+            masterAudio.Rebind(next.Audio.Mixer); output?.UseMixer(next.Audio.Mixer);
+            var previous = owner.Replace(next); world = next;
+            files = world.Files; translations = world.Translations; scripts = world.Scripts; vm = world.Vm; presenter = world.Presenter;
+            renderer = world.Renderer; media = world.Media; audio = world.Audio; fonts = world.Fonts; text = world.Text; input = world.Input; localization = world.Overlay;
+            debugHost!.Rebind(world, inspector); controls?.Rebind(world); pathCommands.Rebind(world); ConnectEvents();
+            beforeFlip = beforeLoad = null; pages.Clear(); lastFrame = null;
+            window.ResetSessionCursors();
+            return previous;
+        }
+        void PresentReplacement(GameWorld previous)
+        {
+            try { renderer.Present(); }
+            finally
+            {
+                try { previous.Discard(); } catch (Exception e) { log.Write(LogLevel.Warn, LogSource.Player, e.ToString()); }
+            }
+            playbackClock.Restore(lastClock, clock.ElapsedMilliseconds);
+            perfTitle?.ResetSession(); tuning?.Restore();
+            if (perfTitle is null) window.Caption.Set(project?.ProjectName.Text, null, renderer.Viewport.Scale, playbackClock.Speed, isMax: playbackClock.IsMax);
+            virtualOffset = lastClock.Now - frameTime; replaced = true; presented = !startup.Playing;
+        }
         RestoreCandidate StageRestore(SnapshotMetadata metadata, Dictionary<string, byte[]> blocks)
         {
             var identity = metadata.Identity;
@@ -301,47 +359,35 @@ public static class GameApplication
                 if (runtime.Vm?.Scheduler is not { Budget: >= 1 and <= 10000, StackDepth: >= 1 and <= 256 }) throw new InvalidDataException("Invalid saved scheduler budget.");
                 return runtime;
             });
-            var mount = GameFileSystem.Open(options.Game, saveDirectory: resourceSaveDirectory, encoding: encoding.GameEncoding,
-                translationsDirectory: options.TranslationsDirectory, dataDirectory: dataDirectory);
+            using var pending = OpenMount(); var mount = pending.Files;
             GameWorld? next = null;
             try
             {
-                foreach (string pack in options.AssetPacks.Concat(fontSettings?.RestoreAssetPacks() ?? []).Distinct(StringComparer.OrdinalIgnoreCase))
-                    if (Directory.Exists(pack)) mount.MountAssetPack(pack);
                 foreach (var path in identity.SelectedFiles) mount.MountSelectedFile(path);
-                var source = new VfsScriptSource(mount, encoding, deferText: true, trackContent: true); var translation = new TranslationSession(mount, source, encoding);
-                translation.Discover();
-                foreach (var package in translations.Sources.Languages.Where(l => l.Source is not null))
-                    translation.Sources.RememberOffline(package.Source!, [(Path.GetRelativePath(package.Source!, package.Directory), package.DisplayName)]);
+                var (source, translation) = Remount(mount, rescan: false);
                 translation.Select(choice.Language);
                 VmSaveStore normal;
-                try { normal = new(encoding, dataDirectory, mount.GameDirectory, saveFilePath: location.SaveFilePath, originalBackupPath: location.OriginalBackupPath); vm.WriteStatus(normal); }
+                try { normal = OpenSaves(mount); vm.WriteStatus(normal); }
                 catch (Exception e) { throw new SnapshotRestoreFailure(UiText.SnapWhyBackup, e); }
-                next = CreateWorld(mount, source, translation, fresh =>
+                next = CreateWorld(pending, source, translation, fresh =>
                 {
                     fresh.Options.TraceInstructions = vm.Options.TraceInstructions;
                     fresh.AttachSaves(normal); fresh.ContinuePersistentSession(vm); if (project is not null) fresh.LoadProject(project);
-                }, choice, state.Vm.Scheduler);
+                }, project, midiBank, resourceWarning, detachOnFailure: true, choice, state.Vm.Scheduler);
                 var inspector = ReadSnapshotState(() => next.Prepare(state, blocks, consoleLocale));
                 if (state.HistoricalDisplay) next.HistoricalSummary = metadata.Text;
                 return new(normal.Flush, () =>
                 {
                     masterAudio.FlushPendingSave(clock.ElapsedMilliseconds, force: true);
-                    masterAudio.Rebind(next.Audio.Mixer);
-                    output?.UseMixer(next.Audio.Mixer); var previous = owner.Replace(next); world = next;
-                    files = world.Files; translations = world.Translations; scripts = world.Scripts; vm = world.Vm; presenter = world.Presenter;
-                    renderer = world.Renderer; media = world.Media; audio = world.Audio; fonts = world.Fonts; text = world.Text; input = world.Input; localization = world.Overlay;
-                    debugHost!.Rebind(world, inspector); controls?.Rebind(world); pathCommands.Rebind(world); ConnectEvents();
-                    beforeFlip = beforeLoad = null; lastFlip = state.FlipRegistered ? vm.Flip : null; historicalDisplay = state.HistoricalDisplay; pages.Clear(); visiblePages = checked((int)Math.Min(int.MaxValue, vm.PageCount));
+                    var previous = Publish(next, inspector);
+                    lastFlip = state.FlipRegistered ? vm.Flip : null; historicalDisplay = state.HistoricalDisplay; visiblePages = checked((int)Math.Min(int.MaxValue, vm.PageCount));
                     window.SetFullscreen(vm.Expressions.Resolve("@FullScr")!.Value.AsBool());
                     restoreWindow = (renderer.OutputWidth, renderer.OutputHeight) == (window.FramebufferWidth, window.FramebufferHeight) ? null : (window.FramebufferWidth, window.FramebufferHeight);
-                    lastClock = state.Clock; startup.Resume(lastClock.Now, vm.Now); virtualOffset = lastClock.Now - frameTime;
-                    window.RestoreIme(state.Ime, vm.FocusedControl); renderer.Present();
-                    try { previous.Discard(); } catch (Exception e) { log.Write(LogLevel.Debug, LogSource.Save, e.ToString()); }
-                    playbackClock.Restore(lastClock, clock.ElapsedMilliseconds); replaced = presented = true;
-                }, next.Discard);
+                    lastClock = state.Clock; startup.Resume(lastClock.Now, vm.Now);
+                    window.RestoreIme(state.Ime, vm.FocusedControl); PresentReplacement(previous);
+                }, () => { if (world != next) next.Discard(); });
             }
-            catch { next?.Discard(); mount.Dispose(); throw; }
+            catch { next?.Discard(); throw; }
 
             static T ReadSnapshotState<T>(Func<T> read)
             {
@@ -353,20 +399,110 @@ public static class GameApplication
                 }
             }
         }
-        using var snapshots = !snapshotLayers ? null : new SnapshotCommands(dataDirectory, new(options, files, fontCatalog),
+        using var snapshots = !snapshotLayers ? null : new SnapshotCommands(dataDirectory, new(options, () => files, fontCatalog),
             () => new(new(localization.Language, localization.FontOverride, localization.FontScale), translations.Sources.Languages.ToArray(), files.SelectedPaths),
-            () => world.Blocked(window), () => presented && !startup.Playing, Freeze, StageRestore, s => log.Write(LogLevel.Debug, LogSource.Save, s), suspended =>
+            ignoreInput => world.Blocked(window, ignoreInput), () => presented && !startup.Playing, Freeze, StageRestore, s => log.Write(LogLevel.Debug, LogSource.Save, s), suspended =>
             {
                 output?.SetSuspended(suspended || pauseInactive && !window.Focused && !localization.ChoosingPath);
                 if (!suspended) playbackClock.Rebase(clock.ElapsedMilliseconds);
             });
-        using var debugger = debugHost = new GameDebugger(options, vm, log, consoleShortcut, controls, rayLog, consoleLocale, dialogs, pathCommands, settings, offscreenConsole, snapshots, saveLocations) { InspectorTranslations = translations };
+        using var debugger = debugHost = new GameDebugger(options, vm, log, consoleShortcut, controls, rayLog, consoleLocale, dialogs, pathCommands, settings, offscreenConsole, snapshots, saveLocations, offscreenWindows) { InspectorTranslations = translations };
         using var agentControl = new AgentControlHost(options, options.Game, project?.ProjectName.Text, dataDirectory, log, command => debugHost?.ExecuteConsole(command));
-        if (options.AllowsDeveloperWindows || agentControl.Settings.CliEnabled || agentControl.Settings.McpEnabled || agentControl.Settings.HttpEnabled)
+        bool Paused() => agentControl.VmPausedByAgent || pauseInactive && !window.Focused && !localization.ChoosingPath;
+        bool BackupBeforeRestart(bool wasComposing)
         {
-            if (agentControl.Settings.CliEnabled || agentControl.Settings.McpEnabled || agentControl.Settings.HttpEnabled) agentControl.Start();
-            debugger.AttachAgentControl(agentControl);
-            if (debugger.Session is { } agentSession) agentControl.AttachSession(agentSession, snapshots);
+            string reason;
+            try
+            {
+                if (snapshots is null) return false;
+                if (snapshots.SaveBeforeRestart(wasComposing) is not { } blocked) return true;
+                reason = consoleLocale[blocked];
+            }
+            catch (Exception e) when (e is not OutOfMemoryException) { reason = e.Message.TrimEnd('.', '。', '\r', '\n'); }
+            log.Write(LogLevel.Warn, LogSource.Save, consoleLocale.Format(UiText.RestartBackupSkipped, reason));
+            return false;
+        }
+        string Restart()
+        {
+            if (localization.DialogOpen || localization.ChoosingPath) throw new FormatException(consoleLocale.Format(UiText.Unavailable, "restart"));
+            output?.SetSuspended(true);
+            GameWorld? next = null;
+            try
+            {
+                if (!(options.ConfirmRestart?.Invoke() ?? GameOpening.ConfirmRestart(window.Handle, consoleLocale)))
+                    return consoleLocale[UiText.RestartCancelled];
+
+                // No live bindings or save files change while loading and rendering the candidate.
+                using var pending = OpenMount(); var mount = pending.Files;
+                var (source, translation) = Remount(mount, rescan: true);
+                var current = translations.Sources.Find(localization.Language);
+                var languageId = current is null ? localization.Language : translation.Sources.Find(current.Source, current.Name)?.Language
+                    ?? throw new DirectoryNotFoundException(current.Directory);
+                translation.Select(languageId);
+                var choice = new SnapshotLocale(languageId, localization.FontOverride, localization.FontScale);
+                var bank = PrepareBank(mount);
+                var config = VmProjectLoader.Load(mount, encoding);
+                bool inactive = FocusPolicy.PauseOnInactive(options, mount, encoding);
+                var normal = OpenSaves(mount); vm.WriteExitStatus(normal);
+                var nextWarnings = new List<string>(); var warn = ReportTo(nextWarnings);
+                StartupPresentation intro = null!;
+                next = CreateWorld(pending, source, translation, fresh =>
+                {
+                    fresh.Options.TraceInstructions = vm.Options.TraceInstructions;
+                    intro = ColdStart(fresh, mount, translation, normal, config, warn, loadSlot: null);
+                    if (intro.Playing)
+                    {
+                        // Start is delayed until the last slide. Validate and cache the entry before committing.
+                        source.Load(config?.InitialScript.Text ?? "ゲームメイン.lsb");
+                        fresh.Expressions.Resolve("@FullScr")!.Set(window.Fullscreen);
+                    }
+                }, config, bank, warn, detachOnFailure: true, choice);
+                var inspector = new VariableInspector(next.Vm, consoleLocale) { Package = translation.Package };
+                next.Renderer.BeginFrame();
+                next.GameScene = intro.Scene ?? next.Presenter.Build(); next.Renderer.SetScene(next.GameScene);
+                next.Renderer.Render(TimeSpan.Zero, drawToWindow: false); next.Renderer.EndFrame();
+
+                masterAudio.FlushPendingSave(clock.ElapsedMilliseconds, force: true);
+                bool wasComposing = world.Composing(window);
+                input.Suspend();
+                bool saved = BackupBeforeRestart(wasComposing);
+                normal.Flush();
+                var previous = Publish(next, inspector);
+                project = config; midiBank = bank; startup = intro; pauseInactive = inactive;
+                warnings = nextWarnings; resourceWarning = warn;
+                width = renderer.LogicalWidth; height = renderer.LogicalHeight; window.SetLogicalSize(width, height);
+                window.RestoreIme([], null); agentControl.ResetSession();
+                lastFlip = null; historicalDisplay = false; restoreWindow = null;
+                visiblePages = pageCount = 0; selections.Clear(); selectionCount = 0;
+                titleTaken = timedTaken = false; nextClick = options.AutoClickAfterMs;
+                lastClock = new(0, options.Speed, 0, false, options.SpeedMax);
+                PresentReplacement(previous);
+                var message = consoleLocale[saved ? UiText.RestartedWithSnapshot : UiText.Restarted];
+                localization.ShowToast(message); return message;
+            }
+            catch (Exception e) when (e is not OutOfMemoryException && next != world)
+            {
+                next?.Discard();
+                var message = consoleLocale.Format(UiText.RestartFailed, e.Message.TrimEnd('.', '。', '\r', '\n'));
+                log.Write(LogLevel.Debug, LogSource.Player, e.ToString()); localization.ShowToast(message, error: true);
+                throw new FormatException(message, e);
+            }
+            finally
+            {
+                playbackClock.Rebase(clock.ElapsedMilliseconds);
+                output?.SetSuspended(Paused());
+            }
+        }
+        if (options.ConfirmRestart is not null || options.AllowsDeveloperWindows && offscreenConsole is null)
+        {
+            debugger.RestartGame = Restart;
+            if (options.AllowsDeveloperWindows) window.RestartGame = debugger.RequestRestart;
+        }
+        bool agentEnabled = agentControl.Settings.CliEnabled || agentControl.Settings.McpEnabled || agentControl.Settings.HttpEnabled;
+        if (options.AllowsDeveloperWindows || agentEnabled)
+        {
+            if (agentEnabled) agentControl.Start();
+            debugger.AttachAgentControl(agentControl, deferSession: !agentEnabled);
         }
         started?.Invoke();
         for (int frame = 0; frame < options.Frames && !window.ShouldClose; frame++)
@@ -376,7 +512,7 @@ public static class GameApplication
             var stages = perf is null ? null : new Dictionary<string, double>();
             long stageTick = frameStart;
             void Stage(string name) { long tick = Stopwatch.GetTimestamp(); if (stages is not null) stages[name] = Stopwatch.GetElapsedTime(stageTick, tick).TotalMilliseconds; stageTick = tick; }
-            bool paused = agentControl.VmPausedByAgent || pauseInactive && !window.Focused && !localization.ChoosingPath;
+            bool paused = Paused();
             output?.SetSuspended(paused);
             frameTime = options.VirtualTime ? (long)frame * options.FrameMs : clock.ElapsedMilliseconds;
             cacheLifetime.FrameMilliseconds = frameTime; // Real time continues while paused/minimized; virtual time is the frame clock itself.
@@ -432,6 +568,7 @@ public static class GameApplication
                 actual = actual with { PressedKeys = Without(actual.PressedKeys, KeyboardKey.F12), DownKeys = Without(actual.DownKeys, KeyboardKey.F12), ReleasedKeys = Without(actual.ReleasedKeys, KeyboardKey.F12) };
             if (perfTitle is not null) actual = perfTitle.FilterInput(actual);
             bool wasFullscreen = window.Fullscreen;
+            actual = window.FilterRestartShortcut(actual, options.AllowsDeveloperWindows && !localization.DialogOpen && !localization.ChoosingPath && !localization.BlocksGameInput).Input;
             actual = localization.ChoosingPath ? window.FilterMuteShortcut(actual, allowMute: false).Input
                 : window.ApplyShortcuts(actual, allowMute: !localization.BlocksGameInput);
             if (wasFullscreen != window.Fullscreen) vm.Expressions.Resolve("@FullScr")!.Set(window.Fullscreen);
@@ -490,7 +627,7 @@ public static class GameApplication
             var scene = localization.Compose(gameScene, presenter); bool overlayDrawn = !ReferenceEquals(scene, gameScene);
             string cursorSource = localization.BlocksGameInput ? "" : presenter.Hover?.Owner.Get(PropertyType.PR_CURSOR).AsString() ?? "";
             if (cursorSource.Length == 0) cursorSource = vm.Expressions.Resolve("@Cursor")!.Value.AsString();
-            window.SetCursorSource(cursorSource, path => files.ReadAllBytes(path), ResourceWarning);
+            window.SetCursorSource(cursorSource, path => files.ReadAllBytes(path), resourceWarning);
             if (!localization.BlocksGameInput && presenter.EditCaret is { } caret) window.SetTextCaret(caret.Position, caret.Height);
             window.SetTextInput(localization.BlocksGameInput ? null : vm.FocusedControl);
             if (beforeLoad is null && vm.Flip is { } flip && !ReferenceEquals(flip, lastFlip))
@@ -597,7 +734,7 @@ public static class GameApplication
         };
         if (options.Report is not null) PlayerReports.Write(options.Report, result);
         recent?.Finished(options.Game, translations.Package?.Manifest.DisplayName);
-        if (Environment.UserInteractive && options.AllowsFaultDialog && offscreenConsole is null &&
+        if (Environment.UserInteractive && options.AllowsFaultDialog && !offscreen &&
             vm.State == VmState.Faulted && vm.Diagnostics.Errors.LastOrDefault() is { } fault)
         {
             if (OperatingSystem.IsWindows()) NativeSystemDialogs.ScriptError(window.Handle, FormatScriptFault(fault, log.FilePath));

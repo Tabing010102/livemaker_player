@@ -94,6 +94,8 @@ public sealed class UiSnapshotConsoleTests
         Assert.Contains("移除此替换包(&R)", zhMenus, StringComparison.Ordinal);
         Assert.Contains("声音（100%）", zhMenus, StringComparison.Ordinal);
         Assert.Contains("静音(&M)\tCtrl+M", zhMenus, StringComparison.Ordinal);
+        Assert.Contains("重新启动游戏(&R)…\tCtrl+Shift+R", zhMenus, StringComparison.Ordinal);
+        Assert.Contains("省内存模式（重启播放器后生效）", zhMenus, StringComparison.Ordinal);
         var rows = File.ReadAllLines(Path.Combine(root, "console-menus-zh.txt")).SkipWhile(s => !s.Contains("字号（110%）", StringComparison.Ordinal)).Take(4).ToArray();
         Assert.Equal(["字号（110%）", "[ ] 放大 5%", "[ ] 缩小 5%", "[ ] 恢复 100%"], rows.Select(s => s.Trim()));
         if (!darkPairOnly) File.WriteAllLines(Path.Combine(root, "font-scale-menu-zh.txt"), rows);
@@ -109,6 +111,8 @@ public sealed class UiSnapshotConsoleTests
         Assert.Contains("&Remove this pack", enMenus, StringComparison.Ordinal);
         Assert.Contains("Audio (100%)", enMenus, StringComparison.Ordinal);
         Assert.Contains("&Mute\tCtrl+M", enMenus, StringComparison.Ordinal);
+        Assert.Contains("&Restart game…\tCtrl+Shift+R", enMenus, StringComparison.Ordinal);
+        Assert.Contains("Memory saver (after restarting Player)", enMenus, StringComparison.Ordinal);
         if (darkPairOnly)
         {
             Assert.Contains("界面主题", zhMenus, StringComparison.Ordinal); Assert.Contains("[x] 深色", zhMenus, StringComparison.Ordinal);

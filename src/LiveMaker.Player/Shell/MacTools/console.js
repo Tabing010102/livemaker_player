@@ -16,7 +16,7 @@ function menuBar(menus) {
             for (const item of items) {
                 if (item.id === '-') continue;
                 if (item.items) { add(item.items, [...parents,caption(item.text)]); continue; }
-                const text = [...parents,caption(item.text)].join(' › ');
+                const text = [...parents,caption(item.text)].join(' › ') + (item.id === 'restart' ? '  Ctrl+Shift+R' : '');
                 const opt = new Option((item.checked ? '✓ ' : '') + text, item.id);
                 opt.disabled = !item.enabled;
                 select.append(opt); entries.set(item.id,item);
@@ -96,6 +96,9 @@ function build() {
     };
     document.addEventListener('keydown', e => {
         if (e.isComposing) return;
+        if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'r' && e.target !== cmd && e.target !== find) {
+            handled(e); if (!e.repeat) invoke('restart'); return;
+        }
         const id = shortcut(e) ? ({o:'PathOpen', e:'vars', f:'CFind', g:e.shiftKey?'CFindPrevious':'CFindNext', l:'CClear', m:'mute','=':'scale +','-':'scale -'})[e.key.toLowerCase()]
             : ({F4:'perf next',F6:'overlay',F7:'language next',F8:e.shiftKey?'font next':'font pick',F9:'reload',F10:'layout',F11:'full',F12:'shot'})[e.key];
         if (id) { handled(e); if (!e.repeat) invoke(id); }

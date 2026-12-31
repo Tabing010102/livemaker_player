@@ -17,13 +17,25 @@ F3 控制台的 `snapshot save [NOTE]` 保存最近一次已呈现的游戏帧�
 - [VM 取样](../../src/LiveMaker.Core/Vm/LmVm.Session.cs)在帧间取独立的场景/执行记录、普通变量与表行的副本、只读内存资源引用。复用原生 slot/companion 的字段映射，但不执行 `GameSave`、`GameLoad` 或额外的 AfterLoad 回调。保留已在栈上的回调、已派发的事件、同名对象被替换前的等待身份，以及预算切开的待提交请求。压缩、原生变量/表编码、哈希、校验和文件发布在工作线程；另一个快照操作按顺序执行。
 - [渲染](../../src/LiveMaker.Player/Presentation/PresentationRenderer.Session.cs)保存 Fade 等效果真正的旧面、冻结 mask 和必要的两个模糊面。LCM/LMT 从同一时间轴位置和逐轨状态求值。通常不存最终帧，恢复 N 不途经 `vm.Update`；例外是原生延迟读档确实先显示上一场景的那个边界。F6/通知覆盖层不属于快照，在覆盖层影响画面期间保留独立的游戏合成面。缩略图是最长边 160 的 RGBA8。跨当前窗口尺寸先按原输出分辨率合成，后续主动调整窗口可触发重新布局。
 - [混音](../../src/LiveMaker.Media/Audio/MixerSession.cs)记录声道源内容摘要、顺序、源采样相位、循环端点、暂停、音量/声像、线性及 dB 包络，包括已让出公开名字的淡出声道。新 mixer 在接入现有设备前定位并预取进行中的渐进音源；不保存 PCM 缓存或设备在途样本。MIDI seek 不能恢复已发 Note On 的长音及混响尾音，属下述 C 档。设备首声、欠载与 MIDI 尾音仍须回录实测。
-- [恢复](../../src/LiveMaker.Player/GameApplication.cs)先验证并建立独立的 VFS、VM、字体、解码器和 GL 目标。以当前 VM 的最新 Status 加正常 `save.dat` 的槽建立候选会话，在当前窗口之外的渲染目标重建 N；校验和预绘失败时丢弃候选，不退出旧 VM。成功交接前先写固定编号 `before-restore`，然后提交正常 Status，才切换 VM/混音器/首帧和时钟。恢复 `before-restore` 本身时先完整读入目标，再覆盖该文件。无可保存游戏帧时跳过这次自动保存。对话框、按着键/鼠标、IME 组字或播放外部视频时不接受操作；正常退出不自动建快照。
+- [恢复](../../src/LiveMaker.Player/GameApplication.cs)先验证并建立独立的 VFS、VM、字体、解码器和 GL 目标。以当前 VM 的最新 Status 加正常 `save.dat` 的槽建立候选会话，在当前窗口之外的渲染目标重建 N；校验和预绘失败时丢弃候选，不退出旧 VM。成功交接前先写固定编号 `before-restore`，然后提交正常 Status，才切换 VM/混音器/首帧和时钟。恢复 `before-restore` 本身时先完整读入目标，再覆盖该文件。无可保存游戏帧或备份失败时取消恢复。对话框、按着键/鼠标、IME 组字或播放外部视频时不接受操作；正常退出不自动建快照。
+
+## 同进程重启
+
+`restart` 在帧间与快照恢复共用发布路径，保留主窗口和音频设备。游戏窗口的 Ctrl+Shift+R 只发请求，持续过滤 R 到松键。控制台菜单、快捷键和命令都经 `DebugCommandQueue` 排队；尚无调试会话时 `GameDebugger` 在下一次 `BetweenFrames` 处理挂起请求。确认期间停止 VM 更新并暂停输出，默认取消。退出确认流程时重新建立墙钟基线，并按当前暂停策略恢复设备。
+
+1. 确认后，按规范化的游戏入口重开 VFS，重扫译包、已挂载的替换包、MIDI 音色库和项目。`PendingMount` 在移交所有权前负责异常清理。`WriteExitStatus` 在独立 `VmSaveStore` 中删除退出时应清理的 `save:` 捕获并写入最新 Status。新 VM 挂载这个存档，再加载项目和入口脚本。开场图延迟 `Start` 时也先读入入口脚本；遵守 `--no-splash`，忽略 `--load-slot`。两种候选世界都显式启用 `detachOnFailure`，预绘成功前不写盘。
+2. 刷新待提交的音量偏好。先记住 IME 组字状态，再用 `SceneInput.Suspend()` 清除按键、重复计时和鼠标捕获。确认框可能接走松键消息，只有这次自动备份忽略窗口的按住状态。`SaveBeforeRestart()` 仍检查对话框、IME、视频和首帧；受阻或写入失败时记录警告并继续。正常存档的 `Flush()` 必须成功；失败时丢弃候选，已成功写入的备份仍可见。
+3. 把全局音量和设备接到新混音器，切换世界并重绑 VM 事件、控制台及工具。清空旧转场、输入法、光标、页面计数、变量修改器和 Agent 的 VM 暂停、单步及在途输入。保留用户侧控制暂停、请求历史、窗口大小和全屏状态，F4 保留当前页并重新采样。游戏时钟从零起步，使用启动参数指定的速度。呈现预绘帧，调用 `previous.Discard()` 释放旧媒体、图形与文件资源，本轮不再执行 VM 更新。
+
+`SessionGeneration` 变化会让打开的快照窗口重读列表。用 `snapshot list auto` 查看 `before-restart`，用 `snapshot restore before-restart` 恢复；适用相同的文件身份与永久进度规则。被清理的临时 `save:` 捕获不会随快照回来。参见[决策](../decisions.md#d-game-restart)和[自动化回归](../../tests/LiveMaker.Player.Tests/GameRestartTests.cs)。
+
+**实机补验。** Windows 和 macOS 各选一段有持续声音的场景，首次打开 F3 前按 Ctrl+Shift+R，在确认框停留数秒后按回车。默认应取消，声音和画面从暂停点继续。再打开快照窗口和变量批量修改窗口，按快捷键后在弹窗内松开键并确认。核对 PID、窗口位置、全屏和音量保持，旧声音停止，批量窗口关闭，快照列表刷新。恢复 `before-restart` 后检查 Ctrl/Shift 和鼠标均未卡住。播放视频时再确认一次，检查日志中的跳过原因和旧音轨是否停止。
 
 ## 磁盘格式与内容身份
 
 位置为每游戏存档目录（或 `--save-dir`）下的 `snapshots/<id>.lmsnap`。手动编号用本地时间 `yyyyMMdd-HHmmss`；同秒发布不覆盖，原子改名冲突时依次取 `-2`、`-3`。自动槽通过同目录唯一临时文件校验、`Flush(true)` 和替换发布。
 
-`before-restore` 与 `before-restart` 各自覆盖自己的文件；新自动保存替换该槽的旧备注。`SnapshotCommands.SaveBeforeRestart()` 供宿主在帧间调用，等待前一操作结束后检查可保存条件，受阻返回原因，成功返回 `null`，写入错误交给调用者。本阶段没有重启入口。
+`before-restore` 与 `before-restart` 各自覆盖自己的文件；新自动保存替换该槽的旧备注。`SnapshotCommands.SaveBeforeRestart()` 等待前一操作结束后检查可保存条件，受阻返回原因，成功返回 `null`，写入错误交给调用者。
 
 `SnapshotMetadata` 增加两个可选字段，空值省略。`Note` 去首尾空白、连续 CR/LF/Tab 合成一个空格，最多 200 个 UTF-16 单元，截断不拆代理对。`AutoKind` 的 `restore` / `restart` 对应两个固定槽；读取旧文件时仍按这两个编号认出自动保存。其它非空标记归为通用自动保存。没有标记且不属于固定槽的记录归为手动保存。
 
@@ -32,6 +44,8 @@ F3 控制台的 `snapshot save [NOTE]` 保存最近一次已呈现的游戏帧�
 [容器 v1](../../src/LiveMaker.Player/Snapshots/SnapshotFile.cs) 的 52 字节前缀为 `LMSNAP\r\n`、小端 i32 版本、i64 清单偏移、32 字节清单 SHA-256。清单在文件末尾：保存时间、当时的消息摘要、缩略图、Player/游戏/语言身份、依次排列的块名/schema/原始及压缩长度/双 SHA-256。`ReadHeader` 不读块；列表还验压缩字节，恢复再限长解压并验原始哈希。每块 Deflate，块名只作内存索引，不按它解包到文件系统。上限：清单 2 MiB、8192 块、单块 256 MiB、总有效负载 512 MiB。必需块 `slot`、`supplement`、`runtime`；可有 `mem/*`、`from`、`mask`、`blur-from/to`、`display`。未知容器版本不迁移，同一快照没有近似恢复入口。
 
 [身份计算](../../src/LiveMaker.Player/Snapshots/SnapshotAssets.cs)使用内容 SHA-256：托管 Player 绑定 Core、Media、Player、raylib、字体和 MIDI 程序集 MVID，Native AOT 绑定当前 EXE 的内容；并核包内 raylib DLL 和实际加载的 FFmpeg 库。游戏清单包括选择的归档名、编码、根目录下的 LPB/LPR、完整归档及分卷、散件与音色库候选；根 `save.dat`、内置/指定译包根不算游戏本体。另绑定所选译包的文件树、按注册顺序排列的字体文件、语言/字体/比例。重建活动脚本时还核对 VM 实际加载过的脚本源字节。已通过游戏文件选择器授权的文件按原路径和内容核对；只有本机已批准的文件才可重新挂载，文件内的陌生路径不授予读权限。资源相同而当前使用别的语言/字体可直接切回。
+
+`SnapshotAssets.CaptureMount()` 经委托取当前 VFS，游戏线程先复制归档名和按挂载顺序排列的多媒体包目录，再把分离数据交给哈希工作线程。快照恢复和重启后均以新挂载为准，添加、移除或修改替换包会影响资源身份。
 
 首次通读文件；Windows 能取得卷号、文件 ID、长度、文件系统 **ChangeTime** 时，可在自己的 `cache/snapshot-sha256-v1.json` 缓存大文件内容哈希。这些条件任一改变就重算；小于 64 KiB、两秒内写过或取不到可靠标识的文件每次通读。同长度且改回 mtime 的普通替换仍可发现。保守地绑定所有已注册系统字体和游戏目录散件，因此更换一款尚未使用的字体或修改无关散件也可能失配。散件查找与原 VFS 一样不跟随重解析点。摘要用于一致性，不是对恶意篡改者的签名；文件树不是跨多个写入者的事务视图，边扫描边反复修改、驱动/字体栅格器或系统时钟变化不保证逐位一致。
 

@@ -129,9 +129,11 @@ internal sealed unsafe partial class Win32DebugWindows
         protected override void Closed() => StopWatching();
         private void StopWatching() { watcher?.Dispose(); watcher = null; }
 
+        private long sessionGeneration;
         private void Tick()
         {
             if (!IsWindowVisible(hwnd)) return;
+            if (sessionGeneration != port.SessionGeneration) { sessionGeneration = port.SessionGeneration; refreshNeeded = true; }
             if (chinese != Ui.Chinese) { Labels(); Layout(); RebuildList(); }
             if (operation is { IsCompleted: true } reply)
             {

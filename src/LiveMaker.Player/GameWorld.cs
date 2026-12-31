@@ -18,6 +18,15 @@ using Raylib_cs;
 
 namespace LiveMaker.Player;
 
+// Covers startup failures before the world takes ownership, without pinning the first VFS until exit.
+internal sealed class PendingMount(GameFileSystem files) : IDisposable
+{
+    private GameFileSystem? pending = files;
+    internal GameFileSystem Files => pending ?? throw new InvalidOperationException("Mount already transferred.");
+    internal GameFileSystem Take() { var result = Files; pending = null; return result; }
+    public void Dispose() => pending?.Dispose();
+}
+
 internal sealed class GameWorldOwner(GameWorld initial) : IDisposable
 {
     public GameWorld Current { get; private set; } = initial;
@@ -49,14 +58,14 @@ internal sealed class GameWorld : IDisposable
         LmEncoding encoding, PlayerWindow window, SystemFontCatalog catalog, CacheLifetime cache, PerformanceSettings settings,
         Lazy<MeltySynth.SoundFont?> bank, PlayerLog log, PerformanceLog? perf, Action<string> resourceWarning, Action<string> fontWarning,
         PlayerFontSettings? fontSettings, ConsoleLocale locale, DialogSlot dialogs, Win32PathDialogs? paths, bool scenarioPanel,
-        Action<LmVm> initialize, SnapshotLocale? selection = null, SessionScheduler? scheduler = null, Action? toggleConsole = null)
+        Action<LmVm> initialize, (int Width, int Height) logicalSize, bool detachOnFailure, SnapshotLocale? selection = null, SessionScheduler? scheduler = null, Action? toggleConsole = null)
     {
         Files = Own(files); Scripts = scripts; Translations = translations;
         try
         {
             Fonts = Own(new FontProvider(catalog, translations.Package?.Manifest.Fonts));
             Fonts.LoadPixelFonts(files, encoding.GameEncoding, resourceWarning);
-            Renderer = Own(new PresentationRenderer(window.LogicalWidth, window.LogicalHeight, window.FramebufferWidth, window.FramebufferHeight, Fonts, cache)
+            Renderer = Own(new PresentationRenderer(logicalSize.Width, logicalSize.Height, window.FramebufferWidth, window.FramebufferHeight, Fonts, cache)
                 { TextureBudgetBytes = settings.Texture.Value, FontAtlasBudgetBytes = settings.Atlas.Value });
             var backend = new FfmpegBackend(diagnostic: message => log.Write(LogLevel.Warn, LogSource.Media, message));
             Media = new(files, encoding.GameEncoding, settings.Image.Value, cache, backend)
@@ -93,14 +102,15 @@ internal sealed class GameWorld : IDisposable
             if (selection is not null) Overlay.UseSnapshotFont(selection.Font, selection.Scale);
             Media.Diagnostic = Vm.ReportMissingResource;
         }
-        catch { if (selection is not null) Vm?.DetachSession(); Dispose(); throw; }
+        catch { if (detachOnFailure) Vm?.DetachSession(); Dispose(); throw; }
     }
     internal void Discard() { Vm.DetachSession(); Dispose(); }
-    internal UiText? Blocked(PlayerWindow window)
+    internal bool Composing(PlayerWindow window) => window.Composing || Vm.FocusedControl?.Control.Edit.Composition.Length > 0;
+    internal UiText? Blocked(PlayerWindow window, bool ignoreInput = false)
     {
         if (Overlay.DialogOpen || Vm.SystemHost is PlayerSystemHost { DialogOpen: true }) return UiText.SnapWhyDialog;
-        if (window.Composing || Vm.FocusedControl?.Control.Edit.Composition.Length > 0) return UiText.SnapWhyIme;
-        if (window.InputHeld || Vm.Input.LeftDown || Vm.Input.RightDown || Vm.Input.KeysDown.Count != 0 || Input.Captured is not null) return UiText.SnapWhyInput;
+        if (Composing(window)) return UiText.SnapWhyIme;
+        if (!ignoreInput && (window.InputHeld || Vm.Input.LeftDown || Vm.Input.RightDown || Vm.Input.KeysDown.Count != 0 || Input.Captured is not null)) return UiText.SnapWhyInput;
         if (Vm.Scene.Objects.Any(o => o.Kind == SceneObjectKind.Movie && Vm.Video.GetPlayback(o.Name) is { Playing: true } or { Paused: true })) return UiText.SnapWhyVideo;
         return null;
     }

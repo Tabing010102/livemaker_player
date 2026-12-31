@@ -98,6 +98,11 @@ internal sealed unsafe partial class Win32DebugWindows
         if (key is not (9 or 16)) { EndInputAction(); PostMessageW(console, ConsoleHintWake, 0, 0); }
         else { inputRevision++; if (commandError is not null) { commandError = null; UpdateConsoleHint(); } }
         if (msg.Window == input && ctrl && !alt && key is 'C' or 'L') { DispatchNormally(ref msg); return true; }
+        if (key == 'R' && ctrl && shift && !alt)
+        {
+            if (msg.Window == input || msg.Window == findBox || Composing(msg.Window)) { DispatchNormally(ref msg); return true; }
+            if ((msg.L & (1 << 30)) != 0) return true;
+        }
         if (TranslateAcceleratorW(console, accelerators, ref msg) != 0) return true;
         if (ctrl || alt) return false;
         if (msg.Window == findBox)
@@ -132,9 +137,15 @@ internal sealed unsafe partial class Win32DebugWindows
         var hwnd = console;
         task.ConfigureAwait(false).GetAwaiter().OnCompleted(() => { _ = task.Exception; PostMessageW(hwnd, ConsoleWake, 0, 0); });
     }
+    private long consoleSession;
     private void ConsoleTick(bool languageChanged)
     {
         if (consoleStatus == 0) return;
+        if (consoleSession != commands.SessionGeneration)
+        {
+            consoleSession = commands.SessionGeneration; cycle = null; pendingTab = null; completionCache = new(commands.Candidates);
+            statusRequest = null; statusRequestedAt = 0; snapshot = null; UpdateConsoleHint();
+        }
         if (languageChanged) TranslateConsole();
         bool refreshBar = false;
         if (statusRequest is { IsCompleted: true } result)

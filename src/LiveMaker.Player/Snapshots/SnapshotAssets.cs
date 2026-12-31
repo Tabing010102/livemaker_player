@@ -16,24 +16,30 @@ namespace LiveMaker.Player.Snapshots;
 
 // The worker receives the trusted mounts from the host. A snapshot never supplies a path
 // for hashing or a new external translation/font source to register.
-internal sealed class SnapshotAssets(GameOptions options, GameFileSystem files, SystemFontCatalog catalog)
+internal sealed class SnapshotAssets(GameOptions options, Func<GameFileSystem> current, SystemFontCatalog catalog)
 {
-    private readonly string game = files.GameDirectory;
-    private readonly string archive = Path.GetFileName(files.Archive?.Path) ?? "";
-    private readonly string translations = files.TranslationsDirectory;
+    private readonly string game = current().GameDirectory;
+    private readonly string translations = current().TranslationsDirectory;
     private readonly string[] fonts = catalog.FilePaths();
-    private readonly string dataDirectory = files.DataDirectory ?? "";
+    private readonly string dataDirectory = current().DataDirectory ?? "";
     private static readonly Lazy<string> Build = new(() => RuntimeFeature.IsDynamicCodeSupported
         ? string.Join('/', typeof(GameApplication).Module.ModuleVersionId, typeof(LmVm).Module.ModuleVersionId, typeof(MixerAudioHost).Module.ModuleVersionId,
             typeof(Raylib_cs.Raylib).Module.ModuleVersionId, typeof(FontStashSharp.FontSystem).Module.ModuleVersionId, typeof(MeltySynth.SoundFont).Module.ModuleVersionId)
         : Digest(Environment.ProcessPath!));
-    private readonly string? saveDirectory = files.SaveDirectory;
+    private readonly string? saveDirectory = current().SaveDirectory;
     private Dictionary<string, CachedDigest> cache = new(StringComparer.OrdinalIgnoreCase);
     private HashSet<string> approved = new(StringComparer.OrdinalIgnoreCase);
     private bool loaded, dirty;
     private readonly Lock gate = new();
 
-    internal SnapshotIdentity Measure(SnapshotLocale locale, AvailableLanguage[] languages, string[]? selectedFiles = null)
+    // Copy mutable mount information on the game thread, before dispatching a hash worker.
+    internal sealed record Mount(string Archive, string[] Packs);
+    internal Mount CaptureMount()
+    {
+        var files = current();
+        return new(Path.GetFileName(files.Archive?.Path) ?? "", files.AssetPacks.Select(p => p.Directory).ToArray());
+    }
+    internal SnapshotIdentity Measure(SnapshotLocale locale, AvailableLanguage[] languages, string[]? selectedFiles = null, Mount? mount = null)
     {
         // Serialize hash cache access, not the game thread. The first scan hashes the full
         // containers including unused volumes. Subsequent Windows scans read NTFS change times.
@@ -42,20 +48,22 @@ internal sealed class SnapshotAssets(GameOptions options, GameFileSystem files, 
             LoadCache();
             selectedFiles ??= [];
             foreach (var selected in selectedFiles) if (approved.Add(selected)) dirty = true;
-            string gameHash = GameHash(selectedFiles);
-            var result = new SnapshotIdentity(PlayerHash(), gameHash, LocaleHash(locale, languages), locale, selectedFiles); SaveCache(); return result;
+            mount ??= CaptureMount();
+            string gameHash = GameHash(selectedFiles, mount.Archive);
+            var result = new SnapshotIdentity(PlayerHash(), gameHash, LocaleHash(locale, languages, mount.Packs), locale, selectedFiles); SaveCache(); return result;
         }
     }
-    internal UiText? Check(SnapshotIdentity id, AvailableLanguage[] languages)
+    internal UiText? Check(SnapshotIdentity id, AvailableLanguage[] languages, Mount? mount = null)
     {
         lock (gate)
         {
             LoadCache();
             try { if (id.Player != PlayerHash()) return UiText.SnapWhyVersion; }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return UiText.SnapWhyVersion; }
-            try { if (LocaleHash(id.Locale, languages) != id.Resources) return UiText.SnapWhyLocale; }
+            mount ??= CaptureMount();
+            try { if (LocaleHash(id.Locale, languages, mount.Packs) != id.Resources) return UiText.SnapWhyLocale; }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return UiText.SnapWhyLocale; }
-            try { if (id.SelectedFiles is null || !approved.IsSupersetOf(id.SelectedFiles) || GameHash(id.SelectedFiles) != id.Game) return UiText.SnapWhyGame; }
+            try { if (id.SelectedFiles is null || !approved.IsSupersetOf(id.SelectedFiles) || GameHash(id.SelectedFiles, mount.Archive) != id.Game) return UiText.SnapWhyGame; }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return UiText.SnapWhyGame; }
             SaveCache(); return null;
         }
@@ -70,7 +78,7 @@ internal sealed class SnapshotAssets(GameOptions options, GameFileSystem files, 
             if (File.Exists(path)) { writer.Write(relative); writer.Write(Content(path)); }
         }
     });
-    private string GameHash(string[] selectedFiles) => DigestMap(writer =>
+    private string GameHash(string[] selectedFiles, string archive) => DigestMap(writer =>
     {
         writer.Write(archive); writer.Write(options.Encoding);
         foreach (var path in Tree(game, p => string.Equals(p, translations, StringComparison.OrdinalIgnoreCase) ||
@@ -87,7 +95,7 @@ internal sealed class SnapshotAssets(GameOptions options, GameFileSystem files, 
         { writer.Write(bank.Source); writer.Write(Content(bank.Path)); }
         foreach (var selected in selectedFiles) { writer.Write(selected); writer.Write(Content(selected)); }
     });
-    private string LocaleHash(SnapshotLocale locale, AvailableLanguage[] languages) => DigestMap(writer =>
+    private string LocaleHash(SnapshotLocale locale, AvailableLanguage[] languages, string[] packs) => DigestMap(writer =>
     {
         if (locale.Language is { } id)
         {
@@ -96,10 +104,10 @@ internal sealed class SnapshotAssets(GameOptions options, GameFileSystem files, 
             foreach (var path in Tree(package.Directory)) { writer.Write(Path.GetRelativePath(package.Directory, path)); writer.Write(Content(path)); }
         }
         foreach (var path in fonts) { writer.Write(Path.GetFileName(path)); writer.Write(Content(path)); }
-        foreach (var pack in files.AssetPacks)
+        foreach (var directory in packs)
         {
-            writer.Write("asset-pack:"); writer.Write(pack.Directory);
-            foreach (var path in Tree(pack.Directory)) { writer.Write(Path.GetRelativePath(pack.Directory, path)); writer.Write(Content(path)); }
+            writer.Write("asset-pack:"); writer.Write(directory);
+            foreach (var path in Tree(directory)) { writer.Write(Path.GetRelativePath(directory, path)); writer.Write(Content(path)); }
         }
     });
     private static IEnumerable<string> Tree(string directory, Func<string, bool>? skip = null)

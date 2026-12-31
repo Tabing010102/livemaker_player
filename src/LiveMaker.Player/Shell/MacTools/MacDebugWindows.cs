@@ -14,7 +14,8 @@ internal sealed class MacDebugWindows(DebugCommandQueue port, PlayerLog log, Dia
 {
     private readonly MacToolWindow console = new("console", 920, 540);
     private readonly ConsoleHistory history = new();
-    private readonly MacVariableBrowser browser = new();
+    private MacVariableBrowser browser = new();
+    private long sessionGeneration;
     private MacToolWindow? inspector, batch, cache;
     private MacToolWindow? saveLocation;
     private MacToolWindow? speed;
@@ -57,6 +58,14 @@ internal sealed class MacDebugWindows(DebugCommandQueue port, PlayerLog log, Dia
     }
     public void Poll()
     {
+        if (sessionGeneration != port.SessionGeneration)
+        {
+            sessionGeneration = port.SessionGeneration;
+            browser = new(); completion = null;
+            batch?.Dispose(); batch = null;
+            snapshots?.Window.Changed();
+        }
+        inspector?.SetSession(sessionGeneration);
         PollTool(console, UiText.ConsoleTitle, ConsoleAction);
         if (inspector != null) PollTool(inspector, UiText.InspectorTitle, (s, action, a) =>
         {
@@ -88,8 +97,11 @@ internal sealed class MacDebugWindows(DebugCommandQueue port, PlayerLog log, Dia
     private void PollTool(MacToolWindow window, UiText title, Func<DebugSession, string, JsonElement, object?> handler)
     {
         // Range input can arrive much faster than frames. Keep it out of the command queue.
+        long generation = sessionGeneration;
+        bool sessionBound = window == inspector || window == batch;
         window.Poll((action, args) => window == audio && action == "volume" ? LiveVolume(args) : port.Post<object?>(s =>
         {
+            if (sessionBound && generation != s.SessionGeneration && action != "labels") return null;
             switch (action)
             {
                 case "labels": return MacToolWindow.Labels(Ui);

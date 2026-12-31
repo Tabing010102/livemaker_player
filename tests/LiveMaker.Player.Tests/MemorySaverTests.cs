@@ -95,12 +95,12 @@ public sealed class MemorySaverTests
         {
             var game = ConsoleMenu.Build(ui, status, true, false)[1].Items!;
             int index = Array.FindIndex(game, i => i.Id == nameof(UiText.PsMinimized)) + 1;
-            Assert.Equal(nameof(UiText.MemSaver), game[index].Id); return game[index];
+            Assert.Equal(nameof(UiText.MemSaverMenu), game[index].Id); return game[index];
         }
         string off = active ? "关，重启 Player 后生效" : "关", on = active ? "开" : "开，重启 Player 后生效";
         Assert.False(Menu(null).Enabled);
         var item = Menu(session.Status()); Assert.True(item.Enabled); Assert.False(item.Checked);
-        Assert.Equal("省内存模式（重启后生效）", item.Text); Assert.Equal("memsaver on", item.Command);
+        Assert.Equal("省内存模式（重启播放器后生效）", item.Text); Assert.Equal("memsaver on", item.Command);
         Assert.Equal("省内存模式: " + off, session.Command("MEMSAVER").Text); Assert.False(File.Exists(s.GlobalPath));
         Assert.False(session.Command("memsaver toggle").Success); Assert.False(session.Command("memsaver off now").Success);
         Assert.Equal("省内存模式: " + on, session.Command(item.Command!).Text);
@@ -111,7 +111,7 @@ public sealed class MemorySaverTests
         session.Command("memsaver on"); Assert.Contains("省内存模式：" + off + "（默认）", session.Command("settings reset").Text, StringComparison.Ordinal);
         Assert.False(Menu(session.Status()).Checked); Assert.Equal(["on", "off"], CompletionWord.At("memsaver ", 9).Candidates());
         Assert.Contains("查看或切换省内存模式。更改在下次启动 Player 时生效。", session.Command("help memsaver").Text, StringComparison.Ordinal);
-        session.Command("lang en"); Assert.Equal("Memory saver (after restart)", Menu(session.Status()).Text);
+        session.Command("lang en"); Assert.Equal("Memory saver (after restarting Player)", Menu(session.Status()).Text);
         Assert.Equal("Memory saver: off" + (active ? ", takes effect after restarting the Player" : ""), session.Command("memsaver").Text);
         Assert.Equal("Usage: memsaver [on|off]\nShow or change memory saver mode. Changes apply the next time the Player starts.\nExample: memsaver on", session.Command("help memsaver").Text);
     }

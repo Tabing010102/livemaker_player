@@ -78,8 +78,8 @@ internal sealed unsafe partial class Win32DebugWindows
     private void ApplyEdit()
     {
         if (slice?.MissingParent == true) return;
-        if (Selection() is { Count: > 1 } s) { if (multi?.CommonType is { } kind) SubmitEdit(commands.Batch(s, new(BatchOperation.Set, Draft(), RequiredType: kind)), true); }
-        else if ((draftTarget ?? bound?.Row) is { Writable: true } target) SubmitEdit(commands.Set(target, Draft()), true);
+        if (Selection() is { Count: > 1 } s) { if (multi?.CommonType is { } kind) SubmitEdit(commands.Batch(s, new(BatchOperation.Set, Draft(), RequiredType: kind), editorSession), true); }
+        else if ((draftTarget ?? bound?.Row) is { Writable: true } target) SubmitEdit(commands.Set(target, Draft(), editorSession), true);
     }
     private void ToggleHold(bool? unlock = null)
     {
@@ -87,16 +87,16 @@ internal sealed unsafe partial class Win32DebugWindows
         if (Selection() is { Count: > 1 } s)
         {
             var op = unlock switch { null => BatchOperation.ToggleLock, true => BatchOperation.Unlock, false => BatchOperation.Lock };
-            SubmitEdit(commands.Batch(s, new(op, dirty ? Draft() : null, RequiredType: dirty ? multi?.CommonType : null)), !(unlock ?? multi?.AllLocked == true)); return;
+            SubmitEdit(commands.Batch(s, new(op, dirty ? Draft() : null, RequiredType: dirty ? multi?.CommonType : null), editorSession), !(unlock ?? multi?.AllLocked == true)); return;
         }
         if (bound is not { Row.Expandable: false } item) return;
-        if (item.Locks > 0) SubmitEdit(commands.Release(item.Row));
-        else if (item.Row.Writable) SubmitEdit(commands.Hold(draftTarget ?? item.Row, dirty ? Draft() : null), true);
+        if (item.Locks > 0) SubmitEdit(commands.Release(item.Row, editorSession));
+        else if (item.Row.Writable) SubmitEdit(commands.Hold(draftTarget ?? item.Row, dirty ? Draft() : null, editorSession), true);
     }
     private void Nudge(int delta, bool commit)
     {
         if (EditorType != "Integer") return;
-        if (multi is not null && commit && Selection() is { } s) { SubmitEdit(commands.Batch(s, new(BatchOperation.Add, delta.ToString(CultureInfo.InvariantCulture), RequiredType: "Integer"))); return; }
+        if (multi is not null && commit && Selection() is { } s) { SubmitEdit(commands.Batch(s, new(BatchOperation.Add, delta.ToString(CultureInfo.InvariantCulture), RequiredType: "Integer"), editorSession)); return; }
         string input = Text(number); if (multi is not null && input.Length == 0) input = "0";
         if (!int.TryParse(input, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) || (long)n + delta is < int.MinValue or > int.MaxValue)
         { resultSuccess = false; resultText = $"✗ {DateTime.Now:HH:mm:ss}  " + Ui.Format(UiText.InvalidValue, Text(number)); UpdateNotice(); return; }
@@ -123,9 +123,9 @@ internal sealed unsafe partial class Win32DebugWindows
         if (h == boolean && code == 1) { StartDraft(); ApplyEdit(); return; }
         if (code != 0) return;
         if (h == refresh) RefreshQuery();
-        else if (h == recordSnapshot && recording is null) recording = commands.RecordSnapshot(SendMessageW(withinResults, 0xf0, 0, 0) != 0 ? browser : null);
+        else if (h == recordSnapshot && recording is null) recording = commands.RecordSnapshot(SendMessageW(withinResults, 0xf0, 0, 0) != 0 ? browser : null, editorSession);
         else if (h == automatic) { autoRefresh = SendMessageW(automatic, 0xf0, 0, 0) != 0; if (autoRefresh) refreshAfter = 0; }
-        else if (h == batchButton) OpenBatch(); else if (h == undoButton || h == redoButton) SubmitEdit(commands.Submit(h == undoButton ? "undo" : "redo"));
+        else if (h == batchButton) OpenBatch(); else if (h == undoButton || h == redoButton) SubmitEdit(commands.InspectorCommand(h == undoButton ? "undo" : "redo", editorSession));
         else if (h == back) Back(); else if (h == breadcrumb) BackTo(0);
         else if (parentLinks.IndexOf(h) is var level && level >= 0) BackTo(level + 1);
         else if (h == gridButton || h == listButton)
@@ -157,7 +157,7 @@ internal sealed unsafe partial class Win32DebugWindows
         if (ctrl && key is 'Z' or 'Y')
         {
             if (msg.Window == search || edit && msg.Window != boolean) return false;
-            SubmitEdit(commands.Submit(key == 'Y' || shift ? "redo" : "undo")); return true;
+            SubmitEdit(commands.InspectorCommand(key == 'Y' || shift ? "redo" : "undo", editorSession)); return true;
         }
         if (ctrl && key == 'L') { ToggleHold(); return true; }
         if (ctrl && key == 'C' && (shift || msg.Window == list)) { CopySelected(shift ? 6 : 5); return true; }
@@ -208,7 +208,7 @@ internal sealed unsafe partial class Win32DebugWindows
         yield return (6, multiple ? UiText.BatchCopyAddress : UiText.VarCopyAddress, true); yield return (7, UiText.VarCopySet, writable); yield return (0, null, true);
         yield return multiple ? (11, UiText.CSelectAll, true) : (8, UiText.VarExpand, expandable); if (lockedCategory) yield return (9, UiText.VarUnlockAll, true);
     }
-    private void CopySelected(int format) { if (Selection() is { Count: > 0 } s) copying = commands.CopyVariables(s, format); }
+    private void CopySelected(int format) { if (Selection() is { Count: > 0 } s) copying = commands.CopyVariables(s, format, editorSession); }
     private void ContextMenu(nint packed)
     {
         Pair point;
@@ -233,7 +233,7 @@ internal sealed unsafe partial class Win32DebugWindows
             {
                 case 1: FocusEditor(); break; case 2: ToggleHold(false); break; case 3: ToggleHold(true); break;
                 case var id and >= 4 and <= 7: CopySelected(id); break;
-                case 8: EnterRow(); break; case 9: SubmitEdit(commands.Submit("unlock all")); break;
+                case 8: EnterRow(); break; case 9: SubmitEdit(commands.InspectorCommand("unlock all", editorSession)); break;
                 case 10: OpenBatch(); break; case 11: SelectAllRows(); break;
             }
         }

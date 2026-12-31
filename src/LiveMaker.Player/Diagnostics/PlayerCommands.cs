@@ -13,7 +13,11 @@ internal sealed class PlayerCommands(PlayerWindow window, PerformanceTitle title
 {
     internal Action<SpeedDialogSnapshot>? OpenSpeedDialog { get; set; }
     internal Action<AudioDialogSnapshot>? OpenAudioDialog { get => performance.OpenAudioDialog; set => performance.OpenAudioDialog = value; }
-    internal void Rebind(GameWorld world) { overlay = world.Overlay; vm = world.Vm; files = world.Files; fontFamilies = null; }
+    internal void Rebind(GameWorld world)
+    {
+        overlay = world.Overlay; vm = world.Vm; files = world.Files; fontFamilies = null;
+        sampleStart = null; frames = actualFps = 0;
+    }
     public string Execute(CommandSpec cmd, string? arg, ConsoleLocale ui, string? operand = null)
     {
         if (PlayerPathCommands.Handles(cmd.Name)) return paths.Execute(cmd, arg, ui, operand);

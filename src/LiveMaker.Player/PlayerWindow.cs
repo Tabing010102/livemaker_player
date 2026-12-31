@@ -32,9 +32,11 @@ public sealed class PlayerWindow : IDisposable
         Win32Theme.ApplyFrame(Handle);
     }
     internal Action? ToggleMute { get; set; }
-    private bool swallowMute;
-    public int LogicalWidth { get; }
-    public int LogicalHeight { get; }
+    internal Action? RestartGame { get; set; }
+    private bool swallowMute, swallowRestart;
+    public int LogicalWidth { get; private set; }
+    public int LogicalHeight { get; private set; }
+    internal void SetLogicalSize(int width, int height) => (LogicalWidth, LogicalHeight) = (width, height);
     public int FramebufferWidth => Math.Max(1, Raylib.GetRenderWidth());
     public int FramebufferHeight => Math.Max(1, Raylib.GetRenderHeight());
     public Viewport Viewport => Viewport.Fit(LogicalWidth, LogicalHeight, FramebufferWidth, FramebufferHeight);
@@ -108,22 +110,30 @@ public sealed class PlayerWindow : IDisposable
     internal (PlayerInput Input, bool Handled) FilterMuteShortcut(PlayerInput input, bool allowMute = true) =>
         ApplyMuteShortcut(input, allowMute, ToggleMute, ref swallowMute);
 
-    internal static (PlayerInput Input, bool Handled) ApplyMuteShortcut(PlayerInput input, bool allowMute, Action? toggleMute, ref bool swallowKey)
+    internal (PlayerInput Input, bool Handled) FilterRestartShortcut(PlayerInput input, bool allowRestart) =>
+        ApplyRestartShortcut(input, allowRestart, RestartGame, ref swallowRestart);
+
+    internal static (PlayerInput Input, bool Handled) ApplyMuteShortcut(PlayerInput input, bool allowMute, Action? toggleMute, ref bool swallowKey) =>
+        FilterControlKey(input, (int)KeyboardKey.M, allowMute, toggleMute, ref swallowKey);
+
+    internal static (PlayerInput Input, bool Handled) ApplyRestartShortcut(PlayerInput input, bool allowRestart, Action? restart, ref bool swallowKey) =>
+        FilterControlKey(input, (int)KeyboardKey.R, allowRestart && input.DownKeys.Any(k => k is 340 or 344), restart, ref swallowKey);
+
+    private static (PlayerInput Input, bool Handled) FilterControlKey(PlayerInput input, int key, bool allowed, Action? invoke, ref bool swallowKey)
     {
-        const int key = (int)KeyboardKey.M;
         bool triggered = !swallowKey;
         if (triggered)
         {
-            if (!allowMute || toggleMute is null || !input.PressedKeys.Contains(key) ||
+            if (!allowed || invoke is null || !input.PressedKeys.Contains(key) ||
                 input.DownKeys.Any(k => k is 342 or 346) || !input.DownKeys.Any(k => k is 341 or 345)) return (input, false);
-            toggleMute();
+            invoke();
         }
-        // Ctrl can be released first, or a dialog can open while M is still down.
+        // The modifiers may be released first; keep swallowing across dialogs and world changes.
         swallowKey = !input.ReleasedKeys.Contains(key) && (input.DownKeys.Contains(key) || input.PressedKeys.Contains(key));
-        return (input with { PressedKeys = WithoutM(input.PressedKeys), DownKeys = WithoutM(input.DownKeys),
-            ReleasedKeys = WithoutM(input.ReleasedKeys), Text = triggered ? "" : input.Text }, triggered);
+        return (input with { PressedKeys = Without(input.PressedKeys), DownKeys = Without(input.DownKeys),
+            ReleasedKeys = Without(input.ReleasedKeys), Text = triggered ? "" : input.Text }, triggered);
 
-        static IReadOnlyList<int> WithoutM(IReadOnlyList<int> keys) => !keys.Contains(key) ? keys :
+        IReadOnlyList<int> Without(IReadOnlyList<int> keys) => !keys.Contains(key) ? keys :
             keys.Count == 1 ? [] : keys.Where(k => k != key).ToArray();
     }
 
@@ -139,12 +149,17 @@ public sealed class PlayerWindow : IDisposable
         else StepScale(key == 61 ? 1 : -1);
         return input with { PressedKeys = input.PressedKeys.Where(k => k != key).ToArray(), DownKeys = input.DownKeys.Where(k => k != key).ToArray(), Text = "" };
     }
+    internal void ResetSessionCursors()
+    {
+        if (OperatingSystem.IsWindows()) cursor?.Reset();
+        failedCursors.Clear();
+    }
     public void SetCursorSource(string source, Func<string, byte[]> read, Action<string> diagnostic)
     {
         if (!OperatingSystem.IsWindows() || cursor is null) return;
         if (failedCursors.Contains(source)) { cursor.Select("", read); return; }
         try { cursor.Select(source, read); }
-        catch (Exception ex) when (ex is IOException or ArgumentException or System.ComponentModel.Win32Exception or OverflowException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or System.ComponentModel.Win32Exception or OverflowException)
         { failedCursors.Add(source); cursor.Select("", read); diagnostic($"cursor:{source}: {ex.Message}"); }
     }
 

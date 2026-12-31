@@ -81,6 +81,27 @@ public sealed class SaveIntegrationTests
         Assert.Empty(vm.Diagnostics.Errors);
     }
     [Fact]
+    public void StagedExitCopiesReadProgressAndCleansOnlyTheCandidateUntilFlush()
+    {
+        var game = Scratch(); var save = Scratch();
+        var word = new TpWord(); word.Glyphs.Add(new CharacterGlyph(Str("A")));
+        var source = new MemoryScriptSource(); source.Add("main.lsb", Script(ExecutionTests.Text(word, true), Wait("TRUE", 10000)));
+        using var files = GameFileSystem.Open(game, saveDirectory: save);
+        using var vm = new LmVm(source, screenCapture: new CaptureHost()) { Files = files };
+        vm.AttachSaves(new(new(), save, game)); vm.Scene.Create("message", SceneObjectKind.Message);
+        Assert.True(vm.Expressions.Evaluator.Evaluate("SaveScreen(\"save:temp.gal\",2,2,FALSE,1)").AsBool());
+        Assert.True(vm.Expressions.Evaluator.Evaluate("SaveScreen(\"mem:temp.gal\",2,2,FALSE,1)").AsBool());
+        var path = vm.Saves!.Path!; var original = File.ReadAllBytes(path);
+        vm.Start("main.lsb"); vm.Update(0); vm.Update(1); vm.Update(500);
+        var mark = Assert.Single(vm.ReadMarks);
+        var candidate = new VmSaveStore(new(), save, game); vm.WriteExitStatus(candidate);
+        Assert.Null(candidate.Find("save:temp.gal")); Assert.True(files.Exists("save:temp.gal")); Assert.True(files.Exists("mem:temp.gal"));
+        Assert.Equal(original, File.ReadAllBytes(path)); Assert.Single(vm.ReadMarks);
+        candidate.Flush();
+        using var next = new LmVm(source); next.AttachSaves(new(new(), save, game));
+        Assert.Contains(mark, next.ReadMarks); Assert.Null(next.Saves!.Find("save:temp.gal"));
+    }
+    [Fact]
     public void SaveScreenUsesIndependentDefaultDimensionsAndPersistsOnlyDurableResources()
     {
         var game = Scratch(); var save = Scratch(); var capture = new CaptureHost();

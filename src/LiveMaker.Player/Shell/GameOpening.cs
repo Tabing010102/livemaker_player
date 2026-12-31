@@ -24,6 +24,10 @@ internal static class GameOpening
         OperatingSystem.IsMacOS() ? MacDialogs.Confirm(ui.Format(UiText.PathConfirmOpen, name), ui) :
             PathNative.MessageBoxW(owner, ui.Format(UiText.PathConfirmOpen, name), "LiveMaker Player", 0x124) == 6; // Yes/No, default No
 
+    internal static bool ConfirmRestart(nint owner, ConsoleLocale ui) =>
+        OperatingSystem.IsMacOS() ? MacDialogs.Confirm(ui[UiText.RestartConfirm], ui, ui[UiText.RestartTitle]) :
+        OperatingSystem.IsWindows() && PathNative.MessageBoxW(owner, ui[UiText.RestartConfirm], ui[UiText.RestartTitle], 0x124) == 6;
+
     internal static void Fault(GameOptions options, Exception error, string? logPath, Action<string, string>? show = null)
     {
         if (!Environment.UserInteractive || !options.AllowsFaultDialog) return;

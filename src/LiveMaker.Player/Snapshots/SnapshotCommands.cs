@@ -29,7 +29,7 @@ internal readonly record struct SnapshotActions(SnapshotRow? Row, bool Busy)
     internal bool CanRestore => !Busy && Row is { Reason: null };
     internal bool CanDelete => !Busy && Row is not null;
 }
-internal sealed record SnapshotSelection(SnapshotLocale Locale, AvailableLanguage[] Packages, string[]? SelectedFiles = null);
+internal sealed record SnapshotSelection(SnapshotLocale Locale, AvailableLanguage[] Packages, string[]? SelectedFiles = null, SnapshotAssets.Mount? Mount = null);
 internal sealed class SnapshotRestoreFailure(UiText reason, Exception? cause = null) : Exception(cause?.Message, cause)
 {
     internal UiText Reason { get; } = reason;
@@ -37,10 +37,11 @@ internal sealed class SnapshotRestoreFailure(UiText reason, Exception? cause = n
 internal sealed record RestoreCandidate(Action FlushStatus, Action Publish, Action Discard);
 
 internal sealed class SnapshotCommands(string saveDirectory, SnapshotAssets assets, Func<SnapshotSelection> selection,
-    Func<UiText?> blocked, Func<bool> presented, Func<FrozenSession> freeze,
+    Func<bool, UiText?> blocked, Func<bool> presented, Func<FrozenSession> freeze,
     Func<SnapshotMetadata, Dictionary<string, byte[]>, RestoreCandidate> stage, Action<string> diagnostic, Action<bool>? suspend = null) : IDisposable
 {
     internal string DirectoryPath => GamePath.GetContainedPath(saveDirectory, "snapshots");
+    private SnapshotSelection Current() => selection() with { Mount = assets.CaptureMount() };
     private Task pending = Task.CompletedTask;
     internal IEnumerable<string> Ids() => !Directory.Exists(DirectoryPath) ? [] : Directory.EnumerateFiles(DirectoryPath, "*.lmsnap")
         .Select(p => Path.GetFileNameWithoutExtension(p)).Where(ValidId).OrderDescending(StringComparer.Ordinal).ToArray();
@@ -51,8 +52,8 @@ internal sealed class SnapshotCommands(string saveDirectory, SnapshotAssets asse
     private FileStream Open(string id) => new(PathFor(id), FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
     internal Task<SnapshotRow[]> Rows()
     {
-        var packages = selection().Packages;
-        var reading = Task.Run(() => List(packages));
+        var selected = Current();
+        var reading = Task.Run(() => List(selected.Packages, selected.Mount));
         // Serialize with restore without retaining the completed task's decoded previews after the window closes.
         pending = Task.WhenAll((Task)reading); return reading;
     }
@@ -76,7 +77,7 @@ internal sealed class SnapshotCommands(string saveDirectory, SnapshotAssets asse
             var task = Task.Run(() => UpdateNote(id!, SnapshotMetadata.NormalizeNote(note), ui));
             pending = task; return task;
         }
-        var selected = selection();
+        var selected = Current();
         if (op == "save")
         {
             var task = SaveManual(selected, ui, note);
@@ -86,7 +87,7 @@ internal sealed class SnapshotCommands(string saveDirectory, SnapshotAssets asse
         {
             var task = Task.Run(() =>
             {
-                var rows = List(selected.Packages);
+                var rows = List(selected.Packages, selected.Mount);
                 var visible = SnapshotRow.Filter(rows, filter);
                 return new DebugReply(true, rows.Length == 0 ? ui[UiText.SnapEmpty] : visible.Length == 0 ? ui[UiText.SnapFilterEmpty] :
                     string.Join('\n', visible.Select(r => r.ListLabel(ui))));
@@ -96,7 +97,7 @@ internal sealed class SnapshotCommands(string saveDirectory, SnapshotAssets asse
         suspend?.Invoke(true);
         try { return Task.FromResult(Restore(id!, ui, selected)); } finally { suspend?.Invoke(false); }
     }
-    private UiText? BlockReason() => blocked() ?? (presented() ? null : UiText.SnapWhyStarting);
+    private UiText? BlockReason(bool ignoreInput = false) => blocked(ignoreInput) ?? (presented() ? null : UiText.SnapWhyStarting);
     private static string ErrorMessage(Exception error) => error.Message.TrimEnd('.', '。', '\r', '\n');
 
     private async Task<DebugReply> SaveManual(SnapshotSelection selected, ConsoleLocale ui, string? note)
@@ -147,7 +148,7 @@ internal sealed class SnapshotCommands(string saveDirectory, SnapshotAssets asse
             diagnostic(e.ToString()); return new(false, ui.Format(UiText.SnapDeleteFailed, ErrorMessage(e), id));
         }
     }
-    internal SnapshotRow[] List(AvailableLanguage[] packages)
+    internal SnapshotRow[] List(AvailableLanguage[] packages, SnapshotAssets.Mount? mount = null)
     {
         var rows = new List<SnapshotRow>();
         var checkedIds = new Dictionary<(string Player, string Game, string Resources, string? Language, string Selected), UiText?>();
@@ -157,7 +158,7 @@ internal sealed class SnapshotCommands(string saveDirectory, SnapshotAssets asse
             {
                 using var file = Open(id); var info = SnapshotFile.Read(file, false).Metadata;
                 var bound = info.Identity; var key = (bound.Player, bound.Game, bound.Resources, bound.Locale.Language, string.Join('\0', bound.SelectedFiles));
-                if (!checkedIds.TryGetValue(key, out var reason)) checkedIds.Add(key, reason = assets.Check(bound, packages));
+                if (!checkedIds.TryGetValue(key, out var reason)) checkedIds.Add(key, reason = assets.Check(bound, packages, mount));
                 rows.Add(new(id, info.Saved, info.Text, info.Preview, reason, info.Note ?? "", info.AutoKind));
             }
             catch (Exception e) when (e is not OutOfMemoryException)
@@ -174,7 +175,7 @@ internal sealed class SnapshotCommands(string saveDirectory, SnapshotAssets asse
         {
             // Close the reader before writing before-restore: it may itself be the chosen file.
             using (var file = Open(id)) contents = SnapshotFile.Read(file, true);
-            if (assets.Check(contents.Metadata.Identity, current.Packages) is { } reason) return Failure(reason);
+            if (assets.Check(contents.Metadata.Identity, current.Packages, current.Mount) is { } reason) return Failure(reason);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
@@ -207,11 +208,14 @@ internal sealed class SnapshotCommands(string saveDirectory, SnapshotAssets asse
     }
     // Called at a presented-frame boundary. Report a blocked frame to the host and let I/O
     // failures propagate, just as they do before restore. No restart is initiated here.
-    internal UiText? SaveBeforeRestart()
+    internal UiText? SaveBeforeRestart(bool wasComposing = false)
     {
         pending.GetAwaiter().GetResult();
-        if (BlockReason() is { } reason) return reason;
-        SaveAutomatic(selection(), "restart");
+        // Suspend cleared the VM's input, including edit composition. The modal dialog may
+        // have consumed key-up messages, so the window's held keys are no longer authoritative.
+        if (wasComposing) return UiText.SnapWhyIme;
+        if (BlockReason(ignoreInput: true) is { } reason) return reason;
+        SaveAutomatic(Current(), "restart");
         return null;
     }
 
@@ -223,7 +227,7 @@ internal sealed class SnapshotCommands(string saveDirectory, SnapshotAssets asse
 
     private string Save(FrozenSession frame, SnapshotSelection selected, string? note, string? autoKind)
     {
-        var identity = assets.Measure(selected.Locale, selected.Packages, selected.SelectedFiles);
+        var identity = assets.Measure(selected.Locale, selected.Packages, selected.SelectedFiles, selected.Mount);
         Directory.CreateDirectory(DirectoryPath);
         string temporary = GamePath.GetContainedPath(saveDirectory, $"snapshots/{Guid.NewGuid():N}.tmp");
         try

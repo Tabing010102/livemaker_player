@@ -15,7 +15,7 @@ internal sealed class StartupPresentation
 {
     private const int FadeMs = 300;
     private readonly Queue<TranslationSplash> pending;
-    private readonly Func<string, RgbaImage?> load;
+    private Func<string, RgbaImage?>? load;
     private readonly Action<string> warning;
     private Action? startGame;
     private readonly List<SplashResult> finished = [];
@@ -47,7 +47,7 @@ internal sealed class StartupPresentation
     }
     public bool Playing => slide is not null;
     public long GameTime => Playing ? 0 : now - epoch;
-    internal void Resume(long playback, long game) { slide = null; sprite = null; startGame = null; now = playback; epoch = playback - game; }
+    internal void Resume(long playback, long game) { slide = null; sprite = null; startGame = null; load = null; now = playback; epoch = playback - game; }
     public IReadOnlyList<SplashResult> Report => slide is null ? finished : [.. finished, new(slide.Image, now - started, skipped)];
 
     private void Next(long at)
@@ -56,7 +56,7 @@ internal sealed class StartupPresentation
         {
             try
             {
-                var image = load(next.Image) ?? throw new InvalidDataException("Image missing or not decodable.");
+                var image = load!(next.Image) ?? throw new InvalidDataException("Image missing or not decodable.");
                 float ratio = Math.Min(1, Math.Min((float)width / image.Width, (float)height / image.Height));
                 float w = image.Width * ratio, h = image.Height * ratio;
                 sprite = new(image, new((width - w) / 2, (height - h) / 2, w, h));
@@ -65,7 +65,7 @@ internal sealed class StartupPresentation
             catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or NotSupportedException)
             { warning($"splash: {next.Image}: {ex.Message}"); }
         }
-        slide = null; sprite = null; epoch = now; startGame!(); startGame = null;
+        slide = null; sprite = null; load = null; epoch = now; startGame!(); startGame = null;
     }
 
     public void Advance(long playbackMs)

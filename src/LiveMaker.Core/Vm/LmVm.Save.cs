@@ -124,6 +124,13 @@ public sealed partial class LmVm
         WriteStatus(Saves);
         Saves.Flush();
     }
+    // Stage a normal exit in a separate store. The live VM and its mem: files remain usable on failure.
+    internal void WriteExitStatus(VmSaveStore destination)
+    {
+        foreach (var name in deleteCapturesAtExit)
+            if (!name.StartsWith("mem:", StringComparison.OrdinalIgnoreCase)) destination.Remove(name);
+        WriteStatus(destination);
+    }
     // Staging a replacement session needs the current persistent state without committing either VM.
     internal void WriteStatus(VmSaveStore destination)
     {

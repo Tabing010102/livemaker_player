@@ -64,7 +64,12 @@ internal sealed class AgentControlHost : IDisposable
     internal bool Paused => Snapshot().Paused;
     internal bool VmPausedByAgent => Volatile.Read(ref vmPausedByAgent);
     internal void AttachWindow(Action open) => openWindow = open;
-    internal void AttachSession(DebugSession session, SnapshotCommands? snapshots) => runtime.AttachSession(() => session.Variables, snapshots);
+    internal void AttachSession(DebugSession session, SnapshotCommands? snapshots) => runtime.AttachSession(() => session.Variables, snapshots, session.CommandQueue);
+    internal void ResetSession()
+    {
+        stepFrames = 0; SetVmPaused(false);
+        runtime.ResetSession();
+    }
 
     internal void Start()
     {
@@ -154,7 +159,7 @@ internal sealed class AgentControlHost : IDisposable
         }
     }
 
-    private Task<ControlIpcResponse> HandleIpcAsync(ControlIpcRequest request, CancellationToken cancellationToken)
+    internal Task<ControlIpcResponse> HandleIpcAsync(ControlIpcRequest request, CancellationToken cancellationToken)
     {
         string source = request.Client switch { "mcp-stdio" => "MCP-stdio", "mcp-http" => "MCP-HTTP", _ => "CLI" };
         var current = Settings;
@@ -355,6 +360,7 @@ internal sealed class AgentControlRuntime
     private readonly PlayerLog log;
     private Func<VariableInspector?> inspector = static () => null;
     private SnapshotCommands? snapshots;
+    private DebugCommandQueue? console;
     private ActiveInput? activeInput;
     private sealed record ActiveInput(Pending Pending, Vector2 Start, Vector2 End, int[] Keys, bool Right);
     internal AgentControlRuntime(Func<bool> readOnly, Func<bool> controlSuspended, Func<string, DebugReply?>? command,
@@ -369,7 +375,15 @@ internal sealed class AgentControlRuntime
         if (cancellationToken.CanBeCanceled) cancellationToken.Register(() => tcs.TrySetResult(new(request.Jsonrpc, request.Id, Error: new("timeout", "The request timed out."))));
         return tcs.Task;
     }
-    internal void AttachSession(Func<VariableInspector?> variables, SnapshotCommands? snapshots) { inspector = variables; this.snapshots = snapshots; }
+    internal void AttachSession(Func<VariableInspector?> variables, SnapshotCommands? snapshots, DebugCommandQueue console)
+    { inspector = variables; this.snapshots = snapshots; this.console = console; }
+    internal void ResetSession()
+    {
+        static void Cancel(Pending item) => item.Reply.TrySetResult(Failure(item.Request, "session_changed", "The game session changed."));
+        if (activeInput is { } active) Cancel(active.Pending);
+        activeInput = null; frame = null; renderer = null; startedAt = 0;
+        lock (gate) while (pending.TryDequeue(out var item)) Cancel(item);
+    }
     internal ControlVariableRow InspectVariableForTesting(string address) => (inspector() ?? throw new InvalidOperationException("The debug variable session is unavailable.")).ControlGet(address);
     internal void Drain(GameFrame current, PresentationRenderer currentRenderer)
     {
@@ -403,10 +417,27 @@ internal sealed class AgentControlRuntime
                     else { lock (gate) pending.Enqueue(item); break; }
                     continue;
                 }
+                if (item.Request.Method is "snapshot_restore" or "snapshots_restore" && !Paused && !readOnly() && snapshots is not null && console is not null)
+                {
+                    // Drain runs inside BeginFrame/EndFrame. Only the next presented boundary can replace its renderer.
+                    var id = RequiredStringParameter(item.Request, "id");
+                    _ = RestoreAtBoundary(item, console.Submit("snapshot restore " + CompletionWord.Quote(id, true)));
+                    break;
+                }
                 item.Reply.TrySetResult(Handle(item.Request));
             }
             catch (Exception e) when (e is not OutOfMemoryException) { item.Reply.TrySetResult(Failure(item.Request, ErrorCode(e), e.Message)); }
         }
+    }
+
+    private static async Task RestoreAtBoundary(Pending item, Task<DebugReply> work)
+    {
+        try
+        {
+            var reply = await work.ConfigureAwait(false);
+            item.Reply.TrySetResult(Ok(item.Request, new JsonObject { ["success"] = reply.Success, ["message"] = reply.Text }));
+        }
+        catch (Exception e) { item.Reply.TrySetResult(Failure(item.Request, "failed", e.Message)); }
     }
 
     private static string ErrorCode(Exception error) => error.Message.StartsWith("Target not found:", StringComparison.OrdinalIgnoreCase)

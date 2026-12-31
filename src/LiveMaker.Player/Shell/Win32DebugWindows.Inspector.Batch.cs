@@ -100,7 +100,7 @@ internal sealed unsafe partial class Win32DebugWindows
         if (previewTask is null && Environment.TickCount64 >= previewAt)
         {
             KillTimer(batchWindow, 1); previewAt = long.MaxValue; previewGeneration = batchGeneration;
-            previewTask = commands.Preview(batchSelection!, BatchDraft());
+            previewTask = commands.Preview(batchSelection!, BatchDraft(), editorSession);
         }
     }
     private void CloseBatch(bool applyChanges)
@@ -109,7 +109,7 @@ internal sealed unsafe partial class Win32DebugWindows
         if (applyChanges)
         {
             var input = BatchDraft(); if (validPreviewGeneration != batchGeneration || preview is null || preview.Limited || preview.Changed == 0 && !input.AlsoLock) return;
-            SubmitEdit(commands.Batch(batchSelection!, input));
+            SubmitEdit(commands.Batch(batchSelection!, input, editorSession));
         }
         EnableWindow(editor, true); DestroyWindow(batchWindow); batchWindow = 0; batchSelection = null; previewTask = null; preview = null;
         batchChildren.Clear(); batchCancel = 0; if (!snapshotMode) SetFocus(list);

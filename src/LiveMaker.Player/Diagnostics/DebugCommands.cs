@@ -19,13 +19,19 @@ public sealed class DebugCommandQueue
     private bool closed;
     internal ConsoleLocale Locale { get; set; } = ConsoleLocale.Create();
     private long variableRevision;
+    private long sessionGeneration;
+    internal long SessionGeneration => Volatile.Read(ref sessionGeneration);
+    internal void SessionChanged() => Interlocked.Increment(ref sessionGeneration);
     internal long VariableRevision => Volatile.Read(ref variableRevision);
     internal void VariablesChanged() => Interlocked.Increment(ref variableRevision);
 
     internal Func<bool>? GameDialogOpen { get; set; }
     public Task<DebugReply> Submit(string command)
     {
-        if (CompletionWord.At(command.TrimStart(), 0).Command == "snapshot")
+        var name = CompletionWord.At(command.TrimStart(), 0).Command;
+        if (name == "restart")
+            return Post(s => s.Command(command, atBoundary: true), requiresPresentedFrame: true, generation: SessionGeneration);
+        if (name == "snapshot")
         {
             bool modal = GameDialogOpen?.Invoke() == true;
             return Post(s => s.SnapshotCommand(command, modal), requiresPresentedFrame: true).Unwrap();
@@ -33,9 +39,11 @@ public sealed class DebugCommandQueue
         return Post(s => s.Command(command));
     }
     public Task<VariablePage> Inspect(VariableQuery query) => Post(s => s.Variables.Inspect(query));
-    public Task<DebugReply> Set(VariableRow selected, string value) => Post(s => s.Reply(() => s.Variables.Set(selected.Address, value, selected)));
+    public Task<DebugReply> Set(VariableRow selected, string value) => Set(selected, value, SessionGeneration);
+    internal Task<DebugReply> Set(VariableRow selected, string value, long generation) => Post(s => s.Reply(() => s.Variables.Set(selected.Address, value, selected)), generation: generation);
+    internal Task<DebugReply> InspectorCommand(string command, long generation) => Post(s => s.Command(command), generation: generation);
 
-    internal Task<T> Post<T>(Func<DebugSession, T> work, bool requiresPresentedFrame = false)
+    internal Task<T> Post<T>(Func<DebugSession, T> work, bool requiresPresentedFrame = false, long? generation = null)
     {
         var reply = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (gate)
@@ -44,6 +52,7 @@ public sealed class DebugCommandQueue
             else if (pending.Count >= 256) reply.SetException(new InvalidOperationException(Locale[UiText.QueueFull]));
             else pending.Enqueue(new(s =>
             {
+                if (generation.HasValue && generation != s.SessionGeneration) { reply.SetCanceled(); return; }
                 try { reply.SetResult(work(s)); } catch (Exception e) { reply.SetException(e); }
             }, () => reply.SetCanceled(), requiresPresentedFrame));
         }
@@ -70,14 +79,14 @@ public sealed class DebugCommandQueue
         lock (gate) { closed = true; while (pending.TryDequeue(out var request)) request.Cancel(); }
     }
     internal bool AtPresentedFrame { get { lock (gate) return pending.TryPeek(out var next) && next.RequiresPresentedFrame; } }
-    internal Task<BrowserSlice> Browse(BrowserRequest request) => Post(s => s.Variables.Browse(request));
-    internal Task<SnapshotInfo> RecordSnapshot(BrowserQuery? within) => Post(s => s.Variables.RecordSnapshot(within));
-    internal Task<BatchResult> Preview(BrowserSelection selection, BatchInput input) => Post(s => s.Variables.Batch(selection, input));
-    internal Task<DebugReply> Batch(BrowserSelection selection, BatchInput input) => Post(s => s.ApplyBatch(selection, input));
-    internal Task<string> CopyVariables(BrowserSelection selection, int format) => Post(s => s.Variables.CopySelection(selection, format));
+    internal Task<BrowserSlice> Browse(BrowserRequest request, long? generation = null) => Post(s => s.Variables.Browse(request), generation: generation ?? SessionGeneration);
+    internal Task<SnapshotInfo> RecordSnapshot(BrowserQuery? within, long? generation = null) => Post(s => s.Variables.RecordSnapshot(within), generation: generation ?? SessionGeneration);
+    internal Task<BatchResult> Preview(BrowserSelection selection, BatchInput input, long? generation = null) => Post(s => s.Variables.Batch(selection, input), generation: generation ?? SessionGeneration);
+    internal Task<DebugReply> Batch(BrowserSelection selection, BatchInput input, long? generation = null) => Post(s => s.ApplyBatch(selection, input), generation: generation ?? SessionGeneration);
+    internal Task<string> CopyVariables(BrowserSelection selection, int format, long? generation = null) => Post(s => s.Variables.CopySelection(selection, format), generation: generation ?? SessionGeneration);
     internal Task<bool> HideBrowser() => Post(s => { s.Variables.HideBrowser(); return true; });
-    internal Task<DebugReply> Hold(VariableRow row, string? value) => Post(s => s.Reply(() => s.Variables.Lock(row.Address, value, value is null ? null : row)));
-    internal Task<DebugReply> Release(VariableRow row) => Post(s => s.Reply(() => s.Variables.Unlock(row.Address)));
+    internal Task<DebugReply> Hold(VariableRow row, string? value, long? generation = null) => Post(s => s.Reply(() => s.Variables.Lock(row.Address, value, value is null ? null : row)), generation: generation ?? SessionGeneration);
+    internal Task<DebugReply> Release(VariableRow row, long? generation = null) => Post(s => s.Reply(() => s.Variables.Unlock(row.Address)), generation: generation ?? SessionGeneration);
 
     public Task<DebugStatus> Status() => Post(s => s.Status());
     internal Task<SnapshotRow[]> SessionSnapshots() => Post(s => s.Snapshots?.Rows() ?? Task.FromResult(Array.Empty<SnapshotRow>()), requiresPresentedFrame: true).Unwrap();
@@ -112,6 +121,8 @@ public sealed class DebugSession : IDisposable
     internal SnapshotCommands? Snapshots { get; set; }
     internal SaveLocationController? SaveLocations { get; set; }
     internal AgentControlHost? AgentControl { get; set; }
+    internal Func<string>? RestartGame { get; set; }
+    internal long SessionGeneration => queue.SessionGeneration;
     internal bool AtPresentedFrame => queue.AtPresentedFrame;
     internal DebugCommandQueue CommandQueue => queue;
     internal void AttachWindows(IDebugWindows windows)
@@ -123,7 +134,8 @@ public sealed class DebugSession : IDisposable
     }
     internal void Rebind(LmVm next, VariableInspector variables)
     {
-        Variables.Close(); vm = next; Variables = variables; Variables.HistoryChanged = queue.VariablesChanged; queue.VariablesChanged();
+        Variables.Close(); vm = next; Variables = variables; Variables.HistoryChanged = queue.VariablesChanged;
+        queue.SessionChanged(); queue.VariablesChanged();
     }
     public static string Help => ConsoleHelp.Summary(ConsoleLocale.Create());
 
@@ -159,7 +171,8 @@ public sealed class DebugSession : IDisposable
         }
     }
 
-    internal DebugReply Command(string input) => Reply(() =>
+    internal DebugReply Command(string input) => Command(input, atBoundary: false);
+    internal DebugReply Command(string input, bool atBoundary) => Reply(() =>
     {
         log.Write(LogLevel.Info, LogSource.Console, "> " + input);
         var parts = Tokenize(input);
@@ -169,6 +182,8 @@ public sealed class DebugSession : IDisposable
         string? arg = parts.ElementAtOrDefault(1);
         switch (cmd.Name)
         {
+            // Direct calls (including Agent Control's cmd) never acquire interactive confirmation.
+            case "restart": return atBoundary && RestartGame is not null ? RestartGame() : throw Unavailable();
             case "help": return arg is null ? ConsoleHelp.Summary(Ui) : ConsoleHelp.Lookup(arg, Ui).Detail(Ui);
             case "lang":
                 if (arg is not null) Ui.Chinese = arg.ToLowerInvariant() switch { "zh" => true, "en" => false, _ => throw cmd.Invalid(Ui) };

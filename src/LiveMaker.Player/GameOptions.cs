@@ -92,6 +92,7 @@ public sealed record GameOptions(string Game)
     public Action<GameFrame>? FrameObserver { get; init; }
     internal Action<PresentedGameFrame>? Presented { get; init; }
     internal Action<TimeSpan>? SnapshotPause { get; init; }
+    internal Func<bool>? ConfirmRestart { get; init; }
 }
 
 internal sealed record PresentedGameFrame(GameFrame Frame, Presentation.PresentationRenderer Renderer, bool Restored);

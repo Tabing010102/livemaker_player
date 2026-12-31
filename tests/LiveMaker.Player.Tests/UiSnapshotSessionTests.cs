@@ -35,10 +35,10 @@ public sealed class UiSnapshotSessionTests
         string game = Directory.CreateDirectory(Path.Combine(root, "game")).FullName, save = Path.Combine(root, "saves");
         using var files = GameFileSystem.Open(game, saveDirectory: save);
         var selection = new SnapshotSelection(new(null, null, 100), []);
-        var assets = new SnapshotAssets(new(game) { MidiBank = "none" }, files, new());
+        var assets = new SnapshotAssets(new(game) { MidiBank = "none" }, () => files, new());
         var identity = assets.Measure(selection.Locale, []);
         int restoreChecks = 0;
-        using var store = new SnapshotCommands(save, assets, () => selection, () => { restoreChecks++; return UiText.SnapWhyInput; }, () => true,
+        using var store = new SnapshotCommands(save, assets, () => selection, _ => { restoreChecks++; return UiText.SnapWhyInput; }, () => true,
             () => throw new InvalidOperationException(), (_, _) => throw new InvalidOperationException(), _ => { });
         var port = new DebugCommandQueue { Locale = new(true) }; var log = new PlayerLog();
         using var vm = new LmVm(new MemoryScriptSource()); using var windows = new Win32DebugWindows(port, log);

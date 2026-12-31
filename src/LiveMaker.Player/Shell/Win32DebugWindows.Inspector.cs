@@ -27,7 +27,7 @@ internal sealed unsafe partial class Win32DebugWindows
     private SelectionSummary? multi;
     private bool autoRefresh = true, layoutDirty = true;
     private bool? textOptionsAvailable, pendingTextOptions;
-    private long displayedRevision, paintedAt;
+    private long displayedRevision, paintedAt, editorSession;
     private readonly Dictionary<nint, (int X, int Y, int W, int H)> placements = [];
     private readonly Dictionary<nint, string> captions = [];
     private Task<string>? copying;
@@ -54,7 +54,7 @@ internal sealed unsafe partial class Win32DebugWindows
     {
         if (editor == 0)
         {
-            snapshotMode = !activate; editorInitializing = true;
+            snapshotMode = !activate; editorInitializing = true; editorSession = commands.SessionGeneration;
             var init = new Pair { A = sizeof(Pair), B = 1 }; InitCommonControlsEx(ref init);
             editor = Top(Ui[UiText.InspectorTitle], 1040, 680); editorDpi = (int)GetDpiForWindow(editor);
             SetWindowPos(editor, 0, -20000, 0, E(1040), E(680), activate ? 0x16u : 0x14u);
@@ -248,9 +248,30 @@ internal sealed unsafe partial class Win32DebugWindows
     private void EditorTick(bool languageChanged)
     {
         if (editor == 0 || editorInitializing) return;
+        CheckEditorSession();
         BatchTick(languageChanged);
         if (languageChanged) { TranslateEditor(); resultText = null; RefreshQuery(); }
         if (IsWindowVisible(editor)) RefreshEditor();
+    }
+    private void CheckEditorSession()
+    {
+        var currentSession = commands.SessionGeneration;
+        if (editorSession == currentSession) return;
+        CloseBatch(false);
+        browsing = null; requested = null; recording = null; editing = null; copying = null;
+        submittedDraft = -1; resultText = null; editorOptions = []; pendingTextOptions = null;
+        navigation.Clear(); cache.Clear(); slice = null; restore = null; columnKey = null;
+        filling = true;
+        SendMessageW(list, LvCount, 0, 0); SendMessageW(withinResults, 0xf1, 0, 0);
+        SetWindowTextW(multiline, ""); SendMessageW(boolean, ComboSelect, -1, 0);
+        Items(number, [], -1); displayedOptions = [];
+        foreach (var h in parentLinks) Shown(h, false);
+        Caption(pathTail, ""); Caption(breadcrumb, Ui[UiText.VarAllRoots]); Caption(range, "");
+        foreach (var h in new[] { compare, back, undoButton, redoButton }) EnableWindow(h, false);
+        SnapshotCaption(null); TextOptions(false); filling = false;
+        editorSession = currentSession;
+        Navigate(new()); restore = null; // Do not auto-select the first row in a different game session.
+        layoutDirty = true; LayoutEditor(); UpdateNotice(); InvalidateRect(categories, 0, false);
     }
     private BrowserSelection? Selection() => slice is not { MissingParent: false } s ? null : new(s.Rows, chosen, (int)SendMessageW(list, LvNext, -1, 1), gridColumn);
     private int Horizontal() { var info = new ScrollInfo { Size = (uint)sizeof(ScrollInfo), Mask = 4 }; GetScrollInfo(list, 0, ref info); return info.Position; }
@@ -281,6 +302,7 @@ internal sealed unsafe partial class Win32DebugWindows
     private nint ActiveInput() => EditorType switch { "String" => multiline, "Boolean" => boolean, _ => number };
     private void RefreshEditor()
     {
+        CheckEditorSession();
         long now = Environment.TickCount64;
         if (recording is { IsCompleted: true } recorded)
         {
@@ -329,7 +351,7 @@ internal sealed unsafe partial class Win32DebugWindows
         int top = restore?.Top ?? Math.Max(0, (int)SendMessageW(list, LvTop, 0, 0));
         requested = new(browser, top, Math.Max(4, (int)SendMessageW(list, LvPage, 0, 0) + 2), rebuild,
             restore?.Address ?? bound?.Row.Address, Selection: restore is null ? Selection() : restore.Selection);
-        requestedGeneration = generation; browsing = commands.Browse(requested); rebuild = false; refreshAfter = now + 350;
+        requestedGeneration = generation; browsing = commands.Browse(requested, editorSession); rebuild = false; refreshAfter = now + 350;
     }
     private void Display(BrowserSlice data, BrowserRequest req)
     {

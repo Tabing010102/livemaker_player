@@ -4,11 +4,20 @@ const auto = check('VarAutoRefresh',true), within = check('VarWithinResults'), h
 const filters = row(), toolbar = row(), footer = row(), editbar = row(), editActions = [];
 let query = {}, offset = 0, page, editing, dirty = false, revision = 0, stack = [];
 let category, match, texts, type, compare, goBack, expand, grid, prev, next, undo, redo, batch, apply, lock, unlock;
+function sessionChanged(generation) {
+    sessionGeneration = generation; ++revision;
+    query = {}; stack = []; offset = 0; page = editing = lastRows = undefined; dirty = false;
+    if (!built) return;
+    value.value = info.textContent = detail.textContent = ''; within.box.checked = false;
+    viewport.scrollTop = viewport.scrollLeft = 0; table.replaceChildren(); historyList.replaceChildren(); delete historyList.dataset.values;
+    for (const n of [value,historyList,apply,lock,unlock,undo,redo,batch,goBack,expand,grid,prev,next,compare,...editActions]) n.disabled = true;
+    syncFilters(); showError(''); if (active) browse(true);
+}
 function renew() { offset = 0; viewport.scrollTop = 0; return browse(true); }
 async function browse(rebuild = false) {
     const ticket = ++revision;
     const result = await request('browse',{query,offset,rebuild});
-    if (ticket !== revision) return;
+    if (ticket !== revision || !result) return;
     await translate(result.language);
     if (ticket !== revision) return;
     const scrollY = viewport.scrollTop, scrollX = viewport.scrollLeft;
@@ -33,6 +42,7 @@ async function browse(rebuild = false) {
     grid.textContent = labels[page.grid ? 'VarList':'VarGrid'];
     batch.disabled = !page.count; prev.disabled = !offset; next.disabled = offset+page.lines.length>=page.total;
     undo.disabled = !page.canUndo; redo.disabled = !page.canRedo; editActions.forEach(n=>n.disabled=!page.count);
+    compare.disabled = !page.snapshot;
     info.textContent = (page.total ? (offset+1)+'–'+(offset+page.lines.length) : '0')+' / '+page.total+
         (page.snapshot?' · '+labels.VarSnapshot+' '+page.snapshot:'')+(page.limited?' · '+labels.VarScanLimit:'')+
         (page.indexError?' · '+page.indexError:'');
@@ -78,7 +88,8 @@ function renderTable() {
     }
 }
 async function selectRow(i,column,mode) {
-    await request('select',{row:i,column,mode,version:page.version}); await browse();
+    const generation = sessionGeneration;
+    await request('select',{row:i,column,mode,version:page.version}); if (generation === sessionGeneration) await browse();
 }
 function enter(item) {
     if (!item?.row.expandable) return;
@@ -103,7 +114,7 @@ function build() {
     expand = button('VarExpand',()=>enter(page.item));
     grid = button('VarGrid',()=>{query={...query,grid:!page.grid};renew();});
     const refresh = button('VarRefresh',()=>browse(true));
-    const snapshot = button('VarRecordSnapshot',async()=>{await request('snapshot',within.box.checked); await browse(true);});
+    const snapshot = button('VarRecordSnapshot',async()=>{if (await request('snapshot',within.box.checked)) await browse(true);});
     filters.append(labeled('VarCategory',category),search,labeled('VarMatch',match),labeled('VarText',texts),labeled('VarType',type));
     toolbar.append(goBack,expand,grid,refresh,auto.label,snapshot,within.label,labeled('VarCompare',compare));
     viewport.append(table); viewport.tabIndex = 0;
@@ -114,11 +125,12 @@ function build() {
     historyList.onchange=()=>{if(historyList.selectedIndex>0){value.value=historyList.value;dirty=true;}};
     async function edit(action) {
         const result = await request(action,{row:editing,value:value.value});
+        if (!result) return;
         showError(result.success?'':result.text); if(result.success)dirty=false; await browse(true);
     }
     apply=button('VarApply',()=>edit('set'));lock=button('VarLock',()=>edit('lock'));unlock=button('VarUnlock',()=>edit('unlock'));
     batch=button('BatchEdit',()=>request('batch'));
-    async function replay(action) {const result=await request(action);showError(result.success?'':result.text);await browse(true);}
+    async function replay(action) {const result=await request(action);if(!result)return;showError(result.success?'':result.text);await browse(true);}
     undo=button('VarUndo',()=>replay('undo'));redo=button('VarRedo',()=>replay('redo'));
     const copy=el('select'); options(copy,[['',labels.CCopy],[4,labels.VarCopyName],[5,labels.VarCopyValue],[6,labels.VarCopyAddress],[7,labels.VarCopySet]]);
     copy.onchange=()=>{if(copy.value) request('copySelection',Number(copy.value));copy.selectedIndex=0;};editActions.push(copy);
@@ -127,7 +139,7 @@ function build() {
         if (e.isComposing) return;
         if (shortcut(e) && e.key.toLowerCase()==='f'){handled(e);search.focus();search.select();}
         else if (e.target===value && shortcut(e) && e.key==='Enter'){handled(e); if(!apply.disabled)edit('set');}
-        else if (e.target===viewport || viewport.contains(e.target)){
+        else if (page && (e.target===viewport || viewport.contains(e.target))){
             if(e.key==='F5'){handled(e);browse(true);}
             if(shortcut(e)&&e.key.toLowerCase()==='a'&&page.total){handled(e);selectRow(page.offset,page.column,'all');}
             if(e.key==='Enter'){handled(e);if(page.item?.row.expandable)enter(page.item);else value.focus();}

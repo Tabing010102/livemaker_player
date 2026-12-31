@@ -28,7 +28,11 @@ public sealed partial class LocalizationOverlay
     internal void Notify(string message, bool error = false, string? shortMessage = null)
     {
         FeedbackLog?.Invoke(message, error);
-        if (ShowToasts) toast = (shortMessage ?? message, error, FeedbackTime.GetTimestamp());
+        ShowToast(shortMessage ?? message, error);
+    }
+    internal void ShowToast(string message, bool error = false)
+    {
+        if (ShowToasts) toast = (message, error, FeedbackTime.GetTimestamp());
     }
 
     internal string AddTranslation(string path, bool commandReply = false)

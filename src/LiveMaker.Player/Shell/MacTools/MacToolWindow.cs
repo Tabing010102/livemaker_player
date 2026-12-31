@@ -11,6 +11,7 @@ internal sealed class MacToolWindow : IDisposable
     private readonly nint handle;
     private readonly List<(int Id, Task<object?> Reply)> pending = [];
     private bool ready;
+    private long sessionGeneration;
     private string title = "";
 
     internal MacToolWindow(string tool, int width, int height, int minimumWidth = 480, int minimumHeight = 320)
@@ -46,6 +47,12 @@ internal sealed class MacToolWindow : IDisposable
         if (ready) Send("activate", false);
     }
     internal void Changed() { if (ready && Visible) Send("reloadTool", null); }
+    internal void SetSession(long generation)
+    {
+        if (generation == sessionGeneration) return;
+        sessionGeneration = generation;
+        if (ready) Send("sessionChanged", generation);
+    }
 
     internal void Poll(Func<string, JsonElement, Task<object?>> dispatch)
     {
@@ -58,7 +65,14 @@ internal sealed class MacToolWindow : IDisposable
             var root = doc.RootElement;
             int id = root.GetProperty("id").GetInt32();
             string action = root.GetProperty("action").GetString()!;
-            if (action == "ready") { ready = true; Send("activate", Visible); continue; }
+            if (action == "ready")
+            {
+                ready = true;
+                if (sessionGeneration != 0) Send("sessionChanged", sessionGeneration);
+                Send("activate", Visible); continue;
+            }
+            if (action != "labels" && root.TryGetProperty("generation", out var generation) && generation.GetInt64() != sessionGeneration)
+            { Respond(id, null, null); continue; }
             if (action == "closed" && !Visible) Send("activate", false);
             try { pending.Add((id, dispatch(action, root.TryGetProperty("args", out var args) ? args.Clone() : default))); }
             catch (Exception ex) { Respond(id, null, ex.Message); }

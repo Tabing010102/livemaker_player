@@ -16,6 +16,28 @@ public sealed partial class UiSnapshotVarsTests
     }
 
     [Fact]
+    public void RebindingClosesBatchAndReturnsToAnUnfilteredRootWithoutDrafts()
+    {
+        if (OperatingSystem.IsWindows()) RebindInspector(); else Assert.Skip("Windows controls");
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static void RebindInspector()
+    {
+        using var f = new InspectorFixture();
+        f.Add("OldArray", OperandType.Integer, 0).Resize(3); f.Open();
+        f.Search("global:OldArray"); f.Wait(() => f.Label(218).StartsWith("global:OldArray ·", StringComparison.Ordinal));
+        f.Key(13); f.Wait(() => f.Label(213).Contains("OldArray", StringComparison.Ordinal));
+        f.Row(0); f.Wait(() => IsWindowEnabled(f.H(221))); SetWindowTextW(f.H(221), "1234");
+        f.Cmd(236); f.Wait(() => f.Windows.BatchHandle != 0 && !IsWindowEnabled(f.Window));
+        using var fresh = new LiveMaker.Core.Vm.LmVm(new LiveMaker.Core.Vm.MemoryScriptSource());
+        f.Session.Rebind(fresh, new(fresh, new(true)));
+        f.Wait(() => f.Windows.BatchHandle == 0 && IsWindowEnabled(f.Window) && f.Label(213) == "" && f.Label(216).Length > 0);
+        Assert.Empty(f.Label(202)); Assert.Empty(f.Label(218)); Assert.Empty(f.Label(221));
+        foreach (int id in new[] { 211, 231, 236, 237, 238, 245 }) Assert.False(IsWindowEnabled(f.H(id)));
+    }
+
+    [Fact]
     public void ModalBatchUsesCurrentValuesAndSurvivesOwnerRefreshes()
     {
         if (OperatingSystem.IsWindows()) BatchWorkflow(null); else Assert.Skip("Windows controls");

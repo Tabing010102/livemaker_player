@@ -100,6 +100,15 @@ internal sealed class PerformanceTitle
 
     public void NextPage() => Show(Page == PerformancePage.Runtime ? PerformancePage.Off : Page + 1);
 
+    internal void ResetSession()
+    {
+        actualSpeed = null; stationary = false;
+        history?.Clear(); lastPresent = null; sample = null;
+        var vm = readVm();
+        if (Page != PerformancePage.Off) StartInterval(clock.GetTimestamp(), vm.Instructions, readTotals());
+        caption.Set(vm.GameTitle, FormatPage(vm), scale, speed, isMax: speedMax);
+    }
+
     public void Show(PerformancePage next)
     {
         if (next == Page) return;

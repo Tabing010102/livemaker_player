@@ -1,19 +1,20 @@
 'use strict';
 const main = document.querySelector('main');
 const globalError = document.querySelector('#global-error');
-let serial = 0, active = false, built = false, labels = {}, locale;
+let serial = 0, active = false, built = false, labels = {}, locale, sessionGeneration = 0;
 const pending = new Map();
 function request(action, args) {
     const id = ++serial;
     return new Promise((resolve, reject) => {
-        pending.set(id, {resolve, reject});
-        webkit.messageHandlers.player.postMessage(JSON.stringify({id, action, args}));
+        pending.set(id, {resolve, reject, generation:action === 'labels' ? null : sessionGeneration});
+        webkit.messageHandlers.player.postMessage(JSON.stringify({id, action, args, generation:sessionGeneration}));
     });
 }
 function reply({id, result, error: message}) {
     const job = pending.get(id);
     if (!job) { if (message) showError(message); return; }
     pending.delete(id);
+    if (job.generation != null && job.generation !== sessionGeneration) { job.resolve(null); return; }
     if (message) job.reject(new Error(message)); else job.resolve(result);
 }
 function showError(message) { globalError.textContent = message; globalError.hidden = !message; }

@@ -38,6 +38,18 @@ public sealed class PerformanceTitleTests
     }
 
     [Fact]
+    public void ResetSessionKeepsThePageAndSamplesOnlyTheNewInstructionCounter()
+    {
+        var s = new Session(PerformancePage.Vm);
+        s.Vm = s.Vm with { Instructions = 50000 }; s.Present(1000);
+        s.Title.VmUpdated(); s.Title.SetActualSpeed(8, false);
+        s.Vm = new("new game", 0, VmState.Running, null); s.Title.ResetSession();
+        Assert.Equal(PerformancePage.Vm, s.Title.Page); Assert.Contains("VM - TPS | - i/s", s.Titles[^1], StringComparison.Ordinal);
+        s.Vm = s.Vm with { Instructions = 5 }; s.Title.VmUpdated(); s.Present(2000);
+        Assert.Contains("VM 1 TPS | 5 i/s", s.Titles[^1], StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TranslationSwitchPreservesSuffixesAndRestoresCurrentProjectTitle()
     {
         string? translated = "译名"; var titles = new List<string>();

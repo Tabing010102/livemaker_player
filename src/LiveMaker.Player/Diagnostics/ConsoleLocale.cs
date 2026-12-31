@@ -41,7 +41,7 @@ internal enum UiText
     // Game text size (F8 and localization menu).
     SizeLabel, SizeMenu, SizeUp, SizeDown, SizeReset, SizeStatus, SizeOriginal, SizeHans, SizeHant,
     // P6-PERF-SETTINGS: performance preferences, cache statistics and timed recordings.
-    PsPowerSaving, PsMinimized, MemSaver, MemSaverName, MemSaverPending, PsCache, PsRecommended, PsCustom, PsCustomCache, PsShowCache, PsRecord, PsStop, PsFolder,
+    PsPowerSaving, PsMinimized, MemSaverMenu, MemSaverName, MemSaverPending, PsCache, PsRecommended, PsCustom, PsCustomCache, PsShowCache, PsRecord, PsStop, PsFolder,
     PsVolume, PsQuiet, PsCustomLog, PsCurrent, PsPinned, PsBudget, PsDeltas, PsImage, PsTexture, PsAudio, PsAtlas, PsPreset, PsCacheNote,
     PsRecordingStarted, PsAlreadyRecording, PsNotRecording, PsSummary, PsCli, PsSaved, PsDefault, PsSetting, PsGlobalPath, PsGamePath,
     PsInvalidField, PsSettingsError, PsExpectedObject,
@@ -94,6 +94,8 @@ internal enum UiText
      // Session snapshot notes and automatic saves
      SnapAutoRestart, SnapAutoGeneric, SnapColNote, SnapFilterLabel, SnapFilterAll, SnapFilterManual, SnapFilterAuto,
      SnapCountAll, SnapCountFiltered, SnapFilterEmpty, SnapNoteLabel, SnapNoteCue, SnapNoteSave, SnapNoteSaved, SnapNoteCleared, SnapNoteFailed,
+     // In-process game restart
+     RestartMenu, RestartTitle, RestartConfirm, RestartCancelled, Restarted, RestartedWithSnapshot, RestartFailed, RestartBackupSkipped,
 }
 
 /// <summary>One game/UI-thread language choice; no CultureInfo construction or satellite resources in invariant/AOT builds.</summary>
@@ -295,7 +297,7 @@ internal sealed class ConsoleLocale(bool chinese)
 
         // P6-PERF-SETTINGS
         [UiText.PsPowerSaving] = ("30 (power saving)", "30（省电）"), [UiText.PsMinimized] = ("Limit to 10 FPS when minimized", "最小化时降到 10 FPS"),
-        [UiText.MemSaver] = ("Memory saver (after restart)", "省内存模式（重启后生效）"), [UiText.MemSaverName] = ("Memory saver", "省内存模式"),
+        [UiText.MemSaverMenu] = ("Memory saver (after restarting Player)", "省内存模式（重启播放器后生效）"), [UiText.MemSaverName] = ("Memory saver", "省内存模式"),
         [UiText.MemSaverPending] = (", takes effect after restarting the Player", "，重启 Player 后生效"),
         [UiText.PsCache] = ("Cache", "缓存"), [UiText.PsRecommended] = ("Standard (recommended)", "标准（推荐）"), [UiText.PsCustom] = ("Custom", "自定义"),
         [UiText.PsCustomCache] = ("Custom (image {0} / texture {1} / audio {2} / atlas {3} MiB)", "自定义（图片 {0} / 纹理 {1} / 音频 {2} / 字形 {3} MiB）"),
@@ -372,9 +374,9 @@ internal sealed class ConsoleLocale(bool chinese)
         [UiText.SaveLocFollowDefault] = ("Follow default", "跟随默认设置"), [UiText.SaveLocCustomPath] = ("Custom folder", "指定文件夹"),
         [UiText.SaveLocBrowse] = ("&Browse…", "浏览(&B)…"), [UiText.SaveLocPathLabel] = ("Custom &folder", "指定路径(&F)"),
         [UiText.SaveLocActiveInfo] = ("Current session:", "本次生效目录："),
-        [UiText.SaveLocNextNote] = ("Changes take effect the next time this game starts.", "更改将在下次启动游戏时生效。"),
+        [UiText.SaveLocNextNote] = ("Changes take effect the next time Player restarts.", "更改将在下次重启播放器时生效。"),
         [UiText.SaveLocNativeWarn] = ("Reads and writes the game folder's original save.dat directly. A backup is saved in lmplayer_data before the first write.", "直接读写游戏目录中的 save.dat，首次写入前会自动备份到 lmplayer_data。"),
-        [UiText.SaveLocSaved] = ("Save location updated ({0}). Takes effect on next launch.", "已更新存档位置（{0}），下次启动生效。"),
+        [UiText.SaveLocSaved] = ("Save location updated ({0}). Takes effect after restarting Player.", "已更新存档位置（{0}），重启播放器后生效。"),
         [UiText.SaveLocFallbackTitle] = ("LiveMaker Player — Save Folder Unavailable", "LiveMaker Player — 无法写入存档目录"),
         [UiText.SaveLocFallbackMsg] = ("Could not write to the save folder:\n{0}\n\nSwitched to:\n{1}", "无法写入目标存档目录：\n{0}\n\n已改为使用：\n{1}"),
         [UiText.SaveLocBadPath] = ("Enter a full folder path that is not the game folder or its parent.", "请输入完整的文件夹路径，且不能选游戏文件夹本身或其上级目录。"),
@@ -476,5 +478,14 @@ internal sealed class ConsoleLocale(bool chinese)
            [UiText.SnapNoteSaved] = ("Saved note for session snapshot {0}.", "已保存快照 {0} 的备注。"),
            [UiText.SnapNoteCleared] = ("Cleared note for session snapshot {0}.", "已清除快照 {0} 的备注。"),
            [UiText.SnapNoteFailed] = ("Could not update note for {1}: {0}.", "无法更新快照 {1} 的备注：{0}。"),
+
+           [UiText.RestartMenu] = ("&Restart game…", "重新启动游戏(&R)…"),
+           [UiText.RestartTitle] = ("Restart Game", "重新启动游戏"),
+           [UiText.RestartConfirm] = ("Restart the current game? Unsaved progress will be lost.", "确定要重新启动当前游戏吗？未保存的进度会丢失。"),
+           [UiText.RestartCancelled] = ("Restart cancelled.", "已取消重新启动。"),
+           [UiText.Restarted] = ("Game restarted.", "已重新启动游戏。"),
+           [UiText.RestartedWithSnapshot] = ("Game restarted (saved pre-restart snapshot).", "已重新启动游戏（已自动保存重启前快照）。"),
+           [UiText.RestartFailed] = ("Could not restart the game: {0}.", "无法重新启动游戏：{0}。"),
+           [UiText.RestartBackupSkipped] = ("Skipped pre-restart snapshot: {0}.", "已跳过重启前自动快照：{0}。"),
       };
 }

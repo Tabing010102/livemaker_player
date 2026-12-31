@@ -82,16 +82,16 @@ public sealed class SessionSnapshotTests
         File.WriteAllText(script, "lsb1"); File.WriteAllText(catalog, "abc");
         using var files = GameFileSystem.Open(game, saveDirectory: save);
         var options = new GameOptions(game) { MidiBank = "none" }; var fonts = new SystemFontCatalog();
-        var assets = new SnapshotAssets(options, files, fonts); AvailableLanguage[] packages = [new("zh", "zh", Directory: lang)];
+        var assets = new SnapshotAssets(options, () => files, fonts); AvailableLanguage[] packages = [new("zh", "zh", Directory: lang)];
         var id = assets.Measure(new("zh", "Font", 110), packages); Assert.Null(assets.Check(id, packages));
-        var fresh = new SnapshotAssets(options, files, fonts); var stamp = File.GetLastWriteTimeUtc(script);
+        var fresh = new SnapshotAssets(options, () => files, fonts); var stamp = File.GetLastWriteTimeUtc(script);
         File.WriteAllText(script, "lsb2"); File.SetLastWriteTimeUtc(script, stamp); Assert.Equal(UiText.SnapWhyGame, fresh.Check(id, packages));
         File.WriteAllText(script, "lsb1"); File.WriteAllText(catalog, "xyz"); Assert.Equal(UiText.SnapWhyLocale, fresh.Check(id, packages));
         File.WriteAllText(catalog, "abc"); Assert.Null(fresh.Check(id, packages)); Assert.Equal(UiText.SnapWhyVersion, assets.Check(id with { Player = "other" }, packages));
         var directory = Directory.CreateDirectory(Path.Combine(save, "snapshots")).FullName;
         var path = Path.Combine(directory, "20261127-010203.lmsnap"); var now = DateTimeOffset.Now;
         SnapshotFile.Write(path, new(now, "shown", new RgbaImage(1, 1, [1, 2, 3, 4]), id), new() { ["runtime"] = [1], ["supplement"] = [2], ["slot"] = [3] });
-        using var commands = new SnapshotCommands(save, assets, () => new(id.Locale, packages), () => null, () => true, () => throw new InvalidOperationException(),
+        using var commands = new SnapshotCommands(save, assets, () => new(id.Locale, packages), _ => null, () => true, () => throw new InvalidOperationException(),
             (_, _) => throw new InvalidOperationException(), _ => { });
         var listed = Assert.Single(commands.List(packages)); Assert.Null(listed.Reason); Assert.Equal("shown", listed.Text); Assert.Equal(new byte[] { 1, 2, 3, 4 }, listed.Preview!.Pixels);
         var ui = new ConsoleLocale(false);
@@ -159,10 +159,10 @@ public sealed class SessionSnapshotTests
         string root = TestArtifacts.DirectoryFor("snapshot-notes/" + Guid.NewGuid().ToString("N"));
         string game = Directory.CreateDirectory(Path.Combine(root, "game")).FullName, save = Path.Combine(root, "save");
         using var files = GameFileSystem.Open(game, saveDirectory: save);
-        var assets = new SnapshotAssets(new(game) { MidiBank = "none" }, files, new());
+        var assets = new SnapshotAssets(new(game) { MidiBank = "none" }, () => files, new());
         var selection = new SnapshotSelection(new(null, null, 100), []);
         var identity = assets.Measure(selection.Locale, []);
-        using var store = new SnapshotCommands(save, assets, () => selection, () => UiText.SnapWhyInput, () => true,
+        using var store = new SnapshotCommands(save, assets, () => selection, ignoreInput => ignoreInput ? UiText.SnapWhyVideo : UiText.SnapWhyInput, () => true,
             () => throw new InvalidOperationException(), (_, _) => throw new InvalidOperationException(), _ => { });
         var ui = new ConsoleLocale(chinese);
         using var vm = new LmVm(new MemoryScriptSource());
@@ -174,7 +174,8 @@ public sealed class SessionSnapshotTests
         }
         Assert.Equal(ui[UiText.SnapEmpty], await Run("list auto"));
         Assert.Equal(ui.Format(UiText.SnapUnknown, "before-restart"), await Run("note before-restart x", false));
-        Assert.Equal(UiText.SnapWhyInput, store.SaveBeforeRestart());
+        Assert.Equal(UiText.SnapWhyVideo, store.SaveBeforeRestart());
+        Assert.Equal(UiText.SnapWhyIme, store.SaveBeforeRestart(wasComposing: true));
         string dir = Directory.CreateDirectory(store.DirectoryPath).FullName;
         const string id = "20261127-132459";
         string PathOf(string name) => Path.Combine(dir, name + ".lmsnap");
@@ -228,7 +229,7 @@ public sealed class SessionSnapshotTests
         var game = Directory.CreateDirectory(Path.Combine(root, "game")).FullName;
         var save = Path.Combine(root, "save"); var directory = Directory.CreateDirectory(Path.Combine(save, "snapshots")).FullName;
         using var files = GameFileSystem.Open(game, saveDirectory: save);
-        var assets = new SnapshotAssets(new(game) { MidiBank = "none" }, files, new());
+        var assets = new SnapshotAssets(new(game) { MidiBank = "none" }, () => files, new());
         var selection = new SnapshotSelection(new(null, null, 100), []); var ui = new ConsoleLocale(chinese);
         const string id = "20261127-010203";
         var identity = assets.Measure(selection.Locale, selection.Packages);
@@ -236,7 +237,7 @@ public sealed class SessionSnapshotTests
             new() { ["runtime"] = [1], ["slot"] = [2], ["supplement"] = [3] });
 
         bool presented = false, failRebuild = true, discarded = false;
-        using var commands = new SnapshotCommands(save, assets, () => selection, () => null, () => presented,
+        using var commands = new SnapshotCommands(save, assets, () => selection, _ => null, () => presented,
             () => throw new IOException("Drive {D}: full.\r\n"),
             (_, _) => failRebuild ? throw new InvalidOperationException("GPU 1.2 unavailable。\n") :
                  new(() => Assert.Fail("Unexpected Status flush"), () => Assert.Fail("Unexpected publish"), () => discarded = true), _ => { });

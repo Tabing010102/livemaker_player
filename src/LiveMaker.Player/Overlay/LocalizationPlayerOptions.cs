@@ -12,7 +12,7 @@ public static class LocalizationPlayerOptions
         """;
     public const string Shortcuts = "F3 console (help / help COMMAND, lang zh|en, fps, vsync, speed); F4 performance pages.\n" +
         "F6 panel, F7 game language, F8 choose font (Shift+F8 cycles), F9 reload, F10 layout bounds.\n" +
-        "F11 / Alt+Enter fullscreen, Ctrl+= / Ctrl+- scale, Ctrl+M toggle mute, F12 screenshot, Alt+F4 close. Non-100% display scale appears in the interactive title.";
+        "F11 / Alt+Enter fullscreen, Ctrl+= / Ctrl+- scale, Ctrl+M toggle mute, Ctrl+Shift+R restart game (confirmation required), F12 screenshot, Alt+F4 close. Non-100% display scale appears in the interactive title.";
     public static IReadOnlyList<PlayerOption> Definitions { get; } = new PlayerOption[]
     {
         new("--lang", "LANG", "Override the remembered game language (original or package ID).", (o,v) => o with { Language = v }),

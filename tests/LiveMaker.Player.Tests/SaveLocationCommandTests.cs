@@ -21,7 +21,7 @@ public sealed class SaveLocationCommandTests
         var ui = new ConsoleLocale(false);
         var command = ConsoleHelp.Lookup("savedir", ui);
         Assert.Contains("savedir", command.Usage, StringComparison.Ordinal);
-        Assert.Contains("takes effect on next launch", command.English, StringComparison.Ordinal);
+        Assert.Contains("takes effect after restarting Player", command.English, StringComparison.Ordinal);
         Assert.Equal(["edit", "mode", "game"], CompletionWord.At("savedir ", 8).Candidates());
         Assert.Equal(["game-data", "player-data", "game-native"], CompletionWord.At("savedir mode ", 13).Candidates());
         Assert.Equal(["default", "game-data", "player-data", "game-native"], CompletionWord.At("savedir game ", 13).Candidates());
@@ -44,7 +44,7 @@ public sealed class SaveLocationCommandTests
             Assert.Equal(active.SaveDirectory, controller.Snapshot().ActiveDirectory);
             Assert.Contains("custom", controller.Execute("game", Path.Combine(game, "custom"), ui), StringComparison.Ordinal);
             Assert.Equal(SaveLocationMode.Custom, controller.Snapshot().GameMode);
-            Assert.Contains("next launch", controller.Execute("game", "default", ui), StringComparison.Ordinal);
+            Assert.Contains("after restarting Player", controller.Execute("game", "default", ui), StringComparison.Ordinal);
             Assert.Null(controller.Snapshot().GameMode);
             string settings = File.ReadAllText(Path.Combine(PlayerDataPaths.Root, "settings.json"));
             Assert.Contains("player-data", settings, StringComparison.Ordinal);
@@ -65,7 +65,7 @@ public sealed class SaveLocationCommandTests
                 dataEnvironmentPresent: false, writable: _ => true);
             var controller = new SaveLocationController(active);
             var reply = controller.Execute("mode", "player-data", new ConsoleLocale(false));
-            Assert.Contains("next launch", reply, StringComparison.Ordinal);
+            Assert.Contains("after restarting Player", reply, StringComparison.Ordinal);
             Assert.Contains("--save-dir", reply, StringComparison.Ordinal);
             Assert.Contains("player-data", File.ReadAllText(Path.Combine(PlayerDataPaths.Root, "settings.json")), StringComparison.Ordinal);
         }

@@ -18,6 +18,7 @@ internal static class ConsoleMenu
 {
     private const byte Shift = 4, Ctrl = 8;
     public static readonly ConsoleKey[] Keys = [new(nameof(UiText.PathOpen), "Ctrl+O", 'O', Ctrl), new("shot", "F12", 0x7b), new(nameof(UiText.CHide), "F3", 0x72), new("full", "F11", 0x7a),
+        new("restart", "Ctrl+Shift+R", 'R', Ctrl | Shift),
         new("scale +", "Ctrl+=", 0xbb, Ctrl), new("scale -", "Ctrl+-", 0xbd, Ctrl), new("perf next", "F4", 0x73), new("overlay", "F6", 0x75),
         new("language next", "F7", 0x76), new("font pick", "F8", 0x77), new("font next", "Shift+F8", 0x77, Shift), new("reload", "F9", 0x78),
         new("layout", "F10", 0x79), new(nameof(UiText.CFind), "Ctrl+F", 'F', Ctrl), new(nameof(UiText.CFindNext), "Ctrl+G", 'G', Ctrl),
@@ -79,7 +80,7 @@ internal static class ConsoleMenu
                 Radio(ui[UiText.ThemeDarkMenu], "theme dark", theme == UiThemeMode.Dark, true)));
         }
         return [Menu(UiText.CFile, Local(UiText.PathOpen, p is not null), Menu(UiText.PathRecent, recent is { Length: > 0 } ? recent : [Local(UiText.PathEmpty, false)]) with { Enabled = p is not null },
-                new("snapshot", ui[UiText.SnapMenu] + "\tsnapshot", "snapshot", p is not null), sep,
+                Cmd(UiText.RestartMenu, "restart"), new("snapshot", ui[UiText.SnapMenu] + "\tsnapshot", "snapshot", p is not null), sep,
                  Cmd(UiText.CShot, "shot"), Local(UiText.PathShotAs, p is not null), Local(UiText.CShotFolder, p is not null), Local(UiText.CSaveFolder, p is not null),
                  new(nameof(UiText.SaveLocMenu), ui[UiText.SaveLocMenu] + "\tsavedir", "savedir edit", p is not null),
                 Local(UiText.CLogFile, snapshot?.LogPath is not null), Local(UiText.CLogFolder, snapshot?.LogPath is not null), sep, Local(UiText.CHide), Cmd(UiText.CQuit, "quit")),
@@ -95,7 +96,7 @@ internal static class ConsoleMenu
                  AudioMenu(ui, p),
                  Menu(UiText.CCap, [.. caps]), Cmd(UiText.CVsync, p?.Vsync == true ? "vsync off" : "vsync on", p?.Vsync == true) with { Id = nameof(UiText.CVsync) },
                 Cmd(UiText.PsMinimized, p?.MinimizedCap == true ? "minimized off" : "minimized on", p?.MinimizedCap == true) with { Id = nameof(UiText.PsMinimized) },
-                Cmd(UiText.MemSaver, p?.MemorySaver == true ? "memsaver off" : "memsaver on", p?.MemorySaver == true) with { Id = nameof(UiText.MemSaver) },
+                Cmd(UiText.MemSaverMenu, p?.MemorySaver == true ? "memsaver off" : "memsaver on", p?.MemorySaver == true) with { Id = nameof(UiText.MemSaverMenu) },
                 Menu(UiText.PsCache, [.. cache, sep, Menu(UiText.CacheIdle, [.. idle]), sep, new("cache edit", ui[UiText.CacheEdit] + "\tcache edit", "cache edit", p is not null),
                      new("cache", ui[UiText.PsShowCache] + "\tcache", "cache", p is not null), Cmd(UiText.GcCollect, "gc")]),
                 Menu(UiText.CPerf, Radio(ui[UiText.COff], "perf off", p?.Perf == PerformancePage.Off, p is not null), Radio(ui[UiText.CFrames], "perf 1", p?.Perf == PerformancePage.Frames, p is not null),
