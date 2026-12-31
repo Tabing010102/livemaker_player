@@ -25,9 +25,7 @@ public static class VerificationComparer
         foreach (var input in new[] { referenceDirectory, playerDirectory, kitDirectory })
             if (Path.GetFullPath(input).Equals(output, StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("Report directory must differ from input directories.");
         Directory.CreateDirectory(output);
-        var manifest = JsonSerializer.Deserialize(File.ReadAllText(Path.Combine(kitDirectory, "kit-manifest.json")), VerificationJson.Default.VerificationManifest)
-            ?? throw new InvalidDataException("Missing kit manifest.");
-        if (manifest.Schema != 1) throw new InvalidDataException("Unsupported verification manifest schema.");
+        var manifest = VerificationCatalog.ReadManifest(Path.Combine(kitDirectory, "kit-manifest.json"));
         var errors = new List<string>(); var differences = new List<VerificationDifference>(); var images = new List<VerificationImageComparison>(); int compared = 0;
         var referenceValues = new Dictionary<string, string>(StringComparer.Ordinal); var playerValues = new Dictionary<string, string>(StringComparer.Ordinal);
         var reference = ReadResults(referenceDirectory, kitDirectory, errors, "reference");

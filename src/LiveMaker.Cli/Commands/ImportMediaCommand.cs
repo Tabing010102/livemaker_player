@@ -49,7 +49,7 @@ public sealed class ImportMediaCommand : ICliCommand
             string assetsPath = Path.Combine(target, "assets.json"), reportPath = Path.Combine(target, "import-media-report.json");
             if (!options.Overwrite && (File.Exists(assetsPath) || File.Exists(reportPath))) throw new IOException($"Target metadata already exists: {target}");
             var overrides = options.Fit == MediaFitMode.Contain ? new Dictionary<string, string>() : matched.ToDictionary(m => m.Source, m => m.Fit, StringComparer.OrdinalIgnoreCase);
-            MediaCommandSupport.WriteJson(assetsPath, new { formatVersion = 1, defaultFit = options.Fit.ToString().ToLowerInvariant(), overrides });
+            MediaCommandSupport.WriteJson(assetsPath, new { version = 1, defaultFit = options.Fit.ToString().ToLowerInvariant(), overrides });
             var report = new MediaImportReport(DateTimeOffset.UtcNow, source, mediaRoot, target, options.Fit.ToString().ToLowerInvariant(), matched.Count, matched, unmatched, warnings);
             MediaCommandSupport.WriteJson(reportPath, report);
             if (options.Json) context.Output.WriteLine(System.Text.Json.JsonSerializer.Serialize(report, MediaCommandSupport.Json));

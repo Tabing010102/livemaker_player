@@ -35,7 +35,7 @@
   录音在每个子进程finally停止，不驻留；DryRun不录系统声音。开发用自己的Player完成真实loopback非零波形检查。
   `player.log/console.log`保留实际`MIDI bank: ...`来源行，分析器汇总；MIDI步骤强制system，不受LM_SOUNDFONT污染。
 - `analyze-feedback.py`直接读取ZIP，不提取未知内容；拒绝路径穿越/重复条目、核验哈希，输出summary.md/json：
-  每步状态/问答/备注、逐槽变量比较、截图差异计数及缺失文件。Equal=false是原始差异，不自动认定兼容性失败。
+  每步状态/问答/备注、逐槽变量比较、截图差异计数及缺失文件。`report.json` 的 `complete` 表示观测完整，`equal=false` 需结合缺项和差异判读。
 
 ## 可选实验
 

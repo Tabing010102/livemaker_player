@@ -92,19 +92,25 @@ def check_guide(kit):
             'human_required_minutes': sum(s['minutes'] for s in human), 'human_required_steps': [s['id'] for s in human]}
 
 
+def read_manifest(kit):
+    manifest = json.loads((kit / "kit-manifest.json").read_text(encoding="utf-8"))
+    assert type(manifest.get("version")) is int and manifest["version"] == 1, f"Unsupported kit manifest version: {kit}"
+    return manifest
+
+
 def check(kit, decoded=None):
     if decoded is None:
         decoded = set()
-    manifest = json.loads((kit / "kit-manifest.json").read_text(encoding="utf-8"))
-    official = manifest["KitId"] == "lm3-official-mes-control"
-    expected = {a["Path"]: a for a in manifest["Assets"]}
+    manifest = read_manifest(kit)
+    official = manifest["kitId"] == "lm3-official-mes-control"
+    expected = {a["path"]: a for a in manifest["assets"]}
     for name, asset in expected.items():
         if name == "runtime-prefix":
             with (kit / "native" / "Verify.exe").open("rb") as stream:
-                data = stream.read(asset["Bytes"])
+                data = stream.read(asset["bytes"])
         else:
             data = (kit / name if name.startswith(("native/", "native-input/")) else kit / "loose" / name).read_bytes()
-        assert len(data) == asset["Bytes"] and hashlib.sha256(data).hexdigest() == asset["Sha256"], name
+        assert len(data) == asset["bytes"] and hashlib.sha256(data).hexdigest() == asset["sha256"], name
     counts = {"entries": 0, "scripts": 0, "images": 0}
     with LMArchive(kit / "native" / "Verify.exe") as archive:
         check_project_links(archive)
@@ -122,7 +128,7 @@ def check(kit, decoded=None):
             data = archive.read(name, skip_checksum=False)
             assert data == (kit / "loose" / name).read_bytes(), name
             digest = hashlib.sha256(data).hexdigest()
-            assert digest == expected[name]["Sha256"], name
+            assert digest == expected[name]["sha256"], name
             counts["entries"] += 1
             if name.endswith(".lsb"):
                 counts["scripts"] += 1
@@ -221,24 +227,26 @@ def check(kit, decoded=None):
         assert offset == len(tail)
     counts["lpb_prefix_bytes"] = len(prefix)
     counts["lpb_folder_entries"] = count if official else 1
-    variants = manifest.get("FocusVariants", [])
+    variants = manifest.get("focusVariants", [])
     if variants:
         assert len(variants) == 2
-        left, right = [(kit / v["Directory"] / "loose" / "live.lpb").read_bytes() for v in variants]
+        for v in variants:
+            assert json.loads((kit / v["directory"] / "focus-variant.json").read_text(encoding="utf-8")) == v
+        left, right = [(kit / v["directory"] / "loose" / "live.lpb").read_bytes() for v in variants]
         assert len(left) == len(right)
         offsets = [i for i, pair in enumerate(zip(left, right)) if pair[0] != pair[1]]
-        assert offsets == [variants[0]["LpbByteOffset"]] == [variants[1]["LpbByteOffset"]]
+        assert offsets == [variants[0]["lpbByteOffset"]] == [variants[1]["lpbByteOffset"]]
         assert left[offsets[0]] == 0 and right[offsets[0]] == 1
-        counts["focusVariants"] = {v["Directory"]: check(kit / v["Directory"], decoded) for v in variants}
+        counts["focusVariants"] = {v["directory"]: check(kit / v["directory"], decoded) for v in variants}
     if (kit / "official-mes-control").exists():
         counts["official"] = check(kit / "official-mes-control", decoded)
     counts["entryPoints"] = {}
-    for entry in manifest.get("EntryPoints", []):
-        if entry["NativeAvailable"]:
-            counts["entryPoints"][entry["Id"]] = check(kit / entry["Directory"], decoded)
+    for entry in manifest.get("entryPoints", []):
+        if entry["nativeAvailable"]:
+            counts["entryPoints"][entry["id"]] = check(kit / entry["directory"], decoded)
         else:
-            assert entry["BlockedReason"]
-            assert not (kit / entry["Directory"] / "native" / "Verify.exe").exists()
+            assert entry["blockedReason"]
+            assert not (kit / entry["directory"] / "native" / "Verify.exe").exists()
     if (kit / "play-inputs" / "inputs.json").exists():
         checkpoints = json.loads((kit / "play-inputs" / "inputs.json").read_text(encoding="utf-8-sig"))
         for checkpoint in checkpoints:
@@ -258,9 +266,9 @@ def check(kit, decoded=None):
                                        "LMPLAYER_VM_0": "LMPLAYER_VM_" + str(selection["originalSlot"])}.get(name, name)
                         assert selected.read(name, skip_checksum=False) == generated.read(source_name, skip_checksum=False)
         sample = kit / "sample-context"
-        for asset in json.loads((sample / "kit-manifest.json").read_text(encoding="utf-8-sig"))["Assets"]:
-            with (sample / asset["Path"]).open("rb") as source:
-                assert hashlib.file_digest(source, "sha256").hexdigest() == asset["Sha256"]
+        for asset in read_manifest(sample)["assets"]:
+            with (sample / asset["path"]).open("rb") as source:
+                assert hashlib.file_digest(source, "sha256").hexdigest() == asset["sha256"]
         counts["play_checkpoints"] = len(checkpoints)
         counts["play_continuation_baselines"] = sum("baseline" in c for c in checkpoints)
     return counts

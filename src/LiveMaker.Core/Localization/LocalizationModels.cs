@@ -41,7 +41,7 @@ public sealed record TranslationAnchor
 
 public sealed class TranslationMetadata
 {
-    public int FormatVersion { get; init; } = 1;
+    [JsonRequired] public int Version { get; init; } = 1;
     public required string Script { get; init; }
     public List<TranslationAnchor> Entries { get; init; } = [];
 }
@@ -50,7 +50,7 @@ public sealed record TranslationCatalog(List<VnttEntry> Entries, TranslationMeta
 
 public sealed class TranslationManifest
 {
-    public int FormatVersion { get; init; } = 1;
+    [JsonRequired] public int Version { get; init; } = 1;
     public required string Language { get; init; }
     public required string DisplayName { get; init; }
     public List<string> Fonts { get; init; } = [];

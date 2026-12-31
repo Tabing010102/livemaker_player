@@ -15,7 +15,7 @@ Copy-Item (Join-Path $Kit 'kit-manifest.json') $Output
 $template = Join-Path $PSScriptRoot 'results-template.json'
 if (!(Test-Path $template)) { $template = Join-Path $PSScriptRoot '../docs/verification/results-template.json' }
 $results = Get-Content $template -Raw | ConvertFrom-Json -AsHashtable
-$results.kitId = (Get-Content (Join-Path $Kit 'kit-manifest.json') -Raw | ConvertFrom-Json).KitId
+$results.kitId = (Get-Content (Join-Path $Kit 'kit-manifest.json') -Raw | ConvertFrom-Json).kitId
 $results | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 (Join-Path $Output 'results.json')
 $settings = @{ logicalWidth = 640; logicalHeight = 480; gameSource = 'loose' }
 if (Test-Path (Join-Path $Kit 'recording-settings.json')) {

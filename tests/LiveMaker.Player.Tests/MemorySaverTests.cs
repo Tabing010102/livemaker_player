@@ -15,7 +15,7 @@ public sealed class MemorySaverTests
         string root = Path.GetFullPath(PerformanceSettingsTests.Scratch());
         string data = Path.Combine(root, "data"), local = Path.Combine(root, "local"), blocked = Path.Combine(root, "blocked");
         string user = Directory.CreateDirectory(Path.Combine(local, "LiveMakerPlayer")).FullName;
-        File.WriteAllText(Path.Combine(user, "settings.json"), """{"memorySaver":true}""");
+        File.WriteAllText(Path.Combine(user, "settings.json"), """{"version":1,"memorySaver":true}""");
         File.WriteAllText(blocked, "occupied");
         string? oldData = Environment.GetEnvironmentVariable("LM_DATA_DIR"), oldLocal = Environment.GetEnvironmentVariable("LOCALAPPDATA");
         try
@@ -43,14 +43,14 @@ public sealed class MemorySaverTests
         string root = PerformanceSettingsTests.Scratch();
         var settings = PerformanceSettingsTests.Load(root);
         Assert.False(PerformanceSettings.ReadMemorySaver(root));
-        foreach (var old in new[] { "not JSON", "[]", "{}", "{\"memorySaver\":false}", "{\"memorySaver\":1}", "{\"memorySaver\":\"true\"}" })
+        foreach (var old in new[] { "not JSON", "[]", "{}", """{"version":1,"memorySaver":false}""", """{"version":1,"memorySaver":1}""", """{"version":1,"memorySaver":"true"}""" })
         {
             File.WriteAllText(settings.GlobalPath, old);
             Assert.False(PerformanceSettings.ReadMemorySaver(root));
             settings = PerformanceSettingsTests.Load(root, warn: _ => { }, info: _ => { });
             Assert.False(settings.MemorySaver.Value); Assert.Equal(old, File.ReadAllText(settings.GlobalPath));
         }
-        File.WriteAllText(settings.GlobalPath, """{"future":{"id":7}}""");
+        File.WriteAllText(settings.GlobalPath, """{"version":1,"future":{"id":7}}""");
         var warnings = new List<string>(); settings = PerformanceSettingsTests.Load(root, warn: warnings.Add);
         settings.SaveGlobal(memorySaver: true);
         Assert.True(PerformanceSettings.ReadMemorySaver(root)); Assert.True(PerformanceSettingsTests.Load(root).MemorySaver.Value);
@@ -78,7 +78,7 @@ public sealed class MemorySaverTests
             Environment.SetEnvironmentVariable(modern, null); Environment.SetEnvironmentVariable(legacy, null); AppContext.SetData(config, null);
             bool Game(params string[] options) => MemorySaverLaunch.ShouldRelaunch(["game", .. options], launcher: false);
             Assert.False(Game()); Assert.False(MemorySaverLaunch.ShouldRelaunch([], launcher: true));
-            File.WriteAllText(path, """{"memorySaver":true}""");
+            File.WriteAllText(path, """{"version":1,"memorySaver":true}""");
             bool needsRelay = MemorySaverLaunch.CurrentLevel == 0; // A test runner itself can have a nondefault GC.
             Assert.Equal(needsRelay, Game()); Assert.Equal(needsRelay, Game("--perf-log", "perf.jsonl", "--debug-console", "--timeout-ms", "0"));
             Assert.Equal(needsRelay, Game("--font", "--l10n-actions")); // An option-looking value is still a value.

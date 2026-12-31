@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using LiveMaker.Core.Control;
+using LiveMaker.Core.Host;
 using LiveMaker.Core.Vm;
 using LiveMaker.Media.Diagnostics;
 using LiveMaker.Player.Diagnostics;
@@ -23,6 +25,65 @@ public sealed class PerformanceSettingsTests
     private static JsonObject Json(string path) => JsonNode.Parse(File.ReadAllText(path))!.AsObject();
 
     [Fact]
+    public void SaveAndResetMergeTheLatestSaveLocationAndAgentSettingsInTheSameSession()
+    {
+        string root = Scratch();
+        using var data = new PathTests.IsolateData(root); data.Enter();
+        var settings = Load(root);
+        int writes = 0; settings.GlobalSaved += () => writes++;
+        string game = Directory.CreateDirectory(Path.Combine(root, "game")).FullName;
+        var controller = new SaveLocationController(SaveLocationResolver.Resolve(game, playerRoot: root, writable: _ => true));
+        controller.Execute("mode", "player-data", En);
+        controller.Execute("game", Path.Combine(game, "custom"), En);
+        var agent = new AgentControlSettings(false, true, true, 18745, true);
+        AgentControlSettingsStore.Save(root, agent);
+        PerformanceSettings.SaveTheme(UiThemeMode.Dark, root);
+        var before = Json(settings.GlobalPath);
+        settings.FrameCap.Set(120); settings.SaveGlobal();
+        var saved = Json(settings.GlobalPath);
+        Assert.Equal(120, (int)saved["frameCap"]!);
+        Assert.Equal("dark", (string?)saved["theme"]);
+        Assert.True(JsonNode.DeepEquals(before["saveLocation"], saved["saveLocation"]));
+        Assert.True(JsonNode.DeepEquals(before["agentControl"], saved["agentControl"]));
+
+        controller.Execute("game", "game-native", En);
+        AgentControlSettingsStore.Save(root, agent with { HttpPort = 23456 });
+        before = Json(settings.GlobalPath);
+        settings.Reset();
+        var reset = Json(settings.GlobalPath);
+        Assert.False(reset.ContainsKey("frameCap"));
+        Assert.True(JsonNode.DeepEquals(before["saveLocation"], reset["saveLocation"]));
+        Assert.True(JsonNode.DeepEquals(before["agentControl"], reset["agentControl"]));
+        Assert.Equal(SaveLocationMode.GameNative, controller.Snapshot().GameMode);
+        Assert.Equal(agent with { HttpPort = 23456 }, AgentControlSettingsStore.Load(root));
+        settings.Reset(); Assert.Equal(2, writes);
+    }
+
+    [Theory]
+    [InlineData("{")]
+    [InlineData("[]")]
+    [InlineData("""{"frameCap":120,"theme":"dark","memorySaver":true}""")]
+    [InlineData("""{"version":2,"frameCap":120,"theme":"dark","memorySaver":true}""")]
+    [InlineData("""{"version":"1","frameCap":120,"theme":"dark","memorySaver":true}""")]
+    public void InvalidGlobalDocumentFallsBackAndCannotBeOverwritten(string original)
+    {
+        string root = Scratch();
+        var active = Load(root, warn: _ => { });
+        File.WriteAllText(active.GlobalPath, original);
+        List<string> warnings = [];
+        var settings = Load(root, warn: warnings.Add);
+        Assert.Contains(settings.GlobalPath, Assert.Single(warnings), StringComparison.Ordinal);
+        Assert.Equal((60, UiThemeMode.Auto, false), (settings.FrameCap.Value, settings.Theme.Value, settings.MemorySaver.Value));
+        Assert.Equal(UiThemeMode.Auto, PerformanceSettings.ReadTheme(root));
+        Assert.False(PerformanceSettings.ReadMemorySaver(root));
+        Assert.ThrowsAny<JsonException>(() => PerformanceSettings.SaveTheme(UiThemeMode.Light, root));
+        active.FrameCap.Set(30); active.SaveGlobal();
+        settings.Reset(); Assert.Equal(2, warnings.Count);
+        Assert.Equal(original, File.ReadAllText(settings.GlobalPath));
+        Assert.Empty(Directory.GetFiles(root, "*.tmp"));
+    }
+
+    [Fact]
     public void OptionalFieldsValidateIndependentlyAndBothFilesPreserveExtensionsOnAtomicReplacement()
     {
         var root = Scratch(); var defaults = Load(root);
@@ -30,7 +91,7 @@ public sealed class PerformanceSettingsTests
         Assert.False(File.Exists(defaults.GlobalPath)); Assert.False(File.Exists(defaults.GamePath));
         const string original = """{"version":1,"frameCap":361,"vsync":1,"minimizedCap":true,"cache":{"imageMb":-1,"textureMb":4097,"audioMb":0,"atlasMb":"16","future":true},"log":{"file":"0","raylib":"debug","future":[1,2]},"future":{"v":3}}""";
         File.WriteAllText(defaults.GlobalPath, original);
-        File.WriteAllText(defaults.GamePath, """{"version":2,"fonts":{"":"Original"},"windowScale":"1.5","future":{"g":4}}""");
+        File.WriteAllText(defaults.GamePath, """{"version":1,"fonts":{"":"Original"},"windowScale":"1.5","future":{"g":4}}""");
         List<string> info = [], warnings = []; var s = Load(root, warn: warnings.Add, info: info.Add);
         Assert.Equal(7, info.Count);
         Assert.Equal((60, false, true, 128 * MiB, 128 * MiB, 0L, 16 * MiB, LogLevel.Debug, 1d),
@@ -59,8 +120,8 @@ public sealed class PerformanceSettingsTests
     public void ExplicitEvenDefaultValuedArgumentsAreTemporaryAndResetReinstatesThem()
     {
         string root = Scratch(); var paths = Load(root);
-        File.WriteAllText(paths.GlobalPath, """{"cache":{"imageMb":192,"textureMb":64},"log":{"file":"debug","raylib":"warn"}}""");
-        File.WriteAllText(paths.GamePath, """{"version":2,"fonts":{},"windowScale":1.5}""");
+        File.WriteAllText(paths.GlobalPath, """{"version":1,"cache":{"imageMb":192,"textureMb":64},"log":{"file":"debug","raylib":"warn"}}""");
+        File.WriteAllText(paths.GamePath, """{"version":1,"fonts":{},"windowScale":1.5}""");
         byte[] before = File.ReadAllBytes(paths.GlobalPath), gameBefore = File.ReadAllBytes(paths.GamePath);
         var cli = PlayerCommandLine.Parse(["game", "--scale", "1", "--image-cache-mb", "256", "--file-log-level", "trace"]);
         var s = Load(root, cli); string text = s.Describe(En, s.Scale.Value, false);

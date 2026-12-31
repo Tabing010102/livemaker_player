@@ -71,12 +71,12 @@ dotnet run --project src/LiveMaker.Cli -- import-vntt <游戏> <译文目录/zh-
 ## manifest 与运行时接入
 
 ```json
-{"formatVersion":1,"language":"zh-Hans","displayName":"简体中文","fonts":["Microsoft YaHei"],
+{"version":1,"language":"zh-Hans","displayName":"简体中文","fonts":["Microsoft YaHei"],
  "nameTablePath":"グラフィック/名前/名前.TXT","windowTitle":"本地化工程名",
  "splash":[{"image":"images/credits.gal","durationMs":8000}]}
 ```
 
-未知版本拒绝。`fonts` 依次推荐；`nameTablePath` 可省。若显式相对路径在包 `files/` 和游戏中都找不到，报告 `name-table-path`；默认表 `グラフィック/名前/名前.TXT` 存在时使用该路径，否则不生成名字覆盖。正常的自定义路径与物理覆盖优先，不搜索同名文件。只有已校验的 `name` / `names` 才会生成对应的人名；正文里的名字仍随 message 翻译。
+`manifest.json` 和三类旁车使用 camelCase，必须含 `"version": 1`，拒绝未知字段。`fonts` 依次推荐；`nameTablePath` 可省。显式路径在包 `files/` 和游戏中都找不到时报告 `name-table-path`，回退到 `グラフィック/名前/名前.TXT`；默认表也缺失则不生成名字覆盖。自定义路径与物理覆盖优先，不搜索同名文件。仅已校验的 `name` / `names` 生成对应人名；正文里的名字仍随 message 翻译。
 
 可选 windowTitle 替换活动游戏基础标题（含隐藏报告 title），导出从 LPB、缺省 LPR 预填；原文/无覆盖时恢复，不影响 F4/缩放/速度后缀。splash 只在**启动语言**依序播放：先包 `files/` 再 VFS，GAL 首帧/PNG/JPG/BMP；黑底居中、不放大小图，过大等比缩小。停留默认3000ms，限500–30000，前后各300ms渐变。左键/Enter/Space/Esc 跳当前渐隐；`--no-splash` 跳全部。共用窗口/热键/输入/截屏/虚拟时钟，VM 和游戏时钟在结束后才启动。报告 `splash[]` 记 image、displayedMs（含渐变，截断到末帧）、skipped；语言切换不重播。
 
@@ -86,7 +86,7 @@ dotnet run --project src/LiveMaker.Cli -- import-vntt <游戏> <译文目录/zh-
 
 ### 多媒体替换包
 
-独立资源包与语言包同时挂载。解析顺序是内存生成覆盖、独立资源包（按添加顺序）、当前语言包 `files/`、游戏散文件、VF 归档。独立包根优先使用 `files/`；没有该子目录时，根目录本身作为资源目录。包根的 `assets.json` 可声明 `defaultFit` 和按原 VFS 路径的 `overrides`，格式版本为1。纯资源包不需要 `translate/`，因此拖放时先按译文包识别，再按资源包识别。
+独立资源包与语言包同时挂载。解析顺序是内存生成覆盖、独立资源包（按添加顺序）、当前语言包 `files/`、游戏散文件、VF 归档。独立包优先使用 `files/`，缺少时使用包根。可选的 `assets.json` 必须含 `"version": 1`，可声明 `defaultFit` 和按原 VFS 路径的 `overrides`。纯资源包无需 `translate/`，拖放时先识别译文包，再识别资源包。
 
 资源包索引在挂载/重载时一次扫描精确路径、目录+主干+类别和帧序列目录。运行时不遍历包目录；`.gal`、PNG、WebP、GIF 等图像可按同主干跨扩展名替换，音频和视频使用各自的允许扩展名集合。`ResolveOriginal` 绕过全部覆盖层，供逻辑尺寸锚定和诊断使用。Contain 保持原逻辑尺寸并居中留空，Cover 保持比例居中裁切，Native 使用替换素材尺寸。
 

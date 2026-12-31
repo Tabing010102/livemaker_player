@@ -41,11 +41,13 @@ def analyze(path):
                 'answers': [{'question': p['question'], 'answer': p['answer']}],
                 'runs': [{'name': 'player-dryrun' if session['dryRun'] else 'native', 'path': '', 'expected': expected}]
             } for p in probes}}
-            manifest = {'Experiments': []}
+            manifest = {'version': 1, 'experiments': []}
         if not state or plan is None or not manifest:
             raise ValueError("Missing progress.json, guide-steps.json or kit-manifest.json")
         if state.get("schema") != 2:
             raise ValueError("Unsupported progress schema")
+        if type(manifest.get("version")) is not int or manifest["version"] != 1:
+            raise ValueError("Unsupported kit manifest version")
         summary = {"schema": 1, "zip": Path(path).name, "dryRun": state["dryRun"], "steps": [], "experiments": [], "missing": [], "integrityErrors": []}
         summary["lastGuideError"] = read("fatal-error.json")
         expected_hash = state.get("kitSha256", "").lower()
@@ -110,9 +112,9 @@ def analyze(path):
                 if report is None:
                     row["missing"].append(name)
                     continue
-                compact = {"path": name, "slot": comparison.get("slot"), "equal": report["Equal"], "complete": report["Complete"],
-                           "values": report["ComparedValues"], "differences": len(report["Differences"]),
-                           "changedImages": sum(i["DifferentPixels"] != 0 for i in report["Images"]), "errors": report["Errors"]}
+                compact = {"path": name, "slot": comparison.get("slot"), "equal": report["equal"], "complete": report["complete"],
+                           "values": report["comparedValues"], "differences": len(report["differences"]),
+                           "changedImages": sum(i["differentPixels"] != 0 for i in report["images"]), "errors": report["errors"]}
                 row["comparisons"].append(compact)
                 all_comparisons.append((step["id"], comparison.get("slot"), report))
             if record.get("status") == "completed":
@@ -123,17 +125,17 @@ def analyze(path):
                         row["missing"].append(image)
             summary["missing"].extend(row["missing"])
             summary["steps"].append(row)
-        for experiment in manifest["Experiments"]:
-            slot = experiment["Slot"]
+        for experiment in manifest["experiments"]:
+            slot = experiment["slot"]
             comparisons = []
             for step_id, selected, report in all_comparisons:
-                if selected != slot and not (selected is None and experiment["Automatic"]):
+                if selected != slot and not (selected is None and experiment["automatic"]):
                     continue
-                differences = [d for d in report["Differences"] if d["Key"].startswith(f"slot/{slot}/")]
-                errors = [e for e in report["Errors"] if f"slot/{slot}" in e or "save.dat" in e]
+                differences = [d for d in report["differences"] if d["key"].startswith(f"slot/{slot}/")]
+                errors = [e for e in report["errors"] if f"slot/{slot}" in e or "save.dat" in e]
                 comparisons.append({"step": step_id, "slotComplete": not errors, "variableDifferences": len(differences),
                                     "errors": errors, "note": "图像差异见步骤完整比较报告；随机像素/时间差由协调者判读。"})
-            summary["experiments"].append({"id": experiment["Id"], "slot": slot, "automatic": experiment["Automatic"], "comparisons": comparisons})
+            summary["experiments"].append({"id": experiment["id"], "slot": slot, "automatic": experiment["automatic"], "comparisons": comparisons})
         summary["missing"] = sorted(set(summary["missing"]))
         return summary
 

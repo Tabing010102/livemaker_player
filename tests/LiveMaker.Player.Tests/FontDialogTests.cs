@@ -168,7 +168,7 @@ public sealed class FontDialogTests
     }
 
     [Fact]
-    public void SettingsRecoverFromDamageReplaceAtomicallyAndNeverOpenInAutomation()
+    public void SettingsReplaceAtomicallyAndNeverOpenInAutomation()
     {
         string dir = TestArtifacts.DirectoryFor("font-dialog-settings/" + Guid.NewGuid().ToString("N")), path = Path.Combine(dir, "player-settings.json");
         List<string> warnings = [], info = []; File.WriteAllText(path, "{"); var interactive = new GameOptions(dir);
@@ -176,19 +176,37 @@ public sealed class FontDialogTests
             interactive with { AutoClick = true }, interactive with { FrameDriver = _ => { } }, interactive with { LocalizationActions = [new(0, "font")] } })
             Assert.Null(PlayerFontSettings.ForGame(options, dir, Assert.Fail, Assert.Fail));
         Assert.Equal("{", File.ReadAllText(path));
-        var settings = PlayerFontSettings.ForGame(interactive, dir, warnings.Add, info.Add)!; Assert.Single(warnings);
+        File.Delete(path);
+        var settings = PlayerFontSettings.ForGame(interactive, dir, warnings.Add, info.Add)!;
         settings.Set("", "Font A");
         if (OperatingSystem.IsWindows())
         {
             using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None)) settings.Set("zh-Hans", "Font B");
-            Assert.Equal(2, warnings.Count); Assert.DoesNotContain("Font B", File.ReadAllText(path), StringComparison.Ordinal);
-            Assert.Empty(Directory.GetFiles(dir, "*.tmp")); warnings.RemoveAt(1);
+            Assert.Single(warnings); Assert.DoesNotContain("Font B", File.ReadAllText(path), StringComparison.Ordinal);
+            Assert.Empty(Directory.GetFiles(dir, "*.tmp")); warnings.Clear();
         }
         settings.Set("zh-Hans", "Font B"); Assert.Contains("Font B", File.ReadAllText(path), StringComparison.Ordinal);
         Assert.Null(settings.Get("", _ => false)); Assert.Contains("Font A", Assert.Single(info), StringComparison.Ordinal);
         Assert.Empty(Directory.GetFiles(dir, "*.tmp"));
         string blocked = Path.Combine(dir, "no-directory"); File.WriteAllText(blocked, "x");
-        PlayerFontSettings.ForGame(interactive, blocked, warnings.Add, info.Add)!.Set("", "Font A"); Assert.Equal(2, warnings.Count);
+        PlayerFontSettings.ForGame(interactive, blocked, warnings.Add, info.Add)!.Set("", "Font A"); Assert.Single(warnings);
+    }
+
+    [Theory]
+    [InlineData("{")]
+    [InlineData("""{"fonts":{"":"Font A"}}""")]
+    [InlineData("""{"version":1}""")]
+    [InlineData("""{"version":2,"fonts":{"":"Font A"},"windowScale":1.5}""")]
+    public void InvalidPlayerSettingsWarnOnceAndStayUntouchedOnEdits(string original)
+    {
+        string dir = PerformanceSettingsTests.Scratch(), path = Path.Combine(dir, "player-settings.json");
+        File.WriteAllText(path, original);
+        List<string> warnings = [];
+        var settings = PlayerFontSettings.ForGame(new(dir), dir, warnings.Add, Assert.Fail)!;
+        Assert.Null(settings.Get("", _ => true)); Assert.Null(settings.WindowScale);
+        settings.Set("", "Font B"); settings.SetWindowScale(2);
+        Assert.Contains(path, Assert.Single(warnings), StringComparison.Ordinal);
+        Assert.Equal(original, File.ReadAllText(path));
     }
 
     internal sealed class DetachedDialog : IFontDialog

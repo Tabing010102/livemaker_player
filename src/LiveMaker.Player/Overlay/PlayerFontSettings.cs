@@ -10,6 +10,7 @@ namespace LiveMaker.Player.Overlay;
 internal sealed class PlayerFontSettings
 {
     private readonly string path;
+    private readonly bool readFailed;
     private readonly Action<string> warn, info;
     private readonly ConsoleLocale ui;
     private readonly Dictionary<string, string> fonts = new(StringComparer.OrdinalIgnoreCase);
@@ -31,7 +32,7 @@ internal sealed class PlayerFontSettings
         {
             if (!File.Exists(path)) return;
             var saved = JsonSerializer.Deserialize(File.ReadAllBytes(path), FontSettingsJson.Default.FontPreferences);
-            if (saved is not { Version: 1 or 2, Fonts: not null }) throw new JsonException("Invalid player settings version or fonts object.");
+            if (saved is not { Version: 1, Fonts: not null }) throw new JsonException("Invalid player settings version or fonts object.");
             extra = saved.Extra;
             if (saved.WindowScale.ValueKind == JsonValueKind.Number && saved.WindowScale.TryGetDouble(out double scale) && WindowSizing.Scales.Contains(scale)) WindowScale = scale;
             else if (saved.WindowScale.ValueKind != JsonValueKind.Undefined) info(ui.Format(UiText.PsInvalidField, "windowScale", path));
@@ -44,15 +45,16 @@ internal sealed class PlayerFontSettings
                     else info($"Ignoring invalid font scale for '{property.Name}'. Expected an integer from 50 to 200.");
                 }
             else if (saved.FontScales.ValueKind != JsonValueKind.Undefined) info("Ignoring invalid fontScales object.");
-            if (saved.Version == 2)
-            {
-                sources = (saved.TranslationSources ?? []).Where(s => !string.IsNullOrWhiteSpace(s) && Path.IsPathFullyQualified(s)).Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-                selected = string.IsNullOrWhiteSpace(saved.Language?.Name) ? null : saved.Language;
-                if (saved.SourcePackages is not null) packages = new(saved.SourcePackages, StringComparer.OrdinalIgnoreCase);
-                assetPacks = (saved.AssetPacks ?? []).Where(Path.IsPathFullyQualified).Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-            }
+            sources = (saved.TranslationSources ?? []).Where(s => !string.IsNullOrWhiteSpace(s) && Path.IsPathFullyQualified(s)).Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            selected = string.IsNullOrWhiteSpace(saved.Language?.Name) ? null : saved.Language;
+            if (saved.SourcePackages is not null) packages = new(saved.SourcePackages, StringComparer.OrdinalIgnoreCase);
+            assetPacks = (saved.AssetPacks ?? []).Where(Path.IsPathFullyQualified).Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException) { ReportError(e); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
+        {
+            readFailed = true;
+            ReportError(e);
+        }
     }
 
     internal string? Get(string language, Func<string, bool> installed)
@@ -124,7 +126,8 @@ internal sealed class PlayerFontSettings
     internal void RememberAssetPacks(IEnumerable<string> paths) { assetPacks = paths.Where(Path.IsPathFullyQualified).Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(); Save(); }
     private void Save()
     {
-        try { PlayerJsonFile.Replace(path, new FontPreferences(2, fonts, sources, selected, packages.Count == 0 ? null : packages)
+        if (readFailed) return; // Preserve the unreadable file and keep edits in memory for this session.
+        try { PlayerJsonFile.Replace(path, new FontPreferences(1, fonts, sources, selected, packages.Count == 0 ? null : packages)
             { FontScales = scales.Count == 0 ? default : JsonSerializer.SerializeToElement(scales, FontSettingsJson.Default.DictionaryStringInt32),
                 WindowScale = WindowScale is double s && s != 1 ? JsonSerializer.SerializeToElement(s, FontSettingsJson.Default.Double) : default,
                 AssetPacks = assetPacks.Length == 0 ? null : assetPacks, Extra = extra }, FontSettingsJson.Default.FontPreferences); }

@@ -62,7 +62,9 @@ public sealed class DarkThemeTests
     {
         var root = PerformanceSettingsTests.Scratch(); string path = Path.Combine(root, "settings.json");
         Assert.Equal(UiThemeMode.Auto, PerformanceSettings.ReadTheme(root)); Assert.False(File.Exists(path));
-        File.WriteAllText(path, """{"frameCap":120,"cache":{"future":[true,2]},"other":"keep","theme":"unknown"}""");
+        PerformanceSettings.SaveTheme(UiThemeMode.Light, root);
+        Assert.Equal(1, (int)Read()["version"]!);
+        File.WriteAllText(path, """{"version":1,"frameCap":120,"cache":{"future":[true,2]},"other":"keep","theme":"unknown"}""");
         Assert.Equal(UiThemeMode.Auto, PerformanceSettings.ReadTheme(root));
         JsonObject Read() => JsonNode.Parse(File.ReadAllText(path))!.AsObject();
         PerformanceSettings.SaveTheme(UiThemeMode.Dark, root);

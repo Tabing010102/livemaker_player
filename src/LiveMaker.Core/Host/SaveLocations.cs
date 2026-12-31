@@ -26,16 +26,13 @@ public sealed record SaveLocationPreferences(SaveLocationMode DefaultMode, IRead
 
     internal static SaveLocationPreferences Load(string root)
     {
-        string path = Path.Combine(root, "settings.json");
-        if (!File.Exists(path)) return Empty;
         try
         {
-            var document = JsonNode.Parse(File.ReadAllBytes(path)) as JsonObject;
-            var save = document?["saveLocation"] as JsonObject;
-            var defaultMode = SaveLocationResolver.ParseMode(save?["defaultMode"]?.GetValue<string>()) is { } parsedDefault && parsedDefault != SaveLocationMode.Custom
+            if (GlobalSettingsStore.Read(root)["saveLocation"] is not JsonObject save) return Empty;
+            var defaultMode = SaveLocationResolver.ParseMode(save["defaultMode"]?.GetValue<string>()) is { } parsedDefault && parsedDefault != SaveLocationMode.Custom
                 ? parsedDefault : SaveLocationMode.GameData;
             var games = new Dictionary<string, SaveLocationOverride>(StringComparer.OrdinalIgnoreCase);
-            if (save?["games"] is JsonObject entries)
+            if (save["games"] is JsonObject entries)
             {
                 foreach (var (key, node) in entries)
                 {
@@ -63,19 +60,15 @@ public sealed record SaveLocationPreferences(SaveLocationMode DefaultMode, IRead
 
     internal void Save(string root)
     {
-        Directory.CreateDirectory(root);
-        string path = Path.Combine(root, "settings.json");
-        JsonObject document = [];
-        try
+        try { GlobalSettingsStore.Update(root, WritePreferences); }
+        catch (Exception e) when (e is JsonException or InvalidOperationException)
         {
-            if (File.Exists(path)) document = JsonNode.Parse(File.ReadAllBytes(path)) as JsonObject ?? [];
-        }
-        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
-        {
-            // A malformed or unreadable settings file must not be overwritten by a save-location edit.
             throw new InvalidDataException("Could not read player settings.", e);
         }
+    }
 
+    private void WritePreferences(JsonObject document)
+    {
         var save = document["saveLocation"] as JsonObject ?? [];
         if (DefaultMode == SaveLocationMode.GameData) save.Remove("defaultMode");
         else save["defaultMode"] = SaveLocationResolver.ModeName(DefaultMode);
@@ -104,16 +97,6 @@ public sealed record SaveLocationPreferences(SaveLocationMode DefaultMode, IRead
             save["games"] = entries;
         }
         if (save.Count == 0) document.Remove("saveLocation"); else document["saveLocation"] = save;
-
-        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true }))
-                    document.WriteTo(writer);
-            File.Move(temporary, path, true);
-        }
-        finally { if (File.Exists(temporary)) File.Delete(temporary); }
 
         static string NormalizeGameKey(string value)
         {

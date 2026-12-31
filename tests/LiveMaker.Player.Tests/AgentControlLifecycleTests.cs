@@ -6,8 +6,26 @@ using LiveMaker.Player.Diagnostics;
 
 namespace LiveMaker.Player.Tests;
 
+[Collection("Player paths")]
 public sealed class AgentControlLifecycleTests
 {
+    [Fact]
+    public void FailedSettingsSaveWarnsAndKeepsTheSessionRunning()
+    {
+        using var scope = new DataScope();
+        string path = AgentControlSettingsStore.PathFor(scope.Directory);
+        const string original = """{"version":2,"agentControl":{"readOnly":true}}""";
+        File.WriteAllText(path, original);
+        var log = new PlayerLog();
+        var options = new GameOptions("synthetic") { ControlEnabled = false, McpEnabled = false };
+        using var host = new AgentControlHost(options, "synthetic/Game.exe", "Synthetic", scope.Directory, log);
+        Assert.False(host.Settings.ReadOnly);
+        host.SetReadOnly(true);
+        Assert.True(host.Settings.ReadOnly);
+        Assert.Single(log.Recent(), line => line.Level == LogLevel.Warn);
+        Assert.Equal(original, File.ReadAllText(path));
+    }
+
     [Fact]
     public void DisabledEndpointsCanBeEnabledAndRemovedWithoutRestartingTheHost()
     {

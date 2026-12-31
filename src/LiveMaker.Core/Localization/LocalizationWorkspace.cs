@@ -16,7 +16,7 @@ public static class LocalizationWorkspace
     public static LocalizationReport Export(ISurveyFileSource source, Encoding encoding, string languageDirectory,
         TranslationManifest manifest, bool overwrite = false, bool includeLiterals = true, bool includeVariables = true)
     {
-        if (manifest.FormatVersion != 1) throw new InvalidDataException("Unsupported manifest version.");
+        if (manifest.Version != 1) throw new InvalidDataException("Unsupported manifest version.");
         if (!overwrite && Directory.Exists(languageDirectory) && Directory.EnumerateFileSystemEntries(languageDirectory).Any())
             throw new IOException("Export directory is not empty; use --overwrite to replace catalogs.");
         var report = new LocalizationReport();

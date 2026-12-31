@@ -25,14 +25,16 @@ class FeedbackTests(unittest.TestCase):
     def tearDown(self):
         self.scratch.cleanup()
 
-    def fixture(self, missing=False, malicious=False):
-        manifest = json.dumps({"Experiments": [{"Id": "probe", "Slot": 10, "Automatic": True}]}).encode()
+    def fixture(self, missing=False, malicious=False, version=1):
+        manifest = json.dumps({"version": version, "kitId": "test", "experiments": [{"id": "probe", "slot": 10, "automatic": True}]}).encode()
         plan = [{"id": "auto", "title": "测试", "references": ["probe"]}]
         state = {"schema": 2, "dryRun": True, "kitSha256": hashlib.sha256(manifest).hexdigest(), "steps": {
             "auto": {"status": "completed", "directory": "steps/auto/1", "answers": [{"question": "一致？", "answer": "4", "note": "演练"}],
                      "runs": [{"name": "player", "path": "player", "expected": ["host.json"]}],
                      "comparisons": [{"path": "compare/report.json", "slot": None}]}}}
-        report = {"Equal": True, "Complete": True, "ComparedValues": 1, "Differences": [], "Images": [], "Errors": []}
+        report = {"kitId": "test", "equal": False, "complete": True, "comparedValues": 2,
+                  "differences": [{"key": "slot/10/a"}, {"key": "slot/11/b"}],
+                  "images": [{"differentPixels": 3}, {"differentPixels": 0}], "errors": []}
         with zipfile.ZipFile(self.zip, "w") as archive:
             archive.writestr("kit-manifest.json", manifest)
             archive.writestr("guide-steps.json", json.dumps(plan))
@@ -49,8 +51,19 @@ class FeedbackTests(unittest.TestCase):
         self.assertTrue(result["dryRun"])
         self.assertEqual([], result["missing"])
         self.assertEqual("演练", result["steps"][0]["answers"][0]["note"])
-        self.assertEqual(0, result["experiments"][0]["comparisons"][0]["variableDifferences"])
+        comparison = result["steps"][0]["comparisons"][0]
+        self.assertFalse(comparison["equal"])
+        self.assertTrue(comparison["complete"])
+        self.assertEqual(1, comparison["changedImages"])
+        self.assertEqual(1, result["experiments"][0]["comparisons"][0]["variableDifferences"])
         self.assertIn("演练不证明原版", feedback.markdown(result))
+
+    def test_unsupported_kit_version_is_rejected(self):
+        for version in (2, "1", True, None):
+            with self.subTest(version=version):
+                self.fixture(version=version)
+                with self.assertRaisesRegex(ValueError, "Unsupported kit manifest version"):
+                    feedback.analyze(self.zip)
 
     def test_missing_file_in_completed_step_is_not_silently_accepted(self):
         self.fixture(missing=True)

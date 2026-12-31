@@ -27,7 +27,7 @@ public sealed class PerformanceSettingsIntegrationTests
         var saves = Directory.CreateDirectory(Path.Combine(root, "saves")); Directory.CreateDirectory(PlayerDataPaths.Root);
         var global = Path.Combine(PlayerDataPaths.Root, "settings.json"); var local = Path.Combine(saves.FullName, "player-settings.json");
         File.WriteAllText(global, """{"version":1,"frameCap":30,"minimizedCap":true,"cache":{"imageMb":192,"textureMb":160,"audioMb":48,"atlasMb":16},"log":{"file":"debug","raylib":"warn"}}""");
-        File.WriteAllText(local, """{"version":2,"fonts":{},"windowScale":0.75}""");
+        File.WriteAllText(local, """{"version":1,"fonts":{},"windowScale":0.75}""");
         var initialGlobal = File.ReadAllBytes(global); var initialGame = File.ReadAllBytes(local);
         string file = Path.Combine(root, "logs", "player.log"); Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         var options = PlayerCommandLine.Parse([game, "--inactive", "continue", "--no-audio", "--no-splash", "--save-dir", saves.FullName, "--midi-bank", "none", "--log", file,

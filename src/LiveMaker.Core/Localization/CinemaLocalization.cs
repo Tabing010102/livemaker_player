@@ -30,7 +30,7 @@ public static class CinemaLocalization
     {
         report ??= new();
         var source = Export(cinema, path);
-        if (catalog.Metadata.FormatVersion != 1 || !ScriptLocalization.SamePath(catalog.Metadata.Script, path)
+        if (catalog.Metadata.Version != 1 || !ScriptLocalization.SamePath(catalog.Metadata.Script, path)
             || catalog.Entries.Count != catalog.Metadata.Entries.Count)
         {
             report.Warn("cinema-catalog", path, null, "Invalid cinema catalog header or entry count.");

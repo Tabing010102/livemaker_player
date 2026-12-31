@@ -456,7 +456,7 @@ P1 的 Win32 工具窗口继续使用独立 STA 消息线程和分离快照。�
 ### D-P6-TEXT-METRICS：保留脚本字格，字号独立于字体选择
 
 - 替换字体保脚本原脸 GDI 正字高换得的 em 和字格，逻辑布局仍按字格/边/影/行距。`DrawingFont` 对每个 `(TextStyle, outputScale)` 采用统一 `targetBaseline`：脚本字体或同一主字面直接使用 `cell.Baseline`；发生替换时以主字体 source 0 的 CJK 参考字形包络为先、拉丁参考字形包络为后，按 `clamp(cell.Baseline, min(-refTop, room-refBottom), max(-refTop, room-refBottom))` 计算单一基线。每个主字体或回退字形以该基线减去自身 ascent 定位，保留 FixedPitch 描边和水平居中规则。极高重音、深下伸部沿同一基线自然溢出并由容器裁切，行高、字宽、换行、光标、Ruby 与页段几何保持不变。按源 token 选行才保页首无可画元素的 Return。[原生图判据与换算](design/text-rendering.md#font-metrics)。
-- 用户字号是按游戏和游戏文字语言保存的 50–200 整数百分比。F8 分离快照同时携带字体与字号，预览仅重排，取消恢复二者；确定一次原子写。沿用 v2 偏好文件/兼读 v1，可选 `fontScales` 的 100% 不落盘，CLI 覆盖不会因只换字体而落盘。缩放游戏矢量字号及其行距/效果，LFT 按作者原字号匹配，CGCaption、LiveCinema 文字和工具 UI 有独立度量。
+- 用户字号按游戏和文字语言保存为 50–200 的整数百分比。F8 快照同时携带字体与字号，预览仅重排，取消恢复二者，确定时原子写入。`player-settings.json` 的 `fontScales` 省略 100%，只换字体不会保存 CLI 覆盖。缩放游戏矢量字号及其行距/效果，LFT 按作者原字号匹配，CGCaption、LiveCinema 文字和工具 UI 有独立度量。
 
 <a id="d-p6-ux-03"></a>
 ### D-P6-UX-03：F3 菜单、回显与状态快照
@@ -483,7 +483,7 @@ P1 的 Win32 工具窗口继续使用独立 STA 消息线程和分离快照。�
 <a id="d-p6-paths-01"></a>
 ### D-P6-PATHS-01：游戏与译文的路径选择
 
-- 来源先内置再按添加顺序，完整路径忽略大小写去重；包目录名冲突用 `#2` 等作会话 ID。v2 设置兼读 v1，用「来源路径（内置 null）＋目录名」持久化选择；`sourcePackages` 缓存显示名，离线也可识别/移除。名字表、资源、脚本和热重载同源。
+- 来源先内置再按添加顺序，完整路径忽略大小写去重；包目录名冲突用 `#2` 等作会话 ID。`player-settings.json` 用「来源路径（内置 null）＋目录名」保存选择；`sourcePackages` 缓存显示名，离线也可识别/移除。名字表、资源、脚本和热重载同源。
 - Common Item Dialog 用手写 COM vtable、独立用途 ClientGuid。启动器/控制台各自 STA 与 owner；游戏复用延迟 STA、窗口中心1×1隐藏 owner，字体/路径共占用位，帧间消费结果。Esc 在 `Show` 内用 `IOleWindow::GetWindow` 给框发 WM_COMMAND/IDCANCEL；无 HWND 先 Close 并在本次 Show 内重试，返回即撤销。仅 Close 可回 S_OK 而不退出。提示条只画交互窗口并记 Info/Warn。
 - [raylib 6.0](https://github.com/raysan5/raylib/blob/6.0/src/rcore.c) 的 EndDrawing 内置 F12 截图无运行时开关。Windows 在 GLFW 前拦按下/重复/释放，只传首按，其余后端保存回调丢内置导出；F12/shot 共用上一呈现帧、存档文件名，不改工作目录。
 - 启动器选好在同一进程运行一次；游戏内换游戏先试读，再启后继并正常退出，后继等默认日志释放。菜单/拖放确认，显式 open 不确认。v1 场景 F6 保原游戏语言四行面板；交互/专用 GPU 检查用六行。[操作](debug-console.md#游戏窗口快捷键)。
@@ -492,7 +492,7 @@ P1 的 Win32 工具窗口继续使用独立 STA 消息线程和分离快照。�
 ### D-P6-PERF-SETTINGS-01：F3 性能设置与限时记录
 
 - F3「游戏」「日志」与命令共用入口；降帧减少单位时间更新次数，优先于缩缓存。缓存预设不是进程硬上限。菜单取快照，帧间按原 LRU、声音 pin、图集工作集规则调整。
-- 全局 settings.json 与每游戏 v2 的 windowScale 分存。显式 CLI（含默认值）优先，只持久化主动调整项；原子写保未知字段，reset 不清其它用途。自动化忽略偏好；仅给 `--perf-log` 不改变分类。
+- 全局 `settings.json` 与每游戏 `player-settings.json`（含 `windowScale`）只接受 camelCase、`"version": 1`，损坏或版本不符时保留原文件。`GlobalSettingsStore` 在进程内加锁，重读磁盘、合并修改后原子替换，保留未知字段和其他模块的设置。显式 CLI 优先，只保存主动调整项；自动化忽略偏好，单给 `--perf-log` 不改变分类。
 - 限时 JSONL 用单调墙钟、累计值差，整段呈现间隔取 nearest-rank p95，不平均各秒分位数、不强 GC。CreateNew 同名加序号。最小化只暂改目标 FPS，与焦点、游戏和设备时钟独立。[设置与指标](debug-console.md#帧率与运行速度)。
 
 <a id="d-p6-cache-01"></a>
@@ -566,7 +566,7 @@ P1 的 Win32 工具窗口继续使用独立 STA 消息线程和分离快照。�
 ### D-UI-THEME：Windows 界面主题（2026-12-30）
 
 - `UiTheme` 发布进程内的模式、系统应用颜色、高对比度和版本。`WM_THEMECHANGED`、`ImmersiveColorSet` 或高对比度通知触发重读；探测失败按浅色处理。窗口线程只接收唤醒消息，在本线程按各自版本更新。游戏循环只更新 DWM 窗框，工具窗口保留控件、焦点和编辑草稿。
-- 启动器独立读写 `settings.json` 的 `theme`，保留其他字段并原子替换。游戏内由 `PerformanceSettings` 管理已保存值和本次启动覆盖。跟随系统省略字段；`settings reset` 立即选择跟随系统，包括本次曾用 `--theme` 的情况。
+- 启动器通过 `GlobalSettingsStore` 只改 `theme`。游戏内由 `PerformanceSettings` 管理已保存值和本次启动覆盖。跟随系统省略字段；`settings reset` 立即跟随系统，即使本次指定了 `--theme`。
 - Windows 10 1809 的 UxTheme 序号 135 使用布尔签名，1903 起使用应用模式签名；133、135、136 都按可选导出解析。标题栏属性 20 失败时退到 19。高对比度优先，浅色恢复系统画刷、列表色及原生主题。
 - 静态文字和输入框由父窗口提供文字色及同色背景画刷，原生控件处理输入、选区、IME 和滚动。深色子类绘制限于复选框/单选框、分组框、表头、状态栏和微调器。F3 菜单栏复用当前 DPI 的控制台字体和系统菜单矩形。离屏验收通过 `PrintWindow` 由系统合成窗口。
 - 跨版本验收：在 Windows 10 1809、1903、2004+ 和 Windows 11 上打开启动器、F3、变量修改器及 F8，保留输入草稿，在不同 DPI 的屏幕间移动窗口。切换深浅色、系统应用模式和高对比度，检查标题栏、展开的菜单、表头、滚动条、输入选区和草稿是否同步更新或保留；记录系统版本、DPI 与截图。

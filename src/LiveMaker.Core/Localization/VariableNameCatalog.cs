@@ -14,7 +14,7 @@ public sealed record VariableDeclaration(string Source, int? CommandIndex, uint?
 public sealed record VariableNameAnchor(VariableNameKind Kind, string? Table, string Original, string OriginalHash, List<VariableDeclaration> Declarations);
 public sealed class VariableNameMetadata
 {
-    public int FormatVersion { get; init; } = 1;
+    [JsonRequired] public int Version { get; init; } = 1;
     public required List<VariableNameAnchor> Entries { get; init; }
 }
 
@@ -38,7 +38,7 @@ public sealed class VariableNameCatalog
 
     internal VariableNameCatalog(VariableNameMetadata metadata, List<VnttEntry> entries, LocalizationReport report)
     {
-        if (metadata.FormatVersion != 1 || metadata.Entries is null || entries.Count != metadata.Entries.Count)
+        if (metadata.Version != 1 || metadata.Entries is null || entries.Count != metadata.Entries.Count)
             throw new InvalidDataException("Unsupported variable-name metadata or ambiguous ordinal alignment.");
         Metadata = metadata; Entries = entries;
         var seen = new HashSet<VariableNameKey>();

@@ -24,7 +24,7 @@ uv run --no-project --with pylivemaker python verification/audit-native-lsb.py $
 pwsh -File verification/Run-Player.ps1 -Kit $kit -Output "$evidence/player"
 ```
 
-- 生成器复制运行时/`live.dll`/is108 `INSTALL.DAT`、构建 LPB/VF102，合成 LSC 编为 CP932 v117，链接 init/exit 与跨页标签。原版归档与 `loose/` 同一套脚本；正常标题、媒体等使用样例运行时，v113 命名 Cinema 用 modern。官方工程由 LPR 和 81 个 LSC 构建，原始 v138 存档独立输入。`build-info.json`、`kit-manifest.json`、`play-inputs/inputs.json` 记录 SHA 和来源。生成物不入库。
+- 生成器复制运行时/`live.dll`/is108 `INSTALL.DAT`，构建 LPB/VF102，合成 LSC 编为 CP932 v117，链接 init/exit 与跨页标签。归档与 `loose/` 共用脚本；v113 命名 Cinema 用 modern，其余用样例运行时。官方工程由 LPR 和 81 个 LSC 构建，v138 存档独立输入。`build-info.json`、`kit-manifest.json`（camelCase，`"version": 1`）、`play-inputs/inputs.json` 记录 SHA 和来源。生成物不入库。
 - 独立检查核对 CRC、LSB/属性行/版本、LPB 目录、合成图、依赖和必须的保存终点。以 `cmd.exe` 实际调用生成的 `Start-Verification.cmd -DryRun -IncludeOptional -Output <套件外目录>`（ASCII、CRLF，关闭 stdin），再按需用 `Test-Coordinator.ps1` 演练。DryRun 用隐藏 Player，不启动 LE；答“未观察”不能当实机通过。交付时清掉演练 ZIP 和 work，不复制旧 results。
 - 协调者在干净套件用 `pwsh -File "$kit/scripts/Start-Coordinator.ps1" -Kit $kit -RecordAudio`；定向复核可加 `-Only cinema -Redo cinema`。预跑共用 `results/progress.json`，留下 `source=coordinator` 和 `coordinator-summary.json`。用户入口跳过预跑的 completed/failed，失败证据随最后反馈 ZIP 导出；扬声器、MIDI、录音许可仍由用户自己答。用户核心操作约50分钟，加答题约一小时，可中断续做。
 - 原版由 LE 启动带 `.le.config` 的副本。在游戏窗口采集而非零大小的 Delphi `TApplication`。原版 LiveLog 为 CP932，`(n)` 是 SourceLine、写在指令执行前；只见尾点或 exit 0 不证明完成。Player 外部 OpenGL 窗口可能截黑，取 `gpu/*.png` 或调试 `shot`；原生 `SaveScreen` 取表/裏的逻辑面，WMP/overlay 可能不在其中。

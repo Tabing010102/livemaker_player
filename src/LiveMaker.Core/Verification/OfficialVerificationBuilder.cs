@@ -80,7 +80,7 @@ internal static class OfficialVerificationBuilder
         assets.Add(Asset("native/live.dll", dll, "LM_SAMPLE_GAME/live.dll")); assets.Add(Asset("runtime-prefix", File.ReadAllBytes(runtime), "sample runtime prefix"));
         if (log is not null) assets.Add(Asset("native/LiveLog.dll", log, "verification/native-log/LiveLog.c"));
         assets.Add(Asset("native-input/save.dat", File.ReadAllBytes(Path.Combine(source, "save.dat")), "official original slot v138"));
-        VerificationCatalog.WriteManifest(Path.Combine(root, "kit-manifest.json"), new(1, "lm3-official-mes-control", [], assets, []));
+        VerificationCatalog.WriteManifest(Path.Combine(root, "kit-manifest.json"), new(VerificationManifest.CurrentVersion, "lm3-official-mes-control", [], assets, []));
         File.WriteAllText(Path.Combine(root, "recording-settings.json"), """
             {"logicalWidth":640,"logicalHeight":480,"gameSource":"loose","instructions":"FIX-VIS-01 / FIX-SAVE-01: use CG / recollection, or Continue and slot 0. Import native-input/save.dat for the original supplied slot. See README."}
             """);

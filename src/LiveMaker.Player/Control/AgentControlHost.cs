@@ -293,7 +293,12 @@ internal sealed class AgentControlHost : IDisposable
         else ControlInstanceRegistry.Remove(instance.Pid);
         UpdateSnapshotLocked(controlSuspended);
     }
-    private void SaveLocked() { try { AgentControlSettingsStore.Save(Core.Host.PlayerDataPaths.Root, settings); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { log.Write(LogLevel.Warn, LogSource.Player, e.Message); } }
+    private void SaveLocked()
+    {
+        try { AgentControlSettingsStore.Save(Core.Host.PlayerDataPaths.Root, settings); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
+        { log.Write(LogLevel.Warn, LogSource.Player, e.Message); }
+    }
     private void UpdateSnapshot(bool paused) { lock (gate) UpdateSnapshotLocked(paused); }
     private void UpdateSnapshotLocked(bool paused) => Volatile.Write(ref snapshot, new(instance.Pid, instance.Endpoint, instance.HttpUrl, settings.CliEnabled, settings.McpEnabled, http is not null, http?.Port ?? settings.HttpPort, settings.ReadOnly, paused, audit.ToArray(), auditSequence));
     private void SetVmPaused(bool value) { Volatile.Write(ref vmPausedByAgent, value); }
@@ -319,8 +324,8 @@ internal sealed class AgentControlHost : IDisposable
         ? port : throw new FormatException(ui[UiText.AgentPortError]);
     private AgentControlSettings Resolve(GameOptions options)
     {
-        string settingsPath = AgentControlSettingsStore.PathFor(Core.Host.PlayerDataPaths.Root);
-        var saved = File.Exists(settingsPath) ? AgentControlSettingsStore.Load(Core.Host.PlayerDataPaths.Root) : (options.AllowsDeveloperWindows ? AgentControlSettings.InteractiveDefault : AgentControlSettings.HeadlessDefault);
+        var saved = AgentControlSettingsStore.Load(Core.Host.PlayerDataPaths.Root,
+            options.AllowsDeveloperWindows ? AgentControlSettings.InteractiveDefault : AgentControlSettings.HeadlessDefault);
         if (Environment.GetEnvironmentVariable("LM_CONTROL") == "1") saved = saved with { CliEnabled = true };
         return saved with
         {

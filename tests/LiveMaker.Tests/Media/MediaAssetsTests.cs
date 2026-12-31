@@ -18,6 +18,23 @@ namespace LiveMaker.Tests.Media;
 
 public sealed class MediaAssetsTests
 {
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("{}")]
+    [InlineData("""{"version":2}""")]
+    [InlineData("""{"version":1.0}""")]
+    [InlineData("""{"version":"1"}""")]
+    [InlineData("""{"version":true}""")]
+    [InlineData("""{"version":null}""")]
+    public void MediaManifestRequiresIntegerVersionOne(string json)
+    {
+        using var temp = new ArchiveTemporaryDirectory();
+        string path = temp.File("assets.json");
+        File.WriteAllText(path, json);
+        var error = Assert.Throws<InvalidDataException>(() => MediaOverrideManifest.Read(path));
+        Assert.Equal("Unsupported media override manifest version.", error.Message);
+    }
+
     [Fact]
     public void AssetPacksWinInDeclaredOrderAndResolveOriginalSeparately()
     {
@@ -76,7 +93,7 @@ public sealed class MediaAssetsTests
         string frames = Directory.CreateDirectory(Path.Combine(pack, "files", "frame.gal.frames")).FullName;
         using (var output = File.Create(Path.Combine(frames, "0000.png"))) StandardImageCodec.WritePng(new(16, 8, new byte[16 * 8 * 4]), output);
         WriteSequence(frames, "frame.gal", [25]);
-        File.WriteAllText(Path.Combine(pack, "assets.json"), "{\"formatVersion\":1}");
+        File.WriteAllText(Path.Combine(pack, "assets.json"), """{"version":1}""");
         using var files = GameFileSystem.Open(game);
         files.MountAssetPack(pack);
         files.WriteAllBytes("mem:menu.lpm", "<PrevMenu><Button><Item><Name>item</Name></Item></Button></PrevMenu>"u8);
@@ -136,7 +153,7 @@ public sealed class MediaAssetsTests
         string pack = Directory.CreateDirectory(temp.File("pure-assets")).FullName;
         string filesDirectory = Directory.CreateDirectory(Path.Combine(pack, "files")).FullName;
         File.WriteAllBytes(Path.Combine(filesDirectory, "sprite.png"), [4, 5, 6]);
-        File.WriteAllText(Path.Combine(pack, "assets.json"), "{\"formatVersion\":1}");
+        File.WriteAllText(Path.Combine(pack, "assets.json"), """{"version":1}""");
         var identified = TranslationSources.Identify(pack);
         Assert.Single(identified.Packages);
         Assert.True(TranslationSources.IsPackage(pack));
@@ -198,7 +215,8 @@ public sealed class MediaAssetsTests
         output.GetStringBuilder().Clear(); error.GetStringBuilder().Clear();
         int importCode = CliApplication.Run(["import-media", TestResources.FixturesDirectory, export, pack, "--overwrite", "--fit", "contain", "--json"], output, error);
         Assert.True(importCode == 0, error.ToString());
-        Assert.True(File.Exists(Path.Combine(pack, "assets.json")));
+        var assets = MediaOverrideManifest.Read(Path.Combine(pack, "assets.json"));
+        Assert.Equal((1, MediaFitMode.Contain), (assets.Version, assets.DefaultFit));
         Assert.True(File.Exists(Path.Combine(pack, "import-media-report.json")));
         Assert.Equal(sourceStamp, File.GetLastWriteTimeUtc(sourceGal).Ticks);
     }
@@ -222,7 +240,7 @@ public sealed class MediaAssetsTests
     {
         string files = Directory.CreateDirectory(Path.Combine(root, "files")).FullName;
         File.WriteAllBytes(Path.Combine(files, "sprite.png"), Encoding.UTF8.GetBytes(value));
-        File.WriteAllText(Path.Combine(root, "assets.json"), "{\"formatVersion\":1,\"defaultFit\":\"contain\"}");
+        File.WriteAllText(Path.Combine(root, "assets.json"), """{"version":1,"defaultFit":"contain"}""");
         return root;
     }
 
@@ -231,7 +249,7 @@ public sealed class MediaAssetsTests
         string frames = Directory.CreateDirectory(Path.Combine(root, "files", "anim.gal.frames")).FullName;
         for (int i = 0; i < delays.Length; i++)
             using (var output = File.Create(Path.Combine(frames, $"{i:D4}.png"))) StandardImageCodec.WritePng(new(16, 8, new byte[16 * 8 * 4]), output);
-        WriteSequence(frames, source, delays); File.WriteAllText(Path.Combine(root, "assets.json"), "{\"formatVersion\":1}"); return root;
+        WriteSequence(frames, source, delays); File.WriteAllText(Path.Combine(root, "assets.json"), """{"version":1}"""); return root;
     }
 
     private static void WriteSequence(string directory, string source, int[] delays)

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using LiveMaker.Core.Archive;
 using LiveMaker.Core.Formats.Lsb;
 
@@ -11,7 +12,7 @@ public sealed record LiteralPosition(string Script, int CommandIndex, uint LineN
 public sealed record LiteralAnchor(string Original, string OriginalHash, List<LiteralPosition> Occurrences);
 public sealed class LiteralMetadata
 {
-    public int FormatVersion { get; init; } = 1;
+    [JsonRequired] public int Version { get; init; } = 1;
     public required List<LiteralAnchor> Entries { get; init; }
     public List<string> ObjectNames { get; init; } = [];
     public List<string> EventSymbols { get; init; } = [];
@@ -33,7 +34,7 @@ public sealed class LiteralCatalog
     public bool HasChanges { get; }
     internal LiteralCatalog(LiteralMetadata metadata, List<VnttEntry> entries)
     {
-        if (metadata.FormatVersion != 1 || metadata.Entries is null || metadata.Entries.Count != entries.Count || metadata.ObjectNames is null || metadata.EventSymbols is null)
+        if (metadata.Version != 1 || metadata.Entries is null || metadata.Entries.Count != entries.Count || metadata.ObjectNames is null || metadata.EventSymbols is null)
             throw new InvalidDataException("Unsupported literal metadata or ambiguous ordinal alignment.");
         for (int i = 0; i < entries.Count; i++)
         {

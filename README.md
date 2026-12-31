@@ -131,9 +131,9 @@ lmplayer import-media 'D:\Games\MyGame\Game.exe' 'D:\Work\MyGame-media' 'D:\Work
 `--image-format bmp`); animated GAL files become a `.gal.frames` directory with
 lossless PNG frames and exact delays. Common image, audio and video files are copied
 without transcoding. `import-media` matches by relative directory and filename stem,
-copies into `files/`, and writes `assets.json` plus `import-media-report.json`. The
-source game is read-only throughout. `contain` is the default fit mode; `cover` and
-`native` are available for an imported pack.
+copies into `files/`, and writes `assets.json` and `import-media-report.json`.
+`assets.json` requires `"version": 1`. The default fit mode is `contain`; you can
+also choose `cover` or `native`. The source game stays read-only.
 
 Independent packs can be layered at launch, in the order listed (the first matching
 pack wins):

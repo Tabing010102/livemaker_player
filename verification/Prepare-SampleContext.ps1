@@ -12,9 +12,9 @@ Copy-Item (Join-Path $SampleGame 'Game.exe') (Join-Path $Output 'native/Verify.e
 Copy-Item (Join-Path $SampleGame 'live.dll') (Join-Path $Output 'native/live.dll')
 $assets = foreach ($name in 'Verify.exe', 'live.dll') {
     $file = Get-Item (Join-Path $Output "native/$name")
-    @{ Path = "native/$name"; Bytes = $file.Length; Sha256 = (Get-FileHash $file.FullName).Hash.ToLowerInvariant(); Origin = "LM_SAMPLE_GAME/$name (Game.exe copied as Verify.exe)" }
+    @{ path = "native/$name"; bytes = $file.Length; sha256 = (Get-FileHash $file.FullName).Hash.ToLowerInvariant(); origin = "LM_SAMPLE_GAME/$name (Game.exe copied as Verify.exe)" }
 }
-@{ Schema = 1; KitId = 'lm3-fix-vis02-sample-context'; Experiments = @(); Assets = @($assets); ExpectedScreenshots = @(); FocusVariants = @() } |
+@{ version = 1; kitId = 'lm3-fix-vis02-sample-context'; experiments = @(); assets = @($assets); expectedScreenshots = @(); focusVariants = @(); entryPoints = @() } |
     ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 (Join-Path $Output 'kit-manifest.json')
 @{ logicalWidth = 800; logicalHeight = 600; gameSource = 'native/Verify.exe';
     instructions = 'FIX-VIS-02: choose new game, advance to the first map, then inspect LOAD confirmation / save comment / password. See the verification README.' } |

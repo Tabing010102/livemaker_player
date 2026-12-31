@@ -93,7 +93,7 @@ public static partial class VerificationKitBuilder
         }
         assets.Add(Asset("native/live.dll", dll, "LM_SAMPLE_GAME/live.dll"));
         assets.Add(Asset("runtime-prefix", runtime, "runtime-only sample stub"));
-        var manifest = new VerificationManifest(1, VerificationCatalog.KitId, VerificationCatalog.Experiments, assets, scripts.Screenshots);
+        var manifest = new VerificationManifest(VerificationManifest.CurrentVersion, VerificationCatalog.KitId, VerificationCatalog.Experiments, assets, scripts.Screenshots);
         using var check = VfArchive.Open(Path.Combine(native, "Verify.exe"));
         foreach (var entry in check.Entries)
         {

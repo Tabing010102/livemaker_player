@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using LiveMaker.Core.Archive;
 using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Core.Formats.Lsb.Survey;
@@ -55,6 +56,11 @@ public sealed class TranslationPackageTests
         var export = LocalizationWorkspace.Export(source, LocalizationFixtures.Encoding, language,
             new TranslationManifest { Language = "zh-Hans", DisplayName = "简体中文" });
         Assert.Equal(2, export.TextPages);
+        foreach (string path in new[] { "manifest.json", "meta/scripts/script.lsb.vntt.meta.json", "meta/literals.vntt.meta.json", "meta/variables.vntt.meta.json" })
+        {
+            using var json = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(language, path)));
+            Assert.Equal(1, json.RootElement.GetProperty("version").GetInt32());
+        }
         var package = TranslationPackage.Load(language);
         var catalog = package.Catalogs["script.lsb"];
         catalog.Entries[0] = catalog.Entries[0] with { Name = "主角", Message = catalog.Entries[0].Message.Replace("AB", "汉𠀀", StringComparison.Ordinal) };
@@ -87,7 +93,11 @@ public sealed class TranslationPackageTests
         var package = TranslationPackage.Load(directory.Path);
         Assert.Single(package.Catalogs);
         Assert.Equal("catalog-load", Assert.Single(package.LoadReport.Diagnostics).Code);
-        LocalizationJson.Write(manifestPath, new TranslationManifest { FormatVersion = 2, Language = "en", DisplayName = "English" }, LocalizationJson.Context.TranslationManifest);
+        LocalizationJson.Write(manifestPath, new TranslationManifest { Version = 2, Language = "en", DisplayName = "English" }, LocalizationJson.Context.TranslationManifest);
         Assert.Throws<InvalidDataException>(() => TranslationPackage.Load(directory.Path));
+        File.WriteAllText(manifestPath, """{"language":"en","displayName":"English"}""");
+        Assert.Throws<JsonException>(() => TranslationPackage.Load(directory.Path));
+        File.WriteAllText(manifestPath, """{"version":1,"language":"en","displayName":"English","unknown":1}""");
+        Assert.Throws<JsonException>(() => TranslationPackage.Load(directory.Path));
     }
 }

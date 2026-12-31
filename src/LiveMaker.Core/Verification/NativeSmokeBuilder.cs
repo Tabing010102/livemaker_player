@@ -169,7 +169,7 @@ public static class NativeSmokeBuilder
         }
         Add("automatic", "automatic", false, 130, 175, 12,
             VerificationCatalog.Experiments.Where(e => e.Automatic).Select(e => e.Slot).Append(0).ToArray(),
-            ReadManifestImages(kit), endpoint: "automatic.lsb");
+            VerificationCatalog.ReadManifest(Path.Combine(kit, "kit-manifest.json")).ExpectedScreenshots.ToArray(), endpoint: "automatic.lsb");
         var visual = Add("visual-input", "visual-input", false, 7, 18, 10, [36], Captures("visual-input"));
         Click(visual, "visual-input.lsb", 600, 120, 100); Click(visual, "visual-input.lsb", 1500, 145, 345); Click(visual, "visual-input.lsb", 3200, 510, 405);
         visual["visualReview"] = "Map SELECT count, Wave click count, readable Memo and labelled Finish; inspect before/after captures.";
@@ -537,11 +537,6 @@ public static class NativeSmokeBuilder
         Item("Movie", ("PR_NAME", "\"movie\""), ("PR_SOURCE", Quote(source)), ("PR_LEFT", "40"), ("PR_TOP", "60"), ("PR_VISIBLE", "1"), ("PR_OVERLAY", overlay ? "1" : "0"), ("PR_AUTOSCRAP", "0")),
         Wait(1500), Item("Calc", ("Calc", "SaveScreen(\"save:smoke-video.gal\",0,0,FALSE,0)")), Wait(2000),
             Item("GameSave", ("No", "40"), ("Caption", "\"video endpoint\"")), Wait(1200), Item("Terminate"));
-    private static string[] ReadManifestImages(string kit)
-    {
-        using var json = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(kit, "kit-manifest.json")));
-        return json.RootElement.GetProperty("ExpectedScreenshots").EnumerateArray().Select(v => v.GetString()!).ToArray();
-    }
     private static string[] ExtractCaptures(string path) => ExtractCaptures(XDocument.Load(path).Descendants("Calc"));
     private static string[] ExtractCaptures(IEnumerable<XElement> elements) =>
         elements.SelectMany(e => System.Text.RegularExpressions.Regex.Matches(e.Value, "save:[A-Za-z0-9_-]+\\.gal").Select(m => m.Value)).Distinct().ToArray();

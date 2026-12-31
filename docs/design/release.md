@@ -14,7 +14,7 @@
 
 `data/` 表示全局数据根。Windows 默认使用 `LiveMaker.Player.exe` 旁的 `data/`，与工作目录无关。位于 `tools/` 且上一级有 Player EXE 的 `lmplayer` 共用该目录；独立 CLI 使用自己旁边的 `data/`。macOS 的 Player 与 CLI 默认使用 `~/Library/Application Support/LiveMakerPlayer/`。`LM_DATA_DIR` 可直接指定全局数据根的绝对路径，不再追加 `data`。
 
-启动时通过创建临时文件检查可写性。Windows 上首选目录无法创建或写入时，改用 `%LOCALAPPDATA%\LiveMakerPlayer\`，Player 记录一次警告。省内存模式的启动检查与正常运行都只读取所选根目录的 `settings.json`，文件缺失时使用默认值。见[工程决策](../decisions.md#d-data-paths)。
+启动时用临时文件检查可写性。Windows 首选目录不可写时改用 `%LOCALAPPDATA%\LiveMakerPlayer\` 并告警一次。省内存启动检查与正式会话共用 `GlobalSettingsStore`：`settings.json` 缺失时用默认值，损坏或版本不符时拒绝覆盖。见[工程决策](../decisions.md#d-data-paths)。
 
 每游戏存档位置由 `--save-dir`、`--save-mode`、`LM_DATA_DIR` 隔离规则、单游戏设置和全局设置按此顺序决定。默认交互模式是 `game-data`；设置 `LM_DATA_DIR` 且没有命令行覆盖时强制使用 `player-data`，避免测试、场景和 trace 向只读游戏目录写入。目标不可写时记录 Warn 并回退到 `%LOCALAPPDATA%/LiveMakerPlayer/saves/<hash>/`；普通交互启动显示一次系统警告，自动化、隐藏、场景、测试和离屏运行只写日志。
 
@@ -30,9 +30,9 @@ VFS 枚举和 loose 覆盖解析始终排除 `lmplayer_data`、当前每游戏�
 | 写入者与时机 | 默认位置、内容与覆盖方式 |
 |---|---|
 | 启动器；普通游玩开始/结束、删除最近条目 | `data/recent-games.json`。打开后取消不会截断上次游戏日志；启动器诊断按需追加。 |
-| F3 调整全局设置；主动改本游戏窗口、F6 译包来源/所选语言、F8 字体/字号 | `data/settings.json`；每游戏 `player-settings.json` 位于当前模式的数据根。设置、最近列表及索引用同目录唯一临时文件替换，预览/取消不落盘。 |
+| 全局设置；每游戏窗口、译包来源/语言、媒体包、字体/字号 | `data/settings.json` 和每游戏数据根的 `player-settings.json` 与最近列表均用 UTF-8 无 BOM、camelCase、`"version": 1`，经同目录唯一临时文件原子替换。预览/取消不落盘。 |
 | VM 游戏存读、持久变量/已读/DB、`save:` 资源、正常退出；CLI `trace` | 按上表写入，VF 暂存文件与目的文件同目录。仅 `game-native` 直接写游戏根目录的 `save.dat`，首次覆盖前备份。见[存档导入与备份](save.md#cabinet目录与截图)。 |
-| 系统字体索引、快照内容哈希 | 每游戏数据根下的 `cache/fonts.json` 和 `cache/snapshot-sha256.json`。两者使用 camelCase JSON，`"version": 1`；版本不符或文件损坏时重新计算。`--font-cache DIR` 仅指定字体索引目录。 |
+| 系统字体索引、快照内容哈希 | 每游戏数据根的 `cache/fonts.json` 和 `cache/snapshot-sha256.json` 同样用 camelCase、`"version": 1` 和同目录原子替换；版本不符或损坏时重算。`--font-cache DIR` 仅指定字体索引目录。 |
 | 会话快照；F12、`shot`、打开截图目录 | 每游戏数据根下的 `snapshots/<id>.lmsnap` 和 `screenshots/shot-*.png`。F3 另存/`shot PATH` 用所选路径。变量修改器的快照、锁、撤销和窗口过滤在内存，命令回显走普通日志。 |
 | 脚本 `CopyFile` / `ExtractFile` 的物理导出、`SetWallPaper` | 限当前模式的数据根；壁纸在该根 `wallpaper.bmp`。`mem:` 只在内存，`save:` 进当前模式的 Player VF。壁纸样式和平铺写 `HKCU\Control Panel\Desktop`，再调用 `SystemParametersInfoW` 应用壁纸。 |
 | Player 标准流、诊断、F3 的 `perf record` | 启动游戏覆盖 `data/logs/player.log`，UTF-8、默认 info；`--log FILE` 改位置。录制在**实际日志目录**的 `perf/*.jsonl`；`--perf-log FILE` 单列输出。 |

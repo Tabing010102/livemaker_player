@@ -80,7 +80,7 @@ public static class ScriptLocalization
         path = NormalizePath(path);
         report ??= new();
         var metadata = catalog.Metadata;
-        if (metadata.FormatVersion != 1 || !SamePath(metadata.Script, path))
+        if (metadata.Version != 1 || !SamePath(metadata.Script, path))
         {
             report.Warn("catalog-header", path, null, "Unsupported metadata version or script path mismatch.");
             report.Rejected += catalog.Entries.Count;

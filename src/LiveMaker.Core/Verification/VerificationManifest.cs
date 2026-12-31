@@ -7,9 +7,10 @@ namespace LiveMaker.Core.Verification;
 public sealed record VerificationExperiment(string Id, int Slot, string Title, bool Automatic,
     string Question, string References, string Observation, string Limitation);
 public sealed record VerificationAsset(string Path, string Sha256, long Bytes, string Origin);
-public sealed record VerificationManifest(int Schema, string KitId, IReadOnlyList<VerificationExperiment> Experiments,
+public sealed record VerificationManifest(int Version, string KitId, IReadOnlyList<VerificationExperiment> Experiments,
     IReadOnlyList<VerificationAsset> Assets, IReadOnlyList<string> ExpectedScreenshots)
 {
+    public const int CurrentVersion = 1;
     public IReadOnlyList<VerificationFocusVariant> FocusVariants { get; init; } = [];
     public IReadOnlyList<VerificationEntryPoint> EntryPoints { get; init; } = [];
 }
@@ -76,9 +77,17 @@ public static class VerificationCatalog
 
     public static void WriteManifest(string path, VerificationManifest manifest) =>
         File.WriteAllText(path, JsonSerializer.Serialize(manifest, VerificationJson.Readable.VerificationManifest));
+
+    internal static VerificationManifest ReadManifest(string path)
+    {
+        var manifest = JsonSerializer.Deserialize(File.ReadAllText(path), VerificationJson.Default.VerificationManifest)
+            ?? throw new InvalidDataException("Missing kit manifest.");
+        if (manifest.Version != VerificationManifest.CurrentVersion) throw new InvalidDataException("Unsupported verification manifest version.");
+        return manifest;
+    }
 }
 
-[JsonSourceGenerationOptions(WriteIndented = true)]
+[JsonSourceGenerationOptions(WriteIndented = true, PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(VerificationManifest))]
 [JsonSerializable(typeof(VerificationComparison))]
 [JsonSerializable(typeof(VerificationFocusVariant))]
@@ -86,5 +95,5 @@ public static class VerificationCatalog
 internal partial class VerificationJson : JsonSerializerContext
 {
     public static VerificationJson Readable { get; } = new(new JsonSerializerOptions
-    { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+    { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
 }

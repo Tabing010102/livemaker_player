@@ -30,7 +30,7 @@ public sealed class TranslationPackage
             return new() { Language = name, DisplayName = name };
         }
         var manifest = LocalizationJson.Read(path, LocalizationJson.Context.TranslationManifest);
-        if (manifest.FormatVersion != 1 || string.IsNullOrWhiteSpace(manifest.Language) || string.IsNullOrWhiteSpace(manifest.DisplayName)
+        if (manifest.Version != 1 || string.IsNullOrWhiteSpace(manifest.Language) || string.IsNullOrWhiteSpace(manifest.DisplayName)
             || manifest.Fonts is null || manifest.Fonts.Any(string.IsNullOrWhiteSpace) || string.IsNullOrWhiteSpace(manifest.NameTablePath))
             throw new InvalidDataException("Unsupported or incomplete translation manifest.");
         _ = GamePath.Normalize(manifest.NameTablePath);
@@ -206,7 +206,7 @@ public sealed class TranslationPackage
 
     private static void ValidateCatalog(TranslationMetadata meta, List<VnttEntry> entries)
     {
-        if (meta.FormatVersion != 1 || string.IsNullOrEmpty(meta.Script) || meta.Entries is null
+        if (meta.Version != 1 || string.IsNullOrEmpty(meta.Script) || meta.Entries is null
             || meta.Entries.Any(a => a is null || a.Script is null || a.Kind is null || a.Slot is null || a.OriginalHash is null
                 || a.NameKeys is null || a.OriginalNames is null || a.NameKeys.Any(n => n is null) || a.OriginalNames.Any(n => n is null))
             || entries.Any(e => e is null || e.Message is null || e.Names?.Any(n => n is null) == true))

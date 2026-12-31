@@ -240,7 +240,7 @@ try {
                         $code=$LASTEXITCODE
                         $record.comparisons+=@{path="compare-$compareIndex/report.json";exitCode=$code;slot=$compare.slot}
                         if ($code -gt 1) { throw '比较器执行失败，请保留日志。' }
-                        if (!(Test-Path "$destination/report.json") -or !(Get-Content "$destination/report.json" -Raw | ConvertFrom-Json).Complete) { $record.observationsComplete=$false }
+                        if (!(Test-Path "$destination/report.json") -or !(Get-Content "$destination/report.json" -Raw | ConvertFrom-Json).complete) { $record.observationsComplete=$false }
                     }
                     foreach ($question in $step.questions) {
                         if($Coordinator){continue}

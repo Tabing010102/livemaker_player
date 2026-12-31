@@ -1,4 +1,3 @@
-using System.Text;
 using LiveMaker.Core.Archive;
 using LiveMaker.Core.Formats.Image;
 using LiveMaker.Core.Host;
@@ -23,7 +22,7 @@ public sealed class MediaOverridePresentationTests
         string pack = Directory.CreateDirectory(Path.Combine(root, "pack")).FullName;
         string files = Directory.CreateDirectory(Path.Combine(pack, "files")).FullName;
         using (var output = File.Create(Path.Combine(files, "movie.webm"))) StandardImageCodec.WritePng(new(160, 80, new byte[160 * 80 * 4]), output);
-        File.WriteAllText(Path.Combine(pack, "assets.json"), "{\"formatVersion\":1,\"defaultFit\":\"contain\"}", Encoding.UTF8);
+        File.WriteAllText(Path.Combine(pack, "assets.json"), """{"version":1,"defaultFit":"contain"}""");
 
         using var vfs = GameFileSystem.Open(game); vfs.MountAssetPack(pack);
         using var video = new FixedVideoHost(new(160, 80));

@@ -198,6 +198,36 @@ public sealed class VerificationTests
     }
 
     [Fact]
+    public void KitManifestUsesVersionOneAndCamelCaseForNestedFields()
+    {
+        string root = TestArtifacts.DirectoryFor("verification/manifest-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string path = Path.Combine(root, "kit-manifest.json");
+            var experiment = VerificationCatalog.Experiments[0];
+            VerificationCatalog.WriteManifest(path, new(1, "test", [experiment], [new("file", "digest", 42, "test")], [])
+            {
+                FocusVariants = [new("focus", 1, 123)], EntryPoints = [new(experiment.Id, "case", false, "missing")]
+            });
+            var json = JsonNode.Parse(File.ReadAllBytes(path))!;
+            Assert.Equal(1, (int)json["version"]!);
+            Assert.Equal("test", (string?)json["kitId"]);
+            Assert.Equal(experiment.Id, (string?)json["experiments"]![0]!["id"]);
+            Assert.Equal("digest", (string?)json["assets"]![0]!["sha256"]);
+            Assert.Equal(123, (int)json["focusVariants"]![0]!["lpbByteOffset"]!);
+            Assert.Equal("missing", (string?)json["entryPoints"]![0]!["blockedReason"]);
+            Assert.Equal(experiment, Assert.Single(VerificationCatalog.ReadManifest(path).Experiments));
+            json["version"] = 2;
+            File.WriteAllText(path, json.ToJsonString());
+            Assert.Throws<InvalidDataException>(() => VerificationCatalog.ReadManifest(path));
+            json.AsObject().Remove("version");
+            File.WriteAllText(path, json.ToJsonString());
+            Assert.Throws<InvalidDataException>(() => VerificationCatalog.ReadManifest(path));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public void ComparisonDetectsMissingBothSidesNumericAndPixelChanges()
     {
         var root = TestArtifacts.DirectoryFor("verification/compare-" + Guid.NewGuid().ToString("N"));
@@ -212,6 +242,12 @@ public sealed class VerificationTests
             var changed = VerificationComparer.Compare(a, b, kit, Path.Combine(root, "changed"));
             Assert.True(changed.Complete); Assert.False(changed.Equal);
             Assert.Contains(changed.Differences, d => d.Delta == 3); Assert.Equal(1, Assert.Single(changed.Images).DifferentPixels);
+            var report = JsonNode.Parse(File.ReadAllBytes(Path.Combine(root, "changed", "report.json")))!;
+            Assert.True((bool)report["complete"]!); Assert.False((bool)report["equal"]!);
+            Assert.Equal(changed.ComparedValues, (int)report["comparedValues"]!);
+            Assert.Equal(changed.Differences[0].Key, (string?)report["differences"]![0]!["key"]);
+            Assert.Equal(1, (int)report["images"]![0]!["differentPixels"]!);
+            Assert.Empty(report["errors"]!.AsArray());
             var game = VerificationComparer.Compare(a, b, kit, Path.Combine(root, "full-game"), 0, allVariables: true);
             Assert.True(game.Complete); Assert.Empty(game.Images);
             Assert.Contains(game.Differences, d => d.Key.StartsWith("slot/0/chapter@", StringComparison.Ordinal) && d.Reference == "12" && d.Player == "15");
@@ -265,6 +301,12 @@ public sealed class VerificationTests
             var manifest = VerificationKitBuilder.Build(new(kit, prefix, sample));
             Assert.Equal(15, manifest.Experiments.Count(e => e.Automatic)); Assert.Equal(59, manifest.ExpectedScreenshots.Count);
             Assert.Equal(2, manifest.FocusVariants.Count);
+            foreach (var variant in manifest.FocusVariants)
+            {
+                var json = JsonNode.Parse(File.ReadAllBytes(Path.Combine(kit, variant.Directory, "focus-variant.json")))!;
+                Assert.Equal(variant.StopOnDeactive, (byte)json["stopOnDeactive"]!);
+                Assert.Equal(variant.LpbByteOffset, (int)json["lpbByteOffset"]!);
+            }
             var focus0 = File.ReadAllBytes(Path.Combine(kit, "focus-continue", "loose", "live.lpb"));
             var focus1 = File.ReadAllBytes(Path.Combine(kit, "focus-pause", "loose", "live.lpb"));
             Assert.Single(Enumerable.Range(0, focus0.Length), i => focus0[i] != focus1[i]);

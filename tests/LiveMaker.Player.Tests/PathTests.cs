@@ -70,7 +70,7 @@ public sealed class PathTests
         using var files = GameFileSystem.Open(game); var session = new TranslationSession(files, new(files, new()), new());
         session.Discover(); session.Sources.Add(first); session.Sources.Add(second); session.Select("zh#2"); pref.Remember(session, true);
         using (var json = JsonDocument.Parse(File.ReadAllBytes(file)))
-        { Assert.Equal(2, json.RootElement.GetProperty("version").GetInt32()); Assert.Equal(second, json.RootElement.GetProperty("language").GetProperty("source").GetString()); }
+        { Assert.Equal(1, json.RootElement.GetProperty("version").GetInt32()); Assert.Equal(second, json.RootElement.GetProperty("language").GetProperty("source").GetString()); }
         Assert.Empty(Directory.GetFiles(settingsDir, "*.tmp"));
         // Reordering the remembered roots changes the IDs but not the selected package.
         var doc = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!; doc["translationSources"] = new System.Text.Json.Nodes.JsonArray(second, first); File.WriteAllText(file, doc.ToJsonString());
@@ -95,7 +95,10 @@ public sealed class PathTests
         for (int n = 0; n < 24; n++) store.Started(Path.Combine(root, "Game" + n), "Title " + n, null, now.AddMinutes(n));
         string g = Path.Combine(root, "Game12"); File.WriteAllText(g, "data"); store.Started(g.ToUpperInvariant(), "Replay", "Translation", now.AddDays(1)); store.Finished(g, "New");
         var list = store.Read(); Assert.Equal(20, list.Length); Assert.Equal(("Replay", "New"), (list[0].Title, list[0].Translation));
-        Assert.Equal("Title 23", list[1].Title); Assert.Equal(root, PlayerDataPaths.Root); Assert.True(File.Exists(Path.Combine(PlayerDataPaths.Root, "recent-games.json")));
+        Assert.Equal("Title 23", list[1].Title); Assert.Equal(root, PlayerDataPaths.Root);
+        using var json = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root, "recent-games.json")));
+        Assert.Equal(1, json.RootElement.GetProperty("version").GetInt32());
+        Assert.True(json.RootElement.GetProperty("games")[0].TryGetProperty("lastPlayed", out _));
         store.Remove(g); Assert.Equal(19, store.Read().Length); Assert.True(File.Exists(g));
     }
 

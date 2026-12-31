@@ -186,7 +186,7 @@ public sealed class P2AudioUxTests
     {
         string root = PerformanceSettingsTests.Scratch();
         string path = Path.Combine(root, "settings.json");
-        const string initial = """{"masterVolume":35,"muted":true,"frameCap":30,"future":42}""";
+        const string initial = """{"version":1,"masterVolume":35,"muted":true,"frameCap":30,"future":42}""";
         File.WriteAllText(path, initial);
         using var mixer = new AudioMixer();
         var toggle = DemoApplication.ConfigureAudio(mixer, hidden, noAudio, root);

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using LiveMaker.Core.Host;
 using LiveMaker.Core.Formats.SaveDat;
@@ -76,17 +77,17 @@ public sealed class SaveLocationTests
     {
         string game = Directory.CreateDirectory(Path.Combine(root, "game")).FullName;
         string settings = Path.Combine(root, "settings.json");
-        File.WriteAllText(settings, "{\"future\":{\"value\":7},\"saveLocation\":{\"futureFlag\":true}}");
-        var current = SaveLocationPreferences.Load(root);
+        File.WriteAllText(settings, """{"version":1,"future":{"value":7},"saveLocation":{"futureFlag":true}}""");
         new SaveLocationPreferences(SaveLocationMode.PlayerData,
             new Dictionary<string, SaveLocationOverride>(StringComparer.OrdinalIgnoreCase)
             { [SaveLocationResolver.NormalizeGameDirectory(game)] = new(SaveLocationMode.Custom, Path.Combine(root, "custom")) }).Save(root);
         var json = JsonNode.Parse(File.ReadAllText(settings))!.AsObject();
+        Assert.Equal(1, (int)json["version"]!);
         Assert.Equal(7, (int)json["future"]!["value"]!);
         Assert.True((bool)json["saveLocation"]!["futureFlag"]!);
         Assert.Equal("player-data", (string)json["saveLocation"]!["defaultMode"]!);
         Assert.Equal("custom", (string)json["saveLocation"]!["games"]![SaveLocationResolver.NormalizeGameDirectory(game)]!["mode"]!);
-        _ = current;
+        Assert.Equal(SaveLocationMode.Custom, SaveLocationPreferences.Load(root).ForGame(game)?.Mode);
     }
 
     [Fact]
@@ -103,6 +104,47 @@ public sealed class SaveLocationTests
         Assert.Equal(SaveLocationMode.GameData, location.ConfiguredMode);
         Assert.NotNull(location.FallbackReason);
         Assert.Contains(location.SaveDirectory, Assert.Single(warnings), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("{")]
+    [InlineData("null")]
+    [InlineData("""{"saveLocation":{"defaultMode":"game-native"}}""")]
+    [InlineData("""{"version":2,"saveLocation":{"defaultMode":"game-native"}}""")]
+    [InlineData("""{"version":1.0}""")]
+    [InlineData("""{"version":true}""")]
+    [InlineData("""{"version":2,"version":1}""")]
+    public void InvalidGlobalSettingsAreNeverReplacedBySaveLocationEdits(string original)
+    {
+        string path = GlobalSettingsStore.PathFor(root);
+        File.WriteAllText(path, original);
+        Assert.ThrowsAny<JsonException>(() => GlobalSettingsStore.Read(root));
+        Assert.Same(SaveLocationPreferences.Empty, SaveLocationPreferences.Load(root));
+        Assert.Throws<InvalidDataException>(() => SaveLocationPreferences.Empty.Save(root));
+        Assert.Equal(original, File.ReadAllText(path));
+        Assert.Empty(Directory.GetFiles(root, "*.tmp"));
+    }
+
+    [Fact]
+    public void GlobalSettingsSerializeConcurrentEditsAndSkipUnchangedDocuments()
+    {
+        string path = GlobalSettingsStore.PathFor(root);
+        Assert.Empty(GlobalSettingsStore.Read(root));
+        Assert.False(GlobalSettingsStore.Update(root, doc => doc.Remove("absent"), skipUnchanged: true));
+        Assert.False(File.Exists(path));
+        SaveLocationPreferences.Empty.Save(root);
+        Assert.Equal(1, (int)GlobalSettingsStore.Read(root)["version"]!);
+        Parallel.For(0, 12, _ => GlobalSettingsStore.Update(root, doc =>
+        {
+            doc["version"] = 2;
+            doc["counter"] = ((int?)doc["counter"] ?? 0) + 1;
+        }));
+        using var json = JsonDocument.Parse(File.ReadAllBytes(path));
+        Assert.Equal(1, json.RootElement.GetProperty("version").GetInt32());
+        Assert.Equal(12, json.RootElement.GetProperty("counter").GetInt32());
+        Assert.False(GlobalSettingsStore.Update(root, doc => doc["counter"] = 12, skipUnchanged: true));
+        Assert.False(GlobalSettingsStore.Update(root, doc => doc.Remove("version"), skipUnchanged: true));
+        Assert.Empty(Directory.GetFiles(root, "*.tmp"));
     }
 
     [Theory]

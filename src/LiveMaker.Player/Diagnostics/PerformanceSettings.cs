@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.Json.Serialization;
 using LiveMaker.Core.Host;
 using LiveMaker.Media.Diagnostics;
 using LiveMaker.Player.Overlay;
@@ -33,8 +32,8 @@ internal sealed class PerformanceSettings
     private readonly ConsoleLocale ui;
     private readonly bool persistent;
     private readonly bool memorySaverActive;
-    private JsonObject document = new();
-    internal string GlobalPath { get; }
+    private readonly string globalRoot;
+    internal string GlobalPath => GlobalSettingsStore.PathFor(globalRoot);
     internal string GamePath { get; }
     internal PerformanceSetting<int> FrameCap { get; } = new(60);
     internal PerformanceSetting<bool> Vsync { get; } = new(false);
@@ -61,7 +60,7 @@ internal sealed class PerformanceSettings
         this.warn = warn; this.info = info; this.game = game; ui = locale ?? ConsoleLocale.Create(options.ConsoleLanguage);
         persistent = options.AllowsDeveloperWindows;
         this.memorySaverActive = memorySaverActive ?? MemorySaverLaunch.CurrentLevel > 0;
-        GlobalPath = GlobalFile(root);
+        globalRoot = Path.GetFullPath(root ?? PlayerDataPaths.Root);
         GamePath = Path.GetFullPath(Path.Combine(saveDirectory, "player-settings.json"));
         var defaults = CacheBudgets.Default; var preset = options.PresetOverride;
         Image = new(defaults.Image, options.ImageOverride ?? preset?.Image); Texture = new(defaults.Texture, options.TextureOverride ?? preset?.Texture);
@@ -75,41 +74,32 @@ internal sealed class PerformanceSettings
         Scale.Saved = game?.WindowScale;
         try
         {
-            document = ReadGlobal(GlobalPath) ?? throw new JsonException(ui[UiText.PsExpectedObject]);
-            _ = Read<int>(document, "version", n => Integer(n) is 1 ? 1 : null);
+            var document = GlobalSettingsStore.Read(globalRoot);
             FrameCap.Saved = Read<int>(document, "frameCap", n => Integer(n) is int cap && cap is 0 or >= 15 and <= 360 ? cap : null);
             Vsync.Saved = Read<bool>(document, "vsync", Boolean); Minimized.Saved = Read<bool>(document, "minimizedCap", Boolean);
             MemorySaver.Saved = Read<bool>(document, MemorySaverKey, Boolean);
             Theme.Saved = Read<UiThemeMode>(document, ThemeKey, ParseTheme);
             MasterVolume.Saved = Read<int>(document, "masterVolume", n => Integer(n) is int volume && volume is >= 0 and <= 100 ? volume : null);
             Muted.Saved = Read<bool>(document, "muted", Boolean);
-            var cache = Group("cache");
+            var cache = Group(document, "cache");
             Image.Saved = Budget("imageMb"); Texture.Saved = Budget("textureMb"); Audio.Saved = Budget("audioMb"); Atlas.Saved = Budget("atlasMb");
             IdleSeconds.Saved = Read<int>(cache, "idleSeconds", n => Integer(n) is int s && CacheLifetime.ValidIdleSeconds(s) ? s : null);
             long? Budget(string name) => Read<long>(cache, name, n => Integer(n) is int m && m is >= 0 and <= 4096 ? m * CacheBudgets.MiB : null);
-            var log = Group("log"); FileLevel.Saved = Read<LogLevel>(log, "file", Level); RayLevel.Saved = Read<LogLevel>(log, "raylib", Level);
+            var log = Group(document, "log"); FileLevel.Saved = Read<LogLevel>(log, "file", Level); RayLevel.Saved = Read<LogLevel>(log, "raylib", Level);
         }
         catch (Exception e) when (e is JsonException or ArgumentException or IOException or UnauthorizedAccessException) { Warn(e); }
     }
 
-    private static string GlobalFile(string? root) => Path.GetFullPath(Path.Combine(root ?? PlayerDataPaths.Root, "settings.json"));
-    private static JsonObject? ReadGlobal(string path) => File.Exists(path) ? JsonNode.Parse(File.ReadAllBytes(path)) as JsonObject : new();
-
     private static UiThemeMode? ParseTheme(JsonValue value) => value.TryGetValue<string>(out var s) ? UiTheme.Parse(s) : null;
     internal static UiThemeMode ReadTheme(string? root = null)
     {
-        try { return ReadGlobal(GlobalFile(root))?[ThemeKey] is JsonValue value ? ParseTheme(value) ?? UiThemeMode.Auto : UiThemeMode.Auto; }
+        try { return GlobalSettingsStore.Read(root ?? PlayerDataPaths.Root)[ThemeKey] is JsonValue value ? ParseTheme(value) ?? UiThemeMode.Auto : UiThemeMode.Auto; }
         catch (Exception e) when (e is JsonException or ArgumentException or IOException or UnauthorizedAccessException) { return UiThemeMode.Auto; }
     }
 
     // The launcher edits just this key, before game-specific preferences have been constructed.
-    internal static void SaveTheme(UiThemeMode mode, string? root = null)
-    {
-        string path = GlobalFile(root);
-        var data = ReadGlobal(path) ?? throw new JsonException(ConsoleLocale.Create()[UiText.PsExpectedObject]);
-        WriteTheme(data, mode);
-        PlayerJsonFile.Replace(path, data, PerformanceSettingsJson.Default.JsonObject);
-    }
+    internal static void SaveTheme(UiThemeMode mode, string? root = null) =>
+        GlobalSettingsStore.Update(root ?? PlayerDataPaths.Root, data => WriteTheme(data, mode));
     private static void WriteTheme(JsonObject data, UiThemeMode mode)
     {
         if (mode == UiThemeMode.Auto) data.Remove(ThemeKey);
@@ -119,7 +109,7 @@ internal sealed class PerformanceSettings
     // The relay has no game or log yet. Normal startup reports malformed settings to the game log.
     internal static bool ReadMemorySaver(string? root = null)
     {
-        try { return ReadGlobal(GlobalFile(root ?? PlayerDataPaths.Root))?[MemorySaverKey] is JsonValue value && Boolean(value) == true; }
+        try { return GlobalSettingsStore.Read(root ?? PlayerDataPaths.Root)[MemorySaverKey] is JsonValue value && Boolean(value) == true; }
         catch (Exception e) when (e is JsonException or ArgumentException or IOException or UnauthorizedAccessException) { return false; }
     }
 
@@ -144,7 +134,7 @@ internal sealed class PerformanceSettings
         if (node is JsonValue value && parse(value) is T valid) return valid;
         Invalid(name); return null;
     }
-    private JsonObject? Group(string name)
+    private JsonObject? Group(JsonObject document, string name)
     {
         if (!document.TryGetPropertyValue(name, out var n)) return null;
         if (n is JsonObject group) return group;
@@ -170,27 +160,27 @@ internal sealed class PerformanceSettings
         if (!persistent) return;
         try
         {
-            var next = (JsonObject)document.DeepClone();
-            if (OperatingSystem.IsWindows()) WriteTheme(next, Theme.ForFile ?? UiThemeMode.Auto);
-            Put(next, "frameCap", FrameCap.ForFile); Put(next, "vsync", Vsync.ForFile); Put(next, "minimizedCap", Minimized.ForFile);
-            Put(next, "masterVolume", MasterVolume.ForFile); Put(next, "muted", Muted.ForFile);
             bool enabled = memorySaver ?? MemorySaver.Value;
-            Put(next, MemorySaverKey, enabled ? true : null);
-            var cache = next["cache"] as JsonObject ?? new();
-            Put(cache, "imageMb", Image.ForFile / CacheBudgets.MiB); Put(cache, "textureMb", Texture.ForFile / CacheBudgets.MiB);
-            Put(cache, "audioMb", Audio.ForFile / CacheBudgets.MiB); Put(cache, "atlasMb", Atlas.ForFile / CacheBudgets.MiB);
-            Put(cache, "idleSeconds", IdleSeconds.ForFile);
-            var log = next["log"] as JsonObject ?? new();
-            Put(log, "file", FileLevel.ForFile?.ToString().ToLowerInvariant()); Put(log, "raylib", RayLevel.ForFile?.ToString().ToLowerInvariant());
-            Put(next, "cache", cache.Count == 0 ? null : cache); Put(next, "log", log.Count == 0 ? null : log);
-            if (skipUnchanged && JsonNode.DeepEquals(document, next)) return;
-            next["version"] = 1;
-            PlayerJsonFile.Replace(GlobalPath, next, PerformanceSettingsJson.Default.JsonObject);
-            document = next;
+            bool written = GlobalSettingsStore.Update(globalRoot, next => WritePreferences(next, enabled), skipUnchanged);
             MemorySaver.Set(enabled); // The menu represents what the next process can actually read.
-            GlobalSaved?.Invoke();
+            if (written) GlobalSaved?.Invoke();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException) { Warn(e); }
+    }
+
+    private void WritePreferences(JsonObject next, bool enabled)
+    {
+        if (OperatingSystem.IsWindows() && Theme.Edited) WriteTheme(next, Theme.ForFile ?? UiThemeMode.Auto);
+        Put(next, "frameCap", FrameCap.ForFile); Put(next, "vsync", Vsync.ForFile); Put(next, "minimizedCap", Minimized.ForFile);
+        Put(next, "masterVolume", MasterVolume.ForFile); Put(next, "muted", Muted.ForFile);
+        Put(next, MemorySaverKey, enabled ? true : null);
+        var cache = next["cache"] as JsonObject ?? new();
+        Put(cache, "imageMb", Image.ForFile / CacheBudgets.MiB); Put(cache, "textureMb", Texture.ForFile / CacheBudgets.MiB);
+        Put(cache, "audioMb", Audio.ForFile / CacheBudgets.MiB); Put(cache, "atlasMb", Atlas.ForFile / CacheBudgets.MiB);
+        Put(cache, "idleSeconds", IdleSeconds.ForFile);
+        var log = next["log"] as JsonObject ?? new();
+        Put(log, "file", FileLevel.ForFile?.ToString().ToLowerInvariant()); Put(log, "raylib", RayLevel.ForFile?.ToString().ToLowerInvariant());
+        Put(next, "cache", cache.Count == 0 ? null : cache); Put(next, "log", log.Count == 0 ? null : log);
         static void Put(JsonObject o, string name, JsonNode? n) { if (n is null) o.Remove(name); else o[name] = n; }
     }
 
@@ -213,6 +203,3 @@ internal sealed class PerformanceSettings
     }
     internal static string MiBLabel(long bytes) => string.Create(CultureInfo.InvariantCulture, $"{(double)bytes / CacheBudgets.MiB:0.##} MiB");
 }
-
-[JsonSerializable(typeof(JsonObject))]
-internal sealed partial class PerformanceSettingsJson : JsonSerializerContext;

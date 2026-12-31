@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using LiveMaker.Core.Host;
 
 namespace LiveMaker.Core.Control;
 
@@ -12,16 +13,17 @@ public sealed record AgentControlSettings(bool CliEnabled, bool McpEnabled, bool
 
 public static class AgentControlSettingsStore
 {
-    public static string PathFor(string root) => Path.Combine(root, "settings.json");
+    public static string PathFor(string root) => GlobalSettingsStore.PathFor(root);
 
-    public static AgentControlSettings Load(string root)
+    public static AgentControlSettings Load(string root) => Load(root, AgentControlSettings.InteractiveDefault);
+
+    internal static AgentControlSettings Load(string root, AgentControlSettings whenMissing)
     {
         try
         {
-            if (!File.Exists(PathFor(root))) return AgentControlSettings.InteractiveDefault;
-            var document = JsonNode.Parse(File.ReadAllBytes(PathFor(root))) as JsonObject;
-            var node = document?["agentControl"] as JsonObject;
-            if (node is null) return AgentControlSettings.InteractiveDefault;
+            var document = GlobalSettingsStore.Read(root);
+            if (document.Count == 0) return whenMissing;
+            if (document["agentControl"] is not JsonObject node) return AgentControlSettings.InteractiveDefault;
             return new(Read(node, "cliEnabled", true), Read(node, "mcpEnabled", false), Read(node, "httpEnabled", false),
                 Math.Clamp(Read(node, "httpPort", 0), 0, 65535), Read(node, "readOnly", false));
         }
@@ -33,21 +35,20 @@ public static class AgentControlSettingsStore
 
     public static void Save(string root, AgentControlSettings settings)
     {
-        Directory.CreateDirectory(root);
-        string path = PathFor(root), temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        JsonObject document;
-        try { document = File.Exists(path) ? JsonNode.Parse(File.ReadAllBytes(path)) as JsonObject ?? new() : new(); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { document = new(); }
-        document["agentControl"] = new JsonObject
+        try
         {
-            ["cliEnabled"] = settings.CliEnabled,
-            ["mcpEnabled"] = settings.McpEnabled,
-            ["httpEnabled"] = settings.HttpEnabled,
-            ["httpPort"] = settings.HttpPort,
-            ["readOnly"] = settings.ReadOnly
-        };
-        File.WriteAllText(temporary, document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), new System.Text.UTF8Encoding(false));
-        File.Move(temporary, path, true);
+            GlobalSettingsStore.Update(root, document =>
+            {
+                var node = document["agentControl"] as JsonObject ?? new();
+                node["cliEnabled"] = settings.CliEnabled;
+                node["mcpEnabled"] = settings.McpEnabled;
+                node["httpEnabled"] = settings.HttpEnabled;
+                node["httpPort"] = settings.HttpPort;
+                node["readOnly"] = settings.ReadOnly;
+                document["agentControl"] = node;
+            });
+        }
+        catch (JsonException e) { throw new InvalidDataException("Could not read player settings.", e); }
     }
 
     private static bool Read(JsonObject node, string name, bool fallback) => node[name] is JsonValue value && value.TryGetValue<bool>(out bool result) ? result : fallback;

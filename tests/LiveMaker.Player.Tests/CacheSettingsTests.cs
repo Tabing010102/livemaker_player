@@ -28,7 +28,7 @@ public sealed class CacheSettingsTests
     public void PresetNeverMasksAnIndividualArgumentOrLeaksIntoTheSavedDocument()
     {
         var root = PerformanceSettingsTests.Scratch(); string path = Path.Combine(root, "settings.json");
-        File.WriteAllText(path, """{"cache":{"imageMb":256,"textureMb":256,"audioMb":128,"atlasMb":32,"idleSeconds":45,"future":42}}""");
+        File.WriteAllText(path, """{"version":1,"cache":{"imageMb":256,"textureMb":256,"audioMb":128,"atlasMb":32,"idleSeconds":45,"future":42}}""");
         var old = PerformanceSettingsTests.Load(root); Assert.Equal((256, 45), (old.Budgets.Tier, old.IdleSeconds.Value));
         string[] preset = ["--cache-preset", "32", "--cache-idle-seconds", "0"], single = ["--texture-cache-mb", "192"];
         foreach (var args in new string[][] { ["game", .. preset, .. single], ["game", .. single, .. preset] })
@@ -48,7 +48,7 @@ public sealed class CacheSettingsTests
     [InlineData("0", 0)] [InlineData("5", 5)] [InlineData("3600", 3600)] [InlineData("-1", null)] [InlineData("4", null)] [InlineData("3601", null)] [InlineData("\"60\"", null)] [InlineData("null", null)]
     public void IdleSecondsValidatesJustItsOwnField(string json, int? valid)
     {
-        var root = PerformanceSettingsTests.Scratch(); File.WriteAllText(Path.Combine(root, "settings.json"), "{\"cache\":{\"audioMb\":7,\"idleSeconds\":" + json + "}}");
+        var root = PerformanceSettingsTests.Scratch(); File.WriteAllText(Path.Combine(root, "settings.json"), "{\"version\":1,\"cache\":{\"audioMb\":7,\"idleSeconds\":" + json + "}}");
         List<string> info = []; var s = PerformanceSettingsTests.Load(root, info: info.Add);
         Assert.Equal(valid ?? 30, s.IdleSeconds.Value); Assert.Equal(7 * MiB, s.Audio.Value);
         if (valid.HasValue) Assert.Empty(info); else Assert.Contains("idleSeconds", Assert.Single(info), StringComparison.Ordinal);

@@ -48,12 +48,29 @@ public sealed class ControlProtocolTests
     {
         using var scope = new DataScope();
         string path = AgentControlSettingsStore.PathFor(scope.Directory);
-        File.WriteAllText(path, "{\"version\":1,\"future\":{\"keep\":true},\"agentControl\":{\"cliEnabled\":false,\"httpPort\":18745}}");
+        File.WriteAllText(path, """{"version":1,"future":{"keep":true},"agentControl":{"cliEnabled":false,"httpPort":18745,"future":7}}""");
         Assert.Equal(new AgentControlSettings(false, false, false, 18745, false), AgentControlSettingsStore.Load(scope.Directory));
         AgentControlSettingsStore.Save(scope.Directory, new(true, true, true, 20000, true));
         using var document = JsonDocument.Parse(File.ReadAllBytes(path));
+        Assert.Equal(1, document.RootElement.GetProperty("version").GetInt32());
         Assert.True(document.RootElement.GetProperty("future").GetProperty("keep").GetBoolean());
+        Assert.Equal(7, document.RootElement.GetProperty("agentControl").GetProperty("future").GetInt32());
         Assert.Equal(20000, document.RootElement.GetProperty("agentControl").GetProperty("httpPort").GetInt32());
+    }
+
+    [Theory]
+    [InlineData("{")]
+    [InlineData("""{"agentControl":{"cliEnabled":false}}""")]
+    [InlineData("""{"version":2,"agentControl":{"cliEnabled":false}}""")]
+    [InlineData("""{"version":"1","agentControl":{"cliEnabled":false}}""")]
+    public void InvalidSettingsUseDefaultsAndRefuseAgentEdits(string original)
+    {
+        using var scope = new DataScope();
+        string path = AgentControlSettingsStore.PathFor(scope.Directory);
+        File.WriteAllText(path, original);
+        Assert.Equal(AgentControlSettings.InteractiveDefault, AgentControlSettingsStore.Load(scope.Directory));
+        Assert.Throws<InvalidDataException>(() => AgentControlSettingsStore.Save(scope.Directory, AgentControlSettings.HeadlessDefault));
+        Assert.Equal(original, File.ReadAllText(path));
     }
 
     private sealed class DataScope : IDisposable

@@ -87,7 +87,7 @@ try {
         Copy-Item -Recurse "$Game/native" $native
         if ($ImportSave) { Copy-Item $ImportSave "$native/save.dat" }
         $exe = Join-Path $native 'Verify.exe'
-        if (!(Test-Path $exe)) { throw '本实验缺少原版构建；请查看 kit-manifest.json 的 BlockedReason。' }
+        if (!(Test-Path $exe)) { throw '本实验缺少原版构建；请查看 kit-manifest.json 的 blockedReason。' }
         if(!(Test-Path "$native/LiveLog.dll")){throw '本实验缺少 LiveLog.dll，请使用包含原生日志诊断的新套件。'}
         $metadata.executableSha256=(Get-FileHash $exe).Hash
         $metadata.loggerSha256=(Get-FileHash "$native/LiveLog.dll").Hash

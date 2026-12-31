@@ -29,15 +29,16 @@ public static class MediaFitModeParser
         };
 }
 
-public sealed record MediaOverrideManifest(int FormatVersion, MediaFitMode DefaultFit,
+public sealed record MediaOverrideManifest(int Version, MediaFitMode DefaultFit,
     IReadOnlyDictionary<string, MediaFitMode> Overrides)
 {
     public static MediaOverrideManifest Read(string path)
     {
         using var document = JsonDocument.Parse(File.ReadAllText(path));
         var root = document.RootElement;
-        int version = root.TryGetProperty("formatVersion", out var v) ? v.GetInt32() : 1;
-        if (version != 1) throw new InvalidDataException("Unsupported media override manifest version.");
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("version", out var v) ||
+            v.ValueKind != JsonValueKind.Number || !v.TryGetInt32(out int version) || version != 1)
+            throw new InvalidDataException("Unsupported media override manifest version.");
         var defaultFit = MediaFitModeParser.Parse(root.TryGetProperty("defaultFit", out var fit) ? fit.GetString() : null);
         var overrides = new Dictionary<string, MediaFitMode>(StringComparer.OrdinalIgnoreCase);
         if (root.TryGetProperty("overrides", out var values) && values.ValueKind == JsonValueKind.Object)

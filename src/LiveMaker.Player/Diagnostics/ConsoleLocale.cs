@@ -44,7 +44,7 @@ internal enum UiText
     PsPowerSaving, PsMinimized, MemSaverMenu, MemSaverName, MemSaverPending, PsCache, PsRecommended, PsCustom, PsCustomCache, PsShowCache, PsRecord, PsStop, PsFolder,
     PsVolume, PsQuiet, PsCustomLog, PsCurrent, PsPinned, PsBudget, PsDeltas, PsImage, PsTexture, PsAudio, PsAtlas, PsPreset, PsCacheNote,
     PsRecordingStarted, PsAlreadyRecording, PsNotRecording, PsSummary, PsCli, PsSaved, PsDefault, PsSetting, PsGlobalPath, PsGamePath,
-    PsInvalidField, PsSettingsError, PsExpectedObject,
+    PsInvalidField, PsSettingsError,
     // P6-CACHE-PRESETS: cache tiers, idle eviction and the modeless cache editor.
     CacheLeast, CacheDefaultTier, CacheIdle, CacheSeconds, CacheOff, CacheIdleReply, CacheTen, CacheThirty, CacheMinute, CacheFiveMinutes, CacheNever,
     CacheEdit, CacheTitle, CacheOpened, CachePreset, CacheBudget, CacheImage, CacheTexture, CacheAudio, CacheGlyphs, CacheEvict, CacheUnit, CacheDisable,
@@ -316,7 +316,6 @@ internal sealed class ConsoleLocale(bool chinese)
         [UiText.PsCli] = ("command line", "命令行"), [UiText.PsSaved] = ("saved", "已保存"), [UiText.PsDefault] = ("default", "默认"), [UiText.PsSetting] = ("{0}: {1} ({2})", "{0}：{1}（{2}）"),
         [UiText.PsGlobalPath] = ("Global settings: {0}", "全局设置：{0}"), [UiText.PsGamePath] = ("Game settings: {0}", "游戏设置：{0}"),
         [UiText.PsInvalidField] = ("Ignoring invalid {0} in {1}.", "已忽略 {1} 中无效的 {0}。"), [UiText.PsSettingsError] = ("Player settings ({0}): {1}", "播放器设置（{0}）：{1}"),
-        [UiText.PsExpectedObject] = ("Invalid settings file (expected a JSON object).", "设置文件格式无效（应为 JSON 对象）。"),
 
         // P6-CACHE-PRESETS
         [UiText.CacheLeast] = ("32 MiB (least memory)", "32 MiB（最省内存）"), [UiText.CacheDefaultTier] = ("128 MiB (default)", "128 MiB（默认）"),
