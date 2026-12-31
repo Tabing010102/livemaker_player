@@ -1,4 +1,3 @@
-using System.Globalization;
 using LiveMaker.Core.Vm;
 
 namespace LiveMaker.Core.Host;
@@ -20,7 +19,12 @@ public static class PlayerDataPaths
                 var key = (Data: Environment.GetEnvironmentVariable("LM_DATA_DIR"), Local: Environment.GetEnvironmentVariable("LOCALAPPDATA"));
                 if (current is null || key != environment)
                 {
-                    current = Open(PreferredRoot(key.Data), LegacyRoot(key.Local));
+                    string? fallback = UserFallbackRoot(key.Local);
+                    // A signed app bundle is replaced as a whole on update, so macOS uses Application Support.
+                    bool cli = AppDomain.CurrentDomain.FriendlyName.Equals("lmplayer", StringComparison.OrdinalIgnoreCase);
+                    string preferred = OperatingSystem.IsMacOS() && string.IsNullOrEmpty(key.Data) && fallback is not null
+                        ? fallback : PreferredRoot(AppContext.BaseDirectory, cli, key.Data);
+                    current = Open(preferred, fallback);
                     environment = key;
                 }
                 return current;
@@ -29,22 +33,6 @@ public static class PlayerDataPaths
     }
 
     public static string SaveDirectory(string game) => VmSaveStore.DefaultDirectory(Path.TrimEndingDirectorySeparator(game), Root);
-
-    // A GC relay must see a legacy memorySaver setting on first launch. Only the child (the
-    // process which owns the log) may publish the migration and consume its one-time notice.
-    public static string StartupSettingsRoot
-    {
-        get
-        {
-            string preferred = PreferredRoot(Environment.GetEnvironmentVariable("LM_DATA_DIR"));
-            return Directory.Exists(preferred) ? Root : LegacyRoot(Environment.GetEnvironmentVariable("LOCALAPPDATA")) ?? preferred;
-        }
-    }
-
-    // A signed app bundle is replaced as a whole on update, so macOS keeps data in Application Support.
-    private static string PreferredRoot(string? data) =>
-        string.IsNullOrEmpty(data) && OperatingSystem.IsMacOS() && LegacyRoot(Environment.GetEnvironmentVariable("LOCALAPPDATA")) is { } user ? user :
-        PreferredRoot(AppContext.BaseDirectory, AppDomain.CurrentDomain.FriendlyName.Equals("lmplayer", StringComparison.OrdinalIgnoreCase), data);
 
     internal static string PreferredRoot(string appDirectory, bool cli, string? data)
     {
@@ -56,24 +44,23 @@ public static class PlayerDataPaths
         return Path.Combine(directory.FullName, "data");
     }
 
-    private static string? LegacyRoot(string? local)
+    private static string? UserFallbackRoot(string? local)
     {
         if (string.IsNullOrEmpty(local) || !Path.IsPathFullyQualified(local)) local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         return Path.IsPathFullyQualified(local) ? Path.GetFullPath(Path.Combine(local, "LiveMakerPlayer")) : null;
     }
 
-    internal static PlayerDataDirectory Open(string preferred, string? legacy)
+    internal static PlayerDataDirectory Open(string preferred, string? fallback)
     {
         try
         {
-            if (!Directory.Exists(preferred) && Directory.Exists(legacy)) return Migrate(preferred, legacy);
             CheckWritable(preferred);
             return new(preferred);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException && legacy is not null)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException && fallback is not null)
         {
-            CheckWritable(legacy);
-            return new(legacy, fallback: true);
+            CheckWritable(fallback);
+            return new(fallback, fallback: true);
         }
     }
 
@@ -83,46 +70,19 @@ public static class PlayerDataPaths
         using var probe = new FileStream(Path.Combine(directory, Path.GetRandomFileName()), FileMode.CreateNew,
             FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
     }
-
-    private static PlayerDataDirectory Migrate(string preferred, string legacy)
-    {
-        // Publish a complete pass in one rename. Another process can win the rename; neither
-        // process ever overlays files on a directory a player or an earlier run already owns.
-        string staging = preferred + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        Directory.CreateDirectory(staging);
-        try
-        {
-            var copy = new LegacyDataCopy(legacy, staging);
-            copy.Run();
-            try { Directory.Move(staging, preferred); }
-            catch (IOException) when (Directory.Exists(preferred)) { CheckWritable(preferred); return new(preferred); }
-            return new(preferred, copiedFrom: legacy, skipped: copy.Skipped);
-        }
-        finally { if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true); }
-    }
 }
 
 public sealed class PlayerDataDirectory
 {
     public string Root { get; }
-    internal string? CopiedFrom { get; }
     internal bool Fallback { get; }
-    internal int Skipped { get; }
     private int reported;
 
-    internal PlayerDataDirectory(string root, string? copiedFrom = null, bool fallback = false, int skipped = 0) =>
-        (Root, CopiedFrom, Fallback, Skipped) = (root, copiedFrom, fallback, skipped);
+    internal PlayerDataDirectory(string root, bool fallback = false) => (Root, Fallback) = (root, fallback);
 
-    public void ReportOnce(bool chinese, Action<string> info, Action<string> warn)
+    public void ReportOnce(bool chinese, Action<string> warn)
     {
-        if (Interlocked.Exchange(ref reported, 1) != 0) return;
-        if (Fallback) warn(chinese ? $"播放器目录不可写，改用 {Root}。" : $"The Player folder is not writable; using {Root}.");
-        if (CopiedFrom is null) return;
-        info(chinese ? $"已从 {CopiedFrom} 复制存档和设置。" : $"Copied saves and settings from {CopiedFrom}.");
-        if (Skipped != 0)
-        {
-            string count = Skipped.ToString(CultureInfo.InvariantCulture);
-            warn(chinese ? $"有 {count} 个文件无法复制，已跳过。" : $"Skipped {count} file(s) that could not be copied.");
-        }
+        if (!Fallback || Interlocked.Exchange(ref reported, 1) != 0) return;
+        warn(chinese ? $"播放器目录不可写，改用 {Root}。" : $"The Player folder is not writable; using {Root}.");
     }
 }

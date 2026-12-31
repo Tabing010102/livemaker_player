@@ -119,7 +119,7 @@ internal sealed class PerformanceSettings
     // The relay has no game or log yet. Normal startup reports malformed settings to the game log.
     internal static bool ReadMemorySaver(string? root = null)
     {
-        try { return ReadGlobal(GlobalFile(root ?? PlayerDataPaths.StartupSettingsRoot))?[MemorySaverKey] is JsonValue value && Boolean(value) == true; }
+        try { return ReadGlobal(GlobalFile(root ?? PlayerDataPaths.Root))?[MemorySaverKey] is JsonValue value && Boolean(value) == true; }
         catch (Exception e) when (e is JsonException or ArgumentException or IOException or UnauthorizedAccessException) { return false; }
     }
 

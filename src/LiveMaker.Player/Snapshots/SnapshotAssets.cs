@@ -18,15 +18,16 @@ namespace LiveMaker.Player.Snapshots;
 // for hashing or a new external translation/font source to register.
 internal sealed class SnapshotAssets(GameOptions options, Func<GameFileSystem> current, SystemFontCatalog catalog)
 {
+    private const string CacheFile = "cache/snapshot-sha256.json";
     private readonly string game = current().GameDirectory;
     private readonly string translations = current().TranslationsDirectory;
     private readonly string[] fonts = catalog.FilePaths();
     private readonly string dataDirectory = current().DataDirectory ?? "";
+    private readonly string? saveDirectory = current().SaveDirectory;
     private static readonly Lazy<string> Build = new(() => RuntimeFeature.IsDynamicCodeSupported
         ? string.Join('/', typeof(GameApplication).Module.ModuleVersionId, typeof(LmVm).Module.ModuleVersionId, typeof(MixerAudioHost).Module.ModuleVersionId,
             typeof(Raylib_cs.Raylib).Module.ModuleVersionId, typeof(FontStashSharp.FontSystem).Module.ModuleVersionId, typeof(MeltySynth.SoundFont).Module.ModuleVersionId)
         : Digest(Environment.ProcessPath!));
-    private readonly string? saveDirectory = current().SaveDirectory;
     private Dictionary<string, CachedDigest> cache = new(StringComparer.OrdinalIgnoreCase);
     private HashSet<string> approved = new(StringComparer.OrdinalIgnoreCase);
     private bool loaded, dirty;
@@ -133,7 +134,7 @@ internal sealed class SnapshotAssets(GameOptions options, Func<GameFileSystem> c
         // Small files cost less to hash than to identify. Recent writes can share a volume's
         // timestamp tick; only reuse an older, stable observation for a large file.
         var stamp = file.Length >= 65536 ? FileStamp.Read(file) : null;
-        if (stamp is { } s && cache.TryGetValue(path, out var known) && known.Stamp == s) return known.Hash;
+        if (stamp is { } s && cache.TryGetValue(path, out var known) && known is { Hash: not null } && known.Stamp == s) return known.Hash;
         var hash = Convert.ToHexStringLower(SHA256.HashData(file));
         if (stamp is { } updated) { cache[path] = new(updated, hash); dirty = true; }
         return hash;
@@ -141,28 +142,33 @@ internal sealed class SnapshotAssets(GameOptions options, Func<GameFileSystem> c
 
     private void LoadCache()
     {
-        if (loaded || saveDirectory is null) return;
+        if (loaded || dataDirectory.Length == 0) return;
         loaded = true;
         try
         {
-            var path = GamePath.GetContainedPath(saveDirectory, "cache/snapshot-sha256-v1.json");
+            var path = GamePath.GetContainedPath(dataDirectory, CacheFile);
             if (!File.Exists(path) || new FileInfo(path).Length > 32 << 20) return;
             using var stream = File.OpenRead(path);
-            if (JsonSerializer.Deserialize(stream, AssetJson.Default.DigestIndex) is { Files: not null, Approved: not null } saved)
-            { cache = new(saved.Files, StringComparer.OrdinalIgnoreCase); approved = new(saved.Approved, StringComparer.OrdinalIgnoreCase); }
+            if (JsonSerializer.Deserialize(stream, AssetJson.Default.DigestIndex) is { Version: 1, Files: not null, Approved: not null } saved &&
+                saved.Approved.All(p => !string.IsNullOrEmpty(p)))
+            {
+                cache = new(saved.Files, StringComparer.OrdinalIgnoreCase);
+                approved = new(saved.Approved, StringComparer.OrdinalIgnoreCase);
+            }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { /* A cold hash is sufficient. */ }
     }
 
     private void SaveCache()
     {
-        if (!dirty || saveDirectory is null) return;
+        if (!dirty || dataDirectory.Length == 0) return;
         string? temporary = null;
         try
         {
-            var path = GamePath.GetContainedPath(saveDirectory, "cache/snapshot-sha256-v1.json"); Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var path = GamePath.GetContainedPath(dataDirectory, CacheFile);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            using (var stream = new FileStream(temporary, FileMode.CreateNew)) JsonSerializer.Serialize(stream, new DigestIndex(cache, approved.ToArray()), AssetJson.Default.DigestIndex);
+            using (var stream = new FileStream(temporary, FileMode.CreateNew)) JsonSerializer.Serialize(stream, new DigestIndex(1, cache, approved.ToArray()), AssetJson.Default.DigestIndex);
             File.Move(temporary, path, true); dirty = false;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* This index is optional. */ }
@@ -170,7 +176,7 @@ internal sealed class SnapshotAssets(GameOptions options, Func<GameFileSystem> c
     }
 
     internal sealed record CachedDigest(FileStamp Stamp, string Hash);
-    internal sealed record DigestIndex(Dictionary<string, CachedDigest> Files, string[] Approved);
+    internal sealed record DigestIndex(int Version, Dictionary<string, CachedDigest> Files, string[] Approved);
     internal readonly record struct FileStamp(long Length, long ChangeTime, ulong Volume, Guid FileId)
     {
         [StructLayout(LayoutKind.Sequential)] private struct BasicInfo { public long Creation, Access, Write, Change; public uint Attributes; }
@@ -186,5 +192,6 @@ internal sealed class SnapshotAssets(GameOptions options, Func<GameFileSystem> c
     }
 }
 
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(SnapshotAssets.DigestIndex))]
 internal sealed partial class AssetJson : JsonSerializerContext;

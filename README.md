@@ -47,8 +47,10 @@ directories, and uses the Core Audio General MIDI bank when available. For video
 MP3 and WMA, install a compatible FFmpeg 8.1 shared build. The player checks its
 `media/` directory, then the standard Homebrew `opt/ffmpeg/lib` location if there
 is no bundled directory. Set `LM_FFMPEG_DIR` to select another library directory.
-Saves, settings and logs live under `~/Library/Application Support/LiveMakerPlayer/`
-rather than inside the app bundle; set `LM_DATA_DIR` to use another directory.
+Global settings and logs live under `~/Library/Application Support/LiveMakerPlayer/`.
+Game data defaults to `lmplayer_data/` in the game folder. Set `LM_DATA_DIR` to an
+absolute path to keep both kinds of data under that directory. Command-line save
+options take precedence for game data.
 Press **F3** for the debug console. Open the variable inspector with `vars` or
 **Tools → Variable inspector**, cache settings with `cache edit`, and session
 snapshots with `snapshot` or **File → Session snapshots…**. **F8** opens
@@ -80,7 +82,10 @@ or run `.\LiveMaker.Player.exe 'D:\Games\MyGame'`. Double-clicking the Player op
 the launcher: choose **Open game…**, drop a game, or play a recent title. To switch
 games while playing, use the F3 File menu or drop the next game on the window. The [Chinese user guide](build/dist/readme.zh-CN.txt)
 ships as `使用说明.txt`. Translation/inspection commands are in `tools/lmplayer.exe`.
-Saves and the font cache live under `data/saves/<game-id>/` beside `LiveMaker.Player.exe`.
+Global settings and logs live in `data/` beside `LiveMaker.Player.exe`. By default,
+each game keeps its saves in `lmplayer_data/save/` inside the game folder. The font
+index and snapshot hashes share `lmplayer_data/cache/` (`fonts.json` and `snapshot-sha256.json`).
+Use `--save-mode player-data` to keep per-game data in `data/saves/<game-id>/`.
 
 `package-dist.ps1` writes to the workspace `dist/` (`artifacts/dist/` in a standalone
 checkout); `-OutputDirectory DIR -ScratchDirectory DIR` override the defaults. Ship the
@@ -187,7 +192,7 @@ Alt+F4 closes the window. [性能指标说明](docs/debug-console.md#f4性能标
 F6 opens the localization panel; **Load a translation from another folder…** or drop a translation folder on the game window.
 The Player remembers external packages and your selected language for this game. F7 cycles languages. **F8 opens the font dialog**: click to preview, double-click or press Enter to confirm,
 or press Esc to cancel. The player remembers your choice for each game language. Shift+F8 cycles fonts. F9 reloads
-translations, and F10 toggles layout bounds. **F12** and `shot` save a PNG under `screenshots/` in the game's save directory.
+translations, and F10 toggles layout bounds. **F12** and `shot` save a PNG under `screenshots/` in the game's data directory.
 Use **F3 → File → Save screenshot as…** or `shot "file.png"` to choose another destination.
 The initial title comes from the project; logical coordinates and letterboxing
 are preserved when resizing. Windows uses a PerMonitorV2 DPI manifest.
@@ -200,7 +205,7 @@ The options below use milliseconds and zero-based save slots/menu indices.
 | Purpose | Options |
 | --- | --- |
 | Game resources | `--encoding cp932`, `--lang LANG`, `--translations DIR`, `--asset-pack DIR` (repeatable), `--font NAME`, `--soundfont FILE`, `--midi-bank auto\|system\|none\|FILE`, `--no-audio` |
-| Saves | `--save-dir DIR`, `--load-slot N` (keep saves outside the game directory) |
+| Saves | `--save-mode game-data\|player-data\|game-native` or `--save-dir DIR`, `--load-slot N` |
 | Window | `--fullscreen`, `--scale 0.5\|0.75\|1\|1.5\|2`, `--width N`, `--height N`, `--inactive project\|pause\|continue` |
 | Bounded execution | `--timeout-ms N` (interactive play: unlimited; automation: 60000 ms unless the scenario sets its own limit; 0 disables the option), `--wall-timeout-ms N`, `--max-frames N` |
 | Automation | `--hidden`, `--virtual-time`, `--frame-ms N`, `--auto-click`, `--click-interval-ms N`, `--auto-click-after-ms N` |

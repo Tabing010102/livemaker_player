@@ -137,8 +137,7 @@ public sealed record SaveLocation(
     string? CustomPath,
     bool CommandLineOverride,
     bool IsFallback,
-    string? FallbackReason,
-    string? MigratedFrom)
+    string? FallbackReason)
 {
     public bool IsNative => Mode == SaveLocationMode.GameNative;
 }
@@ -147,8 +146,8 @@ public sealed record SaveLocation(
 public static class SaveLocationResolver
 {
     public static SaveLocation Resolve(string game, string? commandLineSaveDirectory = null,
-        SaveLocationMode? commandLineMode = null, bool fresh = false, string? playerRoot = null,
-        string? localAppData = null, Action<string>? info = null, Action<string>? warn = null,
+        SaveLocationMode? commandLineMode = null, string? playerRoot = null,
+        string? localAppData = null, Action<string>? warn = null,
         Func<string, bool>? writable = null, bool? dataEnvironmentPresent = null)
     {
         if (commandLineSaveDirectory is not null && commandLineMode is not null)
@@ -192,10 +191,7 @@ public static class SaveLocationResolver
         try
         {
             Probe(requested, writable);
-            string? migrated = null;
-            if (!fresh && configuredMode == SaveLocationMode.GameData)
-                migrated = MigrateLegacy(gameDirectory, requested, root, fallbackRoot, info);
-            return requested with { CommandLineOverride = commandLineOverride, MigratedFrom = migrated };
+            return requested with { CommandLineOverride = commandLineOverride };
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or SecurityException)
         {
@@ -260,7 +256,7 @@ public static class SaveLocationResolver
                 data = ValidateCustomPath(customPath, game); save = data; resource = data; saveFile = Path.Combine(data, "save.dat"); backup = null!; break;
             default: throw new ArgumentOutOfRangeException(nameof(mode));
         }
-        return new(game, mode, data, save, save, resource, saveFile, backup, mode, customPath, false, false, null, null);
+        return new(game, mode, data, save, save, resource, saveFile, backup, mode, customPath, false, false, null);
     }
 
     private static void Probe(SaveLocation location, Func<string, bool>? writable)
@@ -282,33 +278,6 @@ public static class SaveLocationResolver
             try { using var stream = new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose); }
             finally { if (File.Exists(probe)) File.Delete(probe); }
         }
-    }
-
-    private static string? MigrateLegacy(string game, SaveLocation target, string root, string fallbackRoot, Action<string>? info)
-    {
-        if (File.Exists(target.SaveFilePath)) return null;
-        string hashDirectory = VmSaveStore.DefaultDirectory(game, root);
-        string[] candidates = [hashDirectory, VmSaveStore.DefaultDirectory(game, fallbackRoot)];
-        foreach (string source in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            string? save = File.Exists(Path.Combine(source, "save.dat")) ? Path.Combine(source, "save.dat") : null;
-            string? settings = File.Exists(Path.Combine(source, "player-settings.json")) ? Path.Combine(source, "player-settings.json") : null;
-            if (save is null && settings is null) continue;
-            if (save is not null) AtomicCopy(save, target.SaveFilePath);
-            if (settings is not null) AtomicCopy(settings, Path.Combine(target.DataDirectory, "player-settings.json"));
-            info?.Invoke($"Migrated save data from {source} to {target.DataDirectory}.");
-            return source;
-        }
-        return null;
-    }
-
-    private static void AtomicCopy(string source, string destination)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-        if (File.Exists(destination)) return;
-        string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try { File.Copy(source, temporary); File.Move(temporary, destination); }
-        finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
 
     private static bool IsSameOrAncestor(string possibleAncestor, string path)

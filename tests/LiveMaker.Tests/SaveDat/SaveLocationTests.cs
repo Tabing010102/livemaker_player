@@ -99,25 +99,41 @@ public sealed class SaveLocationTests
             localAppData: local, writable: path => !path.Equals(game, StringComparison.OrdinalIgnoreCase), warn: warnings.Add);
         Assert.True(location.IsFallback);
         Assert.Equal(SaveLocationMode.PlayerData, location.Mode);
-        Assert.StartsWith(Path.Combine(local, "LiveMakerPlayer", "saves"), location.DataDirectory, StringComparison.OrdinalIgnoreCase);
-        Assert.Single(warnings);
+        Assert.Equal(VmSaveStore.DefaultDirectory(game, Path.Combine(local, "LiveMakerPlayer")), location.DataDirectory, ignoreCase: true);
+        Assert.Equal(SaveLocationMode.GameData, location.ConfiguredMode);
+        Assert.NotNull(location.FallbackReason);
+        Assert.Contains(location.SaveDirectory, Assert.Single(warnings), StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void GameDataMigratesOnlyTheSaveAndPlayerSettingsFromTheOldCentralDirectory()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GameDataIgnoresCentralFilesAndImportsOnlyTheOriginalGameSave(bool useFallbackRoot)
     {
         string game = Directory.CreateDirectory(Path.Combine(root, "game")).FullName;
-        string old = VmSaveStore.DefaultDirectory(game, Path.GetFullPath(root));
-        Directory.CreateDirectory(old);
-        var original = new SaveDatFile { Encoding = new LmEncoding().GameEncoding };
-        original.Write(Path.Combine(old, "save.dat"));
-        File.WriteAllText(Path.Combine(old, "player-settings.json"), "settings");
-        File.WriteAllText(Path.Combine(old, "cache.tmp"), "skip");
+        string local = Path.Combine(root, "local");
+        string central = VmSaveStore.DefaultDirectory(game, useFallbackRoot ? Path.Combine(local, "LiveMakerPlayer") : root);
+        Directory.CreateDirectory(central);
+        File.WriteAllText(Path.Combine(central, "save.dat"), "central");
+        File.WriteAllText(Path.Combine(central, "player-settings.json"), "settings");
+        string originalPath = Path.Combine(game, "save.dat");
+        var original = new SaveDatFile();
+        original.Entries.Add(new() { Name = "save:screen.gal", Data = [1, 2, 3] });
+        original.Write(originalPath);
+        byte[] bytes = File.ReadAllBytes(originalPath);
 
-        var location = SaveLocationResolver.Resolve(game, playerRoot: root, dataEnvironmentPresent: false, writable: _ => true);
-        Assert.Equal(old, location.MigratedFrom, ignoreCase: true);
+        var location = SaveLocationResolver.Resolve(game, playerRoot: root, localAppData: local, dataEnvironmentPresent: false);
+        Assert.Equal(SaveLocationMode.GameData, location.Mode);
+        Assert.False(File.Exists(location.SaveFilePath));
+        Assert.False(File.Exists(Path.Combine(location.DataDirectory, "player-settings.json")));
+        var fresh = new VmSaveStore(new(), location.DataDirectory, game, importLegacy: false, saveFilePath: location.SaveFilePath);
+        Assert.Empty(fresh.File.Entries);
+        var store = new VmSaveStore(new(), location.DataDirectory, game, saveFilePath: location.SaveFilePath);
+        Assert.Equal("save:screen.gal", Assert.Single(store.File.Entries).Name);
+        store.Flush();
         Assert.True(File.Exists(location.SaveFilePath));
-        Assert.Equal("settings", File.ReadAllText(Path.Combine(location.DataDirectory, "player-settings.json")));
-        Assert.True(File.Exists(Path.Combine(old, "cache.tmp")));
+        Assert.Equal(bytes, File.ReadAllBytes(originalPath));
+        Assert.Equal("central", File.ReadAllText(Path.Combine(central, "save.dat")));
+        Assert.Equal("settings", File.ReadAllText(Path.Combine(central, "player-settings.json")));
     }
 }

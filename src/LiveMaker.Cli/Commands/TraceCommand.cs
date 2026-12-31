@@ -97,8 +97,7 @@ public sealed class TraceCommand : ICliCommand
             if (route is not null && startScript is not null) throw new ArgumentException("Formal routes start normally; --script cannot be combined with --route.");
             if (fast && !clickSpecified) clickMs = frameMs;
             if (saveSlot < 0 || loadSlot < 0) throw new ArgumentException("Slot numbers must be nonnegative.");
-            var location = SaveLocationResolver.Resolve(path, saveDirectory, saveMode, freshStart,
-                info: context.Output.WriteLine, warn: context.Error.WriteLine);
+            var location = SaveLocationResolver.Resolve(path, saveDirectory, saveMode, warn: context.Error.WriteLine);
             using var files = GameFileSystem.Open(path, language, location.ResourceSaveDirectory, encoding: encoding.GameEncoding,
                 translationsDirectory: translationsDirectory, dataDirectory: location.DataDirectory);
             var scripts = new VfsScriptSource(files, encoding);

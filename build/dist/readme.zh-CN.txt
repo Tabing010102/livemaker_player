@@ -18,18 +18,19 @@ LiveMaker 3 Player @VERSION@ — Windows x64 使用说明
      然后用记事本打开 %TEMP%\lm-help.txt。
 
 存档、设置和日志
-  每款游戏的数据和存档默认保存在游戏文件夹内的 lmplayer_data\：
-    lmplayer_data\save\、snapshots\、screenshots\、player-settings.json
+  每款游戏的数据默认保存在游戏文件夹内的 lmplayer_data\：
+    save\save.dat 是存档，snapshots\ 存放会话快照，screenshots\ 存放截图，
+    player-settings.json 保存本游戏设置，cache\ 存放字体索引 fonts.json 和
+    快照内容哈希 snapshot-sha256.json。
   播放器目录的 data\ 存放全局 settings.json、recent-games.json、logs\player.log；
-  选择「播放器数据目录」模式时，存档会放在 data\saves\。
-  可通过 F3「文件 → 存档位置…」或 savedir 切换三种模式：游戏文件夹内、播放器数据目录，
-  以及游戏默认直接读写原版 save.dat。首次覆盖原版存档前会自动备份到 lmplayer_data\；
-  也可以在窗口中指定自定义目录。更改存档位置需要重启播放器，重新启动游戏仍使用
-  当前目录。目标目录不可写时自动回退到
-  %LOCALAPPDATA%\LiveMakerPlayer。
-  换新版本时，把旧版本目录里的 data 文件夹复制到新版本即可保留全局设置和最近列表。
-  游戏按所在目录的绝对路径区分；移动游戏后可能看到空槽位。也可启动时加
-  --save-dir 'D:\我的存档\游戏A'，每款游戏选一个独立目录，须与游戏资源目录分开。
+  该目录不可写时改用 %LOCALAPPDATA%\LiveMakerPlayer\ 并告警一次。
+  可通过 F3「文件 → 存档位置…」或 savedir 切换模式，或在窗口中指定自定义目录。
+  「播放器数据目录」模式将每款游戏的数据放在 data\saves\ 下，按游戏目录的绝对路径
+  区分；移动游戏后可能看到空槽位。「游戏默认」模式直接读写游戏目录的 save.dat，
+  首次覆盖前自动备份到 lmplayer_data\save.dat.orig.bak。其他模式在目标存档缺失时
+  只读导入原版 save.dat。存档目录不可写时，自动改用 %LOCALAPPDATA%\LiveMakerPlayer\saves\
+  下该游戏的目录。更改存档位置需要重启播放器，在当前窗口重新启动游戏仍使用当前目录。
+  也可启动时加 --save-dir 'D:\我的存档\游戏A'，为每款游戏选一个独立目录。
   日志每次启动播放器进入游戏时会覆盖，同一窗口重新启动游戏会继续记录。默认只记 info 及以上。排查问题时可加
   --file-log-level debug（或 trace）；--log 'D:\日志\game.log' 指定其他文件。
 

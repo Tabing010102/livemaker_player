@@ -12,6 +12,10 @@
 <a id="data-paths"></a>
 ### 数据目录与文件写入点
 
+`data/` 表示全局数据根。Windows 默认使用 `LiveMaker.Player.exe` 旁的 `data/`，与工作目录无关。位于 `tools/` 且上一级有 Player EXE 的 `lmplayer` 共用该目录；独立 CLI 使用自己旁边的 `data/`。macOS 的 Player 与 CLI 默认使用 `~/Library/Application Support/LiveMakerPlayer/`。`LM_DATA_DIR` 可直接指定全局数据根的绝对路径，不再追加 `data`。
+
+启动时通过创建临时文件检查可写性。Windows 上首选目录无法创建或写入时，改用 `%LOCALAPPDATA%\LiveMakerPlayer\`，Player 记录一次警告。省内存模式的启动检查与正常运行都只读取所选根目录的 `settings.json`，文件缺失时使用默认值。见[工程决策](../decisions.md#d-data-paths)。
+
 每游戏存档位置由 `--save-dir`、`--save-mode`、`LM_DATA_DIR` 隔离规则、单游戏设置和全局设置按此顺序决定。默认交互模式是 `game-data`；设置 `LM_DATA_DIR` 且没有命令行覆盖时强制使用 `player-data`，避免测试、场景和 trace 向只读游戏目录写入。目标不可写时记录 Warn 并回退到 `%LOCALAPPDATA%/LiveMakerPlayer/saves/<hash>/`；普通交互启动显示一次系统警告，自动化、隐藏、场景、测试和离屏运行只写日志。
 
 | 模式 | 每游戏数据根 | save.dat | `save:` 资源和导出 |
@@ -19,23 +23,21 @@
 | `game-data` | `<GameDir>/lmplayer_data/` | `lmplayer_data/save/save.dat` | `lmplayer_data/save/` |
 | `player-data` | `data/saves/<hash>/` | 同根目录 | 同根目录 |
 | `game-native` | `<GameDir>/lmplayer_data/` | `<GameDir>/save.dat` | `lmplayer_data/` |
+| `--save-dir DIR` | `DIR` | `DIR/save.dat` | `DIR` |
 
 VFS 枚举和 loose 覆盖解析始终排除 `lmplayer_data`、当前每游戏数据目录和存档目录；快照哈希也跳过这些 Player 文件，因此保存、截图、缓存和快照不会改变游戏资源身份。
-
-以下 `data/` 原为 `%LOCALAPPDATA%\LiveMakerPlayer\`，现以 `LiveMaker.Player.exe` 所在目录为准，不随工作目录变化。只有 `lmplayer` 位于 `tools/` 且上一级有 Player EXE 时才与其共用 `data/`；单独放置的 CLI 使用自己旁边的 `data/`。macOS 的 Player 与 CLI 不写入程序目录（app bundle 带签名，更新时整体替换），`data/` 即 `~/Library/Application Support/LiveMakerPlayer/`。开发/测试可用 `LM_DATA_DIR` **直接指定数据根的绝对路径**（不再追加 `data`）。测试和场景运行器使用自己的证据目录。
 
 | 写入者与时机 | 默认位置、内容与覆盖方式 |
 |---|---|
 | 启动器；普通游玩开始/结束、删除最近条目 | `data/recent-games.json`。打开后取消不会截断上次游戏日志；启动器诊断按需追加。 |
 | F3 调整全局设置；主动改本游戏窗口、F6 译包来源/所选语言、F8 字体/字号 | `data/settings.json`；每游戏 `player-settings.json` 位于当前模式的数据根。设置、最近列表及索引用同目录唯一临时文件替换，预览/取消不落盘。 |
-| VM 游戏存读、持久变量/已读/DB、`save:` 资源、正常退出；CLI `trace` | 按上表的当前模式写入；`--save-dir` 直接改每游戏目录。VF 写入的暂存文件与目的文件同目录；游戏随附 `save.dat` 只读。[哈希与存档](save.md#cabinet目录与截图)不变。 |
-| 系统字体索引；F12、`shot`、打开截图目录 | 当前模式数据根的 `cache/fonts-v2.json`（`--font-cache` 可改）和 `screenshots/shot-*.png`。F3 另存/`shot PATH` 用所选路径。变量修改器的快照、锁、撤销和窗口过滤在内存，命令回显走普通日志。 |
+| VM 游戏存读、持久变量/已读/DB、`save:` 资源、正常退出；CLI `trace` | 按上表写入，VF 暂存文件与目的文件同目录。仅 `game-native` 直接写游戏根目录的 `save.dat`，首次覆盖前备份。见[存档导入与备份](save.md#cabinet目录与截图)。 |
+| 系统字体索引、快照内容哈希 | 每游戏数据根下的 `cache/fonts.json` 和 `cache/snapshot-sha256.json`。两者使用 camelCase JSON，`"version": 1`；版本不符或文件损坏时重新计算。`--font-cache DIR` 仅指定字体索引目录。 |
+| 会话快照；F12、`shot`、打开截图目录 | 每游戏数据根下的 `snapshots/<id>.lmsnap` 和 `screenshots/shot-*.png`。F3 另存/`shot PATH` 用所选路径。变量修改器的快照、锁、撤销和窗口过滤在内存，命令回显走普通日志。 |
 | 脚本 `CopyFile` / `ExtractFile` 的物理导出、`SetWallPaper` | 限当前模式的数据根；壁纸在该根 `wallpaper.bmp`。`mem:` 只在内存，`save:` 进当前模式的 Player VF。壁纸样式和平铺写 `HKCU\Control Panel\Desktop`，再调用 `SystemParametersInfoW` 应用壁纸。 |
 | Player 标准流、诊断、F3 的 `perf record` | 启动游戏覆盖 `data/logs/player.log`，UTF-8、默认 info；`--log FILE` 改位置。录制在**实际日志目录**的 `perf/*.jsonl`；`--perf-log FILE` 单列输出。 |
 | 自动化场景、演示、离线媒体探针 | `--captures` 写 PNG（含失败帧），`--report` 写结果，场景 save 在当前模式数据根写状态断言 JSON；demo 的 `--screenshot`、`--media-probe FILE OUTDIR` 使用指定目的地。FFmpeg 播放直接读 VFS；MIDI 转换、PCM/视频缓存、进程私有字体和 GPU 图集均不写临时媒体。 |
 | CLI 离线产物（不是 Player 运行数据） | `extract`、`script-map`、`export-vntt`、`render-names`、验证/冒烟/比较/选槽命令、trace 系列的覆盖/路线/探索报告都写命令选定的文件或目录。`gal2png` 省略输出时按输入推导相邻 PNG/`-png` 目录；`import-vntt` 省略 `--output` 时回填选定语言包。`help/version/info/list/dump-lsb/survey` 仅写标准流；重定向目标由调用者打开。 |
-
-首次创建数据根时只从旧位置复制 `settings.json`、`recent-games.json` 以及 `saves/*/` 下除 `cache/` 和 `*.tmp` 以外的全部文件（`save.dat`、`player-settings.json`、`screenshots/`，以及游戏脚本自己写在存档目录里的备份、导出和壁纸图）；日志、字体索引和中断的临时文件不迁移。先在同级临时目录完成扫描与复制，再改名发布。单项不能读取时跳过并汇总；已有数据根（即使为空）不再导入。不可创建/不能写入时退回旧位置。原始文件始终保留。见[工程决策](../decisions.md#d-data-paths)。
 
 Windows 文件对话框/Explorer 的最近位置与 Recent 链接、桌面主题的壁纸缓存、输入法和显卡驱动的字体/着色器缓存由系统或驱动管理；`OpenUrl` 调用的浏览器也有自己的配置。这些不属于 Player 持久数据，不能用工作目录没有新文件推断整台机器没有系统写入。
 

@@ -48,7 +48,7 @@ public sealed class SystemFontCatalog
         if (cachePath is not null && File.Exists(cachePath))
             try { previous = JsonSerializer.Deserialize(File.ReadAllText(cachePath), FontIndexJsonContext.Default.FontIndex); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { catalog.Diagnostics.Add($"Font index: {e.Message}"); }
-        var old = previous is { Version: 2, Files: not null } ? previous.Files : new Dictionary<string, FontIndexEntry>();
+        var old = previous is { Version: 1, Files: not null } ? previous.Files : new Dictionary<string, FontIndexEntry>();
         var updated = new Dictionary<string, FontIndexEntry>(StringComparer.Ordinal);
         foreach (string directory in directories.Where(Directory.Exists))
             foreach (string path in Directory.EnumerateFiles(directory, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }).Order(StringComparer.Ordinal))
@@ -58,7 +58,9 @@ public sealed class SystemFontCatalog
                     {
                         var file = new FileInfo(path);
                         FontIndexEntry entry;
-                        if (old.TryGetValue(path, out var cached) && cached.Length == file.Length && cached.LastWriteTicks == file.LastWriteTimeUtc.Ticks && cached.Faces is not null)
+                        if (old.TryGetValue(path, out var cached) && cached is { Faces: not null } &&
+                            cached.Length == file.Length && cached.LastWriteTicks == file.LastWriteTimeUtc.Ticks &&
+                            cached.Faces.All(face => face is { Names: not null, FamilyNames: not null }))
                         { entry = cached; catalog.CacheHits++; }
                         else { using var stream = File.OpenRead(path); entry = new(file.Length, file.LastWriteTimeUtc.Ticks, TtcSplitter.Faces(stream).ToArray()); catalog.FilesRead++; }
                         catalog.RegisterFile(path, entry, isPrivate(directory));
@@ -73,7 +75,7 @@ public sealed class SystemFontCatalog
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(cachePath))!);
-                File.WriteAllText(temporary, JsonSerializer.Serialize(new FontIndex(2, updated), FontIndexJsonContext.Default.FontIndex));
+                File.WriteAllText(temporary, JsonSerializer.Serialize(new FontIndex(1, updated), FontIndexJsonContext.Default.FontIndex));
                 File.Move(temporary, cachePath, overwrite: true);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { catalog.Diagnostics.Add($"Font index: {e.Message}"); }
@@ -157,5 +159,6 @@ public sealed class SystemFontCatalog
 
 internal sealed record FontIndex(int Version, Dictionary<string, FontIndexEntry> Files);
 internal sealed record FontIndexEntry(long Length, long LastWriteTicks, FontFaceInfo[] Faces);
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(FontIndex))]
 internal sealed partial class FontIndexJsonContext : JsonSerializerContext;

@@ -10,6 +10,34 @@ namespace LiveMaker.Player.Tests;
 public sealed class MemorySaverTests
 {
     [Fact]
+    public void StartupReadsUserSettingsOnlyWhenThePreferredRootIsUnwritable()
+    {
+        string root = Path.GetFullPath(PerformanceSettingsTests.Scratch());
+        string data = Path.Combine(root, "data"), local = Path.Combine(root, "local"), blocked = Path.Combine(root, "blocked");
+        string user = Directory.CreateDirectory(Path.Combine(local, "LiveMakerPlayer")).FullName;
+        File.WriteAllText(Path.Combine(user, "settings.json"), """{"memorySaver":true}""");
+        File.WriteAllText(blocked, "occupied");
+        string? oldData = Environment.GetEnvironmentVariable("LM_DATA_DIR"), oldLocal = Environment.GetEnvironmentVariable("LOCALAPPDATA");
+        try
+        {
+            Environment.SetEnvironmentVariable("LOCALAPPDATA", local);
+            Environment.SetEnvironmentVariable("LM_DATA_DIR", data);
+            Assert.False(PerformanceSettings.ReadMemorySaver());
+            Assert.Equal(data, PlayerDataPaths.Root);
+            Assert.False(File.Exists(Path.Combine(data, "settings.json")));
+
+            Environment.SetEnvironmentVariable("LM_DATA_DIR", blocked);
+            Assert.True(PerformanceSettings.ReadMemorySaver());
+            Assert.Equal(user, PlayerDataPaths.Root);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("LM_DATA_DIR", oldData);
+            Environment.SetEnvironmentVariable("LOCALAPPDATA", oldLocal);
+        }
+    }
+
+    [Fact]
     public void StartupAndGameReadTheSameGlobalBooleanAndOnlyPersistEnabled()
     {
         string root = PerformanceSettingsTests.Scratch();

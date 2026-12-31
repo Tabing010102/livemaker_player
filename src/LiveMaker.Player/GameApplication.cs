@@ -100,7 +100,6 @@ public static class GameApplication
         log ??= new PlayerLog(stdout: Console.Out, stderr: Console.Error);
         var consoleLocale = ConsoleLocale.Create(options.ConsoleLanguage);
         var location = SaveLocationResolver.Resolve(options.Game, options.SaveDirectory, options.SaveMode,
-            info: message => log.Write(LogLevel.Info, LogSource.Save, message),
             warn: message => log.Write(LogLevel.Warn, LogSource.Save, message));
         var saveDirectory = location.SaveDirectory;
         var dataDirectory = location.DataDirectory;
@@ -119,7 +118,7 @@ public static class GameApplication
         var settings = new PerformanceSettings(options, dataDirectory, fontSettings, s => log.Write(LogLevel.Warn, LogSource.Player, s), s => log.Write(LogLevel.Info, LogSource.Player, s), locale: consoleLocale);
         if (OperatingSystem.IsWindows()) UiTheme.Set(settings.Theme.Value);
         log.FileMinimum = settings.FileLevel.Value;
-        PlayerDataPaths.Current.ReportOnce(consoleLocale.Chinese, s => log.Write(LogLevel.Info, LogSource.Player, s), s => log.Write(LogLevel.Warn, LogSource.Player, s));
+        PlayerDataPaths.Current.ReportOnce(consoleLocale.Chinese, s => log.Write(LogLevel.Warn, LogSource.Player, s));
         using var rayLog = new RaylibLog(log, settings.RayLevel.Value);
         var totalClock = Stopwatch.StartNew();
         using var perf = options.PerfLog is null ? null : new PerformanceLog(options.PerfLog, options.PerfIntervalMs);
@@ -173,7 +172,7 @@ public static class GameApplication
         window.SetFullscreen(options.Fullscreen);
         bool pauseInactive = FocusPolicy.PauseOnInactive(options, files, encoding);
         Startup("window");
-        var fontCatalog = SystemFontCatalog.ScanSystem(Path.Combine(options.FontCacheDirectory ?? Path.Combine(dataDirectory, "cache"), "fonts-v2.json"));
+        var fontCatalog = SystemFontCatalog.ScanSystem(Path.Combine(options.FontCacheDirectory ?? Path.Combine(dataDirectory, "cache"), "fonts.json"));
         foreach (var message in fontCatalog.Diagnostics) log.Write(LogLevel.Debug, LogSource.Resource, message);
         Startup("font-catalog");
         var cacheLifetime = new CacheLifetime { FrameMilliseconds = 0, IdleSeconds = settings.IdleSeconds.Value };

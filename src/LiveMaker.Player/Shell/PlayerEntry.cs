@@ -31,12 +31,11 @@ public static class PlayerEntry
             data.Root, "logs", "player.log");
         var originalOut = Console.Out; var originalError = Console.Error;
         // Opening and dismissing the launcher must not truncate the previous session's log.
-        void Append(LogLevel level, string message)
+        void Diagnostic(string message)
         {
-            try { Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!); File.AppendAllText(path, new LogLine(0, DateTimeOffset.Now, level, LogSource.Player, message) + Environment.NewLine); }
+            try { Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!); File.AppendAllText(path, new LogLine(0, DateTimeOffset.Now, LogLevel.Warn, LogSource.Player, message) + Environment.NewLine); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { originalError.WriteLine(e.Message); }
         }
-        void Diagnostic(string message) => Append(LogLevel.Warn, message);
         do
         {
             if (launcher)
@@ -46,7 +45,7 @@ public static class PlayerEntry
                 string? game = null;
                 if (OperatingSystem.IsWindows()) game = new Win32Launcher(new(Diagnostic), ui, path, Diagnostic).Choose();
                 else if (OperatingSystem.IsMacOS()) game = MacDialogs.ChooseGame(ui);
-                if (game == null) { data.ReportOnce(ui.Chinese, s => Append(LogLevel.Info, s), Diagnostic); return 0; }
+                if (game == null) { data.ReportOnce(ui.Chinese, Diagnostic); return 0; }
                 args = [game];
             }
             bool retry = false;
@@ -77,7 +76,7 @@ public static class PlayerEntry
             finally
             {
                 // Help, offline probes and argument errors have no game settings/locale of their own.
-                PlayerDataPaths.Current.ReportOnce(ConsoleLocale.Create().Chinese, s => log.Write(LogLevel.Info, LogSource.Player, s), s => log.Write(LogLevel.Warn, LogSource.Player, s));
+                PlayerDataPaths.Current.ReportOnce(ConsoleLocale.Create().Chinese, s => log.Write(LogLevel.Warn, LogSource.Player, s));
                 try { Console.Out.Flush(); Console.Error.Flush(); }
                 finally
                 {

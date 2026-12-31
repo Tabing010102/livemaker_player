@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using LiveMaker.Core.Archive;
 using LiveMaker.Core.Formats.Image;
 using LiveMaker.Core.Formats.Gal;
@@ -186,11 +188,32 @@ public sealed class BudgetCacheTests
     }
 
     [Fact]
+    public void FontIndexRoundTripsAllFaceMetadataWithCamelCaseKeys()
+    {
+        var face = new FontFaceInfo(3, 256, ["Example", "示例"], true, true)
+        {
+            FamilyNames = [new(0x409, 1, "Example"), new(0x804, 16, "示例")],
+            Weight = 700, Symbol = true, Coverage = FontCoverage.Latin | FontCoverage.Han
+        };
+        var index = new FontIndex(1, new() { ["Example.ttc"] = new(4096, 123, [face]) });
+        var json = JsonSerializer.SerializeToUtf8Bytes(index, FontIndexJsonContext.Default.FontIndex);
+        var entry = JsonNode.Parse(json)!["files"]!["Example.ttc"]!;
+        Assert.Equal(123L, (long)entry["lastWriteTicks"]!);
+        Assert.Equal(16, (int)entry["faces"]![0]!["familyNames"]![1]!["nameId"]!);
+        var restored = JsonSerializer.Deserialize(json, FontIndexJsonContext.Default.FontIndex)!;
+        var actual = Assert.Single(restored.Files["Example.ttc"].Faces);
+        Assert.Equal(face.Names, actual.Names);
+        Assert.Equal(face.FamilyNames, actual.FamilyNames);
+        Assert.Equal((face.Index, face.Offset, face.Bold, face.Italic, face.Weight, face.Symbol, face.Coverage),
+            (actual.Index, actual.Offset, actual.Bold, actual.Italic, actual.Weight, actual.Symbol, actual.Coverage));
+    }
+
+    [Fact]
     public void FontIndexValidatesFileMetadataAndRecoversFromDamagedCache()
     {
         if (!OperatingSystem.IsWindows()) Assert.Skip("Windows font fixture test.");
         string root = TestArtifacts.DirectoryFor("perf-font-index");
-        string file = Path.Combine(root, "font.ttc"), index = Path.Combine(root, "index.json");
+        string file = Path.Combine(root, "font.ttc"), index = Path.Combine(root, "cache", "fonts.json");
         File.Copy(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "msgothic.ttc"), file, true);
         using (var stream = File.OpenRead(file))
         {
@@ -202,11 +225,27 @@ public sealed class BudgetCacheTests
                 Assert.Equal(original[i].Bold, indexed[i].Bold); Assert.Equal(original[i].Italic, indexed[i].Italic);
             }
         }
-        File.Delete(index);
+        string cacheDirectory = Path.GetDirectoryName(index)!;
+        if (Directory.Exists(cacheDirectory))
+        {
+            File.Delete(index);
+            Directory.Delete(cacheDirectory);
+        }
+        Assert.False(Directory.Exists(cacheDirectory));
         var first = SystemFontCatalog.ScanDirectories([root], index);
+        Assert.True(File.Exists(index));
         var second = SystemFontCatalog.ScanDirectories([root], index);
         Assert.Equal(1, first.FilesRead); Assert.Equal(1, second.CacheHits); Assert.Equal(0, second.FilesRead);
         Assert.Equal(first.Find("MS Gothic")!.Face.Index, second.Find("ＭＳ ゴシック")!.Face.Index);
+        var json = JsonNode.Parse(File.ReadAllBytes(index))!;
+        Assert.Equal(1, (int)json["version"]!);
+        Assert.NotNull(json["files"]![file]!["faces"]);
+        json["version"] = 2;
+        File.WriteAllText(index, json.ToJsonString());
+        var rebuilt = SystemFontCatalog.ScanDirectories([root], index);
+        Assert.Equal(1, rebuilt.FilesRead); Assert.Equal(0, rebuilt.CacheHits);
+        Assert.Equal(1, (int)JsonNode.Parse(File.ReadAllBytes(index))!["version"]!);
+        Assert.Equal(1, SystemFontCatalog.ScanDirectories([root], index).CacheHits);
         File.SetLastWriteTimeUtc(file, File.GetLastWriteTimeUtc(file).AddSeconds(1));
         Assert.Equal(1, SystemFontCatalog.ScanDirectories([root], index).FilesRead);
         File.WriteAllText(index, "broken"); Assert.Equal(1, SystemFontCatalog.ScanDirectories([root], index).FilesRead);

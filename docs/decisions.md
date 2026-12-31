@@ -386,9 +386,9 @@ P1 的 Win32 工具窗口继续使用独立 STA 消息线程和分离快照。�
 ## 窗口、性能与发布
 
 <a id="d-data-paths"></a>
-### D-DATA-PATHS：程序旁放数据与原生库，保留旧位置的存档
+### D-DATA-PATHS：全局数据根、可写性检查与原生库布局
 
-- 便携发行的 Player 与 `tools/lmplayer.exe trace` 共用 Player 旁的 `data/`。`LM_DATA_DIR` 供开发者指定绝对根目录；只读安装退回 `%LOCALAPPDATA%\LiveMakerPlayer`。可写性以实际创建文件探测。首次迁移在同卷临时目录中复制偏好、最近列表和各游戏存档目录（含游戏脚本写的备份与导出，不含 `cache/` 和 `*.tmp`），改名才发布，输掉并发发布的副本丢弃。已有目录不再合并；不删原件，不复制可重建的缓存或日志。macOS 的 app bundle 带签名且更新时整体替换，Player 与 CLI 固定使用 `~/Library/Application Support/LiveMakerPlayer`（`LM_DATA_DIR` 仍可覆盖），不做迁移。[写入点与例外](design/release.md#data-paths)。
+- Windows 便携发行的 Player 与 `tools/lmplayer.exe trace` 共用 Player 旁的 `data/`。macOS 的 app bundle 带签名且更新时整体替换，Player 与 CLI 默认使用 `~/Library/Application Support/LiveMakerPlayer/`。`LM_DATA_DIR` 可直接指定绝对根目录。启动时实际创建临时文件检查可写性；Windows 首选目录不可写时回退到 `%LOCALAPPDATA%\LiveMakerPlayer\`，Player 告警一次。启动前的省内存模式检查与正式会话读取同一数据根，缺少设置文件时使用默认值。[写入点与例外](design/release.md#data-paths)。
 - 保留自包含托管单文件和 ReadyToRun，将唯一额外原生依赖 `raylib.dll` 放在 Player EXE 旁，用 SDK/系统正常装载，无需额外 DLL 解析器或写 `%TEMP%\.net`。CLI 无需该 DLL；五个 FFmpeg DLL 仍放 `media/`。打包按发布白名单收件，核对旁置 DLL 与许可审计输入的 SHA-256。
 - 文件和 F3 标准预设均改为 info；显式 CLI、保存的阈值、环境覆盖及会话 `filelevel` 仍可保留细节。VM `save`/`load` 是 info，资源警告、真正的异常可见，逐指令与正文页调试不进入默认文件。
 
@@ -449,7 +449,7 @@ P1 的 Win32 工具窗口继续使用独立 STA 消息线程和分离快照。�
 ### D-P6-UX-02：交互字体窗口与按游戏语言记忆
 
 - Windows 交互运行用独立 STA 的 Win32 字体对话框替代 D-P6-UX-01 的游戏内列表；不依赖 F3，不与游戏窗口共享 owner/输入队列。游戏在线程内生成字体、当前页与语言快照，在帧间消费带本次打开编号的预览/确定/取消。预览不落盘；切换语言或重载前先还原。非 Windows 或窗口创建失败仍可在游戏画面选择。
-- 每个传统族一行，以本地化名和英文名展示；按 cmap 的实际探测字形筛选，GDI 核对映射到的族，必要时仅在本进程私有注册，不能预览时标注。`fonts-v2.json` 跳过旧缓存。同族多个非粗非斜字面优先取最接近 400 的字重。确定或显式改字体才原子更新本游戏的 `player-settings.json`；原文以空串为键，自动化不受用户设置影响。详见 [F8 操作](debug-console.md)。
+- 每个传统族一行，以本地化名和英文名展示；按 cmap 的实际探测字形筛选，GDI 核对映射到的族，必要时仅在本进程私有注册，不能预览时标注。同族多个非粗非斜字面优先取最接近 400 的字重。确定或显式改字体才原子更新本游戏的 `player-settings.json`；原文以空串为键，自动化不受用户设置影响。详见 [F8 操作](debug-console.md)。
 - [F8 双屏、私有字体、IME 与语言偏好实验](verification/README.md#text-metrics-probe)。
 
 <a id="d-p6-text-metrics"></a>
@@ -478,7 +478,7 @@ P1 的 Win32 工具窗口继续使用独立 STA 消息线程和分离快照。�
 
 - `build/package-dist.ps1` 从干净提交取版本和 RID，EXE/build-info/manifest 绑定完整 SHA；项目源码用同提交 git archive，构建时间为 UTC，非逐字节可复现 ZIP 承诺。用户 ZIP 顶层同名目录，Player EXE 在根，未裁剪 CLI 在 tools，另含中文 UTF-8 BOM/CRLF 说明、GPL/第三方声明与 media 中 LGPL FFmpeg。解包白名单、三个 ZIP（用户/项目源/FFmpeg 源）和清单 SHA 同址；复用同提交完好发行，加入新版前验旧 SHA256SUMS，拒覆盖同版本不同提交/改动产物。
 
-- 在 PrepareForBundle→GenerateSingleFileBundle 间从 FilesToBundle 与 deps 双向核 DLL/R2R composite、PE/upstream/runtime pack 许可。无参数进入启动器（D-P6-PATHS-01），帮助/自动化不弹窗。Player/trace 按游戏目录摘要分槽，可 `--save-dir` 覆盖。[打包入口](../README.md#run-and-publish)。
+- 在 PrepareForBundle→GenerateSingleFileBundle 间从 FilesToBundle 与 deps 双向核 DLL/R2R composite、PE/upstream/runtime pack 许可。无参数进入启动器（D-P6-PATHS-01），帮助/自动化不弹窗。Player/trace 共用[存档位置规则](#d-save-locations-01)。[打包入口](../README.md#run-and-publish)。
 
 <a id="d-p6-paths-01"></a>
 ### D-P6-PATHS-01：游戏与译文的路径选择
@@ -553,9 +553,9 @@ P1 的 Win32 工具窗口继续使用独立 STA 消息线程和分离快照。�
 <a id="d-save-locations-01"></a>
 ### D-SAVE-LOCATIONS-01：按游戏隔离 Player 数据并保护原生存档（2026-12-28）
 
-- 交互默认使用 `game-data`，把 `save.dat` 与 Player 附属文件集中在游戏目录的 `lmplayer_data` 下；`player-data` 保留便携集中目录；`game-native` 只把原生 `save.dat` 留在游戏根目录，并在第一次覆盖前保存 `.orig.bak`。`--save-dir` 仍提供明确的每游戏目录覆盖，并允许游戏目录的子目录。
+- 交互默认使用 `game-data`，存档位于 `<GameDir>/lmplayer_data/save/save.dat`。`player-data` 按游戏目录摘要在 `data/saves/<hash>/` 分开存放，`--save-dir` 可指定独立目录。目标存档缺失时只读导入 `<GameDir>/save.dat`，`trace --fresh` 跳过导入。`game-native` 直接读写 `<GameDir>/save.dat`，首次覆盖前保存 `lmplayer_data/save.dat.orig.bak`。
 - `LM_DATA_DIR` 在没有命令行覆盖时强制 `player-data`，用于测试、场景和 trace 的只读隔离。不可写目标统一回退到 LocalApplicationData 的每游戏目录；自动化只记日志，普通交互显示一次警告。
-- `lmplayer_data`、每游戏数据目录和存档目录从 loose VFS 与快照哈希中排除。`game-data` 首次运行从旧集中目录原子复制保存档与玩家设置，原文件保留；`--fresh` 跳过迁移。
+- 每游戏数据根下的 `cache/` 集中存放 `fonts.json` 和 `snapshot-sha256.json`。两份索引使用 camelCase JSON，以 `"version": 1` 标识格式，版本不符或文件损坏时按需重建。`--font-cache` 只覆盖字体索引目录。`lmplayer_data`、每游戏数据目录和存档目录从 loose VFS 与快照哈希中排除，避免写入缓存或存档改变游戏内容身份。
 <a id="d-ui-p0-agent-and-paths"></a>
 ### D-UI-P0：工具窗口按窗口 DPI 测量并隔离审计/文件夹状态（2026-12-30）
 

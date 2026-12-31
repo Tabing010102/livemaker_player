@@ -73,6 +73,48 @@ public sealed class SessionSnapshotTests
         clean.Render(interrupted, false); resumed.Render(interrupted, false); Assert.Equal(clean.Capture().Pixels, resumed.Capture().Pixels);
     }
     [Fact]
+    public void DigestCacheUsesTheGameDataRootAndDiscardsInvalidIndexes()
+    {
+        string root = TestArtifacts.DirectoryFor("snapshot-cache/" + Guid.NewGuid().ToString("N"));
+        string game = Directory.CreateDirectory(Path.Combine(root, "game")).FullName;
+        string data = Path.Combine(game, "lmplayer_data"), save = Path.Combine(data, "save");
+        string index = Path.Combine(data, "cache", "snapshot-sha256.json");
+        using var files = GameFileSystem.Open(game, saveDirectory: save, dataDirectory: data);
+        SnapshotAssets Open() => new(new(game) { MidiBank = "none" }, () => files, new());
+        var locale = new SnapshotLocale(null, null, 100);
+        // A selected file persists an approval even on systems without stable file stamps.
+        string selected = Path.Combine(root, "selected.txt");
+        File.WriteAllText(selected, "selected");
+        var identity = Open().Measure(locale, [], [selected]);
+        Assert.False(Directory.Exists(Path.Combine(save, "cache")));
+        var json = JsonNode.Parse(File.ReadAllBytes(index))!;
+        Assert.Equal(1, (int)json["version"]!);
+        Assert.Equal(selected, (string?)Assert.Single(json["approved"]!.AsArray()));
+        Assert.Null(Open().Check(identity, []));
+
+        json["files"]!["unused"] = JsonNode.Parse("""{"stamp":{},"hash":"unused"}""");
+        string InvalidIndex(int version, params JsonNode?[] paths)
+        {
+            json["version"] = version;
+            json["approved"] = new JsonArray(paths);
+            return json.ToJsonString();
+        }
+        string[] invalidIndexes = [InvalidIndex(2, selected), InvalidIndex(1, selected, null), InvalidIndex(1, selected, ""), "{"];
+        foreach (string invalid in invalidIndexes)
+        {
+            File.WriteAllText(index, invalid);
+            var cold = Open();
+            Assert.Equal(UiText.SnapWhyGame, cold.Check(identity, []));
+            Assert.Equal(identity.Game, cold.Measure(locale, [], [selected]).Game);
+            var rebuilt = JsonNode.Parse(File.ReadAllBytes(index))!;
+            Assert.Equal(1, (int)rebuilt["version"]!);
+            Assert.Equal(selected, (string?)Assert.Single(rebuilt["approved"]!.AsArray()));
+            Assert.False(rebuilt["files"]!.AsObject().ContainsKey("unused"));
+            Assert.Null(Open().Check(identity, []));
+        }
+    }
+
+    [Fact]
     public async Task ValidatesFullContentAndClassifiesVersionDamageAndSameSizeEdits()
     {
         string root = TestArtifacts.DirectoryFor("snapshot-files/" + Guid.NewGuid().ToString("N"));
