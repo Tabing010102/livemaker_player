@@ -13,7 +13,33 @@ namespace LiveMaker.Player.Snapshots;
 
 internal sealed record SnapshotLocale(string? Language, string? Font, int Scale);
 internal sealed record SnapshotIdentity(string Player, string Game, string Resources, SnapshotLocale Locale, string[] SelectedFiles);
-internal sealed record SnapshotMetadata(DateTimeOffset Saved, string Text, RgbaImage Preview, SnapshotIdentity Identity);
+internal sealed record SnapshotMetadata(DateTimeOffset Saved, string Text, RgbaImage Preview, SnapshotIdentity Identity,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Note = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AutoKind = null)
+{
+    internal const int NoteLimit = 200;
+
+    internal static string NormalizeNote(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return "";
+        Span<char> result = stackalloc char[NoteLimit];
+        int length = 0;
+        bool folding = false;
+        foreach (char c in value.AsSpan().Trim())
+        {
+            bool separator = c is '\r' or '\n' or '\t';
+            if (separator && folding) continue;
+            folding = separator;
+            result[length++] = separator ? ' ' : c;
+            if (length == NoteLimit) break;
+        }
+        // The two native edits count UTF-16 units. Never leave half a surrogate pair at the limit.
+        if (length > 0 && char.IsHighSurrogate(result[length - 1])) length--;
+        return result[..length].TrimEnd().ToString();
+    }
+
+    internal SnapshotMetadata WithNote(string? value) => this with { Note = NormalizeNote(value) is { Length: > 0 } text ? text : null };
+}
 internal sealed record SnapshotBlock(string Name, int Schema, int Size, int Packed, string Hash, string PackedHash);
 internal sealed record SnapshotHeader(SnapshotMetadata Metadata, SnapshotBlock[] Blocks);
 internal sealed record TransitionInfo(TransitionSettings Settings, long Start, long Duration, int MaskWidth, int MaskHeight);
@@ -87,12 +113,45 @@ internal static class SnapshotFile
             var compressed = packed.GetBuffer().AsSpan(0, checked((int)packed.Length));
             blocks.Add(new(name, 1, bytes.Length, compressed.Length, Hash(bytes), Hash(compressed))); file.Write(compressed);
         }
+        Finish(file, new(metadata.WithNote(metadata.Note), blocks.ToArray()));
+    }
+
+    private static void Finish(FileStream file, SnapshotHeader header)
+    {
         var offset = file.Position;
-        var trailer = JsonSerializer.SerializeToUtf8Bytes(new SnapshotHeader(metadata, blocks.ToArray()), SnapshotJson.Default.SnapshotHeader);
+        var trailer = JsonSerializer.SerializeToUtf8Bytes(header, SnapshotJson.Default.SnapshotHeader);
         file.Write(trailer); file.Position = 0;
         using var writer = new BinaryWriter(file, System.Text.Encoding.UTF8, true);
         writer.Write(Magic); writer.Write(Version); writer.Write(offset); writer.Write(SHA256.HashData(trailer)); file.Flush(true);
         file.Position = 0; Read(file, inflate: false);
+    }
+
+    internal static void RewriteMetadata(string path, Func<SnapshotMetadata, SnapshotMetadata> update)
+    {
+        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var source = File.OpenRead(path))
+            {
+                var header = ReadHeader(source);
+                VerifyPacked(source, header);
+                long remaining = source.Position - Prefix;
+                source.Position = Prefix;
+                // Only the note is editable. Keep the original capture, identity and automatic slot.
+                var metadata = header.Metadata.WithNote(update(header.Metadata).Note);
+                using var target = new FileStream(temporary, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+                target.Position = Prefix;
+                byte[] buffer = new byte[64 * 1024];
+                while (remaining > 0)
+                {
+                    var chunk = buffer.AsSpan(0, (int)Math.Min(remaining, buffer.Length));
+                    source.ReadExactly(chunk); target.Write(chunk); remaining -= chunk.Length;
+                }
+                Finish(target, header with { Metadata = metadata });
+            }
+            File.Move(temporary, path, overwrite: true);
+        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
 
     internal static SnapshotHeader ReadHeader(Stream file)
@@ -115,19 +174,36 @@ internal static class SnapshotFile
                 (total += b.Size) > MaxTotal || (packedSize += b.Packed) > offset) throw new InvalidDataException("Invalid snapshot block extent.");
         }
         if (packedSize != offset || !names.IsSupersetOf(["runtime", "slot", "supplement"])) throw new InvalidDataException("Incomplete snapshot.");
-        file.Position = Prefix; return header;
+        file.Position = Prefix;
+        return header.Metadata.Note is null ? header : header with { Metadata = header.Metadata.WithNote(header.Metadata.Note) };
+    }
+
+    // Listings and note changes need only the stored bytes, even for very large transition frames.
+    private static void VerifyPacked(Stream file, SnapshotHeader header)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        byte[] buffer = new byte[64 * 1024];
+        foreach (var block in header.Blocks)
+        {
+            for (int left = block.Packed; left > 0;)
+            {
+                var chunk = buffer.AsSpan(0, Math.Min(left, buffer.Length));
+                file.ReadExactly(chunk); hash.AppendData(chunk); left -= chunk.Length;
+            }
+            if (Convert.ToHexStringLower(hash.GetHashAndReset()) != block.PackedHash) throw new InvalidDataException("Damaged compressed block.");
+        }
     }
 
     internal static (SnapshotMetadata Metadata, Dictionary<string, byte[]> Blocks) Read(Stream file, bool inflate)
     {
         var header = ReadHeader(file);
-        using var reader = new BinaryReader(file, System.Text.Encoding.UTF8, true);
         var data = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        if (!inflate) { VerifyPacked(file, header); return (header.Metadata, data); }
+        using var reader = new BinaryReader(file, System.Text.Encoding.UTF8, true);
         foreach (var b in header.Blocks)
         {
             var packed = reader.ReadBytes(b.Packed);
             if (Hash(packed) != b.PackedHash) throw new InvalidDataException("Damaged compressed block.");
-            if (!inflate) continue;
             var bytes = new byte[b.Size];
             using var zip = new DeflateStream(new MemoryStream(packed, writable: false), CompressionMode.Decompress);
             zip.ReadExactly(bytes);

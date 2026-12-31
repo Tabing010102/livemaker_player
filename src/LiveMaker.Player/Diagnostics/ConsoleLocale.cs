@@ -91,6 +91,9 @@ internal enum UiText
      ThemeBtnAuto, ThemeBtnLight, ThemeBtnDark, ThemeStatus, ThemeStatusAuto, ThemeNameAuto, ThemeNameLight, ThemeNameDark,
      // Modeless audio settings
      AudioSettingsMenu, AudioDialogTitle, AudioDialogOpened, AudioDialogVolumeLabel, AudioDialogValueMuted, AudioDialogReset, AudioDialogClose,
+     // Session snapshot notes and automatic saves
+     SnapAutoRestart, SnapAutoGeneric, SnapColNote, SnapFilterLabel, SnapFilterAll, SnapFilterManual, SnapFilterAuto,
+     SnapCountAll, SnapCountFiltered, SnapFilterEmpty, SnapNoteLabel, SnapNoteCue, SnapNoteSave, SnapNoteSaved, SnapNoteCleared, SnapNoteFailed,
 }
 
 /// <summary>One game/UI-thread language choice; no CultureInfo construction or satellite resources in invariant/AOT builds.</summary>
@@ -456,5 +459,22 @@ internal sealed class ConsoleLocale(bool chinese)
            [UiText.AudioDialogValueMuted] = ("{0}% (muted)", "{0}%（已静音）"),
            [UiText.AudioDialogReset] = ("&Reset", "恢复默认(&R)"),
            [UiText.AudioDialogClose] = ("&Close", "关闭(&C)"),
+           // Session snapshot notes and automatic saves
+           [UiText.SnapAutoRestart] = (" (auto, before restart)", "（重启前自动保存）"),
+           [UiText.SnapAutoGeneric] = (" (auto)", "（自动保存）"),
+           [UiText.SnapColNote] = ("Note", "备注"),
+           [UiText.SnapFilterLabel] = ("&Filter:", "筛选(&F)："),
+           [UiText.SnapFilterAll] = ("All", "全部"),
+           [UiText.SnapFilterManual] = ("Manual only", "手动保存"),
+           [UiText.SnapFilterAuto] = ("Auto-saved only", "自动保存"),
+           [UiText.SnapCountAll] = ("{0} snapshots", "共 {0} 项"),
+           [UiText.SnapCountFiltered] = ("Showing {0} of {1}", "显示 {0} / {1} 项"),
+           [UiText.SnapFilterEmpty] = ("No session snapshots match the filter.", "当前筛选下没有会话快照。"),
+           [UiText.SnapNoteLabel] = ("&Note", "备注(&M)"),
+           [UiText.SnapNoteCue] = ("Add a note, press Enter…", "输入备注，回车保存…"),
+           [UiText.SnapNoteSave] = ("&Save note", "保存备注(&A)"),
+           [UiText.SnapNoteSaved] = ("Saved note for session snapshot {0}.", "已保存快照 {0} 的备注。"),
+           [UiText.SnapNoteCleared] = ("Cleared note for session snapshot {0}.", "已清除快照 {0} 的备注。"),
+           [UiText.SnapNoteFailed] = ("Could not update note for {1}: {0}.", "无法更新快照 {1} 的备注：{0}。"),
       };
 }

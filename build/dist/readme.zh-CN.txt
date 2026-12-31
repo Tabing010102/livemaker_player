@@ -91,7 +91,11 @@ F3 调试控制台（交互游玩）
   快照只能用同一版本的播放器恢复；游戏、译文或字体文件改变后不能恢复。
     游戏弹出对话框、正在播放视频、按住键鼠或输入法正在输入时不能保存。每次恢复
     前，当前进度会自动另存一份「恢复前自动保存」。
-  也可在控制台输入 snapshot save、snapshot list、snapshot restore 编号。
+  窗口上方可筛选全部、手动保存或自动保存。选中一项后，可在右侧输入或清空
+    备注，按回车或点「保存备注」。备注最多 200 个字符。按 Esc 放弃草稿。
+  控制台输入 snapshot save "进线前" 可带备注保存，snapshot note 编号 新备注
+    可修改备注，snapshot note 编号 可清空备注。snapshot list 列出全部快照，
+    加 manual 或 auto 可只看手动或自动保存。输入 snapshot restore 编号 恢复。
   快照文件在当前游戏数据目录的 snapshots 子文件夹里，默认位于游戏文件夹内的
   lmplayer_data\snapshots\。
 

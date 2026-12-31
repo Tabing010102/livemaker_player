@@ -55,7 +55,7 @@ public sealed class UiSnapshotDarkThemeTests
             if (brightRows >= 6) Assert.Fail($"{name}: light block at row {y}");
         }
         Assert.True(background > 1000, name + ": missing dark background");
-        if (name is "launcher-zh" or "launcher-en" or "vars-zh" or "vars-en" or "snapshot-zh" or "font-zh")
+        if (name is "launcher-zh" or "launcher-en" or "vars-zh" or "vars-en" or "snapshot-zh" or "snapshot-en" or "font-zh")
             Assert.True(selection > 1000, name + ": missing selection background");
     }
 
@@ -174,7 +174,7 @@ public sealed class UiSnapshotDarkThemeTests
     {
         string dir = Destination(); using var scope = new ThemeScope(UiThemeMode.Dark);
         UiSnapshotSessionTests.Capture(dir, darkPreviewOnly: true);
-        CheckDark(dir, "snapshot-zh");
+        CheckDark(dir, "snapshot-zh"); CheckDark(dir, "snapshot-en");
     }
 
     [Fact]

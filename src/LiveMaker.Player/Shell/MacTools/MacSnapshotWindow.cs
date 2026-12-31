@@ -9,9 +9,9 @@ namespace LiveMaker.Player.Shell;
 
 /// <summary>Session Snapshots. As on Windows, rows and every operation go through the F3 queue.</summary>
 [SupportedOSPlatform("macos")]
-internal sealed class MacSnapshotWindow(DebugCommandQueue port, string directory) : IDisposable
+internal sealed class MacSnapshotWindow(DebugCommandQueue port, string directory, MacToolWindow window) : IDisposable
 {
-    internal MacToolWindow Window { get; } = new("snapshots", 960, 380);
+    internal MacToolWindow Window { get; } = window;
     private FileSystemWatcher? watcher;
     private int changed, watchFailed;
     private string? opening;
@@ -36,6 +36,8 @@ internal sealed class MacSnapshotWindow(DebugCommandQueue port, string directory
             case "rows": return MacToolWindow.Later(port.SessionSnapshots(), Rows);
             case "changed": return new { changed = Watch(), language = Ui.Code };
             case "save": return MacToolWindow.Later(port.Submit("snapshot save"));
+            case "note": return MacToolWindow.Later(port.Submit(SnapshotCommands.NoteCommand(
+                args.GetProperty("id").GetString()!, args.GetProperty("note").GetString()!)));
             case "restore": return MacToolWindow.Later(port.Submit("snapshot restore " + args.GetString()));
             case "delete":
                 if (!MacDialogs.Confirm(Ui[UiText.SnapConfirmDelete], Ui)) return null;
@@ -48,7 +50,7 @@ internal sealed class MacSnapshotWindow(DebugCommandQueue port, string directory
     private object Rows(SnapshotRow[] rows) => new
     {
         language = Ui.Code,
-        rows = rows.Select(r => new { r.Id, time = r.TimeLabel(Ui), r.Text, status = r.StatusLabel(Ui), canRestore = r.Reason is null,
+        rows = rows.Select(r => new { r.Id, time = r.TimeLabel(Ui), r.Note, r.IsAuto, r.CanEditNote, r.Text, status = r.StatusLabel(Ui), canRestore = r.Reason is null,
             preview = r.Preview is { } image ? Png(image) : null })
     };
 

@@ -1,12 +1,14 @@
 # Player 会话快照
 
-F3 控制台的 `snapshot save` 保存最近一次已呈现的游戏帧；`snapshot restore ID` 在**当前窗口、当前进程**显示该帧，再恢复调度。`snapshot list` 列本游戏的快照，`snapshot delete ID` 删除。F3「文件 → 会话快照…」和单独输入 `snapshot` 打开同一个[会话快照窗口](../debug-console.md#会话快照)。
+F3 控制台的 `snapshot save [NOTE]` 保存最近一次已呈现的游戏帧；`snapshot restore ID` 在**当前窗口、当前进程**显示该帧，再恢复调度。`snapshot list [all|manual|auto]` 按类型列本游戏的快照，`snapshot note ID [NOTE]` 改写或清空备注，`snapshot delete ID` 删除。F3「文件 → 会话快照…」和单独输入 `snapshot` 打开同一个[会话快照窗口](../debug-console.md#会话快照)。
 
 ## 窗口与命令队列
 
 [会话快照窗口](../../src/LiveMaker.Player/Shell/Win32DebugWindows.Snapshots.cs)和缓存设置共用非模态窗口的创建、DPI 和退出处理，各自运行在专属 STA 上。窗口首次打开才创建，重复打开前置原窗口。按钮、列表双击和键盘操作都走 `DebugCommandQueue.Submit`；游戏在帧间执行，状态行显示返回的 `DebugReply.Text`。删除确认框仅属于工具窗口。macOS 的[同名窗口](../../src/LiveMaker.Player/Shell/MacTools/MacSnapshotWindow.cs)是 WebKit 工具窗口，同样只经 `DebugCommandQueue` 取列表和提交命令；目录变化只提示刷新，列表仍由队列读取。
 
 列表只从 `DebugCommandQueue.SessionSnapshots()` 接收分离的行；打开、操作完成和快照目录的文件变化会触发更新。目录通知只用来提示重读，不读游戏对象；同一时间最多有一次列表读取。按快照编号保留选择，自动槽插到顶部不会改变恢复或删除的目标。列表所需的文件校验和缩略图读取，以及保存时从已取回的游戏画面生成缩略图（最长边 160 像素），均在工作线程；显示时的通道转换和等比缩放只在窗口线程。
+
+窗口从完整行集在内存筛选并计算条数。语言、主题或文件变化时，若同一编号仍可见且可编辑，保留未提交的备注。失去选择或遇到 `SnapWhyDamaged` / `SnapWhyVersion` 时清空并禁用编辑器。备注与已保存值按规范化结果比较，操作在途时禁止重复提交。Windows 在窗口的 `PreTranslate` 区分列表、筛选框和备注框；组字时交回输入法。macOS 在 `snapshots.js` 里按事件目标分流，两个窗口都通过 `SnapshotCommands.NoteCommand` 转义引号和反斜杠。
 
 ## 会话与正常存档
 
@@ -21,6 +23,12 @@ F3 控制台的 `snapshot save` 保存最近一次已呈现的游戏帧；`snaps
 
 位置为每游戏存档目录（或 `--save-dir`）下的 `snapshots/<id>.lmsnap`。手动编号用本地时间 `yyyyMMdd-HHmmss`；同秒发布不覆盖，原子改名冲突时依次取 `-2`、`-3`。自动槽通过同目录唯一临时文件校验、`Flush(true)` 和替换发布。
 
+`before-restore` 与 `before-restart` 各自覆盖自己的文件；新自动保存替换该槽的旧备注。`SnapshotCommands.SaveBeforeRestart()` 供宿主在帧间调用，等待前一操作结束后检查可保存条件，受阻返回原因，成功返回 `null`，写入错误交给调用者。本阶段没有重启入口。
+
+`SnapshotMetadata` 增加两个可选字段，空值省略。`Note` 去首尾空白、连续 CR/LF/Tab 合成一个空格，最多 200 个 UTF-16 单元，截断不拆代理对。`AutoKind` 的 `restore` / `restart` 对应两个固定槽；读取旧文件时仍按这两个编号认出自动保存。其它非空标记归为通用自动保存。没有标记且不属于固定槽的记录归为手动保存。
+
+`RewriteMetadata` 在工作线程校验容器头、清单及每个压缩块的 SHA-256，通过后将 `[52, 清单偏移)` 原样分段复制到同目录临时文件。仅取更新函数返回的备注，保留原 `Saved`、`Identity`、`AutoKind`、画面文字、缩略图与块描述。重写清单和带偏移、摘要的前缀，刷盘并回读校验后原子替换。全程无需解压、重压或重建会话。命令不检查当前游戏或 Player 身份，未知容器版本和损坏文件均拒绝改写。
+
 [容器 v1](../../src/LiveMaker.Player/Snapshots/SnapshotFile.cs) 的 52 字节前缀为 `LMSNAP\r\n`、小端 i32 版本、i64 清单偏移、32 字节清单 SHA-256。清单在文件末尾：保存时间、当时的消息摘要、缩略图、Player/游戏/语言身份、依次排列的块名/schema/原始及压缩长度/双 SHA-256。`ReadHeader` 不读块；列表还验压缩字节，恢复再限长解压并验原始哈希。每块 Deflate，块名只作内存索引，不按它解包到文件系统。上限：清单 2 MiB、8192 块、单块 256 MiB、总有效负载 512 MiB。必需块 `slot`、`supplement`、`runtime`；可有 `mem/*`、`from`、`mask`、`blur-from/to`、`display`。未知容器版本不迁移，同一快照没有近似恢复入口。
 
 [身份计算](../../src/LiveMaker.Player/Snapshots/SnapshotAssets.cs)使用内容 SHA-256：托管 Player 绑定 Core、Media、Player、raylib、字体和 MIDI 程序集 MVID，Native AOT 绑定当前 EXE 的内容；并核包内 raylib DLL 和实际加载的 FFmpeg 库。游戏清单包括选择的归档名、编码、根目录下的 LPB/LPR、完整归档及分卷、散件与音色库候选；根 `save.dat`、内置/指定译包根不算游戏本体。另绑定所选译包的文件树、按注册顺序排列的字体文件、语言/字体/比例。重建活动脚本时还核对 VM 实际加载过的脚本源字节。已通过游戏文件选择器授权的文件按原路径和内容核对；只有本机已批准的文件才可重新挂载，文件内的陌生路径不授予读权限。资源相同而当前使用别的语言/字体可直接切回。
@@ -28,6 +36,10 @@ F3 控制台的 `snapshot save` 保存最近一次已呈现的游戏帧；`snaps
 首次通读文件；Windows 能取得卷号、文件 ID、长度、文件系统 **ChangeTime** 时，可在自己的 `cache/snapshot-sha256-v1.json` 缓存大文件内容哈希。这些条件任一改变就重算；小于 64 KiB、两秒内写过或取不到可靠标识的文件每次通读。同长度且改回 mtime 的普通替换仍可发现。保守地绑定所有已注册系统字体和游戏目录散件，因此更换一款尚未使用的字体或修改无关散件也可能失配。散件查找与原 VFS 一样不跟随重解析点。摘要用于一致性，不是对恶意篡改者的签名；文件树不是跨多个写入者的事务视图，边扫描边反复修改、驱动/字体栅格器或系统时钟变化不保证逐位一致。
 
 ## 正式入口的复核
+
+Windows 离屏测试用带有 Common Controls v6 清单的 `LiveMaker.Player.Tests.exe`。本机用 `dotnet LiveMaker.Player.Tests.dll` 启动时加载了 5.82，深色控件出现白块。在 1040×410 的默认客户区中，英文自动保存标签和损坏原因按比例分列仍可能被截断。Win32 先按 39% / 19% / 剩余 / 19% 分配列宽，再按窗口字体实测，利用画面文字列超过 100 个逻辑像素的余量补齐时间和状态列。`UiSnapshotSessionTests` 在中英文、深浅主题下分别核对列宽和文本所需空间。
+
+**备注实机补验。** Windows 和 macOS 分别选中一条手动快照，在备注框用中文输入法组字，试按 Enter、Delete、Tab 和 Esc，记录候选栏、输入框和操作回显。组字期间应由输入法处理，不应恢复、删除或关闭窗口；结束组字后 Enter 才保存。Windows 再把有草稿的窗口移到不同 DPI 的显示器，切换高对比度及 `lang en`，核对四列、输入框、筛选值、选中编号和草稿；macOS 检查下拉列表展开时 Esc 只关闭下拉列表。
 
 构建 `dotnet build verification/session-snapshot -c Release -p:NuGetAudit=false`。在 Windows 设 `LM_SAMPLE_GAME`，用新的证据目录运行：
 

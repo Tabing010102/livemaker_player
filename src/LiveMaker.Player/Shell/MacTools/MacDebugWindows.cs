@@ -52,7 +52,7 @@ internal sealed class MacDebugWindows(DebugCommandQueue port, PlayerLog log, Dia
     }
     public Task OpenSnapshots(string directory, string reply)
     {
-        (snapshots ??= new(port, directory)).Show(reply);
+        (snapshots ??= new(port, directory, new("snapshots", 1040, 410, 760, 340))).Show(reply);
         return Task.CompletedTask;
     }
     public void Poll()

@@ -243,7 +243,6 @@ public sealed class DebugSession : IDisposable
         try
         {
             var parts = Tokenize(input);
-            if (parts.Length > 3) throw ConsoleHelp.Find("snapshot")!.Invalid(Ui);
             if (Snapshots is null) throw new FormatException(Ui.Format(UiText.Unavailable, "snapshot"));
             DebugReply result;
             if (parts.Length == 1)
@@ -252,7 +251,25 @@ public sealed class DebugSession : IDisposable
                 result = new(true, Ui[UiText.SnapOpened]);
                 await OpenSnapshots(Snapshots.DirectoryPath, result.Text).ConfigureAwait(false);
             }
-            else result = await Snapshots.Execute(parts[1], parts.ElementAtOrDefault(2), Ui, dialog).ConfigureAwait(false);
+            else
+            {
+                var op = parts[1].ToLowerInvariant();
+                var work = op switch
+                {
+                    "save" => Snapshots.Execute(op, null, Ui, dialog, string.Join(' ', parts.Skip(2))),
+                    "note" when parts.Length >= 3 => Snapshots.Execute(op, parts[2], Ui, dialog, string.Join(' ', parts.Skip(3))),
+                    "list" when parts.Length <= 3 => Snapshots.Execute(op, null, Ui, dialog, filter: parts.ElementAtOrDefault(2)?.ToLowerInvariant() switch
+                    {
+                        null or "all" => SnapshotFilter.All,
+                        "manual" => SnapshotFilter.Manual,
+                        "auto" => SnapshotFilter.Auto,
+                        _ => throw ConsoleHelp.Find("snapshot")!.Invalid(Ui)
+                    }),
+                    "restore" or "delete" when parts.Length == 3 => Snapshots.Execute(op, parts[2], Ui, dialog),
+                    _ => throw ConsoleHelp.Find("snapshot")!.Invalid(Ui)
+                };
+                result = await work.ConfigureAwait(false);
+            }
             log.Write(result.Success ? LogLevel.Info : LogLevel.Error, LogSource.Console, result.Text); return result;
         }
         catch (Exception e) when (e is not OutOfMemoryException)

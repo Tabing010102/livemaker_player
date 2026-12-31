@@ -5,11 +5,23 @@ using LiveMaker.Player.Diagnostics;
 
 namespace LiveMaker.Player.Snapshots;
 
-internal sealed record SnapshotRow(string Id, DateTimeOffset Saved, string Text, Core.Imaging.RgbaImage? Preview, UiText? Reason)
+internal enum SnapshotFilter { All, Manual, Auto }
+
+internal sealed record SnapshotRow(string Id, DateTimeOffset Saved, string Text, Core.Imaging.RgbaImage? Preview, UiText? Reason,
+    string Note = "", string? AutoKind = null)
 {
+    internal bool IsAuto => AutoKind is not null || Id is "before-restore" or "before-restart";
+    internal bool CanEditNote => Reason is not (UiText.SnapWhyDamaged or UiText.SnapWhyVersion);
     internal string LocalTime => Saved.LocalDateTime.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
-    internal string TimeLabel(ConsoleLocale ui) => Id == "before-restore" ? LocalTime + ui[UiText.SnapAuto] : LocalTime;
+    internal string TimeLabel(ConsoleLocale ui) => !IsAuto ? LocalTime : LocalTime + ui[
+        AutoKind == "restore" || Id == "before-restore" ? UiText.SnapAuto :
+        AutoKind == "restart" || Id == "before-restart" ? UiText.SnapAutoRestart : UiText.SnapAutoGeneric];
     internal string StatusLabel(ConsoleLocale ui) => Reason is { } why ? ui[why] : "";
+    internal string ListLabel(ConsoleLocale ui) => $"{Id}  {TimeLabel(ui)}" + (Note.Length > 0 ? $"  [{Note}]" : "") +
+        (Text.Length > 0 ? "  " + Text : "") + (Reason is null ? "" : ui.Format(UiText.SnapUnavailable, StatusLabel(ui)));
+
+    internal static SnapshotRow[] Filter(SnapshotRow[] rows, SnapshotFilter filter) => filter == SnapshotFilter.All
+        ? rows : rows.Where(r => r.IsAuto == (filter == SnapshotFilter.Auto)).ToArray();
 }
 internal readonly record struct SnapshotActions(SnapshotRow? Row, bool Busy)
 {
@@ -32,7 +44,7 @@ internal sealed class SnapshotCommands(string saveDirectory, SnapshotAssets asse
     private Task pending = Task.CompletedTask;
     internal IEnumerable<string> Ids() => !Directory.Exists(DirectoryPath) ? [] : Directory.EnumerateFiles(DirectoryPath, "*.lmsnap")
         .Select(p => Path.GetFileNameWithoutExtension(p)).Where(ValidId).OrderDescending(StringComparer.Ordinal).ToArray();
-    private static bool ValidId(string id) => id == "before-restore" || id.Length is >= 15 and <= 26 && id[8] == '-' &&
+    private static bool ValidId(string id) => id is "before-restore" or "before-restart" || id.Length is >= 15 and <= 26 && id[8] == '-' &&
         id.AsSpan(0, 8).IndexOfAnyExceptInRange('0', '9') < 0 && id.AsSpan(9, 6).IndexOfAnyExceptInRange('0', '9') < 0 &&
         (id.Length == 15 || id.Length >= 17 && id[15] == '-' && id.AsSpan(16).IndexOfAnyExceptInRange('0', '9') < 0);
     private string PathFor(string id) => GamePath.GetContainedPath(saveDirectory, $"snapshots/{id}.lmsnap");
@@ -44,18 +56,30 @@ internal sealed class SnapshotCommands(string saveDirectory, SnapshotAssets asse
         // Serialize with restore without retaining the completed task's decoded previews after the window closes.
         pending = Task.WhenAll((Task)reading); return reading;
     }
-    internal Task<DebugReply> Execute(string operation, string? id, ConsoleLocale ui, bool dialogAtRequest)
+    internal static string NoteCommand(string id, string value)
+    {
+        string note = SnapshotMetadata.NormalizeNote(value);
+        return "snapshot note " + id + (note.Length == 0 ? "" : " " + CompletionWord.Quote(note, always: true));
+    }
+
+    internal Task<DebugReply> Execute(string operation, string? id, ConsoleLocale ui, bool dialogAtRequest,
+        string? note = null, SnapshotFilter filter = SnapshotFilter.All)
     {
         var op = operation.ToLowerInvariant();
-        if (op is not ("save" or "restore" or "list" or "delete") || (op is "restore" or "delete") != (id is not null)) throw ConsoleHelp.Find("snapshot")!.Invalid(ui);
+        if (op is not ("save" or "restore" or "list" or "delete" or "note") || (op is "restore" or "delete" or "note") != (id is not null)) throw ConsoleHelp.Find("snapshot")!.Invalid(ui);
         if (id is not null && (!ValidId(id) || op == "restore" && !File.Exists(PathFor(id)))) return Task.FromResult(new DebugReply(false, ui.Format(UiText.SnapUnknown, id)));
         if (op is "save" or "restore" && (dialogAtRequest ? UiText.SnapWhyDialog : BlockReason()) is { } reason)
             return Task.FromResult(new DebugReply(false, op == "save" ? ui.Format(UiText.SnapCannotSave, ui[reason]) : ui.Format(UiText.SnapCannotRestore, id!, ui[reason])));
         if (op == "delete") return Task.FromResult(Delete(id!, ui));
+        if (op == "note")
+        {
+            var task = Task.Run(() => UpdateNote(id!, SnapshotMetadata.NormalizeNote(note), ui));
+            pending = task; return task;
+        }
         var selected = selection();
         if (op == "save")
         {
-            var task = SaveManual(selected, ui);
+            var task = SaveManual(selected, ui, note);
             pending = task; return task;
         }
         if (op == "list")
@@ -63,8 +87,9 @@ internal sealed class SnapshotCommands(string saveDirectory, SnapshotAssets asse
             var task = Task.Run(() =>
             {
                 var rows = List(selected.Packages);
-                return new DebugReply(true, rows.Length == 0 ? ui[UiText.SnapEmpty] : string.Join('\n', rows.Select(r =>
-                    $"{r.Id}  {r.LocalTime}  {r.Text}" + (r.Reason is null ? "" : ui.Format(UiText.SnapUnavailable, r.StatusLabel(ui))))));
+                var visible = SnapshotRow.Filter(rows, filter);
+                return new DebugReply(true, rows.Length == 0 ? ui[UiText.SnapEmpty] : visible.Length == 0 ? ui[UiText.SnapFilterEmpty] :
+                    string.Join('\n', visible.Select(r => r.ListLabel(ui))));
             });
             pending = task; return task;
         }
@@ -74,17 +99,38 @@ internal sealed class SnapshotCommands(string saveDirectory, SnapshotAssets asse
     private UiText? BlockReason() => blocked() ?? (presented() ? null : UiText.SnapWhyStarting);
     private static string ErrorMessage(Exception error) => error.Message.TrimEnd('.', '。', '\r', '\n');
 
-    private async Task<DebugReply> SaveManual(SnapshotSelection selected, ConsoleLocale ui)
+    private async Task<DebugReply> SaveManual(SnapshotSelection selected, ConsoleLocale ui, string? note)
     {
         try
         {
             var frame = freeze();
-            var id = await Task.Run(() => Save(frame, selected, automatic: false)).ConfigureAwait(false);
+            var id = await Task.Run(() => Save(frame, selected, note, autoKind: null)).ConfigureAwait(false);
             return new(true, ui.Format(UiText.SnapSaved, id));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             diagnostic(e.ToString()); return new(false, ui.Format(UiText.SnapSaveFailed, ErrorMessage(e)));
+        }
+    }
+    private DebugReply UpdateNote(string id, string note, ConsoleLocale ui)
+    {
+        try
+        {
+            SnapshotFile.RewriteMetadata(PathFor(id), metadata => metadata with { Note = note });
+            return new(true, ui.Format(note.Length == 0 ? UiText.SnapNoteCleared : UiText.SnapNoteSaved, id));
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return new(false, ui.Format(UiText.SnapUnknown, id)); }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            diagnostic(e.ToString());
+            string reason = e switch
+            {
+                SnapshotVersionException => ui[UiText.SnapWhyVersion],
+                EndOfStreamException => ui[UiText.SnapWhyDamaged],
+                IOException or UnauthorizedAccessException => ErrorMessage(e),
+                _ => ui[UiText.SnapWhyDamaged]
+            };
+            return new(false, ui.Format(UiText.SnapNoteFailed, reason, id));
         }
     }
     private DebugReply Delete(string id, ConsoleLocale ui)
@@ -112,7 +158,7 @@ internal sealed class SnapshotCommands(string saveDirectory, SnapshotAssets asse
                 using var file = Open(id); var info = SnapshotFile.Read(file, false).Metadata;
                 var bound = info.Identity; var key = (bound.Player, bound.Game, bound.Resources, bound.Locale.Language, string.Join('\0', bound.SelectedFiles));
                 if (!checkedIds.TryGetValue(key, out var reason)) checkedIds.Add(key, reason = assets.Check(bound, packages));
-                rows.Add(new(id, info.Saved, info.Text, info.Preview, reason));
+                rows.Add(new(id, info.Saved, info.Text, info.Preview, reason, info.Note ?? "", info.AutoKind));
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
@@ -142,8 +188,7 @@ internal sealed class SnapshotCommands(string saveDirectory, SnapshotAssets asse
             if (BlockReason() is { } changed) return Failure(changed);
             try
             {
-                var previous = freeze();
-                Task.Run(() => Save(previous, current, automatic: true)).GetAwaiter().GetResult();
+                SaveAutomatic(current, "restore");
                 candidate.FlushStatus();
             }
             catch (Exception e) { return Failure(UiText.SnapWhyBackup, e); }
@@ -160,15 +205,35 @@ internal sealed class SnapshotCommands(string saveDirectory, SnapshotAssets asse
             return new(false, ui.Format(UiText.SnapCannotRestore, id, reason));
         }
     }
-    private string Save(FrozenSession frame, SnapshotSelection selected, bool automatic)
+    // Called at a presented-frame boundary. Report a blocked frame to the host and let I/O
+    // failures propagate, just as they do before restore. No restart is initiated here.
+    internal UiText? SaveBeforeRestart()
+    {
+        pending.GetAwaiter().GetResult();
+        if (BlockReason() is { } reason) return reason;
+        SaveAutomatic(selection(), "restart");
+        return null;
+    }
+
+    private void SaveAutomatic(SnapshotSelection selected, string kind)
+    {
+        var prior = freeze();
+        Task.Run(() => Save(prior, selected, note: null, autoKind: kind)).GetAwaiter().GetResult();
+    }
+
+    private string Save(FrozenSession frame, SnapshotSelection selected, string? note, string? autoKind)
     {
         var identity = assets.Measure(selected.Locale, selected.Packages, selected.SelectedFiles);
         Directory.CreateDirectory(DirectoryPath);
         string temporary = GamePath.GetContainedPath(saveDirectory, $"snapshots/{Guid.NewGuid():N}.tmp");
         try
         {
-            SnapshotFile.Write(temporary, new(frame.Saved, frame.Text, frame.Thumbnail(), identity), frame.Encode());
-            if (automatic) { File.Move(temporary, PathFor("before-restore"), true); return "before-restore"; }
+            SnapshotFile.Write(temporary, new(frame.Saved, frame.Text, frame.Thumbnail(), identity, note, autoKind), frame.Encode());
+            if (autoKind is not null)
+            {
+                var automatic = "before-" + autoKind;
+                File.Move(temporary, PathFor(automatic), true); return automatic;
+            }
             var stem = frame.Saved.LocalDateTime.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
             for (int n = 1; ; n++)
             {

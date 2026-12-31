@@ -13,7 +13,7 @@ internal sealed class MacToolWindow : IDisposable
     private bool ready;
     private string title = "";
 
-    internal MacToolWindow(string tool, int width, int height)
+    internal MacToolWindow(string tool, int width, int height, int minimumWidth = 480, int minimumHeight = 320)
     {
         static string Resource(string name)
         {
@@ -23,7 +23,7 @@ internal sealed class MacToolWindow : IDisposable
         }
         var html = Resource("window.html").Replace("/* STYLE */", Resource("window.css"), StringComparison.Ordinal)
             .Replace("/* SCRIPT */", Resource("window.js") + "\n" + Resource(tool + ".js"), StringComparison.Ordinal);
-        handle = lm_tool_create(html, width, height);
+        handle = lm_tool_create(html, width, height, minimumWidth, minimumHeight);
     }
 
     internal bool Visible => lm_tool_visible(handle) != 0;
@@ -96,7 +96,7 @@ internal sealed class MacToolWindow : IDisposable
 
     public void Dispose() { pending.Clear(); lm_tool_destroy(handle); }
 
-    [DllImport(Library)] private static extern nint lm_tool_create(string html, int width, int height);
+    [DllImport(Library)] private static extern nint lm_tool_create(string html, int width, int height, int minimumWidth, int minimumHeight);
     [DllImport(Library)] private static extern void lm_tool_show(nint handle, string title);
     [DllImport(Library)] private static extern void lm_tool_title(nint handle, string title);
     [DllImport(Library)] private static extern void lm_tool_hide(nint handle);

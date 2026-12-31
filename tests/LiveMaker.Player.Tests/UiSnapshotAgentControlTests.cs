@@ -123,7 +123,7 @@ public sealed class UiSnapshotAgentControlTests
         finally { Marshal.FreeHGlobal(pointer); }
     }
 
-    private static string ListText(nint list, int row, int subItem)
+    internal static string ListText(nint list, int row, int subItem)
     {
         nint text = Marshal.AllocHGlobal(256), pointer = Marshal.AllocHGlobal(Marshal.SizeOf<ListViewText>());
         try

@@ -44,7 +44,7 @@
 }
 @end
 
-void *lm_tool_create(const char *html, int width, int height) {
+void *lm_tool_create(const char *html, int width, int height, int minimumWidth, int minimumHeight) {
     LMToolWindow *tool = [LMToolWindow new];
     tool.messages = [NSMutableArray new];
     WKWebViewConfiguration *config = [WKWebViewConfiguration new];
@@ -59,7 +59,7 @@ void *lm_tool_create(const char *html, int width, int height) {
     tool.window = panel;
     tool.window.collectionBehavior |= NSWindowCollectionBehaviorFullScreenAuxiliary;
     tool.window.releasedWhenClosed = NO;
-    tool.window.contentMinSize = NSMakeSize(MIN(width, 480), MIN(height, 320));
+    tool.window.contentMinSize = NSMakeSize(MIN(width, minimumWidth), MIN(height, minimumHeight));
     tool.window.contentView = tool.view;
     tool.window.delegate = tool;
     [tool.window center];

@@ -33,7 +33,8 @@ internal sealed record CompletionWord(string Text, string Command, int Index, in
     public bool IsDynamic => Index == 1 && Command is "language" or "font" or "get" or "set" or "find" ||
         Index == 2 && Command == "assets" && Text[..Start].TrimEnd().EndsWith(" remove", StringComparison.OrdinalIgnoreCase) ||
         Index == 2 && (Command == "language" && Text[..Start].TrimEnd().EndsWith("remove", StringComparison.OrdinalIgnoreCase) ||
-            Command == "snapshot" && (Text[..Start].TrimEnd().EndsWith(" restore", StringComparison.OrdinalIgnoreCase) || Text[..Start].TrimEnd().EndsWith(" delete", StringComparison.OrdinalIgnoreCase)));
+            Command == "snapshot" && (Text[..Start].TrimEnd().EndsWith(" restore", StringComparison.OrdinalIgnoreCase) ||
+                Text[..Start].TrimEnd().EndsWith(" delete", StringComparison.OrdinalIgnoreCase) || Text[..Start].TrimEnd().EndsWith(" note", StringComparison.OrdinalIgnoreCase)));
 
     public static CompletionWord At(string text, int caret)
     {
@@ -79,7 +80,8 @@ internal sealed record CompletionWord(string Text, string Command, int Index, in
             1 when Command == "help" => ConsoleHelp.Names,
             1 when Command == "theme" && OperatingSystem.IsWindows() => ["auto", "light", "dark"],
             1 when Command == "filter" => ["all", .. Enum.GetNames<LogSource>()],
-            1 when Command == "snapshot" => ["save", "list", "restore", "delete"],
+            1 when Command == "snapshot" => ["save", "list", "note", "restore", "delete"],
+            2 when Command == "snapshot" && Text[..Start].TrimEnd().EndsWith(" list", StringComparison.OrdinalIgnoreCase) => ["all", "manual", "auto"],
             1 when Command == "language" => ["list", "next", "prev", "original", "add", "remove", "sources"],
             1 when Command == "fontscale" => ["reset", "+5", "-5"],
             1 when Command == "perf" => ["next", "off", "1", "2", "3", "record"],

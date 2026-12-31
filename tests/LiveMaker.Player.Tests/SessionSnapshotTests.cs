@@ -36,6 +36,12 @@ public sealed class SessionSnapshotTests
         Assert.Equal("2026-11-27 13:24:59 (auto, before restore)", automatic.TimeLabel(new(false)));
         Assert.Equal("由其他版本的 Player 保存", automatic.StatusLabel(new(true)));
         Assert.Equal("it was saved by a different Player version", automatic.StatusLabel(new(false)));
+        Assert.False(row.IsAuto); Assert.True(automatic.IsAuto); Assert.False(automatic.CanEditNote);
+        Assert.True((row with { Reason = UiText.SnapWhyGame }).CanEditNote);
+        Assert.False((row with { Reason = UiText.SnapWhyDamaged }).CanEditNote);
+        Assert.Equal(row.LocalTime + "（重启前自动保存）", (row with { Id = "before-restart" }).TimeLabel(new(true)));
+        Assert.Equal(row.LocalTime + " (auto, before restart)", (row with { AutoKind = "restart" }).TimeLabel(new(false)));
+        Assert.Equal(row.LocalTime + " (auto)", (row with { AutoKind = "future" }).TimeLabel(new(false)));
         CheckButtons(new(null, false), true, false, false); CheckButtons(new(row, false), true, true, true);
         CheckButtons(new(automatic, false), true, false, true); CheckButtons(new(row, true), false, false, false);
         static void CheckButtons(SnapshotActions actions, bool save, bool restore, bool delete) =>
@@ -101,8 +107,116 @@ public sealed class SessionSnapshotTests
         data[52] ^= 1; File.WriteAllBytes(path, data); await CheckReply(UiText.SnapWhyDamaged); Assert.Equal(UiText.SnapWhyDamaged, Assert.Single(commands.List(packages)).Reason);
         data[8]++; File.WriteAllBytes(path, data); await CheckReply(UiText.SnapWhyVersion); Assert.Equal(UiText.SnapWhyVersion, Assert.Single(commands.List(packages)).Reason);
         Assert.False(File.Exists(Path.Combine(directory, "before-restore.lmsnap")));
-        Assert.Equal(new[] { "save", "list", "restore", "delete" }, CompletionWord.At("snapshot ", 9).Candidates());
-        Assert.True(CompletionWord.At("snapshot restore ", 17).IsDynamic);
+        Assert.Equal(new[] { "save", "list", "note", "restore", "delete" }, CompletionWord.At("snapshot ", 9).Candidates());
+        Assert.Equal(new[] { "all", "manual", "auto" }, CompletionWord.At("snapshot list ", 14).Candidates());
+        foreach (string op in new[] { "restore", "delete", "note" })
+        {
+            string input = $"snapshot {op} ";
+            Assert.True(CompletionWord.At(input, input.Length).IsDynamic);
+        }
+    }
+
+    [Fact]
+    public void RewritePreservesOriginalCaptureAndEveryPackedByteAndRejectsDamageBeforeUpdating()
+    {
+        string root = TestArtifacts.DirectoryFor("snapshot-rewrite/" + Guid.NewGuid().ToString("N"));
+        string path = Path.Combine(root, "before-restart.lmsnap");
+        var pixels = new byte[256 * 256 * 4]; new Random(42).NextBytes(pixels);
+        var identity = new SnapshotIdentity("player", "game", "resources", new("zh", "Font", 150), ["file"]);
+        var metadata = new SnapshotMetadata(DateTimeOffset.Now, "原文", new(1, 1, [1, 2, 3, 4]), identity, "old", "restart");
+        SnapshotFile.Write(path, metadata, new() { ["runtime"] = [1], ["slot"] = [2], ["supplement"] = [3], ["from"] = pixels, ["display"] = pixels });
+        var original = File.ReadAllBytes(path);
+        int offset = checked((int)BitConverter.ToInt64(original, 12));
+        Assert.True(offset > 65536);
+        SnapshotFile.RewriteMetadata(path, m => m with
+        {
+            Saved = default, Identity = identity with { Player = "changed" }, AutoKind = null, Note = "  进线前\r\n\t存档  1  "
+        });
+        var edited = File.ReadAllBytes(path);
+        Assert.Equal(original[..20], edited[..20]);
+        Assert.NotEqual(original[20..52], edited[20..52]);
+        Assert.Equal(original[52..offset], edited[52..offset]);
+        var manifest = JsonNode.Parse(original.AsSpan(offset))!;
+        manifest["Metadata"]!["Note"] = "进线前 存档  1";
+        Assert.Equal(manifest.ToJsonString(), JsonNode.Parse(edited.AsSpan(offset))!.ToJsonString());
+        using (var read = File.OpenRead(path)) Assert.Equal(pixels, SnapshotFile.Read(read, true).Blocks["display"]);
+        foreach (int index in new[] { 20, 52, offset - 1, offset })
+        {
+            var damaged = edited.ToArray(); damaged[index] ^= 1; File.WriteAllBytes(path, damaged);
+            Assert.Throws<InvalidDataException>(() => SnapshotFile.RewriteMetadata(path, _ => throw new InvalidOperationException()));
+            Assert.Equal(damaged, File.ReadAllBytes(path));
+        }
+        Assert.Empty(Directory.GetFiles(root, "*.tmp"));
+        Assert.Equal(new string('字', 200), SnapshotMetadata.NormalizeNote(new string('字', 201)));
+        Assert.Equal(new string('字', 199), SnapshotMetadata.NormalizeNote(new string('字', 199) + "🌙"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NotesFiltersLegacySlotsAndInvalidArgumentsUseTheConsoleGrammar(bool chinese)
+    {
+        string root = TestArtifacts.DirectoryFor("snapshot-notes/" + Guid.NewGuid().ToString("N"));
+        string game = Directory.CreateDirectory(Path.Combine(root, "game")).FullName, save = Path.Combine(root, "save");
+        using var files = GameFileSystem.Open(game, saveDirectory: save);
+        var assets = new SnapshotAssets(new(game) { MidiBank = "none" }, files, new());
+        var selection = new SnapshotSelection(new(null, null, 100), []);
+        var identity = assets.Measure(selection.Locale, []);
+        using var store = new SnapshotCommands(save, assets, () => selection, () => UiText.SnapWhyInput, () => true,
+            () => throw new InvalidOperationException(), (_, _) => throw new InvalidOperationException(), _ => { });
+        var ui = new ConsoleLocale(chinese);
+        using var vm = new LmVm(new MemoryScriptSource());
+        using var session = new DebugSession(vm, new() { Locale = ui }, new()) { Snapshots = store };
+        async Task<string> Run(string input, bool success = true)
+        {
+            var reply = await session.SnapshotCommand("snapshot " + input, false);
+            Assert.Equal(success, reply.Success); return reply.Text;
+        }
+        Assert.Equal(ui[UiText.SnapEmpty], await Run("list auto"));
+        Assert.Equal(ui.Format(UiText.SnapUnknown, "before-restart"), await Run("note before-restart x", false));
+        Assert.Equal(UiText.SnapWhyInput, store.SaveBeforeRestart());
+        string dir = Directory.CreateDirectory(store.DirectoryPath).FullName;
+        const string id = "20261127-132459";
+        string PathOf(string name) => Path.Combine(dir, name + ".lmsnap");
+        var at = new DateTime(2026, 11, 27, 13, 24, 59, DateTimeKind.Local);
+        void Write(string name, int minutes, SnapshotIdentity bound, string? kind = null) => SnapshotFile.Write(PathOf(name),
+            new(at.AddMinutes(minutes), "風", new(1, 1, new byte[4]), bound, AutoKind: kind), new() { ["runtime"] = [1], ["slot"] = [2], ["supplement"] = [3] });
+        Write(id, 0, identity);
+        var legacy = File.ReadAllBytes(PathOf(id));
+        Assert.Equal(1, BitConverter.ToInt32(legacy, 8));
+        var oldMetadata = JsonNode.Parse(legacy.AsSpan((int)BitConverter.ToInt64(legacy, 12)))!["Metadata"]!.AsObject();
+        Assert.False(oldMetadata.ContainsKey("Note")); Assert.False(oldMetadata.ContainsKey("AutoKind"));
+        var manual = Assert.Single(store.List([])); Assert.Equal("", manual.Note); Assert.Null(manual.AutoKind);
+        Assert.Equal(ui[UiText.SnapFilterEmpty], await Run("list auto"));
+        Assert.Equal(ui.Format(UiText.SnapNoteSaved, id), await Run($"note {id} \"new\""));
+        Assert.Equal($"{id}  {manual.LocalTime}  [new]  風", await Run("LIST MANUAL"));
+        Assert.Equal(ui.Format(UiText.SnapNoteCleared, id), await Run($"note {id}"));
+        Assert.Equal($"{id}  {manual.LocalTime}  風", await Run("list"));
+        await Run($"note {id} some more words"); Assert.Equal("some more words", Assert.Single(store.List([])).Note);
+        Assert.Equal(ui.Format(UiText.SnapNoteCleared, id), await Run($"note {id} \"  \t \""));
+        Write("before-restore", 1, identity with { Game = "different" });
+        Write("before-restart", 2, identity with { Player = "different" }, "restart");
+        await Run("note before-restore old slot"); await Run("note before-restart another slot");
+        var rows = store.List([]);
+        Assert.Equal(new[] { "before-restart", "before-restore", id }, rows.Select(r => r.Id));
+        Assert.Equal(new[] { "before-restore", "before-restart" }, session.Candidates("snapshot", "before-"));
+        Assert.Equal(UiText.SnapWhyVersion, rows[0].Reason); Assert.Equal(UiText.SnapWhyGame, rows[1].Reason);
+        Assert.True(rows[1].IsAuto); Assert.Null(rows[1].AutoKind);
+        var auto = await Run("list auto");
+        Assert.Equal($"before-restart  {rows[0].LocalTime}{ui[UiText.SnapAutoRestart]}  [another slot]  風{ui.Format(UiText.SnapUnavailable, ui[UiText.SnapWhyVersion])}\n" +
+            $"before-restore  {rows[1].LocalTime}{ui[UiText.SnapAuto]}  [old slot]  風{ui.Format(UiText.SnapUnavailable, ui[UiText.SnapWhyGame])}", auto);
+        Assert.Equal(auto + "\n" + await Run("list manual"), await Run("list all"));
+        Assert.Equal(await Run("list all"), await Run("list"));
+        foreach (string wrong in new[] { "note", "list other", "list auto extra", "delete", $"delete {id} extra", "restore", $"restore {id} extra" })
+            Assert.Equal(ConsoleHelp.Find("snapshot")!.Invalid(ui).Message, await Run(wrong, false));
+        foreach (var (index, why) in new[] { (52, UiText.SnapWhyDamaged), (8, UiText.SnapWhyVersion) })
+        {
+            var damaged = legacy.ToArray(); damaged[index] ^= 1; File.WriteAllBytes(PathOf(id), damaged);
+            Assert.Equal(ui.Format(UiText.SnapNoteFailed, ui[why], id), await Run($"note {id} test", false));
+            Assert.Equal(damaged, File.ReadAllBytes(PathOf(id)));
+        }
+        Assert.Equal(ui.Format(UiText.SnapDeleted, "before-restart"), await Run("delete before-restart"));
+        Assert.True(File.Exists(PathOf("before-restore")));
     }
 
     [Theory]
@@ -196,9 +310,10 @@ public sealed class SessionSnapshotTests
                         vm.Expressions.Variables.Declare("unlock", OperandType.Integer, VariableScope.Status, () => 1);
                         vm.Files!.WriteAllBytes("mem:temp", [1]); f.Localization.Perform("font", "Arial");
                         task = port.Submit("lock global:score 7"); break;
-                    case 1: task = port.Submit("snapshot save"); break;
+                    case 1: task = port.Submit("snapshot save \"note\""); break;
                     case 2:
                         id = Path.GetFileNameWithoutExtension(Assert.Single(Directory.GetFiles(Path.Combine(save, "snapshots"), "*.lmsnap")));
+                        using (var stream = File.OpenRead(Path.Combine(snapshots, id + ".lmsnap"))) Assert.Equal("note", SnapshotFile.ReadHeader(stream).Metadata.Note);
                         Assert.Equal($"已保存会话快照 {id}。", task!.Result.Text); task = port.Submit("unlock all"); break;
                     case 3:
                         vm.Expressions.Variables.Find("score")!.Variable.SetScalar(22); vm.Expressions.Variables.Find("unlock")!.Variable.SetScalar(9);
@@ -216,11 +331,20 @@ public sealed class SessionSnapshotTests
                         Assert.True(probe.Restored); Assert.NotSame(previous, vm); Assert.Equal("zh", f.Localization.Language); Assert.Equal("Arial", f.Localization.FontOverride);
                         Assert.Equal(9, vm.Expressions.Variables.Find("unlock")!.Variable.Get().AsInt()); Assert.Equal("later", vm.GetSaveCaption(5));
                         vm.Expressions.Variables.Find("score")!.Variable.SetScalar(99); Assert.Equal(7, vm.Expressions.Variables.Find("score")!.Variable.Get().AsInt());
-                        Assert.Equal(new byte[] { 1 }, vm.Files!.ReadAllBytes("mem:temp")); vm.SaveGame(6, "after restore"); task = port.Submit("snapshot restore before-restore"); break;
+                        Assert.Equal(new byte[] { 1 }, vm.Files!.ReadAllBytes("mem:temp")); vm.SaveGame(6, "after restore");
+                        task = port.Post(s =>
+                        {
+                            var original = File.ReadAllBytes(automatic);
+                            Assert.Null(s.Snapshots!.SaveBeforeRestart());
+                            Assert.Equal(original, File.ReadAllBytes(automatic));
+                            using (var stream = File.OpenRead(automatic)) Assert.Equal("restore", SnapshotFile.ReadHeader(stream).Metadata.AutoKind);
+                            using (var stream = File.OpenRead(Path.Combine(snapshots, "before-restart.lmsnap"))) Assert.Equal("restart", SnapshotFile.ReadHeader(stream).Metadata.AutoKind);
+                            return s.SnapshotCommand("snapshot restore before-restore", false);
+                        }, requiresPresentedFrame: true).Unwrap(); break;
                     case 8:
                         Assert.True(probe.Restored); Assert.Null(f.Localization.Language); Assert.Equal(22, vm.Expressions.Variables.Find("score")!.Variable.Get().AsInt());
                         Assert.Equal("after restore", vm.GetSaveCaption(6)); Assert.Equal(new byte[] { 2 }, vm.Files!.ReadAllBytes("mem:temp"));
-                        task = port.Submit("snapshot restore before-restore"); break;
+                        task = port.Submit("snapshot restore before-restart"); break;
                     case 9:
                         Assert.Equal("zh", f.Localization.Language); Assert.Equal(7, vm.Expressions.Variables.Find("score")!.Variable.Get().AsInt());
                         task = port.Submit("snapshot delete " + id); break;
@@ -230,7 +354,7 @@ public sealed class SessionSnapshotTests
                     case 11:
                         Assert.Equal("无法恢复 before-restore：游戏正在显示对话框。", task!.Result.Text); f.Localization.Dialogs.Leave(Raise);
                         vm.Scene.Create("edit", SceneObjectKind.Edit); Assert.True(vm.FocusControl("edit")); vm.SetEditComposition("字", 1);
-                        task = port.Submit("snapshot save"); break;
+                        task = port.Submit("snapshot save multi word note"); break;
                     case 12:
                         Assert.Equal("现在不能保存：输入法正在组字。", task!.Result.Text); vm.SetEditComposition("", 0);
                         var good = Path.Combine(save, "snapshots", "before-restore.lmsnap");
