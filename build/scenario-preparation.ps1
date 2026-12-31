@@ -68,7 +68,7 @@ function Get-ScenarioDefaultCacheDirectory([string] $Repository) {
     if ($LASTEXITCODE) { throw 'Cannot locate the workspace cache; specify -CacheDirectory.' }
     $gitDirectory = [IO.Path]::GetFullPath($common.Trim(), $Repository)
     $workspace = Split-Path (Split-Path $gitDirectory)
-    return Join-Path $workspace 'tmp/p6-play/scenario-cache-v1'
+    return Join-Path $workspace 'tmp/p6-play/scenario-cache'
 }
 
 function Get-ScenarioCliIdentity([string] $Cli) {

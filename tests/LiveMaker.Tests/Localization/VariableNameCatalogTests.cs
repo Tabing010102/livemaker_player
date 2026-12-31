@@ -98,7 +98,7 @@ public sealed class VariableNameCatalogTests
         string[] names = ["untouched", "empty", "hash", "tab", "cr", "lf", "good"];
         foreach (var n in names) anchors.Entries.Add(new(VariableNameKind.Variable, null, n, TranslationHash.Text(n), [new("main.lsb", 5, 10, "global", "String")]));
         anchors.Entries[2] = anchors.Entries[2] with { OriginalHash = "stale" };
-        string data = Path.Combine(dir, "variables.json"), meta = Path.Combine(dir, "variables.vntt.meta.json");
+        string data = Path.Combine(dir, "translate/variables.json"), meta = Path.Combine(dir, "meta/variables.vntt.meta.json");
         LocalizationJson.Write(meta, anchors, LocalizationJson.Context.VariableNameMetadata);
         var pkg = TranslationPackage.Load(dir); Assert.Null(pkg.Variables); Assert.Empty(pkg.LoadReport.Diagnostics);
         LocalizationJson.Write(data, [new() { Message = "one" }], LocalizationJson.Context.ListVnttEntry);

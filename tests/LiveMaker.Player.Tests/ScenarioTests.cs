@@ -8,8 +8,10 @@ using LiveMaker.Core.Formats.Lsb;
 using LiveMaker.Media;
 using LiveMaker.Media.Text;
 using LiveMaker.Player.Automation;
+using LiveMaker.Player.Diagnostics;
 using LiveMaker.Player.Input;
 using LiveMaker.Player.Overlay;
+using LiveMaker.Player.Presentation;
 
 namespace LiveMaker.Player.Tests;
 
@@ -69,21 +71,45 @@ public sealed class ScenarioTests
         Assert.Equal(0, PlayerCommandLine.Parse([game, "--lang", "zh-Hans"]).ExitMs);
         Assert.Equal(60000, PlayerCommandLine.Parse([game, "--hidden"]).ExitMs);
         Assert.Equal(0, PlayerCommandLine.Parse([game, "--timeout-ms", "0", "--hidden"]).ExitMs);
-        Assert.Equal(123, PlayerCommandLine.Parse([game, "--exit-ms", "123"]).ExitMs);
+        Assert.Equal(123, PlayerCommandLine.Parse([game, "--timeout-ms", "123"]).ExitMs);
         var save = Core.Host.PlayerDataPaths.SaveDirectory(game);
         Assert.Equal(save, Core.Host.PlayerDataPaths.SaveDirectory(Path.Combine(game, "Game.exe")));
         Assert.Equal(save, Core.Host.PlayerDataPaths.SaveDirectory(game + Path.DirectorySeparatorChar));
         Assert.Equal(Path.Combine(Core.Host.PlayerDataPaths.Root, "saves"), Path.GetDirectoryName(save));
     }
     [Fact]
-    public void CanonicalOptionsRetainAliasesAndRejectConflictingDrivers()
+    public void CanonicalOptionsSetPlaybackLimitsAndCaptureTimes()
     {
-        var old = PlayerCommandLine.Parse(["game", "--exit-ms", "80", "--frames", "12", "--capture-dir", "out", "--click-ms", "2"]);
-        var current = PlayerCommandLine.Parse(["game", "--timeout-ms", "80", "--max-frames", "12", "--captures", "out", "--click-interval-ms", "2"]);
-        Assert.Equal(old.ExitMs, current.ExitMs); Assert.Equal(old.Frames, current.Frames); Assert.Equal(old.ScreenshotDirectory, current.ScreenshotDirectory); Assert.Equal(old.ClickMs, current.ClickMs);
+        var options = PlayerCommandLine.Parse(["game", "--timeout-ms", "80", "--max-frames", "12", "--click-interval-ms", "2",
+            "--captures", "out", "--capture-at-ms", "0,16,64", "--stop-after-pages", "3"]);
+        Assert.Equal(80, options.ExitMs); Assert.Equal(12, options.Frames); Assert.Equal(2, options.ClickMs);
+        Assert.Equal("out", options.ScreenshotDirectory); Assert.Equal([0L, 16L, 64L], options.CaptureTimesMs); Assert.Equal(3, options.ExitAfterPages);
+        Assert.Contains("default <game-data>/cache", PlayerCommandLine.Help, StringComparison.Ordinal);
+    }
+    [Theory]
+    [InlineData("exit-ms")]
+    [InlineData("frames")]
+    [InlineData("click-ms")]
+    [InlineData("capture-dir")]
+    [InlineData("capture-times")]
+    [InlineData("exit-after-pages")]
+    [InlineData("screenshot-ms")]
+    public void PlayerRejectsRemovedOptions(string name)
+    {
+        string option = "--" + name;
+        var error = Assert.Throws<ArgumentException>(() => PlayerCommandLine.Parse(["game", option, "1"]));
+        Assert.Equal($"Unknown option: {option}", error.Message);
+        Assert.DoesNotContain(option, PlayerCommandLine.Help, StringComparison.Ordinal);
+    }
+    [Fact]
+    public void ScenarioRequiresReportAndCapturesAndRejectsConflictingDrivers()
+    {
         var scenario = PlayerCommandLine.Parse(["game", "--scenario", "flow.json", "--report", "report.json", "--captures", "out", "--coverage"]);
         Assert.True(scenario.Hidden && scenario.VirtualTime && scenario.NoAudio && scenario.CollectCoverage);
-        Assert.Throws<ArgumentException>(() => PlayerCommandLine.Parse(["game", "--scenario", "flow.json"]));
+        Assert.Throws<ArgumentException>(() => PlayerCommandLine.Parse(["game", "--scenario", "flow.json", "--report", "report.json"]));
+        Assert.Throws<ArgumentException>(() => PlayerCommandLine.Parse(["game", "--scenario", "flow.json", "--captures", "out"]));
+        Assert.Throws<ArgumentException>(() => PlayerCommandLine.Validate(scenario with { AutoClick = true }));
+        Assert.Throws<ArgumentException>(() => PlayerCommandLine.Validate(scenario with { FrameDriver = _ => { } }));
         Assert.Throws<ArgumentOutOfRangeException>(() => PlayerCommandLine.Parse(["game", "--frame-ms", "0"]));
         Assert.True(ScenarioKeys.TryGet("Alt+Enter", out var keys)); Assert.Equal([342, 257], keys);
     }
@@ -120,7 +146,7 @@ public sealed class ScenarioTests
         Assert.Contains("F10", PlayerCommandLine.Help, StringComparison.Ordinal);
     }
     [Fact]
-    public void ScenarioKeyboardPassesThroughTheLocalizationOwnerExactlyOncePerFrame()
+    public void ScenarioInputUsesTheFullLocalizationPanelExactlyOncePerFrame()
     {
         string directory = TestArtifacts.DirectoryFor("scenario-input-owner");
         using var files = GameFileSystem.Open(directory);
@@ -134,9 +160,12 @@ public sealed class ScenarioTests
         using var vm = new LmVm(scripts, textMeasurer: text) { Files = files };
         var presenter = new ScenePresenter(vm, media, text, fonts);
         var input = new SceneInput(vm, presenter);
-        var overlay = new LocalizationOverlay(translations, files, vm, fonts, text, catalog);
+        var ui = new ConsoleLocale(false);
+        using var overlay = new LocalizationOverlay(translations, files, vm, fonts, text, catalog) { PickerLocale = ui };
         var runner = new ScenarioRunner(new() { Steps = [
             new() { Action = "key", Key = "F6" }, new() { Action = "capture", Name = "panel" },
+            new() { Action = "click", X = 0, Y = 0 }, new() { Action = "capture", Name = "closed" },
+            new() { Action = "key", Key = "F6" },
             new() { Action = "key", Key = "F6" }, new() { Action = "key", Key = "F10" },
             new() { Action = "capture", Name = "bounds" }, new() { Action = "key", Key = "F10" }] });
         var host = new GameScenarioHost(); int calls = 0, frames = 0;
@@ -148,7 +177,16 @@ public sealed class ScenarioTests
                 InputRouter = snapshot => { calls++; overlay.ApplyInput(input, snapshot, tick); }, IsInputBlocked = () => overlay.BlocksGameInput
             };
             host.SetFrame(frame); runner.Update(host); host.FlushInput(); frames++;
-            if (frame.CaptureName == "panel") Assert.True(overlay.Visible);
+            if (frame.CaptureName == "panel")
+            {
+                Assert.True(overlay.Visible);
+                var labels = overlay.Compose(new([]), presenter).Items.OfType<TextItem>()
+                    .Select(item => string.Concat(item.Layout.Elements.Select(e => e.Text))).ToArray();
+                string[] rows = [ui.Format(UiText.PathLanguage, ui[UiText.COriginal]), ui.Format(UiText.PathFont, ui[UiText.DefaultFont]),
+                    ui[UiText.PathReload], ui.Format(UiText.PathLayout, ui.State(false)), ui[UiText.PathAddRow], ui[UiText.PathRemoveRow]];
+                Assert.All(rows, label => Assert.Contains(label, labels));
+            }
+            if (frame.CaptureName == "closed") Assert.False(overlay.Visible);
             if (frame.CaptureName == "bounds") Assert.True(overlay.DebugLayout);
             Assert.Empty(vm.Input.KeysClicked); Assert.Empty(vm.Input.KeysDown);
             vm.Update(tick);

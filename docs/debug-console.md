@@ -79,7 +79,7 @@ savedir game "D:\Games\MyGame\player-saves"
 | 按键 | 操作和等价命令 |
 |---|---|
 | F3 / F4 | `console`；`perf next` 轮换性能页（`perf off\|1\|2\|3` 可指定）。 |
-| F6 / F7 | `overlay [on\|off]` 本地化面板；`language next` 换游戏语言。面板 ↑↓ 选行、←→ 改值，Enter/点击执行，Esc 关闭。普通六行面板支持鼠标悬停选行，右上角 × 关闭，点击面板外部关闭且不穿透到游戏。 |
+| F6 / F7 | `overlay [on\|off]` 本地化面板；`language next` 换游戏语言。↑↓ 或鼠标悬停选行，←→ 改值，Enter/点击执行。Esc、右上角 × 或点击面板外部可关闭，点击不会穿透到游戏。 |
 | F8 / Shift+F8 | `font pick` 选择字体和字号 / `font next` 循环。 |
 | F9 / F10 | `reload` 重载译文并重排当前页；`layout [on\|off]` 显示边界与溢出。 |
 | F11 / Alt+Enter | `full [on\|off]` 无边框全屏/窗口。 |
@@ -89,7 +89,7 @@ savedir game "D:\Games\MyGame\player-saves"
 | F12 | `shot [文件.png]` 保存最近呈现帧，默认本游戏存档的 `screenshots/shot-yyyyMMdd-HHmmss-fff-N.png`；菜单可另存，显式绝对/相对路径可覆盖。 |
 | Alt+F4 | 游戏窗口正常退出（`quit`）。 |
 
-F6 普通面板的布局行使用「布局边框：开/关」或 `Layout bounds: on/off`；非 100% 字号会附在字体名后，例如 `Microsoft YaHei（110%）` / `Microsoft YaHei (110%)`。存在独立多媒体替换包时，底部诊断提示会追加替换包数量。v1 场景四行面板保持原有绘制和交互。
+F6 面板的布局行使用「布局边框：开/关」或 `Layout bounds: on/off`；非 100% 字号会附在字体名后，例如 `Microsoft YaHei（110%）` / `Microsoft YaHei (110%)`。存在独立多媒体替换包时，底部诊断提示会追加替换包数量。
 
 **换译文。** `language list|next|prev|original|ID` 查询/选包；`language add PATH`、F6 或拖放可添加语言包、翻译软件只含译文的输出文件夹、多包目录或其 `translations` 上一级。无 manifest 用包的文件夹名。首个新包成为当前语言，重复添加则切换，同名目录 ID 加 `#2` 等后缀。`language sources` 列来源/状态；`language remove [ID]` 取消整个外部来源注册，不删除文件，内置来源不能移除。离线来源标「找不到」。`player-settings.json` 记来源与最后主动选择；不可用回原文并记原因，`--translations DIR` / `--lang ID` 为本次覆盖。外部包同样支持名字表、字体、热重载（[译包协议与查找顺序](design/localization.md)）。
 
@@ -227,4 +227,4 @@ redo
 
 ## 自动化与其它平台
 
-工具仅普通交互可用，首次开启时创建窗口。隐藏、虚拟、场景、自动点击、捕获、报告、覆盖、编程式输入/观察、有限时长/帧数/页数/墙钟等屏蔽快捷键与开启配置；单独 `--perf-log` 除外。无窗口可注入 `GameOptions.DebugCommands`；Windows 和 macOS 提供独立调试窗口。v1 场景显式 F6 保留原游戏语言四行面板，交互六行面板另验。真实 IME、DPI、owner 与字体检查见[统一验证索引](verification/README.md#desktop-probes)。
+工具仅普通交互可用，首次开启时创建窗口。隐藏、虚拟、场景、自动点击、捕获、报告、覆盖、编程式输入/观察、有限时长/帧数/页数/墙钟等屏蔽快捷键与开启配置；单独 `--perf-log` 除外。无窗口可注入 `GameOptions.DebugCommands`；Windows 和 macOS 提供独立调试窗口。真实 IME、DPI、owner 与字体检查见[统一验证索引](verification/README.md#desktop-probes)。

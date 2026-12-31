@@ -57,7 +57,7 @@ internal sealed class GameWorld : IDisposable
     internal GameWorld(GameOptions options, GameFileSystem files, VfsScriptSource scripts, TranslationSession translations,
         LmEncoding encoding, PlayerWindow window, SystemFontCatalog catalog, CacheLifetime cache, PerformanceSettings settings,
         Lazy<MeltySynth.SoundFont?> bank, PlayerLog log, PerformanceLog? perf, Action<string> resourceWarning, Action<string> fontWarning,
-        PlayerFontSettings? fontSettings, ConsoleLocale locale, DialogSlot dialogs, Win32PathDialogs? paths, bool scenarioPanel,
+        PlayerFontSettings? fontSettings, ConsoleLocale locale, DialogSlot dialogs, Win32PathDialogs? paths,
         Action<LmVm> initialize, (int Width, int Height) logicalSize, bool detachOnFailure, SnapshotLocale? selection = null, SessionScheduler? scheduler = null, Action? toggleConsole = null)
     {
         Files = Own(files); Scripts = scripts; Translations = translations;
@@ -98,7 +98,7 @@ internal sealed class GameWorld : IDisposable
                 selection?.Scale ?? options.FontScale) { PickerLocale = locale, Dialogs = dialogs, PathDialogs = paths,
                 ChooseTranslation = OperatingSystem.IsMacOS() && options.AllowsDeveloperWindows ? MacDialogs.ChooseTranslation : null,
                 ShowToasts = options.AllowsDeveloperWindows || options.ForceToasts,
-                FeedbackTime = options.FeedbackTime, ScenarioPanelV1 = scenarioPanel, FeedbackLog = (s, error) => log.Write(error ? LogLevel.Warn : LogLevel.Info, LogSource.Console, s) });
+                FeedbackTime = options.FeedbackTime, FeedbackLog = (s, error) => log.Write(error ? LogLevel.Warn : LogLevel.Info, LogSource.Console, s) });
             if (selection is not null) Overlay.UseSnapshotFont(selection.Font, selection.Scale);
             Media.Diagnostic = Vm.ReportMissingResource;
         }

@@ -190,12 +190,8 @@ public sealed class TranslationPackage
         return [0xef, 0xbb, 0xbf, .. LsbExtendedFormat.Utf8.GetBytes(table.Translate(names.Resolve(report)))];
     }
 
-    public static void WriteCatalog(string languageDirectory, TranslationCatalog catalog)
-    {
-        var layout = TranslationLayout.Read(languageDirectory);
-        // Editing an existing flat catalog must not hide its siblings by creating translate/.
-        WriteCatalog(layout.Split || layout.HasMessages() ? layout : new(languageDirectory), catalog);
-    }
+    public static void WriteCatalog(string languageDirectory, TranslationCatalog catalog) =>
+        WriteCatalog(new TranslationLayout(languageDirectory), catalog);
 
     internal static void WriteCatalog(TranslationLayout layout, TranslationCatalog catalog)
     {

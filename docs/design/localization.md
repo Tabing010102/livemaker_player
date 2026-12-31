@@ -19,7 +19,7 @@ dotnet run --project src/LiveMaker.Cli -- import-vntt <游戏> <译文目录/zh-
 | `meta/export-report.json`、`meta/import-report.json` | 资源清单、拒绝原因与未处理项。 |
 | `files/<游戏内路径>` | 生成或手写的脚本、名字表、整份 LPM、图像等。原名 `.gal` 可由同层 PNG 覆盖。 |
 
-**只把 `translate/` 交给翻译软件**；将输出按相对路径放回 `translate/`（例如 `translate/scripts/a.lsb.json`），其余文件保留。也可直接从 Player 选择软件输出的文件夹。只要语言目录下有 `translate/`，全包只从 `translate/` 取译文、只从 `meta/` 取旁车；没有 `translate/` 才按旧平铺布局从语言目录取二者。直接选择只装译文的目录（或它外面包一层 `translate/`）时可无 manifest，语言标识与显示名默认用所选包的文件夹名。坏 manifest 仍报错，不当作缺失处理。
+**只把 `translate/` 交给翻译软件**；将输出按相对路径放回 `translate/`，其余文件保留。也可直接选择软件输出的纯译文文件夹。包内有 `translate/` 时只从该子目录读译文，否则从包根读 `scripts/`、`literals.json` 和 `variables.json`。旁车只从 `meta/` 读取，缺失时按原游戏重建锚点。无 manifest 时以文件夹名作为语言标识和显示名；损坏的 manifest 仍报错。
 
 **VNTT**：依据 `VNTranslationTools/VNTextPatch.Shared/Scripts/JsonScript.cs`，顶层数组，每项必有字符串 `message`；单名 `name`，多名 `names` 数组，两者互斥、无名省略。顺序读名字再读 message。UTF-8 无 BOM、两空格缩进、文件 LF，CJK 不额外转义；JSON 的 `\n` 表示消息内换行。源生成 JSON 拒未知字段、错误类型或缺必需项，`VnttCompatibilityTests` 独立核字段与枚举序列。
 

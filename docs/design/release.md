@@ -49,7 +49,7 @@ LPB ProjectName / LPR Title 为空回退 `LiveMaker Player`；译包可覆盖基
 
 ## 3. 集中的命令行注册表
 
-`PlayerCommandLine` 按 `PlayerOption` 统一名称、别名、说明、解析；`LocalizationPlayerOptions.TryParse` 用同一表，动作 JSON 源生成、字段忽略大小写。完整选项见 [Player options](../../README.md#player-options)。`--timeout-ms`（旧 `--exit-ms`）交互默认不限、自动化默认60000、0关闭，场景用自己的时限；`--max-frames/--frames`、`--click-interval-ms/--click-ms`（默认160）、`--captures/--capture-dir`、`--capture-at-ms/--capture-times`、`--stop-after-pages/--exit-after-pages` 兼容，`--screenshot-ms` 拍后退出。
+`PlayerCommandLine` 用 `PlayerOption` 统一名称、说明和解析；`LocalizationPlayerOptions.TryParse` 共用本地化选项，动作 JSON 源生成、字段忽略大小写。`--timeout-ms` 交互默认不限，自动化默认 60000，0 关闭；场景用自己的时限。`--click-interval-ms` 默认 160。帧数、页数上限和截图参数见 [Player options](../../README.md#player-options)。
 
 `--midi-bank auto|system|none|FILE`：auto 依次试 `--soundfont FILE` 或 `LM_SOUNDFONT`、Player `soundfonts/*.sf2`、游戏 `soundfonts/*.sf2`、游戏根 SF2、系统 `gm.dls`，最后静音。每目录序数排序、同路径去重，不搜工作目录；坏库记原因继续。system/FILE（SF2/DLS）失败即静音。`--no-audio` 是所有格式离线时钟，不等于禁 MIDI 库。
 
@@ -79,7 +79,7 @@ LPB ProjectName / LPR Title 为空回退 `LiveMaker Player`；译包可覆盖基
 - [路线 JSON](../../build/routes) 的 steps 优先于重复规则 rules；只允许玩家可做的选择/点击/按键/提交，wait/stop/watches 只读，不能写变量、求表达式或跳转。未知菜单列候选并失败。`run-playthroughs.ps1` 默认官方路线；样例用 `new-sample-routes.ps1` 生成四条，再给 `-RoutesDirectory`、`-Filter 'sample-*'`。正式 `--fresh` 新存档目录，不导入随游戏 Status；种子 1280127745、16ms 帧，`--fast` 用合法 CTRL/瞬显。600万指令基线是普通文字时序、50ms 点击，不能与 fast 混比。
 - `slot` 在动作被接受后的稳定帧采样；菜单确认回调可能仍活动。`--route-until ID` 截前缀；`--load-slot N --route-after ID` 是研究续跑，时钟/新增计数从本次启动，不计入 fresh 路线并集。
 - [场景执行器](../../build/run-scenarios.ps1) 的 `prepareRoute/prepareUntil/prepareVariant` 先重放 CLI，默认并发2、每条1800s；Player 串行、每阶段180s，各进程外限再加15s。`-Cli` 优先，否则 Release 运行配置齐且 EXE/DLL（含 Core/Media）均不旧于 Debug 才优先；runtimeconfig 时间戳不判新旧。Player 默认本树 Debug。`-SampleGame`/`-OfficialDirectory` 默认对应 `LM_*`，`-Filter` 按不含扩展名的场景名。`-OutputDirectory` 用新的工作区临时目录；`-PrepareConcurrency`/`-PrepareWallSeconds`/`-WallSeconds` 可调。
-- `-CacheDirectory` 默认从 git common directory 定位到工作区 `tmp/p6-play/scenario-cache-v1`。键含规范 JSON（字段排序、数组保序）、prepareUntil、固定 trace 参数、CLI 全输出目录及游戏入口/全目录的逐文件 SHA-256；每次重算，重放用路线快照，发布前复核。成功退出、路线完成、无 VM 异常/语义 unimpl 且有 save.dat 才发布：先完整新代次，再原子切换 manifest；读取复核每件哈希。损坏/缺件视作未命中；`-ForcePrepare` 失败则该场景失败、旧成功代次仍可读。旧代次保留供并发读，可删整个缓存重建。
+- `-CacheDirectory` 默认从 git common directory 定位到工作区 `tmp/p6-play/scenario-cache`。键含规范 JSON（字段排序、数组保序）、prepareUntil、固定 trace 参数、CLI 全输出目录及游戏入口/全目录的逐文件 SHA-256；每次重算，重放用路线快照，发布前复核。成功退出、路线完成、无 VM 异常/语义 unimpl 且有 save.dat 才发布：先完整新代次，再原子切换 manifest；读取复核每件哈希。损坏/缺件视作未命中；`-ForcePrepare` 失败则该场景失败、旧成功代次仍可读。旧代次保留供并发读，可删整个缓存重建。
 - 每个 Player 取独立存档副本，仅 `restarts` 与前阶段共用；**不缓存输入、断言、截图或场景结果**。`suite.json` 逐场景列 Preparation，`preparation.json` 记键与报告来源，`timing.json` 记耗时/预算/命中；命中 `Preparation.WallMs=0`，哈希/复制计入整套准备时间。`-Coverage` 增加 Player 覆盖，CLI 准备始终记录；汇总归一 PascalCase/camelCase 字段，不改键。`test-scenario-preparation.ps1` 核失效、损坏和隔离。
 
 <a id="route-checkpoints"></a>

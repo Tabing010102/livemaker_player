@@ -7,7 +7,7 @@
 `VfsScriptSource.Transform` 在原脚本加载时应用活动包锚点，已有物理脚本不二次替换；名字表在 DB 前生成，物理覆盖优先。`--translations` 指包根，`--lang` 选语言，脚本字体/译包推荐可显式覆盖。见[译包与热切换](localization.md)、[按游戏语言记住字体/字号](../debug-console.md#游戏窗口快捷键)。
 
 - `LocalizationOverlay.ApplyInput` 先于 SceneInput。F6 开关菜单，F7 语言，F8 选字体（Shift+F8 循环），F9 重载，F10 叠边界/组件名/溢出。菜单开时 Suspend 取消左右捕获、键盘 repeat/边沿和未提交组字，不派 release/确认/MAPOUT；保游戏焦点、选择与活动项。清 Win32 文本目标，关闭恢复游戏 caret/IME；菜单期间按住的键须松开才交回。平时 Esc 归游戏。
-- 自动化 `--l10n-actions` 读按播放时钟的 JSON 数组，例如 `[{"timeMs":22000,"action":"language","value":"zh-Hans"}]`。timeMs 非负；language 空/original 恢复原文，font 空恢复默认，menu/layout 用 on/off 或空切换，reload 重载。可与 FrameDriver/隐藏虚拟运行/定时截图合用，不混桌面输入。浮层开时暂停自动点击、演出时间继续；切包不推进剧情/重发文本事件。v1 场景显式 F6 保留原四行布局。
+- 自动化 `--l10n-actions` 读按播放时钟的 JSON 数组，例如 `[{"timeMs":22000,"action":"language","value":"zh-Hans"}]`。timeMs 非负；language 空/original 恢复原文，font 空恢复默认，menu/layout 用 on/off 或空切换，reload 重载。可与 FrameDriver/隐藏虚拟运行/定时截图合用，不混桌面输入。场景和交互共用六行 F6 面板。浮层开时暂停自动点击、演出时间继续；切包不推进剧情/重发文本事件。
 
 ## 场景到呈现
 
@@ -19,4 +19,4 @@
 
 - VM 的 PreparedGlyphs/LayoutGlyphs 是已过滤、已求值整段；独立 LayoutRevision 与 reveal 进度。字体/颜色/边影继承、Ruby、链接、图片、DIV、缩进沿[文字布局](text-rendering.md)，历史字符不混正文；同一 VmTextMeasurer 服务绘制与 PR_CARETX/Y/HEIGHT。SceneInput 按绘制表逆序命中，使用原始项号，独立左右捕获；`PR_IGNOREMOUSE` 0–4 是枚举。
 - Sound 以 ms 接混音器，设备按实际消费帧推进，无设备/虚拟时钟离线消费；PCM/Movie 以 dB 转增益，MIDI 独立。见[音频](audio.md)、[预算](performance.md)。`RendererScreenCapture` 单独重绘指定逻辑表/裏，不改活动 Flip，去黑边、按目标尺寸最近邻采样，交 SaveScreen 写 GAL/VFS。
-- 捕获选项可在首个可交互菜单完成转场时取 title.png，页完成时取不可变列表、Update 后回读 page-NNN.png，避免同帧清屏；`--screenshot-ms` 定时拍后退出。`TextPixels` 是有/无文字层的 RGB 差，不用布局非空代替实际可见。GPU 测试以 `LM_GPU_TESTS=1` 门控、串行占窗口；[场景](release.md)按实际命中验证输入，[F3/F4](../debug-console.md)用于交互诊断。
+- 首个可交互菜单完成转场时可取 title.png；页完成时取不可变列表、Update 后回读 page-NNN.png，避免同帧清屏。`--capture-at-ms` 按指定播放时间截图。`TextPixels` 是有/无文字层的 RGB 差。GPU 测试以 `LM_GPU_TESTS=1` 门控、串行占窗口；[场景](release.md)按实际命中验证输入，[F3/F4](../debug-console.md)用于交互诊断。

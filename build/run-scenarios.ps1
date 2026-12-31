@@ -29,7 +29,7 @@ Wall-clock limit per CLI route preparation, default 1800. An outer watchdog adds
 .PARAMETER PrepareConcurrency
 Maximum simultaneous CLI preparations, default 2. Use 1 on memory-constrained machines.
 .PARAMETER CacheDirectory
-Defaults to workspace tmp/p6-play/scenario-cache-v1, outside the worktree.
+Defaults to workspace tmp/p6-play/scenario-cache, outside the worktree.
 Content is rehashed on every run; timestamps alone never authorize a cache hit.
 .PARAMETER ForcePrepare
 Ignore cache hits, replay every required route and publish fresh cache generations.

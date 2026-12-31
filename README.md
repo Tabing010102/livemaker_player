@@ -209,17 +209,15 @@ The options below use milliseconds and zero-based save slots/menu indices.
 | Window | `--fullscreen`, `--scale 0.5\|0.75\|1\|1.5\|2`, `--width N`, `--height N`, `--inactive project\|pause\|continue` |
 | Bounded execution | `--timeout-ms N` (interactive play: unlimited; automation: 60000 ms unless the scenario sets its own limit; 0 disables the option), `--wall-timeout-ms N`, `--max-frames N` |
 | Automation | `--hidden`, `--virtual-time`, `--frame-ms N`, `--auto-click`, `--click-interval-ms N`, `--auto-click-after-ms N` |
-| Captures | `--captures DIR`, `--capture-at-ms N,N,...`, `--stop-after-pages N`, `--screenshot-ms N` |
+| Captures | `--captures DIR`, `--capture-at-ms N,N,...`, `--stop-after-pages N` |
 | Scenario/report | `--scenario FILE`, `--l10n-actions FILE.json`, `--report FILE`, `--coverage`, `--log FILE` |
 | Debug, logging and Agent control | `--debug-console`, `--console-lang zh\|en`, `--control`, `--no-control`, `--control-readonly`, `--mcp`, `--mcp-http`, `--mcp-http-port N`, `--log-level`, `--file-log-level`, `--raylib-log-level`. Logging levels accept `trace/debug/info/warn/error`; Agent endpoints are local and token-authenticated. |
 | Performance | `--perf-title off\|1\|2\|3` (interactive only), `--perf-log FILE.jsonl`, `--perf-interval-ms N` (default 5000), `--font-cache DIR` |
 | Cache tier and idle time | `--cache-preset 32\|64\|128\|256\|512` (default 128); `--cache-idle-seconds N` (default 30; 0 disables, otherwise 5–3600) |
 | Individual budgets (MiB; override the tier) | `--image-cache-mb 128`, `--texture-cache-mb 128`, `--audio-cache-mb 64`, `--font-atlas-mb 16` |
 
-Legacy spellings remain supported: `--exit-ms`, `--frames`, `--click-ms`,
-`--capture-dir`, `--capture-times`, `--exit-after-pages`. `--screenshot-ms`
-captures once then exits unless a page limit was also requested. Normal automated
-captures include `title.png` and `page-NNN.png`; scenarios capture explicit steps.
+Normal automated captures include `title.png` and `page-NNN.png`; scenarios capture explicit steps.
+`--capture-at-ms` adds a screenshot at each listed playback time.
 Without `--captures` or a page limit, ordinary play skips automatic page GPU readbacks.
 Open **F3 → Game → Cache → Cache settings…** (`cache edit`) to compare budgets with current and pinned use. Live resources remain pinned even above budget. For eviction, the JSONL measurement contract and bounded soak runs see the [performance reference](docs/design/performance.md).
 
@@ -240,10 +238,10 @@ keyboard chords, Unicode text commits, waits, dialogue advancement, assertions,
 screenshots, slider drags and host save/load. See
 [build/scenarios](build/scenarios) and the [format reference](docs/design/release.md).
 Failed steps produce `failure.png`; remaining steps are reported as blocked.
-`--translations` selects the root containing language subdirectories; `--lang`
-selects one language. `--l10n-actions` retains the localization module's timed
-language/font/reload/layout/menu JSON format. Scenario keyboard input goes through
-the same overlay filter as interactive input, including F6–F10.
+`--translations` accepts a language package, a folder of translated messages or a
+parent directory of packages; `--lang` selects one language. `--l10n-actions` reads
+timed language, font, reload, layout and menu actions from JSON. Scenarios and
+interactive play share the F6 panel and the same input handling for F6–F10.
 
 ### Native-runtime verification kit
 

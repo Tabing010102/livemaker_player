@@ -154,7 +154,7 @@ public sealed class DebugConsoleTests
         Assert.Equal(OperatingSystem.IsWindows(), Win32ConsoleShortcut.ForGame(recording) is not null);
         GameOptions[] automated = [normal with { Hidden = true }, normal with { Scenario = "a" }, normal with { VirtualTime = true },
             normal with { AutoClick = true }, normal with { CollectCoverage = true }, normal with { Frames = 4 }, normal with { ExitAfterPages = 2 },
-            normal with { ScreenshotDirectory = "a" }, normal with { CaptureTimesMs = [5] }, normal with { ScreenshotMs = 1 },
+            normal with { ScreenshotDirectory = "a" }, normal with { CaptureTimesMs = [5] },
             normal with { WallTimeoutMs = 10 }, normal with { ExitMs = 100 }, recording with { Hidden = true }, normal with { Report = "report" },
             normal with { FrameDriver = _ => { } }, normal with { FrameObserver = _ => { } }, normal with { DebugCommands = new() },
             normal with { LocalizationActions = [new(0, "reload")] }];

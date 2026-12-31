@@ -25,7 +25,7 @@ $runs = foreach ($name in 'sample-start','sample-deep','mes-control') {
     $start.Environment['TEMP'] = $directory
     $start.Environment['TMP'] = $directory
     $start.Environment['LM_DATA_DIR'] = $directory
-    $arguments = @($game, '--hidden', '--auto-click', '--click-ms', '160', '--auto-click-after-ms', '3000',
+    $arguments = @($game, '--hidden', '--auto-click', '--click-interval-ms', '160', '--auto-click-after-ms', '3000',
         '--soundfont', $SoundFont, '--save-dir', $saves, '--timeout-ms', ($Seconds * 1000).ToString(),
         '--wall-timeout-ms', (($Seconds + 30) * 1000).ToString(), '--perf-log', (Join-Path $directory 'perf.jsonl'),
         '--report', (Join-Path $directory 'result.json'), '--log', (Join-Path $directory 'player.log'))

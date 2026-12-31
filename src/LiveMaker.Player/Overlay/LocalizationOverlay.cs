@@ -37,7 +37,6 @@ public sealed partial class LocalizationOverlay : IDisposable
     private string signature = "";
     private long nextPoll;
     private int row;
-    private string status = "F6: localization / 本地化";
     private readonly HashSet<int> swallowedKeys = [];
     private bool blockedFrame;
     private Vector2 mouse;
@@ -46,7 +45,6 @@ public sealed partial class LocalizationOverlay : IDisposable
     private FontPicker? picker;
     private ConsoleLocale? pickerLocale;
     internal ConsoleLocale PickerLocale { get => pickerLocale ??= ConsoleLocale.Create(); init => pickerLocale = value; }
-    internal bool ScenarioPanelV1 { get; init; }
     private bool ChoosingFont => picker is not null || dialogModel is not null;
     public bool BlocksGameInput => Visible || ChoosingFont || ChoosingPath || blockedFrame;
     public bool DebugLayout { get; private set; }
@@ -117,11 +115,11 @@ public sealed partial class LocalizationOverlay : IDisposable
                 case KeyboardKey.Escape when Visible: Visible = false; break;
                 case KeyboardKey.Up when Visible: MoveRow(-1); break;
                 case KeyboardKey.Down when Visible: MoveRow(1); break;
-                case KeyboardKey.Left or KeyboardKey.Right when Visible && (row is 0 or 1 or 3 || ScenarioPanelV1): ActivateRow(key == (int)KeyboardKey.Left ? -1 : 1); break;
+                case KeyboardKey.Left or KeyboardKey.Right when Visible && row is 0 or 1 or 3: ActivateRow(key == (int)KeyboardKey.Left ? -1 : 1); break;
                 case KeyboardKey.Enter when Visible: ActivateRow(1, enter: true); break;
             }
         }
-        if (Visible && !wasNative && !wasPath && dialog is null && !ChoosingFont && !ChoosingPath && !ScenarioPanelV1)
+        if (Visible && !wasNative && !wasPath && dialog is null && !ChoosingFont && !ChoosingPath)
         {
             bool inside = input.MouseInside && input.Mouse.X >= 16 && input.Mouse.X < 16 + PanelWidth && input.Mouse.Y >= 16 && input.Mouse.Y < 386;
             bool close = input.MouseInside && input.Mouse.X >= 16 + PanelWidth - 36 && input.Mouse.X < 16 + PanelWidth - 8 && input.Mouse.Y >= 20 && input.Mouse.Y < 48;
@@ -144,7 +142,7 @@ public sealed partial class LocalizationOverlay : IDisposable
                 languages = session.Sources.Languages;
                 var current = Signature(); if (current == "missing") signature = current; else if (current != signature) Perform("reload");
             }
-            catch (IOException ex) { status = ex.Message; }
+            catch (IOException ex) { Warn("l10n: " + ex.Message); }
         }
         bool blocked = blockedFrame = Visible || wasVisible || ChoosingFont || ChoosingPath;
         var previouslySwallowed = swallowedKeys.ToHashSet();
@@ -174,7 +172,7 @@ public sealed partial class LocalizationOverlay : IDisposable
     {
         try { ApplyAction(action, value); }
         catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or ArgumentException or InvalidOperationException)
-        { status = ex.Message; Warn("l10n: " + ex.Message); }
+        { Warn("l10n: " + ex.Message); }
     }
 
     // The command port uses the same mutations, but reports errors to its caller.
@@ -196,7 +194,7 @@ public sealed partial class LocalizationOverlay : IDisposable
             default: throw new ArgumentException("Unknown localization action: " + action);
         }
         signature = Signature(); CollectWarnings();
-        status = $"{session.Package?.Manifest.DisplayName ?? "Original / 原文"} · {text.FontOverride ?? "script font"}";
+        string status = $"{session.Package?.Manifest.DisplayName ?? "Original / 原文"} · {text.FontOverride ?? "script font"}";
         Changes.Add($"{vm.Now}ms {action}={value ?? ""}; {status}");
     }
     private void ApplyFont(bool reloadFiles = false)
@@ -263,7 +261,7 @@ public sealed partial class LocalizationOverlay : IDisposable
     }
     private float PanelWidth => Math.Min(vm.Width - 32, 640);
     private bool HasPathPicker => OperatingSystem.IsWindows() || ChooseTranslation is not null;
-    private bool RowEnabled(int i) => i switch { 4 => !ScenarioPanelV1 && HasPathPicker, 5 => !ScenarioPanelV1 && CurrentSource is not null, _ => true };
+    private bool RowEnabled(int i) => i switch { 4 => HasPathPicker, 5 => CurrentSource is not null, _ => true };
     private void MoveRow(int direction) { do row = (row + 6 + direction) % 6; while (!RowEnabled(row)); }
     private void ActivateRow(int direction, bool enter = false)
     {
@@ -309,8 +307,7 @@ public sealed partial class LocalizationOverlay : IDisposable
                 Outline(bounds, color); Label(obj.Name + (overflow ? " [overflow]" : ""), new(bounds.X + 2, Math.Max(0, bounds.Y - 15)), 12, color);
             }
         }
-        if (Visible && !ChoosingFont && !ChoosingPath && ScenarioPanelV1) ComposeScenarioPanel(items, Label);
-        else if (Visible && !ChoosingFont && !ChoosingPath)
+        if (Visible && !ChoosingFont && !ChoosingPath)
         {
             drawingPanel = true;
             var ui = PickerLocale; TextColor blue = new(170, 205, 240);
@@ -326,7 +323,6 @@ public sealed partial class LocalizationOverlay : IDisposable
                 ui[UiText.PathAddRow], ui[UiText.PathRemoveRow]];
             for (int i = 0; i < rows.Length; i++)
             {
-                if (i == 4 && !HasPathPicker) continue;
                 if (i == row) items.Add(new SolidItem(new(23, 65 + i * 40, PanelWidth - 14, 36), new(44, 66, 95)));
                 if (i < 4) Label($"F{i + 7}", new(30, 71 + i * 40), 18, blue);
                 Label(rows[i], new(78, 71 + i * 40), 18, RowEnabled(i) ? TextColor.White : new(120, 130, 150));

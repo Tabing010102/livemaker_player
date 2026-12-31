@@ -11,7 +11,6 @@ public sealed class TranslationLayoutTests
 {
     [Theory]
     [InlineData("split")]
-    [InlineData("flat")]
     [InlineData("messages")]
     [InlineData("wrapped-messages")]
     public void LayoutsBindTheSamePageNameCinemaAndLiteralInExportOrder(string shape)
@@ -36,18 +35,17 @@ public sealed class TranslationLayoutTests
         WriteRows(Path.Combine(export, "translate/literals.json"), @"path\name");
         WriteRows(Path.Combine(export, "translate/variables.json"), @"score\name");
 
-        bool split = shape is "split" or "wrapped-messages", hasMeta = shape is "split" or "flat";
-        foreach (string file in Directory.GetFiles(export, "*", SearchOption.AllDirectories))
+        if (shape == "split") Directory.Move(export, dir);
+        else if (shape == "messages") Directory.Move(Path.Combine(export, "translate"), dir);
+        else
         {
-            string relative = Path.GetRelativePath(export, file).Replace('\\', '/');
-            if (!hasMeta && !relative.StartsWith("translate/", StringComparison.Ordinal)) continue;
-            string target = Path.Combine(dir, split ? relative : relative[(relative.IndexOf('/', StringComparison.Ordinal) + 1)..]);
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!); File.Copy(file, target);
+            Directory.CreateDirectory(dir);
+            Directory.Move(Path.Combine(export, "translate"), Path.Combine(dir, "translate"));
         }
-        if (split) WriteRows(Path.Combine(dir, "literals.json"), "ignored flat catalog");
+        if (shape != "messages") WriteRows(Path.Combine(dir, "literals.json"), "ignored root catalog");
         var package = TranslationPackage.Load(dir, source, LocalizationFixtures.Encoding);
-        Assert.Equal(hasMeta ? "中文" : "zh", package.Manifest.DisplayName);
-        if (hasMeta) { Assert.Empty(package.LoadReport.Diagnostics); Assert.Empty(source.Reads); }
+        Assert.Equal(shape == "split" ? "中文" : "zh", package.Manifest.DisplayName);
+        if (shape == "split") { Assert.Empty(package.LoadReport.Diagnostics); Assert.Empty(source.Reads); }
         else
         {
             Assert.Contains("Rebuilt 4", Assert.Single(package.LoadReport.Diagnostics).Message, StringComparison.Ordinal);
@@ -65,23 +63,68 @@ public sealed class TranslationLayoutTests
     }
 
     [Fact]
+    public void MessageFolderIgnoresSidecarsBesideTranslationsAndBindsOnlyThoseInMeta()
+    {
+        using var tmp = new LocalizationTemporaryDirectory();
+        string game = Directory.CreateDirectory(Path.Combine(tmp.Path, "game")).FullName, export = Path.Combine(tmp.Path, "export");
+        File.WriteAllBytes(Path.Combine(game, "start.lsb"), RuntimeSessionTests.Fixture("first").Write());
+        var source = new CountingSource(game);
+        LocalizationWorkspace.Export(source, LocalizationFixtures.Encoding, export, new() { Language = "zh", DisplayName = "中文" });
+        string folder = Path.Combine(export, "translate");
+        foreach (string path in new[] { "scripts/start.lsb.vntt.meta.json", "literals.vntt.meta.json", "variables.vntt.meta.json" })
+            File.Copy(Path.Combine(export, "meta", path), Path.Combine(folder, path));
+        File.WriteAllText(Path.Combine(folder, "scripts/orphan.lsb.vntt.meta.json"), "{}");
+
+        var rebuilt = TranslationPackage.Load(folder, source, LocalizationFixtures.Encoding);
+        Assert.Contains("Rebuilt 3", Assert.Single(rebuilt.LoadReport.Diagnostics).Message, StringComparison.Ordinal);
+        Assert.Equal("start.lsb", Assert.Single(rebuilt.Catalogs).Key);
+        Assert.NotNull(rebuilt.Literals); Assert.NotNull(rebuilt.Variables);
+
+        Directory.Move(Path.Combine(export, "meta"), Path.Combine(folder, "meta"));
+        var bound = TranslationPackage.Load(folder);
+        Assert.Empty(bound.LoadReport.Diagnostics);
+        Assert.Equal("start.lsb", Assert.Single(bound.Catalogs).Key);
+        Assert.NotNull(bound.Literals); Assert.NotNull(bound.Variables);
+    }
+
+    [Fact]
+    public void WritingACatalogAlwaysUsesTranslateAndMetaEvenWhenRootMessagesExist()
+    {
+        using var tmp = new LocalizationTemporaryDirectory();
+        string rootData = Path.Combine(tmp.Path, "scripts/start.lsb.json");
+        WriteRows(rootData, "original");
+        var catalog = ScriptLocalization.Export(RuntimeSessionTests.Fixture("first"), "start.lsb");
+        catalog.Entries[0] = new() { Message = "译文" };
+        TranslationPackage.WriteCatalog(tmp.Path, catalog);
+
+        Assert.Equal("original", Assert.Single(LocalizationJson.Read(rootData, LocalizationJson.Context.ListVnttEntry)).Message);
+        Assert.False(File.Exists(Path.Combine(tmp.Path, "scripts/start.lsb.vntt.meta.json")));
+        Assert.True(File.Exists(Path.Combine(tmp.Path, "translate/scripts/start.lsb.json")));
+        Assert.True(File.Exists(Path.Combine(tmp.Path, "meta/scripts/start.lsb.vntt.meta.json")));
+        Assert.Equal("译文", Assert.Single(TranslationPackage.Load(tmp.Path).Catalogs["start.lsb"].Entries).Message);
+    }
+
+    [Fact]
     public void AShortScriptOrBrokenSidecarCannotMisalignAnotherFile()
     {
         using var tmp = new LocalizationTemporaryDirectory();
         string game = Path.Combine(tmp.Path, "game"), lang = Path.Combine(tmp.Path, "out"); Directory.CreateDirectory(game);
         var bytes = RuntimeSessionTests.Fixture("first", "second").Write();
         foreach (string name in new[] { "ok", "short", "invalid" }) File.WriteAllBytes(Path.Combine(game, name + ".lsb"), bytes);
-        WriteRows(Path.Combine(lang, "scripts/ok.lsb.json"), "甲", "乙");
-        WriteRows(Path.Combine(lang, "scripts/short.lsb.json"), "孤立");
-        WriteRows(Path.Combine(lang, "scripts/invalid.lsb.json"), "丙", "丁");
-        File.WriteAllText(Path.Combine(lang, "scripts/invalid.lsb.vntt.meta.json"), "{}");
+        WriteRows(Path.Combine(lang, "translate/scripts/ok.lsb.json"), "甲", "乙");
+        WriteRows(Path.Combine(lang, "translate/scripts/short.lsb.json"), "孤立");
+        WriteRows(Path.Combine(lang, "translate/scripts/invalid.lsb.json"), "丙", "丁");
+        Directory.CreateDirectory(Path.Combine(lang, "meta/scripts"));
+        string invalid = Path.Combine(lang, "meta/scripts/invalid.lsb.vntt.meta.json");
+        File.WriteAllText(invalid, "{}");
         var source = new CountingSource(game);
         var package = TranslationPackage.Load(lang, source, LocalizationFixtures.Encoding);
         Assert.Equal("ok.lsb", Assert.Single(package.Catalogs).Key); Assert.Equal(2, package.LoadReport.Rejected);
         Assert.Contains(package.LoadReport.Diagnostics, d => d.Message.Contains("short.lsb.json: The current game exports 2 entries, translation has 1", StringComparison.Ordinal));
         Assert.Contains(package.LoadReport.Diagnostics, d => d.Script == "scripts/invalid.lsb.json");
         Assert.DoesNotContain("invalid.lsb", source.Reads.Keys); // never replace an invalid, present sidecar
-        Assert.False(File.Exists(Path.Combine(lang, "manifest.json"))); Assert.False(File.Exists(Path.Combine(lang, "scripts/ok.lsb.vntt.meta.json")));
+        Assert.Equal("{}", File.ReadAllText(invalid));
+        Assert.False(File.Exists(Path.Combine(lang, "manifest.json"))); Assert.False(File.Exists(Path.Combine(lang, "meta/scripts/ok.lsb.vntt.meta.json")));
     }
 
     private static void WriteRows(string path, params string[] values) =>

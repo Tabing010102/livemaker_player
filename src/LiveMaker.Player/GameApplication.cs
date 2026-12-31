@@ -183,7 +183,7 @@ public static class GameApplication
         GameWorld CreateWorld(PendingMount mount, VfsScriptSource source, TranslationSession translation, Action<LmVm> initialize,
             LpbProject? config, Lazy<MeltySynth.SoundFont?> bank, Action<string> warn, bool detachOnFailure, SnapshotLocale? selection = null, SessionScheduler? scheduler = null) =>
             new(options, mount.Take(), source, translation, encoding, window, fontCatalog, cacheLifetime, settings, bank, log, perf, warn,
-                FontWarning, fontSettings, consoleLocale, dialogs, paths, scenarioDocument?.Version == 1, initialize,
+                FontWarning, fontSettings, consoleLocale, dialogs, paths, initialize,
                 (config?.Width ?? 800, config?.Height ?? 600), detachOnFailure, selection, scheduler, () => debugHost?.Toggle());
         StartupPresentation ColdStart(LmVm fresh, GameFileSystem mount, TranslationSession translation, VmSaveStore normal,
             LpbProject? config, Action<string> warn, int? loadSlot)
@@ -239,7 +239,7 @@ public static class GameApplication
         }
         ConnectEvents();
         var captures = new List<GameCapture>();
-        var clock = Stopwatch.StartNew(); long nextClick = options.AutoClickAfterMs; bool titleTaken = false, timedTaken = false; int pageCount = 0;
+        var clock = Stopwatch.StartNew(); long nextClick = options.AutoClickAfterMs; bool titleTaken = false; int pageCount = 0;
         var playbackClock = new PlaybackClock();
         if (options.IsInteractive)
         {
@@ -473,7 +473,7 @@ public static class GameApplication
                 window.RestoreIme([], null); agentControl.ResetSession();
                 lastFlip = null; historicalDisplay = false; restoreWindow = null;
                 visiblePages = pageCount = 0; selections.Clear(); selectionCount = 0;
-                titleTaken = timedTaken = false; nextClick = options.AutoClickAfterMs;
+                titleTaken = false; nextClick = options.AutoClickAfterMs;
                 lastClock = new(0, options.Speed, 0, false, options.SpeedMax);
                 PresentReplacement(previous);
                 var message = consoleLocale[saved ? UiText.RestartedWithSnapshot : UiText.Restarted];
@@ -643,7 +643,7 @@ public static class GameApplication
             if (ended && scenario is { Finished: false }) scenario.Fail(scenarioHost!, $"Player ended in {vm.State} before scenario completion.");
             // Scripted runs can update without swapping every frame. Captures always render the current scene.
             if (scenario is null || frame % 4 == 0 || scripted.CaptureName is not null || scripted.Stop ||
-                captureTimes.TryPeek(out var due) && now >= due || options.ScreenshotMs is { } shot && now >= shot)
+                captureTimes.TryPeek(out var due) && now >= due)
             {
                 renderer.Render(TimeSpan.FromMilliseconds(startup.GameTime));
                 if (snapshotLayers) renderer.RenderGameLayer(TimeSpan.FromMilliseconds(startup.GameTime), overlayDrawn);
@@ -674,8 +674,6 @@ public static class GameApplication
             }
             while (captureTimes.TryPeek(out var captureTime) && now >= captureTime)
             { captureTimes.Dequeue(); Save("timeline", $"timeline-{captureTime:D6}.png", ""); }
-            if (!timedTaken && options.ScreenshotMs is { } when && now >= when)
-            { Save("time", $"time-{when}.png", ""); timedTaken = true; if (options.ExitAfterPages == 0) break; }
             if (scripted.CaptureName is { } captureName) Save("script", Path.GetFileName(captureName) + ".png", "");
             Stage("captures");
             SceneResources.TrimIfNeeded(frame, vm.Scene, media, renderer, audio);

@@ -18,9 +18,9 @@ $repo = Split-Path $PSScriptRoot
 $player = Join-Path $repo "src/LiveMaker.Player/bin/$Configuration/net10.0/LiveMaker.Player.dll"
 $cli = Join-Path $repo "src/LiveMaker.Cli/bin/$Configuration/net10.0/lmplayer.dll"
 $captureTimes = ((1..150 | ForEach-Object { $_ * 250 }) -join ',')
-$arguments = @($player, (Join-Path $Kit 'loose'), '--hidden', '--virtual-time', '--auto-click', '--click-ms', '160',
+$arguments = @($player, (Join-Path $Kit 'loose'), '--hidden', '--virtual-time', '--auto-click', '--click-interval-ms', '160',
     '--frame-ms', '16', '--timeout-ms', '180000', '--wall-timeout-ms', '180000', '--save-dir', (Join-Path $Output 'player'),
-    '--capture-dir', (Join-Path $Output 'player/captures'), '--capture-times', $captureTimes,
+    '--captures', (Join-Path $Output 'player/captures'), '--capture-at-ms', $captureTimes,
     '--log', (Join-Path $Output 'player-runtime.log'), '--report', (Join-Path $Output 'player-report.json'),
     '--coverage')
 if ($SoundFont) { $arguments += @('--soundfont', $SoundFont) }

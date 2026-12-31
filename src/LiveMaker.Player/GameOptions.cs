@@ -44,7 +44,6 @@ public sealed record GameOptions(string Game)
     public double Speed { get; init; } = 1;
     public bool SpeedMax { get; init; }
     public string? ScreenshotDirectory { get; init; }
-    public long? ScreenshotMs { get; init; }
     public IReadOnlyList<long> CaptureTimesMs { get; init; } = [];
     public int ExitAfterPages { get; init; }
     public string? Scenario { get; init; }
@@ -67,7 +66,7 @@ public sealed record GameOptions(string Game)
     /// <summary>Optional command port for an embedding host. A supplied port is always headless.</summary>
     public DebugCommandQueue? DebugCommands { get; init; }
     internal bool IsInteractive => !Hidden && !VirtualTime && !AutoClick && Scenario is null && Report is null &&
-        ScreenshotDirectory is null && ScreenshotMs is null && CaptureTimesMs.Count == 0 && ExitAfterPages == 0 &&
+        ScreenshotDirectory is null && CaptureTimesMs.Count == 0 && ExitAfterPages == 0 &&
         Frames == int.MaxValue && WallTimeoutMs == 0 && !CollectCoverage && LocalizationActions.Count == 0 &&
         FrameDriver is null && FrameObserver is null && DebugCommands is null;
     public bool AllowsDeveloperWindows => IsInteractive && ExitMs is 0 or 60000;
@@ -97,7 +96,7 @@ public sealed record GameOptions(string Game)
 
 internal sealed record PresentedGameFrame(GameFrame Frame, Presentation.PresentationRenderer Renderer, bool Restored);
 
-/// <summary>One option registry, including legacy spellings. Localization options can be added here.</summary>
+/// <summary>Shared definition for Player option parsing and help.</summary>
 public sealed record PlayerOption(string Names, string? Value, string Description, Func<GameOptions, string?, GameOptions> Apply);
 
 public static class PlayerCommandLine
@@ -132,16 +131,15 @@ public static class PlayerCommandLine
         new("--hidden", null, "Create a hidden GPU window.", (o,_) => o with { Hidden = true }),
         new("--virtual-time", null, "Advance a deterministic clock without waiting.", (o,_) => o with { VirtualTime = true }),
         new("--frame-ms", "N", "Virtual milliseconds per frame (default 16).", (o,v) => o with { FrameMs = Int(v) }),
-        new("--timeout-ms|--exit-ms", "N", "Playback timeout (interactive: unlimited; automation: 60000 ms; 0 unlimited).", (o,v) => o with { ExitMs = Long(v) }),
+        new("--timeout-ms", "N", "Playback timeout (interactive: unlimited; automation: 60000 ms; 0 unlimited).", (o,v) => o with { ExitMs = Long(v) }),
         new("--wall-timeout-ms", "N", "Real elapsed timeout (scenario default 120000).", (o,v) => o with { WallTimeoutMs = Long(v) }),
-        new("--max-frames|--frames", "N", "Maximum frames.", (o,v) => o with { Frames = Int(v) }),
+        new("--max-frames", "N", "Maximum frames.", (o,v) => o with { Frames = Int(v) }),
         new("--auto-click", null, "Automatically confirm menus/pages.", (o,_) => o with { AutoClick = true }),
-        new("--click-interval-ms|--click-ms", "N", "Automatic click interval (default 160).", (o,v) => o with { ClickMs = Int(v) }),
+        new("--click-interval-ms", "N", "Automatic click interval (default 160).", (o,v) => o with { ClickMs = Int(v) }),
         new("--auto-click-after-ms", "N", "Delay automatic input.", (o,v) => o with { AutoClickAfterMs = Long(v) }),
-        new("--captures|--capture-dir", "DIR", "Screenshot output directory.", (o,v) => o with { ScreenshotDirectory = v }),
-        new("--capture-at-ms|--capture-times", "N,N,...", "Capture each listed playback time.", (o,v) => o with { CaptureTimesMs = v!.Split(',').Select(Long).ToArray() }),
-        new("--screenshot-ms", "N", "Capture at time then exit (legacy shortcut).", (o,v) => o with { ScreenshotMs = Long(v) }),
-        new("--stop-after-pages|--exit-after-pages", "N", "Exit after N completed visible pages.", (o,v) => o with { ExitAfterPages = Int(v) }),
+        new("--captures", "DIR", "Screenshot output directory.", (o,v) => o with { ScreenshotDirectory = v }),
+        new("--capture-at-ms", "N,N,...", "Capture each listed playback time.", (o,v) => o with { CaptureTimesMs = v!.Split(',').Select(Long).ToArray() }),
+        new("--stop-after-pages", "N", "Exit after N completed visible pages.", (o,v) => o with { ExitAfterPages = Int(v) }),
         new("--scenario", "FILE", "Run bounded JSON scenario; implies hidden virtual mode.", (o,v) => o with { Scenario = v, Hidden = true, VirtualTime = true, NoAudio = true }),
         new("--report", "FILE", "Write JSON result (scenario requires this).", (o,v) => o with { Report = v }),
         new("--perf-log", "FILE", "Write optional performance JSON lines.", (o,v) => o with { PerfLog = v }),
@@ -155,7 +153,7 @@ public static class PlayerCommandLine
         new("--texture-cache-mb", "N", "GPU texture budget in MiB (default 128).", (o,v) => o with { TextureBudgetBytes = checked(Long(v) * 1024 * 1024) }),
         new("--audio-cache-mb", "N", "PCM cache budget in MiB (default 64). Loaded voices are pinned.", (o,v) => o with { AudioBudgetBytes = checked(Long(v) * 1024 * 1024) }),
         new("--font-atlas-mb", "N", "Font atlas budget in MiB (default 16). Recycled between frames.", (o,v) => o with { FontAtlasBudgetBytes = checked(Long(v) * 1024 * 1024) }),
-        new("--font-cache", "DIR", "Persistent font index directory (default save-dir/cache).", (o,v) => o with { FontCacheDirectory = v }),
+        new("--font-cache", "DIR", "Persistent font index directory (default <game-data>/cache).", (o,v) => o with { FontCacheDirectory = v }),
         new("--coverage", null, "Include execution coverage with full corpus denominators in the JSON result.", (o,_) => o with { CollectCoverage = true }),
         new("--debug-console", null, "Open the developer console (Windows and macOS, interactive only; F3, or LM_DEBUG_CONSOLE=1).", (o,_) => o with { DebugConsole = true }),
         new("--console-lang", "zh|en", "Console UI language (default: Chinese for zh UI, otherwise English; command: lang).", (o,v) => o with { ConsoleLanguage = v!.ToLowerInvariant() }),
@@ -183,7 +181,7 @@ public static class PlayerCommandLine
         var options = new GameOptions(args[0]);
         for (int i = 1; i < args.Length; i++)
         {
-            var option = Options.FirstOrDefault(o => o.Names.Split('|').Contains(args[i], StringComparer.Ordinal))
+            var option = Options.FirstOrDefault(o => o.Names == args[i])
                 ?? throw new ArgumentException($"Unknown option: {args[i]}");
             // A scripted launch never needs a GC relay. Open the action file only in the actual Player.
             if (skipActionFile && option.Names == "--l10n-actions") return null;
@@ -197,7 +195,7 @@ public static class PlayerCommandLine
     {
         if (o.PerfIntervalMs < 100 || o.FrameMs <= 0 || o.ClickMs <= 0 || o.Frames <= 0 || o.ExitMs < 0 || o.ExitAfterPages < 0 || o.WallTimeoutMs < 0 ||
             o.ImageBudgetBytes < 0 || o.TextureBudgetBytes < 0 || o.AudioBudgetBytes < 0 || o.FontAtlasBudgetBytes < 0 ||
-            o.AutoClickAfterMs < 0 || o.Width < 0 || o.Height < 0 || o.ScreenshotMs < 0 || o.LoadSlot < 0 || o.CaptureTimesMs.Any(t => t < 0))
+            o.AutoClickAfterMs < 0 || o.Width < 0 || o.Height < 0 || o.LoadSlot < 0 || o.CaptureTimesMs.Any(t => t < 0))
             throw new ArgumentOutOfRangeException(nameof(o), "Times, counts and sizes must be nonnegative; frame/click intervals and frame count must be positive.");
         if (!WindowSizing.Scales.Contains(o.Scale)) throw new ArgumentException("Unsupported --scale.");
         if (!CacheLifetime.ValidIdleSeconds(o.CacheIdleSeconds)) throw new ArgumentException("--cache-idle-seconds expects 0 (off) or 5–3600.");

@@ -85,9 +85,9 @@ public sealed class MemorySaverTests
             Assert.Equal(needsRelay, MemorySaverLaunch.ShouldRelaunch([], launcher: true)); Assert.False(MemorySaverLaunch.ShouldRelaunch([], launcher: false));
             string[][] excluded = [["-h"], ["--help"], ["--demo"], ["--media-probe", "media", "out"], ["game", "-h"], ["game", "--hidden"],
                 ["game", "--virtual-time"], ["game", "--auto-click"], ["game", "--scenario", "route", "--report", "result", "--captures", "shots"],
-                ["game", "--report", "result"], ["game", "--captures", "shots"], ["game", "--capture-at-ms", "10"], ["game", "--screenshot-ms", "5"],
-                ["game", "--timeout-ms", "60000"], ["game", "--exit-ms", "1"], ["game", "--max-frames", "2"], ["game", "--stop-after-pages", "1"],
-                ["game", "--wall-timeout-ms", "2"], ["game", "--coverage"], ["game", "--l10n-actions", "unopened.json"], ["game", "--unknown"], ["game", "--frames", "x"]];
+                ["game", "--report", "result"], ["game", "--captures", "shots"], ["game", "--capture-at-ms", "10"],
+                ["game", "--timeout-ms", "60000"], ["game", "--max-frames", "2"], ["game", "--stop-after-pages", "1"],
+                ["game", "--wall-timeout-ms", "2"], ["game", "--coverage"], ["game", "--l10n-actions", "unopened.json"], ["game", "--unknown"], ["game", "--max-frames", "x"]];
             Assert.All(excluded, args => Assert.False(MemorySaverLaunch.ShouldRelaunch(args, launcher: false)));
             foreach (var name in new[] { modern, legacy })
             {

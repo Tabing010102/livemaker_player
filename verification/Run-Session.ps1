@@ -77,7 +77,7 @@ try {
             }
         }
         if ($Scenario) { Copy-Item $Scenario "$Output/scenario-input.json"; $arguments += @('--scenario',$Scenario) }
-        elseif ($AutoClick) { $arguments += @('--auto-click','--click-ms','160') }
+        elseif ($AutoClick) { $arguments += @('--auto-click','--click-interval-ms','160') }
         foreach ($argument in $arguments) { $start.ArgumentList.Add($argument) }
         $process = [Diagnostics.Process]::Start($start)
         $stdout=$process.StandardOutput.ReadToEndAsync(); $stderr=$process.StandardError.ReadToEndAsync()
