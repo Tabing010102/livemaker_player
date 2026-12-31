@@ -403,7 +403,7 @@ public sealed class VerificationTests
         }
 
         var companion = vm.Saves!.File.Entries.Single(e => e.Name == "LMPLAYER_VM_0");
-        var json = JsonNode.Parse(companion.Data)!.AsObject(); json["NativeHash"] = new string('0', 64);
+        var json = JsonNode.Parse(companion.Data)!.AsObject(); json["nativeHash"] = new string('0', 64);
         companion.Data = Encoding.UTF8.GetBytes(json.ToJsonString()); companion.Record = null;
         using var stale = new LmVm(source); stale.AttachSaves(vm.Saves);
         Assert.True(stale.LoadGame(0));

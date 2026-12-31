@@ -239,7 +239,7 @@
 <a id="comp-lsc-03"></a>
 ### COMP-LSC-03：原生常量编码与现有 VM 分歧
 
-- **确认**（START/选项/输入源码 vs LSB、原生名表）：表面空串，BACKSURFACE=`\x01`（`\x02` 仅旧 Player 别名）；FL_STAY/OUT=1/0，WP_NONE/FADE/BLINDV=0/1/3，IM_NONE/ALL/CLICK/LCLICK/RCLICK=0…4，IM_DONTCARE=3 是 IME 值非鼠标位；VkmWheelDown/Up=256/257。
+- **确认**（START/选项/输入源码 vs LSB、原生名表）：FRONTSURFACE 为空串，BACKSURFACE=`\x01`；FL_STAY/OUT=1/0，WP_NONE/FADE/BLINDV=0/1/3，IM_NONE/ALL/CLICK/LCLICK/RCLICK=0…4，IM_DONTCARE=3 是 IME 值非鼠标位；VkmWheelDown/Up=256/257。
 
 <a id="comp-lsc-04"></a>
 ### COMP-LSC-04：原生文本宏与样式证据界限
@@ -483,7 +483,7 @@
 <a id="comp-fx-02"></a>
 ### COMP-FX-02：亮度与缺图
 
-- **确认目标端点/占位，像素部分较可信**（`124F44/125150/12500C`、`13F048/13F184..13F204`）：替代手册 −255…255/旧加性模型；本机图像默认255、夹0…255、255跳处理，RGB×brightness/255 是策略。普通/文字/Cinema 共模，Motion 拥有时忽略宿主。缺图先清旧帧，单帧8×8零填充、透明色0（全透明较可信）；普通 VFS 仍可失败。保留缺失诊断与请求位置，不擅补零、剥 runimage 或加游戏别名。
+- **确认目标端点/占位，像素部分较可信**（`124F44/125150/12500C`、`13F048/13F184..13F204`）：手册标为 −255…255；目标运行时图像默认255、夹0…255、255跳处理，RGB×brightness/255 是策略。普通/文字/Cinema 共模，Motion 拥有时忽略宿主。缺图先清旧帧，单帧8×8零填充、透明色0（全透明较可信）；普通 VFS 仍可失败。保留缺失诊断与请求位置，不擅补零、剥 runimage 或加游戏别名。
 
 <a id="comp-fx-03"></a>
 ### COMP-FX-03：共用转场与推测边界
@@ -665,7 +665,7 @@
 <a id="comp-kit6-save"></a><a id="comp-kit6-savevm附加存档与原生槽的兼容规则2026-11-16"></a>
 ### COMP-KIT6-SAVE：VM附加存档与原生槽的兼容规则
 
-- **确认 Player 实现**（写入器、回传旧槽及 mismatch 回归）：先写原生 `GAMESAVEDATA<n>`/`STATUSSAVEDATA`，以最终 entry 序列化字节的 SHA-256 绑定 `LMPLAYER_VM_<n>`/`LMPLAYER_STATUS`。JSON 无效、版本或 hash 不符：记录含键/原因/预期与实际 hash 的 warning，忽略补充并依原生槽恢复。匹配保精确扩展状态；原生槽损坏、PC 越界仍失败。
+- **确认 Player 实现**（`LmVm.Save`、`SaveIntegrationTests`、`VerificationTests`）：先写原生 `GAMESAVEDATA<n>`/`STATUSSAVEDATA`，再写对应的 `LMPLAYER_VM_<n>`/`LMPLAYER_STATUS`。补充使用 camelCase JSON，必填 `"version": 1`，`nativeHash` 为原生条目最终字节的 SHA-256。JSON 解析失败、版本缺失或不符、摘要不匹配时，记录补充键和原因并按原生条目恢复；摘要不匹配时还记录预期值与实际值。原生槽损坏、PC 越界仍失败。
 
 <a id="comp-step4-save"></a><a id="comp-step4-savev200-续行与-v202-原生回读2026-11-21"></a>
 ### COMP-STEP4-SAVE：v200 续行与 v202 原生回读

@@ -267,7 +267,7 @@ P1 的 Win32 工具窗口继续使用独立 STA 消息线程和分离快照。�
 <a id="d-p4-saveint-01"></a><a id="d-p4-saveint-01原生条目与播放器续行补充2026-11-14待完整互通验收"></a>
 ### D-P4-SAVEINT-01：原生条目与播放器续行补充
 
-- 原生 VF 加 hash 绑定的可选 `LMPLAYER_VM_<n>`/`LMPLAYER_STATUS`，为 Unicode 与精确续行提供原生未承载的状态。坏补充告警降回原生，坏原生仍失败（COMP-KIT6-SAVE）。只读导入、原子写独立档，符号回调存 PC；名字表在 DB 前注入。自身往返、原作解析和原作继续执行分证。[状态分区与恢复矩阵](design/save.md)。
+- 原生 VF 中的可选 `LMPLAYER_VM_<n>`/`LMPLAYER_STATUS` 用 camelCase JSON（`"version": 1`）保存 Unicode 和精确续行状态，`nativeHash` 绑定对应原生条目。补充无效时告警并回退原生，原生损坏仍失败（COMP-KIT6-SAVE）。只读导入、原子写独立档，符号回调存 PC；名字表在 DB 前注入。自身往返、原作解析和原作继续执行分证。[状态分区与恢复矩阵](design/save.md)。
 
 <a id="d-p4-text-01"></a><a id="d-p4-text-01完整布局与源身份分离2026-11-14"></a>
 ### D-P4-TEXT-01：完整布局与源身份分离
@@ -282,7 +282,7 @@ P1 的 Win32 工具窗口继续使用独立 STA 消息线程和分离快照。�
 <a id="d-p6-step4"></a><a id="d-p6-step4按原生可恢复状态取样分别证明解析与续行2026-11-21"></a>
 ### D-P6-STEP4：按原生可恢复状态取样，分别证明解析与续行
 
-- 哈希匹配的旧 companion 才兼容旧 caller 布局；真实 caller 属 Frames 非 BaseFrame。历史源延至 CallHist 再展开，v202 由宿主供素材轨数，格式层不自己开文件。选择前合法取槽，不拿中途确认动画当地图互通；分开原版自读、Player 非空栈和新槽的实际续行。鼠标逻辑坐标、Memo 的呈现/命中统一；VCL 文本/OCR 只在验证宿主，留原图/来源。依据 COMP-STEP4-SAVE/INPUT。
+- 待返回的调用帧只取 `Project.Frames`，`BaseFrame` 是上次出栈的临时对象。历史源延至 CallHist 再展开，v202 由宿主供素材轨数，格式层不自己开文件。选择前合法取槽，不拿中途确认动画当地图互通；分开原版自读、Player 非空栈和新槽的实际续行。鼠标逻辑坐标、Memo 的呈现/命中统一；VCL 文本/OCR 只在验证宿主，留原图/来源。依据 COMP-STEP4-SAVE/INPUT。
 
 <a id="d-p6-step4b"></a><a id="d-p6-step4b可恢复的检查点与独立的呈现命中范围2026-11-21"></a>
 ### D-P6-STEP4B：可恢复的检查点与独立的呈现/命中范围
@@ -331,7 +331,7 @@ P1 的 Win32 工具窗口继续使用独立 STA 消息线程和分离快照。�
 <a id="d-p4-fx-01"></a><a id="d-p4-fx-01独立属性运动与共用效果光栅2026-11-14"></a>
 ### D-P4-FX-01：独立属性运动与共用效果光栅
 
-- 独立非可视 PropMotion 延迟捕获初值，用虚拟 ms 和目标身份走统一 setter；Flip/Cinema 共用0–38号 GLSL。DifferenceOnly 同位置像素比较、空遮罩退基础效果为推测。亮度默认/夹取/着色器统一255中性，旧加性存档近似迁移。缺图透明8×8有来源诊断；同名可视旧对象改 `_2` 等后缀，保子树与 motion（非可视不推广）。MIDI FirstEvent 取代 FirstCc111 默认。[特效](design/effects.md)。
+- 独立非可视 PropMotion 延迟捕获初值，用虚拟 ms 和目标身份走统一 setter；Flip/Cinema 共用0–38号 GLSL。DifferenceOnly 同位置像素比较、空遮罩退基础效果为推测。亮度默认值、存档和着色器统一以 255 为中性。缺图透明8×8有来源诊断；同名可视旧对象改 `_2` 等后缀，保子树与 motion（非可视不推广）。MIDI FirstEvent 取代 FirstCc111 默认。[特效](design/effects.md)。
 - 对已有[整屏原生证据的 12/13/25/26](design/effects.md#screen-tones)不用通用像素差遮罩。25/26 仅在转场期间持有两张模糊面；借用每帧重绘的目标面做横向中转，保留最后呈现帧供中断转场。纹理不回读到 CPU，也不按游戏名或图名加透明色。
 
 <a id="d-p4-ui-01"></a><a id="d-p4-ui-01状态身份和用户通知2026-11-14"></a>

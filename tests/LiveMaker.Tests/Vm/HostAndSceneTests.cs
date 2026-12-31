@@ -94,6 +94,7 @@ public sealed class HostAndSceneTests
         Assert.Equal(17, vm.Expressions.Evaluator.Evaluate("LT_SOUND").AsInt());
         Assert.Equal("\x01", vm.Expressions.Evaluator.Evaluate("BACKSURFACE").AsString());
         Assert.Equal(SceneGraph.BackSurface, SceneGraph.NormalizeRoot("\x01"));
+        Assert.Equal("\x02", SceneGraph.NormalizeRoot("\x02"));
         vm.Expressions.Evaluator.Evaluate("SetProp(\"choices\", PR_LEFT, 23)"); Assert.Equal(23, menu.Get(PropertyType.PR_LEFT).AsInt());
         Assert.True(vm.SelectMenu(menu.Name, 1)); vm.Update(0);
         Assert.Equal("second1", vm.Expressions.Evaluator.Evaluate("chosen").AsString());

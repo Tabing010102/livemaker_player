@@ -6,7 +6,7 @@
 
 PushVar 将实参转**变量名**，查当前可见项，深拷贝名、类型、维度、元素到一组，无地址/深度。缺名跳过，无匹配也压空组。PopVar 按弹出时作用域重查，同类型保声明身份、异型替换，缺项建普通全局；空栈成功。即使当时保存局部，返回后也可能弹给同名全局。Call 返回、DeleteStack 不弹值栈。DeleteStack(n) 按压入顺序删待返回的帧，不含当前帧；同时清理所属自动/局部项并下移深层 owner（`187225..1872DE`）。
 
-值栈随 GameLoad 回滚，不回滚当前 scope3 值，除非显式 Pop。v200 用原生 `VariableStack/PushedVariables/PushedVariable`，类型 i32，组串接无自造长度，Unicode 另存 hash companion；v138 无此字段，用 `LegacyVariableStack` 补充。原生 v200 自读非空值栈＋普通 DB 也有局限（[COMP-STEP4B](../compatibility.md#comp-step4b)）。
+值栈随 GameLoad 回滚，不回滚当前 scope3 值，除非显式 Pop。v139 起用原生 `VariableStack/PushedVariables/PushedVariable`，类型 i32，组串接无自造长度，Unicode 原文另存于[存档补充](save.md#原生映射与扩展内容)；v138 无此字段，值栈保存在补充的 `legacyVariableStack` 中。原生 v200 自读非空值栈＋普通 DB 也有局限（[COMP-STEP4B](../compatibility.md#comp-step4b)）。
 
 ## 内存 DB
 

@@ -60,9 +60,7 @@ internal sealed record SavedEvent(string? Key, ScriptLocation? Origin);
 internal sealed record SavedDbStrings(string Table, string[][] Rows);
 internal sealed class VmSaveSupplement
 {
-    public int Version { get; set; } = 1;
-    public int? BrightnessModel { get; set; }
-    public int? NativeSchedulerLayout { get; set; }
+    [JsonRequired] public int Version { get; set; } = 1;
     public string NativeHash { get; set; } = "";
     public string[] Strings { get; set; } = [];
     public List<SavedDbStrings> DatabaseStrings { get; set; } = [];
@@ -81,6 +79,6 @@ internal sealed class VmSaveSupplement
     public FlipState? Flip { get; set; }
 }
 
-[JsonSourceGenerationOptions(NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals)]
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals)]
 [JsonSerializable(typeof(VmSaveSupplement))]
 internal sealed partial class VmSaveJson : JsonSerializerContext;

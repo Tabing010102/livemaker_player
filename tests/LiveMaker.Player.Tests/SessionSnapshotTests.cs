@@ -403,6 +403,10 @@ public sealed class SessionSnapshotTests
                         var good = Path.Combine(save, "snapshots", "before-restore.lmsnap");
                         (SnapshotMetadata Metadata, Dictionary<string, byte[]> Blocks) payload;
                         using (var stream = File.OpenRead(good)) payload = SnapshotFile.Read(stream, true);
+                        var supplement = JsonNode.Parse(payload.Blocks["supplement"])!;
+                        Assert.Equal(1, (int)supplement["version"]!);
+                        Assert.Equal(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(payload.Blocks["slot"])), (string?)supplement["nativeHash"]);
+                        Assert.NotNull(supplement["systemValues"]!["@HistoryMaxCount"]);
                         var node = JsonNode.Parse(payload.Blocks["runtime"])!; node["Audio"]!["Rate"] = -1;
                         payload.Blocks["runtime"] = JsonSerializer.SerializeToUtf8Bytes(node);
                         SnapshotFile.Write(Path.Combine(save, "snapshots", "20261127-000000.lmsnap"), payload.Metadata, payload.Blocks);

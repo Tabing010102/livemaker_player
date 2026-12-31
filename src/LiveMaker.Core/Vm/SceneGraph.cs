@@ -238,5 +238,5 @@ public sealed class SceneGraph
         while (Find(item.Parent) is { } parent) { x += parent.Get(PropertyType.PR_LEFT).AsInt() + parent.Get(PropertyType.PR_PLUSX).AsInt(); y += parent.Get(PropertyType.PR_TOP).AsInt() + parent.Get(PropertyType.PR_PLUSY).AsInt(); item = parent; }
         return (x, y);
     }
-    public static string NormalizeRoot(string parent) => parent == "FRONTSURFACE" ? FrontSurface : parent is "\x02" or "BACKSURFACE" ? BackSurface : parent;
+    public static string NormalizeRoot(string parent) => parent == "FRONTSURFACE" ? FrontSurface : parent == "BACKSURFACE" ? BackSurface : parent;
 }

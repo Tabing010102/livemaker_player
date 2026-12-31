@@ -72,10 +72,7 @@ Cinema 的两张透明预乘层也调用同一入口，时长由帧换算成毫�
 
 采用本目标运行时的 **0…255、255中性**。`SceneObject.Set` 统一夹取，呈现传 `brightness/255`，shader仅乘RGB。
 文字、图像、矩形、独立Cinema和Button/PrevMenu状态动画均走此模型；Motion拥有亮度时使用其 NativeBrightness=255，不再乘宿主旧值。
-父组件的亮度不传播给子组件，沿用现有对象层约定。
-
-补充存档标记 `BrightnessModel=1`。早期无此标记的播放器加性亮度按 `clamp(255+old,0,255)` 迁移；
-负值可近似为减光，正值增白无法在目标模型中完全表示。无补充的原生记录使用原生默认值。
+父组件的亮度不传播给子组件。存档补充直接保存 `PR_BRIGHTNESS`，无补充时使用原生默认值。
 
 缺图清除旧Cinema/帧状态，更新尺寸为8×8、COUNT=1、INDEX=0，呈现统一零填充透明占位。
 普通VFS读取仍失败，不把脚本、DB等缺失吞成空流。源请求记录脚本/SourceLine/pc，trace汇总和Player标准错误可见。

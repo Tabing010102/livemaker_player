@@ -61,7 +61,7 @@ public sealed class VmSaveStore
         if (entry is null) return "";
         if (Find(ExtraKey(slot)) is { } companion)
         {
-            // Listing slots needs only Strings[0]. Do not construct the saved scene, DB and history.
+            // Listing slots needs only strings[0]. Do not construct the saved scene, DB and history.
             var json = companion.Record is null ? companion.Payload.View.Span : companion.GetBytes();
             if (ReadCaptionHeader(json) is { } header)
             {
@@ -81,12 +81,16 @@ public sealed class VmSaveStore
         {
             var reader = new Utf8JsonReader(utf8);
             if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject) return null;
-            int version = 1; string? hash = null, caption = null;
+            int? version = null; string? hash = null, caption = null;
             while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
             {
-                bool isVersion = reader.ValueTextEquals("Version"u8), isHash = reader.ValueTextEquals("NativeHash"u8), isStrings = reader.ValueTextEquals("Strings"u8);
+                bool isVersion = reader.ValueTextEquals("version"u8), isHash = reader.ValueTextEquals("nativeHash"u8), isStrings = reader.ValueTextEquals("strings"u8);
                 if (!reader.Read()) return null;
-                if (isVersion && (reader.TokenType != JsonTokenType.Number || !reader.TryGetInt32(out version))) return null;
+                if (isVersion)
+                {
+                    if (version is not null || reader.TokenType != JsonTokenType.Number || !reader.TryGetInt32(out int value)) return null;
+                    version = value;
+                }
                 if (isHash) hash = reader.TokenType == JsonTokenType.String ? reader.GetString() : null;
                 if (isStrings)
                 {

@@ -13,16 +13,21 @@
 
 `SaveDataCodec/SaveSceneCodec` 共用有序 schema；以导入记录作模板，保未知字段。`NativeSaveMapper` 保未改变量 CP932 字节、Extended80/标志，DB 的列宽、NUL 后 padding 和非规范 bool；未实现引用保留并报 `unimpl:save variable-reference`。`LmVm.Save*` 管分区/时序、递归树与宿主重建，`LmVm.NativeControls` 管输入回调，`VmSaveStore` 管 VF 索引和原子替换。新增组件需同时定义保存适配。
 
-同 VF 的可选 `LMPLAYER_VM_<n>` / `LMPLAYER_STATUS` 是源生成 JSON v1，绑定**最终原生 entry 字节**的 SHA-256；JSON/版本/hash 错只丢补充、告警键和原因，原生数据坏/PC 错仍失败。原生 CP932 写不出的字用替代字符，Unicode/DB 原串由补充恢复。补充还保：
+同一 VF 内的可选补充 `LMPLAYER_VM_<n>` / `LMPLAYER_STATUS` 使用 camelCase JSON，必填 `"version": 1`。`nativeHash` 是对应原生条目最终字节的 SHA-256。变量名、对象名和 `@HistoryMaxCount` 等字典键保持原样。原生 CP932 无法表示的字符写作替代字符，`strings` 和 `databaseStrings` 保留原文。
+
+加载时若 JSON 解析失败、版本缺失或不符、摘要不匹配，记录补充键和原因，按原生条目恢复。原生数据损坏或 PC 越界仍会失败。槽位列表只读 `version`、`nativeHash` 和 `strings[0]`，版本须唯一且为整数 1；校验失败则显示原生标题。
+
+游戏槽的状态映射：
 
 - 属性、对象身份/顺序、独立菜单项、事件去重与分支/返回目标、随机/临时名/系统值。原生控件恢复鼠标键盘/忽略模式、光标/单焦点、PrevMenu 回调及 Enabled/Visible/Selected；物理活动面由 Scene `+44h` 选，type8 Idle 在 `+180h`。普通 HandleKey getter 读 `+A1h`，Edit/Memo 恒真，序列化仍取原字段。
-- 文字已求值/过滤/已发事件、布局游标与冻结历史顺序；原生 MessageData/Formats 是脚本+glyph 范围、`GlyphStateBytes` 是原生树，不塞自定义数据。完成页依 Reported，半页以布局/opacity 匹配，见[文字恢复](text.md#原版-glyphstate)。v200 `Project.Frames` 存待弹 caller，非 BaseFrame；已派回调不重发。
-- Cinema tick/当前帧/完成与循环标志/锚点/根音轨游标，确认动画独立进度。重新解析、定位到当前帧，仅恢复活动音轨，不补往期 Start/ONPLAYEND。v202 原生逐轨属性需宿主素材轨数。PropMotion 保存首次捕获、匿名/目标身份、累计 ms；type26 已证字段入原生流。Flip 存两参数/源/DifferenceOnly。`BrightnessModel=1` 是 255 中性，旧未标记加性值近似 `clamp(255+old,0,255)`。
+- v138 的变量值栈保存在补充的 `legacyVariableStack`，从 v139 起使用原生 `VariableStack`。调用栈统一从 `Project.Frames` 和当前 `Project` 恢复，待派发事件的属性号为 `EventType + 1`。
+- 文字已求值/过滤/已发事件、布局游标与冻结历史顺序；原生 MessageData/Formats 是脚本+glyph 范围、`GlyphStateBytes` 是原生树，不塞自定义数据。完成页依 Reported，半页以布局/opacity 匹配，见[文字恢复](text.md#原版-glyphstate)。已派回调不重发。
+- Cinema tick/当前帧/完成与循环标志/锚点/根音轨游标，确认动画独立进度。重新解析、定位到当前帧，仅恢复活动音轨，不补往期 Start/ONPLAYEND。v202 原生逐轨属性需宿主素材轨数。PropMotion 保存首次捕获、匿名/目标身份、累计 ms；type26 已证字段入原生流。Flip 存两参数/源/DifferenceOnly。亮度按 0…255 恢复，255 为中性。
 - `SavedVisual/SavedCinema.Effects` 保粒子/LCG/发射、火焰缓冲、Wave 相位、历史 pose；空字段不写。原生 type6/11/14/18/19 只写已证属性/parser。Memo 原生冷读回顶部，不存 caret/选区/视口；匹配补充恢复 UTF-16 caret/anchor、像素 Scroll（含显式 0）。以无输入首帧判，不能用较晚截图代替（COMP-STEP4D）。
 
 ## Cabinet、目录与截图
 
-- 前景空串、裏 `\x01`（旧 Player `\x02` 别名）。SaveCabinet 从裏移选中/反选的根，保身份及子树，可复用同名柜，空选择不建空柜。柜内冻结文本/Timer/媒体期限，无更新、idle 或输入；LoadCabinet 移回裏并补偿时钟，移出/删除最后孩子即销毁。原生 type27 递归入 slot。
+- `FRONTSURFACE` 对应空串，`BACKSURFACE` 对应 `\x01`。SaveCabinet 从裏移选中/反选的根，保身份及子树，可复用同名柜，空选择不建空柜。柜内冻结文本/Timer/媒体期限，无更新、idle 或输入；LoadCabinet 移回裏并补偿时钟，移出/删除最后孩子即销毁。原生 type27 递归入 slot。
 - 存档位置有三种模式。`game-data` 将每游戏数据放在 `<游戏目录>/lmplayer_data/`，原生档和脚本导出位于 `lmplayer_data/save/`；`player-data` 使用 `data/saves/<游戏目录绝对路径 SHA-256 前20位>/`；`game-native` 直接读写 `<游戏目录>/save.dat`，其 Player 专属数据和导出位于 `lmplayer_data/`。`--save-dir` 是显式自定义目录，允许位于游戏目录的子目录，但不能等于游戏目录或其祖先。只用同目录唯一临时文件替换 Player 自己的档。
 - `game-data`、`player-data` 和自定义目录各自读取目标 `save.dat`。目标文件不存在时，`VmSaveStore` 只读导入游戏根目录的原版 `save.dat`，后续保存写入目标目录。`trace --fresh` 要求目标存档文件不存在，禁止载入槽位并跳过原版导入。`game-native` 首次覆盖已有原版档前，在 `lmplayer_data/save.dat.orig.bak` 原子保存原档，后续写入不覆盖备份。
 - `player-settings.json`、`snapshots/`、`screenshots/` 和 `cache/` 位于[每游戏数据根](release.md#data-paths)。`game-data` 与 `game-native` 共用 `lmplayer_data/cache/fonts.json` 和 `lmplayer_data/cache/snapshot-sha256.json`。存档目标不可写时，Windows 回退到 `%LOCALAPPDATA%\LiveMakerPlayer\saves\<hash>\` 并告警。

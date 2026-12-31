@@ -43,6 +43,8 @@ F3 控制台的 `snapshot save [NOTE]` 保存最近一次已呈现的游戏帧�
 
 [容器 v1](../../src/LiveMaker.Player/Snapshots/SnapshotFile.cs) 的 52 字节前缀为 `LMSNAP\r\n`、小端 i32 版本、i64 清单偏移、32 字节清单 SHA-256。清单在文件末尾：保存时间、当时的消息摘要、缩略图、Player/游戏/语言身份、依次排列的块名/schema/原始及压缩长度/双 SHA-256。`ReadHeader` 不读块；列表还验压缩字节，恢复再限长解压并验原始哈希。每块 Deflate，块名只作内存索引，不按它解包到文件系统。上限：清单 2 MiB、8192 块、单块 256 MiB、总有效负载 512 MiB。必需块 `slot`、`supplement`、`runtime`；可有 `mem/*`、`from`、`mask`、`blur-from/to`、`display`。未知容器版本不迁移，同一快照没有近似恢复入口。
 
+`supplement` 块沿用[存档补充](save.md#原生映射与扩展内容)的 camelCase JSON，必填 `"version": 1`，`nativeHash` 绑定 `slot` 块的原始字节。字典键保留原名；需保留原始字节的字符串由 `SessionStringConverter` 写成 `[文本, 代码页, Base64 字节串]`。补充无效时拒绝恢复整个快照。
+
 [身份计算](../../src/LiveMaker.Player/Snapshots/SnapshotAssets.cs)使用内容 SHA-256：托管 Player 绑定 Core、Media、Player、raylib、字体和 MIDI 程序集 MVID，Native AOT 绑定当前 EXE 的内容；并核包内 raylib DLL 和实际加载的 FFmpeg 库。游戏清单包括选择的归档名、编码、根目录下的 LPB/LPR、完整归档及分卷、散件与音色库候选；根 `save.dat`、内置/指定译包根不算游戏本体。另绑定所选译包的文件树、按注册顺序排列的字体文件、语言/字体/比例。重建活动脚本时还核对 VM 实际加载过的脚本源字节。已通过游戏文件选择器授权的文件按原路径和内容核对；只有本机已批准的文件才可重新挂载，文件内的陌生路径不授予读权限。资源相同而当前使用别的语言/字体可直接切回。
 
 `SnapshotAssets.CaptureMount()` 经委托取当前 VFS，游戏线程先复制归档名和按挂载顺序排列的多媒体包目录，再把分离数据交给哈希工作线程。快照恢复和重启后均以新挂载为准，添加、移除或修改替换包会影响资源身份。

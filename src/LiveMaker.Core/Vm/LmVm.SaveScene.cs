@@ -144,10 +144,7 @@ public sealed partial class LmVm
             item.TextPlayback = texts?.GetValueOrDefault(item.Name);
             if (detail is not null)
             {
-                var restoredProperties = detail.Properties.ToDictionary(p => p.Key, p => p.Value.Value());
-                if (extra?.BrightnessModel is null && restoredProperties.TryGetValue(PropertyType.PR_BRIGHTNESS, out var oldBrightness))
-                    restoredProperties[PropertyType.PR_BRIGHTNESS] = (int)Math.Clamp(255L + oldBrightness.AsInt(), 0, 255);
-                item.RestoreProperties(restoredProperties);
+                item.RestoreProperties(detail.Properties.ToDictionary(p => p.Key, p => p.Value.Value()));
                 Scene.RestoreOrder(item, detail.Order); item.Origin = detail.Origin;
             }
             var properties = item.Properties.ToArray();

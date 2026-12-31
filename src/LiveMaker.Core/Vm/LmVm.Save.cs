@@ -12,7 +12,7 @@ public sealed record VmHistoryEntry(string Group, string Text, string Script, in
 {
     public byte[]? RichText { get; init; }
     public int Height { get; init; }
-    // Zero is the original 100% layout, including legacy Player supplements and native saves.
+    // Zero is the original 100% layout.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public int MeasuredScale { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -270,11 +270,7 @@ public sealed partial class LmVm
     private void RestoreGame(SaveRecord r, VmSaveSupplement? extra)
     {
         var project = r.Record("Project");
-        var savedFrames = new List<SaveRecord>();
-        // Pre-step4 Player companions used the scratch record for the oldest caller.
-        bool legacyFrames = extra is { NativeSchedulerLayout: null } && project.Record("BaseFrame").Text("Script").Length != 0;
-        if (legacyFrames) savedFrames.Add(project.Record("BaseFrame"));
-        savedFrames.AddRange(project.Records("Frames"));
+        var savedFrames = new List<SaveRecord>(project.Records("Frames"));
         if (project.Text("Script").Length != 0) savedFrames.Add(project);
         if (savedFrames.Count > Options.MaximumStackDepth) throw new InvalidDataException("Saved stack exceeds VM limit.");
         var restored = savedFrames.Select((f, i) =>
@@ -339,7 +335,7 @@ public sealed partial class LmVm
             var evt = queue[i]; var detail = extra?.Events.ElementAtOrDefault(i);
             // Only zero-level records are pending; native also keeps currently running handlers in this list.
             if (extra is null && evt.Get<int>("CallDepth") != 0) continue;
-            var kind = (PropertyType)(evt.Get<byte>("EventType") + (extra is { NativeSchedulerLayout: null } ? 0 : 1));
+            var kind = (PropertyType)(evt.Get<byte>("EventType") + 1);
             events.Enqueue(new(evt.Text("Script"), evt.Text("Sender"), kind, evt.Records("Parameters").Select(p => p.Text("Value")).ToArray(), detail?.Key, detail?.Origin));
             if (detail?.Key is { } key) activeEvents.Add(key);
         }
@@ -395,8 +391,6 @@ public sealed partial class LmVm
     {
         var extra = new VmSaveSupplement
         {
-            BrightnessModel = 1,
-            NativeSchedulerLayout = 1,
             NativeHash = deferValues ? "" : Convert.ToHexStringLower(SHA256.HashData(nativeBytes ?? SaveDataCodec.Write(record))),
             Strings = deferValues ? [] : StringFields(record).Select(f => ((LsbString)f.Value).Text).ToArray(),
             DatabaseStrings = deferValues ? [] : Expressions.Database.Tables.Where(t => t.IsStatus == status).Select(t => new SavedDbStrings(t.Name,
@@ -440,12 +434,12 @@ public sealed partial class LmVm
             Diagnostics.Warn(Now, $"Ignored VM save supplement key={key}; reason=invalid-json:{ex.Message}", Location, "Save");
             return null;
         }
-        var expected = Convert.ToHexStringLower(SHA256.HashData(SaveDataCodec.Write(native)));
         if (extra.Version != 1)
         {
             Diagnostics.Warn(Now, $"Ignored VM save supplement key={key}; reason=version:{extra.Version}; expectedVersion=1", Location, "Save");
             return null;
         }
+        var expected = Convert.ToHexStringLower(SHA256.HashData(SaveDataCodec.Write(native)));
         if (!string.Equals(extra.NativeHash, expected, StringComparison.OrdinalIgnoreCase))
         {
             Diagnostics.Warn(Now, $"Ignored VM save supplement key={key}; reason=native-hash-mismatch; expected={expected}; actual={extra.NativeHash}", Location, "Save");

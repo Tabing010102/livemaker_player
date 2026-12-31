@@ -1,4 +1,6 @@
 using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using LiveMaker.Core.Archive;
 using LiveMaker.Core.Expressions;
 using LiveMaker.Core.Formats.Lsb;
@@ -189,6 +191,81 @@ public sealed class SaveIntegrationTests
         Assert.Equal(VmState.Waiting, vm.State);
     }
     [Fact]
+    public void SlotAndStatusWriteCamelCaseVersionOneSupplements()
+    {
+        var directory = Scratch();
+        using var vm = new LmVm(new MemoryScriptSource()); vm.AttachSaves(new(new(), directory));
+        vm.Scene.Create("TitlePanel", SceneObjectKind.Box).Set(PropertyType.PR_BRIGHTNESS, 73);
+        Assert.True(vm.SaveGame(0, "中文😀"));
+        var store = new VmSaveStore(new(), directory);
+        foreach (var (key, native) in new[] { ("LMPLAYER_VM_0", "GAMESAVEDATA0"), ("LMPLAYER_STATUS", "STATUSSAVEDATA") })
+        {
+            var json = JsonNode.Parse(store.Find(key)!.Data)!.AsObject();
+            Assert.All(json, field => Assert.True(char.IsLower(field.Key[0]), field.Key));
+            Assert.Equal(1, (int)json["version"]!);
+            Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(store.Find(native)!.GetBytes())), (string?)json["nativeHash"]);
+            Assert.NotNull(json["strings"]);
+            Assert.NotNull(json["objects"]);
+            Assert.False(json.ContainsKey("brightnessModel"));
+            Assert.False(json.ContainsKey("nativeSchedulerLayout"));
+        }
+        Assert.Equal("中文😀", store.GetCaption(0));
+        using var fresh = new LmVm(new MemoryScriptSource()); fresh.AttachSaves(store);
+        Assert.True(fresh.LoadGame(0)); Assert.Empty(fresh.Diagnostics.Warnings);
+        Assert.Equal(73, fresh.GetProperty("TitlePanel", PropertyType.PR_BRIGHTNESS).AsInt());
+    }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SupplementRoundTripPreservesVariableNamesSystemValuesAndObjectKeys(bool session)
+    {
+        var context = session ? SessionValueJson.Default.VmSaveSupplement : VmSaveJson.Default.VmSaveSupplement;
+        var fragment = NativeStringBytes.Decode([0x82], LmEncoding.Cp932);
+        var extra = new VmSaveSupplement
+        {
+            LegacyVariableStack = [[new("HeroName", OperandType.String, false, [], [SavedValue.From(fragment)])]],
+            SystemValues = { ["@HistoryMaxCount"] = SavedValue.From(37) },
+            MediaStops = { ["TitleClip"] = 250 },
+            Objects = [new("TitleClip", "", 0, null, new() { [PropertyType.PR_BRIGHTNESS] = SavedValue.From(73) }, null, [], 0, false, false, null)]
+        };
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(extra, context);
+        var json = JsonNode.Parse(bytes)!;
+        Assert.Equal("HeroName", (string?)json["legacyVariableStack"]![0]![0]!["name"]);
+        Assert.Equal(37, (int)json["systemValues"]!["@HistoryMaxCount"]!["number"]!);
+        Assert.Equal(250, (int)json["mediaStops"]!["TitleClip"]!);
+        Assert.Equal(73, (int)json["objects"]![0]!["properties"]!["PR_BRIGHTNESS"]!["number"]!);
+        var restored = JsonSerializer.Deserialize(bytes, context)!;
+        var pushed = Assert.Single(Assert.Single(restored.LegacyVariableStack!));
+        Assert.Equal("HeroName", pushed.Name); Assert.Equal(OperandType.String, pushed.Type);
+        var text = Assert.Single(pushed.Values).Text;
+        Assert.Equal(fragment, text);
+        if (session) Assert.Equal(new byte[] { 0x82 }, NativeStringBytes.Original(text, LmEncoding.Cp932));
+        Assert.Equal(37, restored.SystemValues["@HistoryMaxCount"].Value().AsInt());
+        var item = Assert.Single(restored.Objects); Assert.Equal("TitleClip", item.Name);
+        Assert.Equal(250, restored.MediaStops[item.Name]);
+        Assert.Equal(73, item.Properties[PropertyType.PR_BRIGHTNESS].Value().AsInt());
+        json.AsObject().Remove("version");
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize(json.ToJsonString(), context));
+    }
+    [Theory]
+    [InlineData(null, "invalid-json")]
+    [InlineData(2, "version:2")]
+    public void MissingOrUnsupportedSupplementVersionWarnsAndLoadsNativeSlot(int? version, string reason)
+    {
+        using var vm = new LmVm(new MemoryScriptSource());
+        vm.Scene.Create("box", SceneObjectKind.Box).Set(PropertyType.PR_BRIGHTNESS, 73);
+        Assert.True(vm.SaveGame(0, "native"));
+        var entry = vm.Saves!.Find("LMPLAYER_VM_0")!;
+        var json = JsonNode.Parse(entry.Data)!.AsObject();
+        if (version is null) json.Remove("version"); else json["version"] = version.Value;
+        json["strings"]![0] = "untrusted";
+        entry.Data = JsonSerializer.SerializeToUtf8Bytes(json);
+        Assert.Equal("native", vm.GetSaveCaption(0));
+        Assert.True(vm.LoadGame(0));
+        Assert.Contains($"key=LMPLAYER_VM_0; reason={reason}", Assert.Single(vm.Diagnostics.Warnings).Detail, StringComparison.Ordinal);
+        Assert.Equal(255, vm.Scene.Find("box")!.Get(PropertyType.PR_BRIGHTNESS).AsInt());
+    }
+    [Fact]
     public void SlotListReadsOnlyTheBoundUnicodeCaptionAndRejectsAnInvalidCompanion()
     {
         var store = new VmSaveStore(new());
@@ -196,13 +273,17 @@ public sealed class SaveIntegrationTests
         var hash = Convert.ToHexStringLower(SHA256.HashData(native));
         store.File.Entries.Add(new() { Name = "GAMESAVEDATA1", Data = native });
         var extra = new SaveDatEntry { Name = "LMPLAYER_VM_1" }; store.File.Entries.Add(extra);
-        string json = $$"""{"History":[{"Strings":["not the caption"]}],"Strings":["中文😀","other"],"NativeHash":"{{hash}}","Version":1}""";
+        string json = $$"""{"history":[{"strings":["not the caption"]}],"strings":["中文😀","other"],"nativeHash":"{{hash}}","version":1}""";
         void Set(string s) => extra.Data = System.Text.Encoding.UTF8.GetBytes(s);
         Set(json); Assert.Equal("中文😀", store.GetCaption(1));
         Set(json[..^1]); Assert.Equal("base", store.GetCaption(1));
         Set(json.Replace("中文😀", @"\uD800", StringComparison.Ordinal)); Assert.Equal("base", store.GetCaption(1));
         Set(json.Replace(hash, "stale", StringComparison.Ordinal)); Assert.Equal("base", store.GetCaption(1));
-        Set(json.Replace("\"Version\":1", "\"Version\":2", StringComparison.Ordinal)); Assert.Equal("base", store.GetCaption(1));
+        foreach (var version in new[] { "", ",\"version\":2", ",\"version\":\"1\"", ",\"version\":1,\"version\":1" })
+        {
+            Set(json.Replace(",\"version\":1", version, StringComparison.Ordinal));
+            Assert.Equal("base", store.GetCaption(1));
+        }
     }
     [Fact]
     public void EveryNativeComponentFactoryProducesAReadableVersion200Tree()
