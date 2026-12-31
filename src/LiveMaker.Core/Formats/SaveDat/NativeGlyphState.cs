@@ -47,11 +47,12 @@ public static class NativeGlyphState
     }
     public static byte[] Write(IEnumerable<NativeGlyphPage> pages, Encoding encoding)
     {
+        var legacy = Encoding.GetEncoding(encoding.CodePage, EncoderFallback.ReplacementFallback, DecoderFallback.ExceptionFallback);
         using var stream = new MemoryStream(); using var writer = new BinaryWriter(stream, encoding);
         foreach (var page in pages)
         {
             writer.Write(page.ScrollY); writer.Write(page.Row); writer.Write(page.Column); writer.Write(page.Reported);
-            var pending = Text.NativeStringBytes.Original(page.PendingEvents, encoding) ?? encoding.GetBytes(page.PendingEvents);
+            var pending = Text.NativeStringBytes.Original(page.PendingEvents, encoding) ?? legacy.GetBytes(page.PendingEvents);
             writer.Write(pending.Length); writer.Write(pending);
             foreach (int value in page.Opacity) writer.Write(value);
         }

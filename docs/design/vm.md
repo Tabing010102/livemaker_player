@@ -47,6 +47,9 @@ vm.Update(16);
 这和 LegacyByteView 的通用首/尾残片不同；这些临时字节标记不应进入显示或文件写回。
 已有的完整 Unicode 代理对不会被当作字节标记。
 
+`Ord()` 对空串返回 0；非空时优先取同码页的 `NativeStringBytes.Original` 首字节，其次还原 `Chr` 暂存的单字节。
+其余情况只按游戏编码转换首个 Unicode 字符；若 CP932 等游戏编码无法表示该字符（含字节切片占位符），则返回其 UTF-8 首字节。
+
 函数实现分两层：
 
 - `FunctionLibrary`：转换、算术、字符串、路径、数组、确定性随机数、Calc、VFS 文本读取、DB。

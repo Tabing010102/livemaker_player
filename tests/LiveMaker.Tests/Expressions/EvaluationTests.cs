@@ -1,5 +1,6 @@
 using LiveMaker.Core.Expressions;
 using LiveMaker.Core.Formats.Lsb;
+using LiveMaker.Core.Text;
 using LiveMaker.Core.Vm;
 using LiveMaker.Tests.Vm;
 
@@ -133,6 +134,62 @@ public sealed class EvaluationTests
         runtime.Evaluator.Evaluate("JInsert(\"𠀀汉\",s,2)");
         Assert.Equal("あ𠀀汉うえお", runtime.Evaluator.Evaluate("s").AsString());
         Assert.Equal(12, runtime.Evaluator.Evaluate("Length(s)").AsInt());
+    }
+    [Fact]
+    public void OrdPreservesNativeBytesAndHandlesBothByteSlicePlaceholders()
+    {
+        var runtime = new ExpressionRuntime();
+        var s = runtime.Variables.Declare("s", OperandType.String, VariableScope.Global,
+            () => NativeStringBytes.Decode([0x82], LmEncoding.Cp932));
+        Assert.Equal(0x82, runtime.Evaluator.Evaluate("Ord(s)").AsInt());
+        s.Set(NativeStringBytes.Remember("≒", LmEncoding.Cp932, [0x87, 0x90]));
+        Assert.Equal(0x87, runtime.Evaluator.Evaluate("Ord(s)").AsInt());
+        Assert.Equal(0xef, runtime.Evaluator.Evaluate("Ord(Copy(\"あ\", 1, 1))").AsInt());
+        Assert.Equal(0xef, runtime.Evaluator.Evaluate("Ord(Copy(\"あ\", 2, 1))").AsInt());
+    }
+    [Theory]
+    [InlineData("", 0)]
+    [InlineData("A", 65)]
+    [InlineData("\u0001", 1)]
+    [InlineData("ノ", 0x83)]
+    [InlineData("亜", 0x88)]
+    [InlineData("村", 0x91)]
+    [InlineData("ノ诺", 0x83)]
+    [InlineData("诺", 0xe8)]
+    [InlineData("圣", 0xe5)]
+    [InlineData("😀", 0xf0)]
+    public void OrdFallsBackToUtf8OnlyWhenTheFirstCharacterIsUnencodable(string text, int expected)
+    {
+        var runtime = new ExpressionRuntime();
+        runtime.Variables.Declare("s", OperandType.String, VariableScope.Global, () => text);
+        Assert.Equal(expected, runtime.Evaluator.Evaluate("Ord(s)").AsInt());
+    }
+    [Theory]
+    [InlineData("ノズ村", "ノズ")]
+    [InlineData("聖都パラント", "パラント")]
+    [InlineData("诺斯村", "")]
+    [InlineData("圣都帕兰德", "")]
+    public void PlaceNameLoopCompletesWithOriginalAndTranslatedText(string place, string expected)
+    {
+        // 000013BF.lsb:346–350 scans the place name backwards, deleting characters by lead byte.
+        var condition = ExecutionTests.Command(CommandType.If, ("Calc", ExpressionParser.Parse("Ord(JCopy(s, i, 1)) >= 136")));
+        condition.Indent = 1;
+        var delete = ExecutionTests.Calc("JDelete(s, i, 1)"); delete.Indent = 2;
+        var source = new MemoryScriptSource();
+        source.Add("main.lsb", ExecutionTests.Script(
+            ExecutionTests.Calc("s = place"),
+            ExecutionTests.Command(CommandType.WhileInit, ("Calc", ExpressionParser.Parse("i = JLength(s)"))),
+            ExecutionTests.Command(CommandType.While, ("Calc", ExpressionParser.Parse("i >= 1")), ("End", uint.MaxValue)),
+            condition, delete,
+            ExecutionTests.Command(CommandType.WhileLoop, ("Calc", ExpressionParser.Parse("i = i - 1")), ("Start", 2u))));
+        using var vm = new LmVm(source);
+        vm.Expressions.Variables.Declare("place", OperandType.String, VariableScope.Global, () => place);
+        vm.Expressions.Variables.Declare("s", OperandType.String, VariableScope.Global, () => "");
+        vm.Expressions.Variables.Declare("i", OperandType.Integer, VariableScope.Global, () => 0);
+        vm.Start("main.lsb"); vm.Update(0);
+        Assert.Empty(vm.Diagnostics.Errors);
+        Assert.Equal(VmState.Completed, vm.State);
+        Assert.Equal(expected, vm.Expressions.Evaluator.Evaluate("s").AsString());
     }
     [Fact]
     public void ArrayBuiltinsMutateDestinationAndPreserveEmptyRows()

@@ -1,4 +1,5 @@
 using System.Text;
+using LiveMaker.Core.Text;
 
 namespace LiveMaker.Core.Expressions;
 
@@ -11,8 +12,16 @@ internal sealed class LegacyChrCodec(Encoding encoding)
         try { return encoding.GetString(bytes); }
         catch (DecoderFallbackException) { return string.Concat(bytes.Select(b => (char)(0xdc00 + b))); }
     }
-    public int Ordinal(string text) => text.Length == 0 ? 0 : text[0] is >= '\udc00' and <= '\udcff'
-        ? text[0] - 0xdc00 : encoding.GetBytes(LiveMaker.Core.Text.LegacyByteView.JCopy(text, 1, 1))[0];
+    public int Ordinal(string text)
+    {
+        if (text.Length == 0) return 0;
+        if (NativeStringBytes.Original(text, encoding) is { Length: > 0 } raw) return raw[0];
+        if (text[0] is >= '\udc00' and <= '\udcff') return text[0] - 0xdc00;
+
+        var first = LegacyByteView.JCopy(text, 1, 1);
+        try { return encoding.GetBytes(first)[0]; }
+        catch (EncoderFallbackException) { return Encoding.UTF8.GetBytes(first)[0]; }
+    }
     public string Concat(string left, string right)
     {
         var text = left + right;

@@ -216,6 +216,20 @@ public sealed class TextHistoryTests
         Assert.Empty(fresh.Diagnostics.Errors);
     }
     [Fact]
+    public void NativeGlyphPendingEventsReplaceUnencodableTextAndPreserveOriginalBytes()
+    {
+        var encoding = LmEncoding.Cp932;
+        var fragment = NativeStringBytes.Decode([0x82], encoding);
+        var bytes = NativeGlyphState.Write([
+            new(0, 1, 0, false, "ノ诺村", [255]),
+            new(0, 1, 0, false, fragment, [128])
+        ], encoding);
+        var pages = NativeGlyphState.Read(bytes, [1, 1], encoding);
+        Assert.Equal("ノ?村", pages[0].PendingEvents);
+        Assert.Equal(new byte[] { 0x82 }, NativeStringBytes.Original(pages[1].PendingEvents, encoding));
+        Assert.Equal(bytes, NativeGlyphState.Write(pages, encoding));
+    }
+    [Fact]
     public void OfficialGlyphStreamMatchesSourceNodes()
     {
         var game = Path.Combine(TestResources.OfficialDirectory, "mes-control", "runimage");
