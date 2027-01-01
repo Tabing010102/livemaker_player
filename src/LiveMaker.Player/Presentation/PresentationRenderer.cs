@@ -28,6 +28,8 @@ public sealed partial class PresentationRenderer : IDisposable
     private FinalSceneCache finalScene = new();
     internal bool LastRenderUpdatedFinal => finalScene.Updated;
     internal long DrawnSceneCount { get; private set; }
+    internal long PresentCount { get; private set; }
+    internal bool CapturedThisFrame { get; private set; }
     private FlipEffect effect;
     private TransitionSettings transitionSettings = new(FlipEffect.None);
     private TimeSpan start, duration;
@@ -49,6 +51,7 @@ public sealed partial class PresentationRenderer : IDisposable
     }
     public void EndFrame()
     {
+        CapturedThisFrame = false;
         text.EndFrame();
         while (cinemaTargets.Count > preparedCinema.Count)
         {
@@ -204,6 +207,7 @@ public sealed partial class PresentationRenderer : IDisposable
         }
         Raylib.DrawTexturePro(final.Texture, source, dest, Vector2.Zero, 0, Color.White);
         Shell.GameScreenshots.EndDrawing();
+        PresentCount++;
     }
 
     private void DrawItem(PresentationItem item)
@@ -271,11 +275,15 @@ public sealed partial class PresentationRenderer : IDisposable
         Raylib.BeginBlendMode(BlendMode.CustomSeparate);
     }
 
-    public unsafe RgbaImage Capture()
-        => CaptureTarget(final);
+    public RgbaImage Capture()
+    {
+        CapturedThisFrame = true;
+        return CaptureTarget(final);
+    }
 
     public RgbaImage CaptureScene(PresentationList value)
     {
+        CapturedThisFrame = true;
         var target = Raylib.LoadRenderTexture(OutputWidth, OutputHeight);
         try { DrawSceneTo(target, value); return CaptureTarget(target); }
         finally { Raylib.UnloadRenderTexture(target); }

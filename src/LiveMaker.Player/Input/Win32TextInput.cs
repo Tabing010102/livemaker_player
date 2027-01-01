@@ -18,6 +18,7 @@ public sealed partial class Win32TextInput : IDisposable
     private bool positioning, disposed;
     private (string? Name, int Mode, bool ReadOnly)? inputMode;
     internal Win32ConsoleShortcut? ConsoleShortcut { private get; init; }
+    internal Action? RequestRepaint { private get; init; }
     private bool screenshot;
     internal bool TakeScreenshotPress() { bool pressed = screenshot; screenshot = false; return pressed; }
     public string Composition { get; private set; } = "";
@@ -81,6 +82,11 @@ public sealed partial class Win32TextInput : IDisposable
     {
         try
         {
+            // Observe damage and input without consuming messages meant for GLFW or IMM.
+            // PAINT, SIZE, SHOWWINDOW, ACTIVATE, DISPLAYCHANGE, DPICHANGED, EXITSIZEMOVE, DWMCOMPOSITIONCHANGED.
+            if (message is 0x000f or 0x0005 or 0x0018 or 0x0006 or 0x007e or 0x02e0 or 0x0232 or 0x031e
+                or >= 0x100 and <= 0x109 or >= 0x201 and <= 0x20e or 0x233) // keyboard, buttons/wheel, drop
+                RequestRepaint?.Invoke();
             if (ConsoleShortcut?.Consume(message, wParam, lParam) == true) return 0;
             if (wParam == 0x7b && message is 0x100 or 0x101 or 0x104 or 0x105) // VK_F12: before GLFW/raylib's hard-coded native screenshot
             { if (message is 0x100 or 0x104 && (lParam & (1 << 30)) == 0) screenshot = true; return 0; }

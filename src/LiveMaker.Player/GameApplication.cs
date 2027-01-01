@@ -35,6 +35,7 @@ public sealed class GameFrame(LmVm vm, ScenePresenter presenter, SceneInput inpu
     public string? CaptureName { get; set; }
     public bool Stop { get; set; }
     public PlayerWindow? Window { get; init; }
+    internal long PresentCount { get; init; }
     public Action<PlayerInput>? InputRouter { get; init; }
     public Func<bool>? IsInputBlocked { get; init; }
     internal LocalizationOverlay Localization { get; init; } = null!;
@@ -507,6 +508,7 @@ public static class GameApplication
             debugger.AttachAgentControl(agentControl, deferSession: !agentEnabled);
         }
         started?.Invoke();
+        int presentCountdown = 3;
         for (int frame = 0; frame < options.Frames && !window.ShouldClose; frame++)
         {
             window.RefreshTheme();
@@ -532,7 +534,8 @@ public static class GameApplication
             if (replaced)
             {
                 replaced = false;
-                var resumed = new GameFrame(vm, presenter, input, lastClock.Now) { GameTime = vm.Now, Window = window, Localization = localization };
+                presentCountdown = 3;
+                var resumed = new GameFrame(vm, presenter, input, lastClock.Now) { GameTime = vm.Now, Window = window, Localization = localization, PresentCount = renderer.PresentCount };
                 options.Presented?.Invoke(new(resumed, renderer, true));
                 if (resumed.Stop) break;
                 framePacer?.Wait();
@@ -589,7 +592,7 @@ public static class GameApplication
             }
             var scripted = new GameFrame(vm, presenter, input, now)
             {
-                GameTime = startup.GameTime, Window = window, Localization = localization, InputRouter = RouteInput,
+                GameTime = startup.GameTime, Window = window, Localization = localization, InputRouter = RouteInput, PresentCount = renderer.PresentCount,
                 IsInputBlocked = () => localization.BlocksGameInput || startup.Playing
             };
             lastFrame = scripted;
@@ -629,6 +632,7 @@ public static class GameApplication
                 if (!startup.Playing) window.SetFullscreen(vm.Expressions.Resolve("@FullScr")!.Value.AsBool());
                 currentScene = startup.Scene ?? presenter.Build(); // input hits belong to the restored live objects
             }
+            bool firstGameFrame = !presented && !startup.Playing;
             presented = false;
             var gameScene = beforeLoad ?? currentScene; historicalDisplay = beforeLoad is not null;
             if (snapshotLayers) { world.GameScene = gameScene; world.HistoricalSummary = null; }
@@ -650,11 +654,24 @@ public static class GameApplication
             Stage("scene");
             bool ended = options.ExitAfterPages > 0 && pageCount >= options.ExitAfterPages || vm.State is VmState.Faulted or VmState.Terminated or VmState.Completed || frame + 1 == options.Frames;
             if (ended && scenario is { Finished: false }) scenario.Fail(scenarioHost!, $"Player ended in {vm.State} before scenario completion.");
+            bool titleReady = scenario is null && !titleTaken && presenter.ConfirmTarget() is { MenuIndex: >= 0 } && (vm.Flip?.Progress(startup.GameTime) ?? 1) >= 1;
             // Scripted runs can update without swapping every frame. Captures always render the current scene.
             if (scenario is null || frame % 4 == 0 || scripted.CaptureName is not null || scripted.Stop ||
                 captureTimes.TryPeek(out var due) && now >= due)
             {
-                renderer.Render(TimeSpan.FromMilliseconds(startup.GameTime));
+                renderer.Render(TimeSpan.FromMilliseconds(startup.GameTime), drawToWindow: false);
+                // Keep swapping long enough to refresh all buffers after damage. Poll exactly once on
+                // either path: EndDrawing already does it. Non-Windows backends also pace in EndDrawing.
+                bool repaint = window.TakeRepaintRequested();
+                if (renderer.LastRenderUpdatedFinal || repaint || firstGameFrame || renderer.CapturedThisFrame ||
+                    scripted.CaptureName is not null || pages.Count != 0 || titleReady && capturePages)
+                    presentCountdown = 3;
+                if (presentCountdown > 0 || !CanSkipPresent(options, framePacer?.TargetFps ?? 0))
+                {
+                    renderer.Present();
+                    if (presentCountdown > 0) presentCountdown--;
+                }
+                else Raylib.PollInputEvents();
                 if (snapshotLayers) renderer.RenderGameLayer(TimeSpan.FromMilliseconds(startup.GameTime), overlayDrawn);
                 presented = !startup.Playing; lastClock = playbackClock.Capture(now);
                 if (ShouldShowStartupShortcutHint(options, presented, startupHintShown, localization.HasActiveToast, localization.Visible,
@@ -671,7 +688,7 @@ public static class GameApplication
                 if (perfTitle is null) window.Caption.Refresh(); else perfTitle.Presented(vm.Project?.ProjectName.Text, renderer.Viewport.Scale);
             }
             Stage("render-and-present");
-            if (scenario is null && !titleTaken && presenter.ConfirmTarget() is { MenuIndex: >= 0 } && (vm.Flip?.Progress(startup.GameTime) ?? 1) >= 1)
+            if (titleReady)
             {
                 if (options.ScreenshotDirectory is not null || options.ExitAfterPages > 0) Save("title", "title.png", "");
                 titleTaken = true;
@@ -751,6 +768,9 @@ public static class GameApplication
 
         static int[] Without(IReadOnlyList<int> keys, KeyboardKey key) => keys.Where(k => k != (int)key).ToArray();
     }
+
+    internal static bool CanSkipPresent(GameOptions options, int targetFps) => targetFps > 0 && !options.VirtualTime &&
+        options.Scenario is null && options.Presented is null && options.ScreenshotDirectory is null && options.CaptureTimesMs.Count == 0;
 
     internal static void HandleDrop(string[] paths, LocalizationOverlay overlay, Func<string, bool> confirm, Action<string> open, Action<string>? addAssetPack = null)
     {

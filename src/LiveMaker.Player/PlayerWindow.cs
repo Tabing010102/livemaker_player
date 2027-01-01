@@ -36,11 +36,28 @@ public sealed class PlayerWindow : IDisposable
     private bool swallowMute, swallowRestart;
     public int LogicalWidth { get; private set; }
     public int LogicalHeight { get; private set; }
-    internal void SetLogicalSize(int width, int height) => (LogicalWidth, LogicalHeight) = (width, height);
+    internal void SetLogicalSize(int width, int height)
+    {
+        (LogicalWidth, LogicalHeight) = (width, height);
+        repaintRequested = true;
+    }
     public int FramebufferWidth => Math.Max(1, Raylib.GetRenderWidth());
     public int FramebufferHeight => Math.Max(1, Raylib.GetRenderHeight());
     public Viewport Viewport => Viewport.Fit(LogicalWidth, LogicalHeight, FramebufferWidth, FramebufferHeight);
     private bool closeRequested;
+    private bool repaintRequested = true;
+    private Vector2 previousMouse;
+    private (int Width, int Height, int RenderWidth, int RenderHeight, bool Minimized, bool Hidden) lastSurface;
+    internal bool TakeRepaintRequested()
+    {
+        // Together with the logical size these dimensions determine both viewports in Present.
+        var surface = (Raylib.GetScreenWidth(), Raylib.GetScreenHeight(), FramebufferWidth, FramebufferHeight,
+            (bool)Raylib.IsWindowMinimized(), (bool)Raylib.IsWindowHidden());
+        bool repaint = repaintRequested || surface != lastSurface;
+        lastSurface = surface;
+        repaintRequested = false;
+        return repaint;
+    }
     public bool ShouldClose => closeRequested || Raylib.WindowShouldClose();
     internal void RequestClose() => closeRequested = true;
     public bool Focused => Raylib.IsWindowFocused();
@@ -68,12 +85,25 @@ public sealed class PlayerWindow : IDisposable
         Raylib.SetConfigFlags(ConfigFlags.ResizableWindow | ConfigFlags.HighDpiWindow | ConfigFlags.AlwaysRunWindow | (hidden ? ConfigFlags.HiddenWindow : 0));
         Raylib.InitWindow(width, height, Title);
         if (!Raylib.IsWindowReady()) throw new InvalidOperationException("Window initialization failed.");
-        try { if (OperatingSystem.IsWindows()) { RefreshTheme(); textInput = new(Handle) { ConsoleShortcut = consoleShortcut }; cursor = new(Handle); } }
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                RefreshTheme();
+                textInput = new(Handle) { ConsoleShortcut = consoleShortcut, RequestRepaint = () => repaintRequested = true };
+                cursor = new(Handle);
+            }
+        }
         catch { if (OperatingSystem.IsWindows()) textInput?.Dispose(); Raylib.CloseWindow(); throw; }
         Raylib.SetExitKey(KeyboardKey.Null);
     }
 
-    public void SetFullscreen(bool enabled) { if (Fullscreen != enabled) Raylib.ToggleBorderlessWindowed(); }
+    public void SetFullscreen(bool enabled)
+    {
+        if (Fullscreen == enabled) return;
+        repaintRequested = true;
+        Raylib.ToggleBorderlessWindowed();
+    }
     internal void StepScale(int direction)
     {
         int index = 0;
@@ -89,6 +119,7 @@ public sealed class PlayerWindow : IDisposable
     private void ApplyScale(double value)
     {
         if (!WindowSizing.Scales.Contains(value)) throw new ArgumentOutOfRangeException(nameof(value));
+        repaintRequested = true;
         scale = value; SetFullscreen(false);
         // Cocoa takes window sizes in points. The Retina backing scale is already in GetRenderWidth/Height.
         var size = WindowSizing.Size(LogicalWidth, LogicalHeight, scale, OperatingSystem.IsMacOS() ? 1 : Dpi.X);
@@ -101,6 +132,7 @@ public sealed class PlayerWindow : IDisposable
             ApplyScale(preference.Source == UiText.PsSaved ? WindowSizing.FitSaved(LogicalWidth, LogicalHeight, preference.Value, Handle, Dpi.X) : preference.Value);
         else if (!initial)
         {
+            repaintRequested = true;
             SetFullscreen(false); scale = preference.Value;
             var size = WindowSizing.Size(LogicalWidth, LogicalHeight, scale);
             Raylib.SetWindowSize(options.Width > 0 ? options.Width : size.Width, options.Height > 0 ? options.Height : size.Height);
@@ -166,6 +198,7 @@ public sealed class PlayerWindow : IDisposable
     public PlayerInput ReadInput()
     {
         Vector2 screen = Raylib.GetMousePosition();
+        if (screen != previousMouse) { previousMouse = screen; repaintRequested = true; }
         Vector2 output = screen * new Vector2((float)FramebufferWidth / Raylib.GetScreenWidth(), (float)FramebufferHeight / Raylib.GetScreenHeight());
         Span<int> pressed = stackalloc int[PolledKeys.Length + 1]; // Win32's intercepted F12 is appended last.
         Span<int> released = stackalloc int[PolledKeys.Length];
