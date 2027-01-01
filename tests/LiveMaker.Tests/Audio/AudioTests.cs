@@ -7,6 +7,86 @@ namespace LiveMaker.Tests.Audio;
 public sealed class AudioTests(ITestOutputHelper output)
 {
     [Fact]
+    public void ControlChangesPublishBeforeReturningIncludingRenameRemovalAndRestore()
+    {
+        using var mixer = new AudioMixer(1000);
+        var clip = AudioClip.Silence(1000, 1000);
+        mixer.Play("voice", clip, new(Volume: .25f));
+        var state = new PlaybackState(TimeSpan.Zero, TimeSpan.FromSeconds(1), true, false, false, .25f);
+        Assert.Equal(state, mixer.GetState("voice"));
+        mixer.Pause("voice"); state = state with { Playing = false, Paused = true };
+        Assert.Equal(state, mixer.GetState("voice"));
+        mixer.Seek("voice", TimeSpan.FromMilliseconds(128)); state = state with { Position = TimeSpan.FromMilliseconds(128) };
+        Assert.Equal(state, mixer.GetState("voice"));
+        mixer.SetLoop("voice", true); state = state with { Looping = true };
+        Assert.Equal(state, mixer.GetState("voice"));
+        mixer.SetVolume("voice", .75f); state = state with { Volume = .75f };
+        Assert.Equal(state, mixer.GetState("voice"));
+        mixer.Pause("voice", false); state = state with { Playing = true, Paused = false };
+        Assert.Equal(state, mixer.GetState("voice"));
+        mixer.Play("tail", clip);
+        mixer.Stop("voice", TimeSpan.FromMilliseconds(16), retiringName: "tail");
+        Assert.Null(mixer.GetState("voice")); Assert.Equal(state, mixer.GetState("tail"));
+        var saved = mixer.CaptureVoices();
+        mixer.Stop("tail"); Assert.Equal(state with { Playing = false }, mixer.GetState("tail"));
+        mixer.Remove("tail"); Assert.Null(mixer.GetState("tail"));
+        mixer.RestoreVoices(saved, _ => clip); Assert.Equal(state, mixer.GetState("tail"));
+        mixer.Render(new float[32]);
+        Assert.Equal(state with { Playing = false, Position = TimeSpan.FromMilliseconds(144), Volume = 0 }, mixer.GetState("tail"));
+    }
+
+    [Fact]
+    public async Task ConcurrentReadsSeeOneCompletedPhaseGainAndPlayState()
+    {
+        using var mixer = new AudioMixer(1000);
+        var clip = AudioClip.Silence(1000, 1024);
+        var options = new PlaybackOptions(FadeIn: clip.Duration);
+        mixer.Play("voice", clip, options);
+        using var started = new ManualResetEventSlim();
+        using var done = new ManualResetEventSlim();
+        var render = Task.Run(() =>
+        {
+            var samples = new float[2];
+            do
+            {
+                for (int i = 0; i < 1024; i++)
+                {
+                    mixer.Render(samples);
+                    if (i == 0) started.Set();
+                }
+                mixer.Play("voice", clip, options);
+            } while (!done.IsSet);
+        }, TestContext.Current.CancellationToken);
+        try
+        {
+            Assert.True(started.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+            for (int i = 0; i < 50_000; i++)
+            {
+                var state = mixer.GetState("voice")!;
+                // The ramp advances exactly 1/1024 per millisecond, including the last frame.
+                Assert.Equal((float)(state.Position.TotalMilliseconds / 1024), state.Volume);
+                Assert.Equal(state.Position < state.Duration, state.Playing);
+                Assert.False(state.Paused);
+            }
+        }
+        finally { done.Set(); await render; }
+    }
+
+    [Fact]
+    public void RenderingAndReadingPublishedValuesAllocateNothingAfterWarmup()
+    {
+        using var mixer = new AudioMixer();
+        mixer.Play("music", AudioClip.Silence(44100, 128), new(Loop: true));
+        mixer.Play("voice", new(48000, 1, [0f, .125f]), new(Loop: true, FadeIn: TimeSpan.FromSeconds(1)));
+        var buffer = new float[96];
+        mixer.Render(buffer); _ = mixer.ReadState("voice");
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 512; i++) { mixer.Render(buffer); _ = mixer.ReadState("voice"); }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(0L, allocated);
+    }
+
+    [Fact]
     public void SessionRestoresMixOrderFractionalPhaseAndRetiringEnvelope()
     {
         using var live = new AudioMixer(); using var cold = new AudioMixer();

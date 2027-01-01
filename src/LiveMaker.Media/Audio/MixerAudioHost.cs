@@ -137,7 +137,7 @@ public sealed partial class MixerAudioHost(AudioMixer mixer, bool virtualClock, 
     {
         if (frozenPlayback is not null) return frozenPlayback.GetValueOrDefault(name);
         if (!tracks.TryGetValue(name, out var track)) return default;
-        var state = Mixer.GetState(Key(name));
+        var state = Mixer.ReadState(Key(name));
         return new(track.Clip.Duration.TotalMilliseconds, state?.Position.TotalMilliseconds ?? track.StartPosition,
             state?.Playing ?? false, state?.Paused ?? false,
             track.RepeatPosition ?? track.Clip.LoopStartFrame * 1000.0 / track.Clip.SampleRate);

@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 namespace LiveMaker.Media.Audio;
 
 public sealed record PlaybackOptions(bool Loop = false, float Volume = 1, TimeSpan FadeIn = default, float Pan = 0);
@@ -9,6 +11,8 @@ public sealed record PlaybackState(TimeSpan Position, TimeSpan Duration, bool Pl
 /// </summary>
 public sealed partial class AudioMixer : IDisposable
 {
+    private readonly record struct VoiceState(long Phase, float Gain, bool Playing, bool Paused, bool Loop);
+
     private sealed class Voice(AudioClip clip, PlaybackOptions options)
     {
         public readonly AudioClip Clip = clip;
@@ -20,10 +24,41 @@ public sealed partial class AudioMixer : IDisposable
         public float Gain = options.Volume, FadeFrom, FadeTarget, Pan = options.Pan;
         public double Envelope, DecibelStep;
         public long FadeLength, FadeElapsed;
+
+        // Writers already own gate. Keep the sequence odd only while copying the completed
+        // state, so a reader never has to wait for the sample loop or a decoder request.
+        private int sequence;
+        private VoiceState published;
+        public void Publish()
+        {
+            var next = new VoiceState(Phase, Gain, Playing && !Paused, Paused, Loop);
+            int odd = Interlocked.Increment(ref sequence);
+            published = next;
+            Volatile.Write(ref sequence, unchecked(odd + 1));
+        }
+
+        public VoiceState Read()
+        {
+            var spin = new SpinWait();
+            while (true)
+            {
+                int before = Volatile.Read(ref sequence);
+                if ((before & 1) == 0)
+                {
+                    var result = published;
+                    Thread.MemoryBarrier(); // Finish the entire copy before checking for an overlapping write.
+                    if (before == Volatile.Read(ref sequence)) return result;
+                }
+                spin.SpinOnce();
+            }
+        }
     }
 
     private readonly object gate = new();
-    private readonly Dictionary<string, Voice> voices = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Voice> voices = new(StringComparer.Ordinal);
+    // ConcurrentDictionary.Values allocates and has no stable order. Keep the original
+    // dictionary for Render and session capture; modify both indexes only under gate.
+    private readonly Dictionary<string, Voice> mixOrder = new(StringComparer.Ordinal);
     private readonly List<Task> retiring = [];
     public int OutputSampleRate { get; }
     private long underrunFrames;
@@ -69,22 +104,37 @@ public sealed partial class AudioMixer : IDisposable
         long fade = FadeFrames(options.FadeIn);
         var voice = new Voice(clip, options);
         if (fade > 0) { voice.Gain = 0; StartFade(voice, options.Volume, fade, false); }
-        Voice? previous;
-        lock (gate) { voices.Remove(name, out previous); voices[name] = voice; }
-        Retire(previous);
-    }
-
-    public PlaybackState? GetState(string name)
-    {
         lock (gate)
         {
-            if (!voices.TryGetValue(name, out var v)) return null;
-            long ticks = (long)((Int128)v.Phase * TimeSpan.TicksPerSecond / ((long)OutputSampleRate * v.Clip.SampleRate));
-            return new(TimeSpan.FromTicks(ticks), v.Clip.Duration, v.Playing && !v.Paused, v.Paused, v.Loop, v.Gain);
+            mixOrder.TryGetValue(name, out var previous);
+            Install(name, voice);
+            Retire(previous);
         }
     }
 
-    public void Pause(string name, bool paused = true) { lock (gate) if (voices.TryGetValue(name, out var v)) v.Paused = paused; }
+    private void Install(string name, Voice voice)
+    {
+        voice.Publish();
+        mixOrder[name] = voice;
+        voices[name] = voice;
+    }
+
+    // The VM consumes the value directly. Keep the existing public reference type for callers.
+    internal (TimeSpan Position, TimeSpan Duration, bool Playing, bool Paused, bool Looping, float Volume)? ReadState(string name)
+    {
+        if (!voices.TryGetValue(name, out var voice)) return null;
+        var state = voice.Read();
+        long ticks = (long)((Int128)state.Phase * TimeSpan.TicksPerSecond / ((long)OutputSampleRate * voice.Clip.SampleRate));
+        return (TimeSpan.FromTicks(ticks), voice.Clip.Duration, state.Playing, state.Paused, state.Loop, state.Gain);
+    }
+
+    public PlaybackState? GetState(string name) => ReadState(name) is { } s
+        ? new(s.Position, s.Duration, s.Playing, s.Paused, s.Looping, s.Volume) : null;
+
+    public void Pause(string name, bool paused = true)
+    {
+        lock (gate) if (voices.TryGetValue(name, out var v)) { v.Paused = paused; v.Publish(); }
+    }
     public void SetPan(string name, float pan)
     {
         if (!float.IsFinite(pan) || Math.Abs(pan) > 1) throw new ArgumentOutOfRangeException(nameof(pan));
@@ -92,9 +142,11 @@ public sealed partial class AudioMixer : IDisposable
     }
     public void Remove(string name)
     {
-        Voice? previous;
-        lock (gate) voices.Remove(name, out previous);
-        Retire(previous);
+        lock (gate)
+        {
+            mixOrder.Remove(name);
+            if (voices.TryRemove(name, out var previous)) Retire(previous);
+        }
     }
     private void Retire(Voice? voice)
     {
@@ -103,8 +155,19 @@ public sealed partial class AudioMixer : IDisposable
     }
     public void Dispose()
     {
-        foreach (string name in voices.Keys.ToArray()) Remove(name);
-        Task.WaitAll(retiring.ToArray(), TimeSpan.FromSeconds(7)); retiring.Clear();
+        Task[] pending;
+        lock (gate)
+        {
+            ClearVoices();
+            pending = retiring.ToArray(); retiring.Clear();
+        }
+        Task.WaitAll(pending, TimeSpan.FromSeconds(7));
+    }
+    private void ClearVoices()
+    {
+        voices.Clear();
+        foreach (var voice in mixOrder.Values) Retire(voice);
+        mixOrder.Clear();
     }
     /// <summary>Offline/test pre-roll only. Never called from Render or the real-time Player loop.</summary>
     public async Task<bool> WaitForBufferAsync(string name, TimeSpan position, TimeSpan timeout)
@@ -135,14 +198,9 @@ public sealed partial class AudioMixer : IDisposable
     public void Stop(string name, TimeSpan fadeOut = default, bool decibelFade = false, string? retiringName = null)
     {
         long frames = FadeFrames(fadeOut);
-        Voice? previous = null;
         lock (gate)
             if (voices.TryGetValue(name, out var v))
             {
-                if (retiringName is not null && name != retiringName)
-                {
-                    voices.Remove(retiringName, out previous); voices.Remove(name); voices.Add(retiringName, v);
-                }
                 if (frames == 0) v.Playing = false;
                 else
                 {
@@ -155,15 +213,22 @@ public sealed partial class AudioMixer : IDisposable
                         v.DecibelStep = Math.Pow(Math.Min(1, 1e-5 / v.Gain), 0.5 / frames);
                     }
                 }
+                if (retiringName is not null && name != retiringName)
+                {
+                    mixOrder.Remove(retiringName, out var previous);
+                    mixOrder.Remove(name); voices.TryRemove(name, out _);
+                    Install(retiringName, v);
+                    Retire(previous);
+                }
+                else v.Publish();
             }
-        Retire(previous);
     }
 
     public void SetVolume(string name, float volume, TimeSpan fade = default)
     {
         ValidateVolume(volume);
         long frames = FadeFrames(fade);
-        lock (gate) if (voices.TryGetValue(name, out var v)) StartFade(v, volume, frames, false);
+        lock (gate) if (voices.TryGetValue(name, out var v)) { StartFade(v, volume, frames, false); v.Publish(); }
     }
 
     public void Seek(string name, TimeSpan position)
@@ -176,6 +241,7 @@ public sealed partial class AudioMixer : IDisposable
                 v.Playing = v.Phase < v.Clip.FrameCount * OutputSampleRate;
                 v.Cursor?.Request(v.Phase / OutputSampleRate, v.Loop, v.LoopStart, v.LoopEnd);
                 v.Cursor?.Seek(v.Phase / OutputSampleRate);
+                v.Publish();
             }
     }
 
@@ -192,6 +258,7 @@ public sealed partial class AudioMixer : IDisposable
                 }
                 v.Loop = loop;
                 v.Cursor?.Request(v.Phase / OutputSampleRate, v.Loop, v.LoopStart, v.LoopEnd);
+                v.Publish();
             }
     }
 
@@ -216,8 +283,9 @@ public sealed partial class AudioMixer : IDisposable
                 rampRemaining = rampFrames;
             }
             bool silent = currentGain == 0f && target == 0f;
-            foreach (var v in voices.Values)
+            foreach (var pair in mixOrder)
             {
+                var v = pair.Value;
                 if (!v.Playing || v.Paused) continue;
                 long end = (v.Loop ? v.LoopEnd : v.Clip.FrameCount) * OutputSampleRate;
                 long start = v.LoopStart * OutputSampleRate;
@@ -262,6 +330,7 @@ public sealed partial class AudioMixer : IDisposable
                     else { v.Phase = end; v.Playing = false; }
                 }
                 v.Cursor?.Request(v.Phase / OutputSampleRate, v.Loop, v.LoopStart, v.LoopEnd);
+                v.Publish();
             }
             if (silent) return;
             int sample = 0;

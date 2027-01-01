@@ -58,7 +58,7 @@ public sealed partial class AudioMixer
 {
     internal SessionVoice[] CaptureVoices()
     {
-        lock (gate) return voices.Select(p =>
+        lock (gate) return mixOrder.Select(p =>
         {
             var v = p.Value;
             return new SessionVoice(p.Key, v.Phase, v.Playing, v.Paused, v.Loop, v.LoopStart, v.LoopEnd, v.Gain, v.Pan,
@@ -68,8 +68,12 @@ public sealed partial class AudioMixer
 
     internal void RestoreVoices(SessionVoice[] saved, Func<string, AudioClip> source)
     {
-        foreach (var voice in voices.Values) Retire(voice);
-        voices.Clear(); // Remove leaves holes which Dictionary would refill in reverse order.
+        lock (gate) RestoreOrdered(saved, source);
+    }
+
+    private void RestoreOrdered(SessionVoice[] saved, Func<string, AudioClip> source)
+    {
+        ClearVoices(); // Remove leaves holes which Dictionary would refill in reverse order.
         foreach (var v in saved)
         {
             var clip = source(v.Name);
@@ -84,7 +88,7 @@ public sealed partial class AudioMixer
                 Gain = v.Gain, Pan = v.Pan, FadeFrom = v.FadeFrom, FadeTarget = v.FadeTarget, FadeLength = v.FadeLength,
                 FadeElapsed = v.FadeElapsed, StopAfterFade = v.StopAfterFade, Envelope = v.Envelope, DecibelStep = v.DecibelStep
             };
-            voices.Add(v.Name, live);
+            Install(v.Name, live);
             live.Cursor?.Request(v.Phase / OutputSampleRate, v.Loop, v.Start, v.End);
             live.Cursor?.Seek(v.Phase / OutputSampleRate);
         }
@@ -93,7 +97,7 @@ public sealed partial class AudioMixer
     // Only the staging mixer is primed; there is no device callback and no device lock here.
     internal void PrimeVoices()
     {
-        var ready = voices.Values.Where(v => v.Playing && v.Cursor is not null && v.Phase / OutputSampleRate < v.Clip.FrameCount)
+        var ready = mixOrder.Values.Where(v => v.Playing && v.Cursor is not null && v.Phase / OutputSampleRate < v.Clip.FrameCount)
             .Select(v => WaitForCursor(v.Cursor, v.Phase / OutputSampleRate, TimeSpan.FromSeconds(5)));
         try
         {
