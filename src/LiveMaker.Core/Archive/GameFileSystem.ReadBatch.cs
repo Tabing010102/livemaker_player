@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO.Enumeration;
 
 namespace LiveMaker.Core.Archive;
@@ -17,7 +18,7 @@ public sealed partial class GameFileSystem
     private long memoryGeneration, mountGeneration;
     private readonly Stack<ReadState> readPool = new(2);
     // Only syntax survives a frame. Never reuse winners, misses or link checks across frames.
-    private readonly Dictionary<string, Request> requests = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Request> requests = new(StringComparer.Ordinal);
     private readonly record struct Request(string Prefix, string Path, string? Label, string[] Candidates, MediaCategory? Category);
     private Request ParseRequest(string reference, bool cache)
     {
@@ -28,8 +29,8 @@ public sealed partial class GameFileSystem
             prefix == "" ? MediaOverrideIndex.Category(Path.GetExtension(path)) : null);
         if (cache)
         {
-            if (requests.Count == 1024) requests.Clear();
-            requests[reference] = request;
+            if (requests.Count >= 1024) requests.Clear();
+            requests.TryAdd(reference, request);
         }
         return request;
     }

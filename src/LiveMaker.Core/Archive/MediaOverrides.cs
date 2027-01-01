@@ -137,7 +137,7 @@ public sealed class MediaOverrideIndex
         var files = Map(stems, category);
         string key = Stem(relative).ToString().ToUpperInvariant();
         int rank = Priority(relative, category);
-        if (!files.TryGetValue(key, out var current) || rank <= current.Priority)
+        if (!files.TryGetValue(key, out var current) || rank < current.Priority)
             files[key] = new(key + Extensions(category)[rank], physical, rank);
     }
 

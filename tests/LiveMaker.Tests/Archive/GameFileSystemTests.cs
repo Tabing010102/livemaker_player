@@ -7,6 +7,25 @@ namespace LiveMaker.Tests.Archive;
 public sealed class GameFileSystemTests
 {
     [Fact]
+    public async Task IndependentReadersShareRequestParsingAcrossCacheResets()
+    {
+        using var temp = new ArchiveTemporaryDirectory();
+        using var files = GameFileSystem.Open(temp.Path);
+        files.WriteAllBytes("mem:icon.png", [1]);
+        await Task.WhenAll(Enumerable.Range(0, 4).Select(reader => Task.Run(() =>
+        {
+            using var batch = files.BeginReadBatch();
+            for (int i = 0; i < 1500; i++)
+            {
+                string label = $"{reader}-{i}";
+                var result = batch.Resolve("mem:icon.gal:" + label)!;
+                Assert.Equal("mem:icon.png", result.Path);
+                Assert.Equal(label, result.Label);
+            }
+        }, TestContext.Current.CancellationToken)));
+    }
+
+    [Fact]
     public void SharedTranslationPrefixesUseOneListingPerDirectoryAndRefreshAtTheNextFrame()
     {
         using var temp = new ArchiveTemporaryDirectory();
