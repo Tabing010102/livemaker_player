@@ -33,7 +33,7 @@ public sealed partial class LmVm
             "@DISPLAYMODECOUNT" => SystemHost.DisplayModes.Count, "@ISDEBUG" => false,
             "@FONTS" or "@FIXEDFONTS" => "sans-serif", "@MIDIPORTS" => "silent", _ => null
         };
-        if (fixedValue is { } value) return new(() => value);
+        if (fixedValue is { } value) return ValueReference.Constant(value);
         if (normalized == "@MOUSEX") return new(() => Input.MouseX, v => Input.MouseX = v.AsInt());
         if (normalized == "@MOUSEY") return new(() => Input.MouseY, v => Input.MouseY = v.AsInt());
         if (normalized == "@HISTORYMAXCOUNT") return new(() => GetHistoryMaxCount(""), v => SetHistoryMaxCount("", v.AsInt()));

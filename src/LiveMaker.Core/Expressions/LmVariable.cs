@@ -1,3 +1,4 @@
+using System.Buffers;
 using LiveMaker.Core.Formats.Lsb;
 
 namespace LiveMaker.Core.Expressions;
@@ -30,6 +31,32 @@ public sealed class LmVariable(OperandType type)
             offset = checked(offset * dimensions[i] + indices[i]);
         }
         return offset;
+    }
+    internal int Offset(ReadOnlySpan<TempSlot> indices)
+    {
+        // Index getters can throw or resize the array. Read all of them before checking its shape.
+        if (indices.Length == 1)
+        {
+            int index = indices[0].Value.AsInt();
+            if (dimensions.Length != 1) throw new ExpressionEvaluationException("Array rank mismatch.");
+            return AppendIndex(0, 0, index);
+        }
+        int[]? rented = null;
+        Span<int> coordinates = indices.Length <= 16 ? stackalloc int[indices.Length] : (rented = ArrayPool<int>.Shared.Rent(indices.Length));
+        try
+        {
+            for (int i = 0; i < indices.Length; i++) coordinates[i] = indices[i].Value.AsInt();
+            if (indices.Length != dimensions.Length) throw new ExpressionEvaluationException("Array rank mismatch.");
+            int offset = 0;
+            for (int i = 0; i < indices.Length; i++) offset = AppendIndex(offset, i, coordinates[i]);
+            return offset;
+        }
+        finally { if (rented is not null) ArrayPool<int>.Shared.Return(rented); }
+    }
+    private int AppendIndex(int offset, int dimension, int index)
+    {
+        if ((uint)index >= dimensions[dimension]) throw new ExpressionEvaluationException("Array index out of range.");
+        return checked(offset * dimensions[dimension] + index);
     }
     public void Resize(params int[] sizes)
     {
@@ -115,19 +142,41 @@ public sealed class LmVariable(OperandType type)
 }
 
 /// <summary>Preserves lvalues, including array elements and writable system variables.</summary>
-public sealed class ValueReference(Func<LmValue> get, Action<LmValue>? set = null, LmVariable? variable = null,
-    Func<IReadOnlyList<int>, ValueReference>? element = null)
+public sealed class ValueReference
 {
-    public LmVariable? Variable { get; } = variable;
-    public bool CanWrite => set is not null;
-    public LmValue Value => get();
-    public void Set(LmValue value) { if (set is null) throw new ExpressionEvaluationException("Value is read-only."); set(value); }
-    internal ValueReference ElementFromOperands(ReadOnlySpan<FunctionArgument> operands)
+    private readonly Func<LmValue>? get;
+    private readonly Action<LmValue>? set;
+    private readonly Func<IReadOnlyList<int>, ValueReference>? element;
+    private readonly int directIndex;
+    private readonly LmValue constant;
+    public ValueReference(Func<LmValue> get, Action<LmValue>? set = null, LmVariable? variable = null,
+        Func<IReadOnlyList<int>, ValueReference>? element = null)
     {
+        this.get = get; this.set = set; Variable = variable; this.element = element;
+    }
+    private ValueReference(LmVariable variable, int index) { Variable = variable; directIndex = index; }
+    private ValueReference(LmValue value) => constant = value;
+    public static ValueReference For(LmVariable variable, int? index = null) => new(variable, index ?? -1);
+    public static ValueReference Constant(LmValue value) => new(value);
+    public LmVariable? Variable { get; }
+    public bool CanWrite => get is null ? Variable is not null : set is not null;
+    public LmValue Value => get is not null ? get() : Variable?.Get(directIndex == -1 ? 0 : directIndex) ?? constant;
+    public void Set(LmValue value)
+    {
+        if (get is null && Variable is { } variable)
+        {
+            if (directIndex == -1) variable.SetScalar(value); else variable.Set(value, directIndex);
+        }
+        else if (set is not null) set(value);
+        else throw new ExpressionEvaluationException("Value is read-only.");
+    }
+    internal TempSlot ElementFromOperands(ReadOnlySpan<TempSlot> operands)
+    {
+        if (element is null && Variable is { } array) return TempSlot.Element(array, operands);
         // A custom element reference may capture the indices after returning.
         var indices = new int[operands.Length];
         for (int i = 0; i < operands.Length; i++) indices[i] = operands[i].Value.AsInt();
-        return Element(indices);
+        return new(Element(indices));
     }
     public ValueReference Element(IReadOnlyList<int> indices)
     {
@@ -137,8 +186,6 @@ public sealed class ValueReference(Func<LmValue> get, Action<LmValue>? set = nul
         if ((uint)index >= array.Count) throw new ExpressionEvaluationException($"Array index {index} outside {array.Count} elements.");
         return For(array, index);
     }
-    public static ValueReference For(LmVariable variable, int? index = null) => new(() => variable.Get(index ?? 0),
-        v => { if (index is { } elementIndex) variable.Set(v, elementIndex); else variable.SetScalar(v); }, variable);
 }
 
 public readonly record struct FunctionArgument(LmValue Scalar, ValueReference? Reference = null)

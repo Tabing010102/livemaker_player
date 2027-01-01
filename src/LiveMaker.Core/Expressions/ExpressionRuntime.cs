@@ -31,8 +31,7 @@ public sealed class ExpressionRuntime : IExpressionContext
     {
         if (name.Equals("@Temp", StringComparison.OrdinalIgnoreCase)) return Variables.Resolve(TempVariable);
         if (name.StartsWith('@')) return SystemResolver?.Invoke(name);
-        if (ExpressionConstants.TryGet(name, out var value)) return new(() => value);
-        return Variables.Resolve(name);
+        return ExpressionConstants.Resolve(name) ?? Variables.Resolve(name);
     }
     public LmValue Invoke(CalcFunction function, IReadOnlyList<FunctionArgument> arguments) => Functions.Invoke(function, arguments);
     internal LmValue Unimplemented(CalcFunction function)
@@ -56,13 +55,22 @@ public static class ExpressionConstants
         ["VkmPAGEUP"] = 33, ["VkmPAGEDOWN"] = 34, ["VkmEND"] = 35, ["VkmHOME"] = 36,
         ["VkmLEFT"] = 37, ["VkmUP"] = 38, ["VkmRIGHT"] = 39, ["VkmDOWN"] = 40, ["VkmINSERT"] = 45, ["VkmDELETE"] = 46
     };
+    private static readonly Dictionary<string, ValueReference> References;
     static ExpressionConstants()
     {
         for (int i = 0; i < NativeKinds.Length; i++) Values[NativeKinds[i]] = i;
+        foreach (var property in Enum.GetValues<PropertyType>()) Values[property.ToString()] = (int)property - 1;
+        foreach (var property in Enum.GetValues<Cinema.CinemaProperty>()) Values[property.ToString()] = (int)property;
+        foreach (char key in "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ") Values["Vkm" + key] = (int)key;
+        for (int i = 1; i <= 12; i++) Values["VkmF" + i.ToString(System.Globalization.CultureInfo.InvariantCulture)] = 111 + i;
+        References = Values.ToDictionary(p => p.Key, p => ValueReference.Constant(p.Value), StringComparer.OrdinalIgnoreCase);
     }
-    public static bool TryGet(string name, out LmValue value)
+    internal static ValueReference? Resolve(string name) => References.TryGetValue(name, out var reference) ? reference
+        : TryParse(name, out var value) ? ValueReference.Constant(value) : null;
+    public static bool TryGet(string name, out LmValue value) => Values.TryGetValue(name, out value) || TryParse(name, out value);
+    // Keep the parser for noncanonical spellings; do not retain arbitrary script strings in a global cache.
+    private static bool TryParse(string name, out LmValue value)
     {
-        if (Values.TryGetValue(name, out value)) return true;
         if (name.StartsWith("COP_", StringComparison.OrdinalIgnoreCase) && Enum.TryParse<Cinema.CinemaProperty>(name, true, out var cinemaProperty))
         { value = (int)cinemaProperty; return true; }
         if (name.StartsWith("PR_", StringComparison.OrdinalIgnoreCase) && Enum.TryParse<PropertyType>(name, true, out var property)) { value = (int)property - 1; return true; }
