@@ -82,7 +82,8 @@ dotnet run --project src/LiveMaker.Cli -- import-vntt <游戏> <译文目录/zh-
 
 - F6、拖放、`--translations DIR` 按相同优先级识别：① DIR 本身是包；② 否则选其直接子目录中的所有包；③ 前两者均未命中，再查 `DIR/translations/` 的直接子目录。包以根 `manifest.json` 或上述布局里的译文为标志（`literals.json`、`variables.json` 或 `scripts/` 下的 `.lsb.json` / `.lcm.json`）；仅有 `meta/` 或普通 `scripts/` 目录不是译文。多个包按目录名序数排序。`--translations` 默认游戏的 `translations`；命令行用 `--lang 文件夹名` 选择，单独指定来源不切换语言。游戏内添加时选首个新包；记忆选择与 CLI 优先级见[操作说明](../debug-console.md)。`.lsc:标签` 用 GamePath 归一后序数忽略大小写查。LoadReport 记坏/缺旁车与多个目录指同一资源，逐资源隔离；Apply 原地改每次新读的脚本一次。Translation 层已有离线脚本不再套译；DB 加载前 `CreateNameTableOverride` 以原锚点生成内存 BOM 字节，物理名字表优先。
 - `TranslationSession.Select/Reload` 刷新挂载、名字表及脚本缓存；活动帧按同位置/相同命令及行号结构重绑，TextIns.Wait 保对象身份。以不变控制 glyph 及区间相对进度映射，保条件、变量结果、等待、已消费事件/跨位跳过集合（写 companion）；重排不增指令、已读、页完成或历史。后续页即用新包；自动分页变化从当前页起点继续。控制流或控制 glyph 不兼容的离线脚本需重启。
-- 静态 PR_TEXT 仅在现值仍等于创建常量时更新；菜单状态按原索引留存。DB 名字与未完成消息中的 HistChar 按图键更新，冻结历史和 DisplayOnly 不改。每1000播放 ms 比包中相对路径/长度/修改时间，F9 可立即重载；manifest 坏保当前选择并报，单目录坏隔离。VFS 修订使图像、LPM、状态条切片、GPU纹理失效。字体覆盖/语言推荐＋默认 fallback 改动时失效布局并重排，[输入隔离](player.md#本地化覆盖层p5-l10n)。
+- 静态 PR_TEXT 仅在现值仍等于创建常量时更新；菜单状态按原索引留存。DB 名字与未完成消息中的 HistChar 按图键更新，冻结历史和 DisplayOnly 不改。F9 可立即重载；manifest 坏保当前选择并报，单目录坏隔离。VFS 修订使图像、LPM、状态条切片、GPU纹理失效。字体覆盖/语言推荐＋默认 fallback 改动时失效布局并重排，[输入隔离](player.md#本地化覆盖层p5-l10n)。
+- 译包检测与重载：挂载时建立基线。直接构造和虚拟时间每 1000 播放毫秒同步检测。实时播放监听当前语言和资源包的目录树，变动静默 200 毫秒后在后台检查，另每 10 秒兜底；目录缺失或无法监听时改为每秒后台检查。按完整路径、长度和 UTC 修改时间单遍计算顺序无关的摘要，跳过重解析点与 `*-report.json`。同时保留长度和时间戳的原地改写仍需 F9。语言目录暂时缺失时保留当前选择，恢复后重载。换语言、重载和切换游戏时释放旧监听，旧任务的结果不会更新新会话。
 
 ### 多媒体替换包
 

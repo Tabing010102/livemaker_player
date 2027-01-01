@@ -64,7 +64,7 @@ public sealed partial class LocalizationOverlay
         bool active = StringComparer.OrdinalIgnoreCase.Equals(CurrentSource, source);
         if (active) { CloseFontPicker(); launchFont = null; }
         session.RemoveSource(source, vm); languages = session.Discover();
-        if (active) { ApplyFont(); signature = Signature(); }
+        if (active) { ApplyFont(); ResetSignature(); }
         if (row == 5 && CurrentSource is null) row = 4;
         settings?.Remember(session, active);
         var reply = ui.Format(UiText.PathRemoved, source); Notify(reply, shortMessage: ui.Format(UiText.PathRemoved, ShortPath(source, 48))); return reply;

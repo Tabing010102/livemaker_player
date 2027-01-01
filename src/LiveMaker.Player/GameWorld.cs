@@ -95,7 +95,7 @@ internal sealed class GameWorld : IDisposable
                     OperatingSystem.IsMacOS() && options.AllowsDeveloperWindows ? events => new MacFontDialog(events, () => toggleConsole?.Invoke()) :
 #endif
                     null,
-                selection?.Scale ?? options.FontScale) { PickerLocale = locale, Dialogs = dialogs, PathDialogs = paths,
+                selection?.Scale ?? options.FontScale, synchronousPoll: options.VirtualTime) { PickerLocale = locale, Dialogs = dialogs, PathDialogs = paths,
                 ChooseTranslation = OperatingSystem.IsMacOS() && options.AllowsDeveloperWindows ? MacDialogs.ChooseTranslation : null,
                 ShowToasts = options.AllowsDeveloperWindows || options.ForceToasts,
                 FeedbackTime = options.FeedbackTime, FeedbackLog = (s, error) => log.Write(error ? LogLevel.Warn : LogLevel.Info, LogSource.Console, s) });

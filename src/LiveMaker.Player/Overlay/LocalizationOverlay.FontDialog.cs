@@ -112,7 +112,13 @@ public sealed partial class LocalizationOverlay
         if (dialogModel is not null) SetDisplayFont(SelectedFont, SelectedScale);
         DismissFontPicker();
     }
-    public void Dispose() { CloseFontPicker(); nativeDialog?.Dispose(); }
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        watch?.Dispose(); watch = null;
+        CloseFontPicker(); nativeDialog?.Dispose();
+    }
 
     private PresentationItem[] DialogBanner(UiText message)
     {

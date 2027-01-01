@@ -34,8 +34,12 @@ public sealed partial class LocalizationOverlay : IDisposable
     private readonly Queue<LocalizationAction> actions;
     private readonly Action<string> diagnostic;
     private IReadOnlyList<AvailableLanguage> languages;
-    private string signature = "";
-    private long nextPoll;
+    private readonly bool synchronousPoll;
+    private LocalizationRoots.Digest signature;
+    private LocalizationWatch? watch;
+    private long nextPoll, watchedRevision;
+    private bool disposed;
+    internal int WatcherCount => watch?.WatcherCount ?? 0;
     private int row;
     private readonly HashSet<int> swallowedKeys = [];
     private bool blockedFrame;
@@ -53,21 +57,24 @@ public sealed partial class LocalizationOverlay : IDisposable
     public List<string> Warnings { get; } = [];
 
     public LocalizationOverlay(TranslationSession session, GameFileSystem files, LmVm vm, FontProvider fonts, VmTextMeasurer text,
-        SystemFontCatalog catalog, string? initialFont = null, IEnumerable<LocalizationAction>? actions = null, Action<string>? diagnostic = null)
-        : this(session, files, vm, fonts, text, catalog, initialFont, actions, diagnostic, null, null) { }
+        SystemFontCatalog catalog, string? initialFont = null, IEnumerable<LocalizationAction>? actions = null, Action<string>? diagnostic = null,
+        bool synchronousPoll = true)
+        : this(session, files, vm, fonts, text, catalog, initialFont, actions, diagnostic, null, null, synchronousPoll: synchronousPoll) { }
 
     internal LocalizationOverlay(TranslationSession session, GameFileSystem files, LmVm vm, FontProvider fonts, VmTextMeasurer text,
         SystemFontCatalog catalog, string? initialFont, IEnumerable<LocalizationAction>? actions, Action<string>? diagnostic,
-        PlayerFontSettings? settings, Func<ConcurrentQueue<FontDialogEvent>, IFontDialog>? dialogFactory, int? initialScale = null)
+        PlayerFontSettings? settings, Func<ConcurrentQueue<FontDialogEvent>, IFontDialog>? dialogFactory, int? initialScale = null,
+        bool synchronousPoll = true)
     {
         this.session = session; this.files = files; this.vm = vm; this.fonts = fonts; this.text = text;
         this.catalog = catalog; this.settings = settings; this.dialogFactory = dialogFactory; launchScale = initialScale;
+        this.synchronousPoll = synchronousPoll;
         this.diagnostic = diagnostic ?? Console.Error.WriteLine;
         languages = session.Discover();
         this.actions = new((actions ?? []).OrderBy(a => a.TimeMs));
         if (settings is null) selectedFonts[session.Language ?? ""] = initialFont;
         else launchFont = initialFont;
-        ApplyFont(); signature = Signature(); CollectWarnings();
+        ApplyFont(); CollectWarnings(); ResetSignature();
     }
 
     public PlayerInput Update(PlayerInput input, long now)
@@ -134,16 +141,7 @@ public sealed partial class LocalizationOverlay : IDisposable
             }
             if (input.LeftPressed && (close || !inside)) Visible = false;
         }
-        if (now >= nextPoll)
-        {
-            nextPoll = now + 1000;
-            try
-            {
-                languages = session.Sources.Languages;
-                var current = Signature(); if (current == "missing") signature = current; else if (current != signature) Perform("reload");
-            }
-            catch (IOException ex) { Warn("l10n: " + ex.Message); }
-        }
+        PollPackages(now);
         bool blocked = blockedFrame = Visible || wasVisible || ChoosingFont || ChoosingPath;
         var previouslySwallowed = swallowedKeys.ToHashSet();
         swallowedKeys.RemoveWhere(k => !input.DownKeys.Contains(k) && !input.PressedKeys.Contains(k));
@@ -168,15 +166,17 @@ public sealed partial class LocalizationOverlay : IDisposable
         if (BlocksGameInput) game.Suspend(); else game.Apply(filtered, now);
     }
 
-    public void Perform(string action, string? value = null)
+    public void Perform(string action, string? value = null) => Perform(action, value, null);
+    private void Perform(string action, string? value, LocalizationRoots.Digest? detected)
     {
-        try { ApplyAction(action, value); }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or ArgumentException or InvalidOperationException)
+        try { ApplyAction(action, value, detected); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException or ArgumentException or InvalidOperationException)
         { Warn("l10n: " + ex.Message); }
     }
 
     // The command port uses the same mutations, but reports errors to its caller.
-    internal void ApplyAction(string action, string? value = null)
+    internal void ApplyAction(string action, string? value = null) => ApplyAction(action, value, null);
+    private void ApplyAction(string action, string? value, LocalizationRoots.Digest? detected)
     {
         switch (action)
         {
@@ -185,7 +185,10 @@ public sealed partial class LocalizationOverlay : IDisposable
                 session.Select(string.IsNullOrEmpty(value) || value == "original" ? null : value, vm);
                 if (!string.Equals(previousLanguage, session.Language, StringComparison.OrdinalIgnoreCase)) launchFont = null;
                 ApplyFont(); settings?.Remember(session, true); if (!RowEnabled(row)) MoveRow(-1); break;
-            case "reload": CloseFontPicker(); files.ReloadAssetPacks(); session.Reload(vm); languages = session.Discover(); ApplyFont(reloadFiles: true); break;
+            case "reload":
+                CloseFontPicker(); files.ReloadAssetPacks();
+                watchedRevision = files.MediaRevision; // A malformed catalog keeps its current watchers and last successful signature.
+                session.Reload(vm); languages = session.Discover(); ApplyFont(reloadFiles: true); break;
             case "font":
                 if (value is not null && !HasFont(value)) throw new ArgumentException("Font was not found: " + value);
                 CommitFont(value, null); break;
@@ -193,7 +196,8 @@ public sealed partial class LocalizationOverlay : IDisposable
             case "menu": Visible = value is null ? !Visible : value == "on"; break;
             default: throw new ArgumentException("Unknown localization action: " + action);
         }
-        signature = Signature(); CollectWarnings();
+        if (action is "language" or "reload") ResetSignature(detected);
+        CollectWarnings();
         string status = $"{session.Package?.Manifest.DisplayName ?? "Original / 原文"} · {text.FontOverride ?? "script font"}";
         Changes.Add($"{vm.Now}ms {action}={value ?? ""}; {status}");
     }
@@ -273,19 +277,55 @@ public sealed partial class LocalizationOverlay : IDisposable
             case 4: OpenPathPicker(); break; case 5 when CurrentSource is not null: RemoveTranslation(null); break;
         }
     }
-    private string Signature()
+    private void ResetSignature(LocalizationRoots.Digest? detected = null)
     {
-        var paths = new List<string>();
-        if (session.Language is not null)
+        var roots = LocalizationRoots.Capture(files);
+        // Establish the initial baseline while mounting. Automatic reloads reuse the worker's
+        // result and verify the handover window in the background after replacing the watchers.
+        signature = detected ?? roots.Signature();
+        if (!synchronousPoll) Watch(roots, verify: detected.HasValue);
+    }
+
+    private void Watch(LocalizationRoots roots, bool verify)
+    {
+        if (disposed) return;
+        watch?.Dispose();
+        watch = new(roots, verify);
+        watchedRevision = files.MediaRevision;
+    }
+
+    private void PollPackages(long now)
+    {
+        if (disposed) return;
+        try
         {
-            var directory = files.LanguageDirectory(session.Language);
-            if (!Directory.Exists(directory)) return "missing";
-            paths.AddRange(Directory.EnumerateFiles(directory, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }));
+            LocalizationRoots.Digest current;
+            if (synchronousPoll)
+            {
+                if (now < nextPoll) return;
+                nextPoll = now + 1000;
+                languages = session.Sources.Languages;
+                current = LocalizationRoots.Capture(files).Signature();
+            }
+            else
+            {
+                // Drag/drop and console commands can change the pack list outside this overlay.
+                if (watchedRevision != files.MediaRevision) Watch(LocalizationRoots.Capture(files), verify: true);
+                if (watch?.Poll(languages) is not { } scan) return;
+                if (scan.Error is not null) { Warn("l10n: " + scan.Error); return; }
+                if (ReferenceEquals(languages, scan.Previous)) languages = scan.Languages;
+                current = scan.Signature;
+            }
+            if (current == LocalizationRoots.Digest.Missing)
+            {
+                // Moving a watched root can leave a live handle on its old directory without
+                // raising Error. Drop it and use the unavailable-directory fallback until return.
+                if (!synchronousPoll && signature != current) Watch(LocalizationRoots.Capture(files), verify: false);
+                signature = current;
+            }
+            else if (current != signature) Perform("reload", null, current);
         }
-        foreach (var pack in files.AssetPacks)
-            if (Directory.Exists(pack.Directory)) paths.AddRange(Directory.EnumerateFiles(pack.Directory, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }));
-        return string.Join('|', paths.Where(p => !Path.GetFileName(p).EndsWith("-report.json", StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal)
-            .Select(p => { var info = new FileInfo(p); return FormattableString.Invariant($"{p}:{info.Length}:{info.LastWriteTimeUtc.Ticks}"); }));
+        catch (Exception ex) when (TranslationSources.IsSourceError(ex)) { Warn("l10n: " + ex.Message); }
     }
 
     public PresentationList Compose(PresentationList scene, ScenePresenter presenter)
