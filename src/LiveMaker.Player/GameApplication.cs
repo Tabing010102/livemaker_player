@@ -247,7 +247,10 @@ public static class GameApplication
         }
         var captureTimes = new Queue<long>(options.CaptureTimesMs.Order());
         FlipState? lastFlip = null;
-        Raylib.SetTargetFPS(options.VirtualTime ? 0 : settings.FrameCap.Value);
+        using var framePacer = OperatingSystem.IsWindows() && !options.VirtualTime ? new FramePacer() : null;
+        Action<int> limitFrames = framePacer is null ? Raylib.SetTargetFPS : framePacer.SetTargetFps;
+        if (framePacer is not null) Raylib.SetTargetFPS(0);
+        limitFrames(options.VirtualTime ? 0 : settings.FrameCap.Value);
         renderer.Render(TimeSpan.Zero);
         Startup("vm-initialization-blank-frame");
         double startupMs = totalClock.Elapsed.TotalMilliseconds;
@@ -273,7 +276,7 @@ public static class GameApplication
         if (perfTitle is not null)
         {
             playbackScheduler = new(playbackClock, perfTitle, static start => Stopwatch.GetElapsedTime(start).TotalMilliseconds);
-            tuning = new(playbackClock, Raylib.SetTargetFPS, enabled =>
+            tuning = new(playbackClock, limitFrames, enabled =>
             {
                 if (enabled) Raylib.SetWindowState(ConfigFlags.VSyncHint); else Raylib.ClearWindowState(ConfigFlags.VSyncHint);
             }, perfTitle.SetTiming, settings);
@@ -532,6 +535,7 @@ public static class GameApplication
                 var resumed = new GameFrame(vm, presenter, input, lastClock.Now) { GameTime = vm.Now, Window = window, Localization = localization };
                 options.Presented?.Invoke(new(resumed, renderer, true));
                 if (resumed.Stop) break;
+                framePacer?.Wait();
                 continue;
             }
             if (tuning is not null) tuning.WindowMinimized(tuning.MinimizedCap && Raylib.IsWindowMinimized());
@@ -686,6 +690,7 @@ public static class GameApplication
             renderer.EndFrame();
             agentControl.AfterFrame();
             if (presented) options.Presented?.Invoke(new(scripted, renderer, false));
+            framePacer?.Wait();
             perf?.Frame(Stopwatch.GetElapsedTime(frameStart).TotalMilliseconds, now, stages!);
             perf?.Sample(now, vm.InstructionCount, visiblePages, vm.Location?.ToString(), CacheStats);
             recording?.Update(consoleLocale, log);
