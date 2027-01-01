@@ -202,7 +202,8 @@ public sealed partial class LmVm
             item.PreviewMenu = null; item.PreviewSelection = null; item.MenuItems.Clear(); item.Control.ActiveIndex = -1;
         }
         if (source.Length == 0 || source.StartsWith('$')) return;
-        var resolved = Files?.Resolve(source);
+        var reads = ResourceReads;
+        var resolved = reads is null ? Files?.Resolve(source) : reads.Resolve(source);
         if (resolved is null)
         {
             if (restoredSource && source.StartsWith("mem:", StringComparison.OrdinalIgnoreCase))
@@ -211,13 +212,14 @@ public sealed partial class LmVm
             else if (item.Kind != SceneObjectKind.PreviewMenu) ResetMissingImage(item);
             ReportMissingResource(source); return;
         }
-        var version = item.Kind is SceneObjectKind.Sound or SceneObjectKind.Movie or SceneObjectKind.PreviewMenu ? null : Files!.VersionOf(resolved);
+        var version = item.Kind is SceneObjectKind.Sound or SceneObjectKind.Movie or SceneObjectKind.PreviewMenu ? null :
+            reads is null ? Files!.VersionOf(resolved) : reads.VersionOf(resolved);
         if (version is { CompareContent: false } && imageSizes.TryGetValue(source, out var cached) && cached.Version == version)
         { SetImageSize(item, cached.Size); ResetImageAnimation(item, source, cached.Size.Count); return; }
         var bytes = resolved.IsFrameSequence ? null : Files!.ReadAllBytes(resolved);
         if (item.Kind is SceneObjectKind.Sound or SceneObjectKind.Movie)
         {
-            if (item.Kind == SceneObjectKind.Movie) LoadMovie(item, source, bytes!);
+            if (item.Kind == SceneObjectKind.Movie) LoadMovie(item, source, bytes!, resolved.Layer);
             else
             {
                 item.MidiSound = bytes!.AsSpan().StartsWith("MThd"u8);
@@ -255,7 +257,7 @@ public sealed partial class LmVm
             if (suppliedInfo is null && resolved.IsFrameSequence)
                 suppliedInfo = Files!.ReadImageInfo(resolved, Expressions.Encoding.GameEncoding);
             if (suppliedInfo is { } replacementInfo && (resolved.Layer is GameFileLayer.Translation or GameFileLayer.AssetPack) &&
-                Files!.GetMediaFit(source) != MediaFitMode.Native && Files.ResolveOriginal(source) is { } original && Files.ReadImageInfo(original, Expressions.Encoding.GameEncoding) is { } originalInfo)
+                Files!.GetMediaFit(source) != MediaFitMode.Native && Files.ResolveOriginal(source, reads) is { } original && Files.ReadImageInfo(original, Expressions.Encoding.GameEncoding) is { } originalInfo)
                 suppliedInfo = replacementInfo with { Width = originalInfo.Width, Height = originalInfo.Height };
         }
         (int Width, int Height, int Count) size;

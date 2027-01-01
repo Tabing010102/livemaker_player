@@ -74,6 +74,8 @@ public sealed partial class LmVm : IDisposable
     public IScreenCapture ScreenCapture { get; }
     public ISystemHost SystemHost { get; }
     public GameFileSystem? Files { get => Expressions.Files; set => Expressions.Files = value; }
+    private GameFileSystem.ReadBatch? updateReads;
+    private GameFileSystem.ReadBatch? ResourceReads => updateReads?.BelongsTo(Files) == true ? updateReads : null;
     public Func<string, MediaFrameInfo?>? MediaFrameInfoProvider { get; set; }
     private void CheckMediaRevisions()
     {
@@ -118,12 +120,16 @@ public sealed partial class LmVm : IDisposable
         else vm.Start("ゲームメイン.lsb");
         return vm;
     }
-    public void Update(long now, int? instructionBudget = null)
+    public void Update(long now, int? instructionBudget = null) => Update(now, instructionBudget, null);
+    internal void Update(long now, int? instructionBudget, GameFileSystem.ReadBatch? frameReads)
     {
         if (now < Now) throw new ArgumentOutOfRangeException(nameof(now), "VM time must be monotonic.");
         var deltaMs = now - Now;
         Now = now; InstructionBudgetExhausted = false;
         if (State is VmState.Faulted or VmState.Terminated or VmState.Ready) return;
+        using var ownedReads = frameReads is null ? Files?.BeginReadBatch() : null;
+        var previous = updateReads;
+        updateReads = frameReads ?? ownedReads;
         try
         {
             if (Coverage is not null) Coverage.Updates++;
@@ -191,7 +197,7 @@ public sealed partial class LmVm : IDisposable
             State = VmState.Faulted;
             var error = new VmTraceEntry(Now, "exception", ex.Message, Location); Diagnostics.Errors.Add(error); Diagnostics.Emit(error);
         }
-        finally { Input.ClearEdges(); }
+        finally { updateReads = previous; Input.ClearEdges(); }
     }
     // TComWhileInit/WhileLoop override GetNotUpdate with a constant true (18EFE4),
     // even when their serialized flag is zero. Yielding here adds one frame per iteration.

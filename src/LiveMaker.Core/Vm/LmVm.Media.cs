@@ -18,14 +18,14 @@ public sealed partial class LmVm
         double gain = item.MidiSound ? volume / 1000.0 : volume == 0 ? 0 : Math.Pow(10, (volume - 1000) / 400.0);
         MediaHost(item).SetVolume(item.Name, gain, item.Get(PropertyType.PR_BALANCE).AsFloat() / 10000);
     }
-    private void LoadMovie(SceneObject item, string source, byte[] bytes)
+    private void LoadMovie(SceneObject item, string source, byte[] bytes, GameFileLayer layer)
     {
         Video.Load(item.Name, source, bytes, Now);
         var size = Video.GetSize(item.Name);
-        if (Files?.Resolve(source) is { Layer: GameFileLayer.Translation or GameFileLayer.AssetPack } &&
-            Files.GetMediaFit(source) != MediaFitMode.Native && Files.ResolveOriginal(source) is { } original && !original.IsFrameSequence)
+        if (layer is GameFileLayer.Translation or GameFileLayer.AssetPack && Files is { } files &&
+            files.GetMediaFit(source) != MediaFitMode.Native && files.ResolveOriginal(source, ResourceReads) is { } original && !original.IsFrameSequence)
         {
-            var originalSize = Video.ProbeSize(Files.ReadView(original));
+            var originalSize = Video.ProbeSize(files.ReadView(original));
             if (originalSize.Width > 0 && originalSize.Height > 0) size = originalSize;
         }
         item.Set(PropertyType.PR_ORIGWIDTH, size.Width); item.Set(PropertyType.PR_ORIGHEIGHT, size.Height);

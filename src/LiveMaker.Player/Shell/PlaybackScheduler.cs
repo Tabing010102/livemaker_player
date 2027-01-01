@@ -1,3 +1,4 @@
+using LiveMaker.Core.Archive;
 using LiveMaker.Core.Vm;
 using LiveMaker.Player.Diagnostics;
 
@@ -9,11 +10,11 @@ internal sealed class PlaybackScheduler(PlaybackClock clock, PerformanceTitle? p
     private const int StepMs = 16, BudgetMs = 12;
 
     /// <returns>True when max playback started the frame waiting for input.</returns>
-    internal bool Update(LmVm vm, long targetNow, long gameTimeOffset, long frameStart)
+    internal bool Update(LmVm vm, long targetNow, long gameTimeOffset, long frameStart, GameFileSystem.ReadBatch? reads = null)
     {
         void Tick(long executedNow)
         {
-            vm.Update(checked(executedNow + gameTimeOffset));
+            vm.Update(checked(executedNow + gameTimeOffset), null, reads);
             perfTitle?.VmUpdated();
         }
 

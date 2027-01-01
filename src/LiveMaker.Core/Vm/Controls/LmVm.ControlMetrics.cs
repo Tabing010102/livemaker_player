@@ -62,11 +62,12 @@ public sealed partial class LmVm
     {
         if (source.Length == 0 || Files is not { } files) return default;
         if (pass is not null && pass.Sizes.TryGetValue(source, out var seen)) return seen;
-        var resolved = pass?.Files is { } batch ? batch.Resolve(source) : files.Resolve(source);
+        var reads = pass?.Files ?? ResourceReads;
+        var resolved = reads is null ? files.Resolve(source) : reads.Resolve(source);
         (int Width, int Height) dimensions = default;
         if (resolved is not null)
         {
-            var version = pass?.Files is { } read ? read.VersionOf(resolved) : files.VersionOf(resolved);
+            var version = reads is null ? files.VersionOf(resolved) : reads.VersionOf(resolved);
             if (version is { CompareContent: false } && imageSizes.TryGetValue(source, out var old) && old.Version == version)
                 dimensions = (old.Size.Width, old.Size.Height);
             else

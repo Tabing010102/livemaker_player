@@ -607,19 +607,24 @@ public static class GameApplication
             text.OutputScale = renderer.Viewport.Scale;
             Stage("input");
             bool stationary = false;
-            if (!paused && !startup.Playing)
+            PresentationList currentScene;
+            using (var frameReads = media.BeginBuild())
             {
-                if (frameScheduler is not null)
+                if (!paused && !startup.Playing)
                 {
-                    stationary = frameScheduler.Update(vm, targetNow, startup.GameTime - now, frameStart);
-                    now = playbackClock.Now;
-                    startup.Advance(now);
+                    var reads = frameReads.For(vm.Files);
+                    if (frameScheduler is not null)
+                    {
+                        stationary = frameScheduler.Update(vm, targetNow, startup.GameTime - now, frameStart, reads);
+                        now = playbackClock.Now;
+                        startup.Advance(now);
+                    }
+                    else { vm.Update(startup.GameTime, null, reads); perfTitle?.VmUpdated(); }
                 }
-                else { vm.Update(startup.GameTime); perfTitle?.VmUpdated(); }
+                Stage("vm");
+                if (!startup.Playing) window.SetFullscreen(vm.Expressions.Resolve("@FullScr")!.Value.AsBool());
+                currentScene = startup.Scene ?? presenter.Build(); // input hits belong to the restored live objects
             }
-            Stage("vm");
-            if (!startup.Playing) window.SetFullscreen(vm.Expressions.Resolve("@FullScr")!.Value.AsBool());
-            var currentScene = startup.Scene ?? presenter.Build(); // input hits belong to the restored live objects
             presented = false;
             var gameScene = beforeLoad ?? currentScene; historicalDisplay = beforeLoad is not null;
             if (snapshotLayers) { world.GameScene = gameScene; world.HistoricalSummary = null; }
