@@ -17,6 +17,17 @@ public sealed partial class PresentationRenderer : IDisposable
     private readonly int brightnessLocation, opacityLocation, gainLocation, transformLocation, premultipliedLocation;
     private RenderTexture2D from, to, final;
     private PresentationList scene = new([]);
+    // Travels with the corresponding final FBO, including when rendering the game without overlays.
+    private sealed class FinalSceneCache
+    {
+        public PresentationList? RenderedScene; // null while invalid or displaying a blended frame
+        public bool HasText, Updated;
+        public readonly HashSet<RgbaImage> PixelImages = new(ReferenceEqualityComparer.Instance);
+        public void Invalidate() { RenderedScene = null; HasText = false; PixelImages.Clear(); }
+    }
+    private FinalSceneCache finalScene = new();
+    internal bool LastRenderUpdatedFinal => finalScene.Updated;
+    internal long DrawnSceneCount { get; private set; }
     private FlipEffect effect;
     private TransitionSettings transitionSettings = new(FlipEffect.None);
     private TimeSpan start, duration;
@@ -32,7 +43,10 @@ public sealed partial class PresentationRenderer : IDisposable
         (3L + cinemaTargets.Count * 3L + waveTargets.Count + ScreenBlurTargets) * OutputWidth * OutputHeight * 8, 0, 0, 0);
     public Action<MediaOperation>? Operation { get => textures.Operation; set => textures.Operation = value; }
     public long FontAtlasBudgetBytes { get => text.BudgetBytes; set => text.BudgetBytes = value; }
-    public void BeginFrame() => text.BeginFrame();
+    public void BeginFrame()
+    {
+        if (text.BeginFrame()) InvalidateSharedResources();
+    }
     public void EndFrame()
     {
         text.EndFrame();
@@ -45,13 +59,25 @@ public sealed partial class PresentationRenderer : IDisposable
     }
     public long TextureBudgetBytes { get => textures.BudgetBytes; set => textures.BudgetBytes = value; }
     internal bool TexturesNeedTrim(bool recheckPins) => textures.NeedsTrim(recheckPins);
-    internal void TrimIdleAtlases() => text.TrimIdle();
+    internal void TrimIdleAtlases()
+    {
+        if (text.TrimIdle()) InvalidateSharedResources();
+    }
     public void TrimTextures(HashSet<RgbaImage> retained)
     {
         SceneResources.Images(scene, retained);
+        if (clean is not null) SceneResources.Images(clean.Scene, retained);
         retained.UnionWith(text.PixelImages);
         if (effect != FlipEffect.None && transitionSettings.Mask is { } mask) retained.Add(mask);
+        if (clean is { Effect: not FlipEffect.None, Settings.Mask: { } gameMask }) retained.Add(gameMask);
+        int before = textures.Count;
         textures.Trim(retained);
+        if (textures.Count < before) InvalidateSharedResources();
+    }
+    private void InvalidateSharedResources()
+    {
+        finalScene.Invalidate();
+        clean?.Cache.Invalidate();
     }
 
     public PresentationRenderer(int logicalWidth, int logicalHeight, int outputWidth, int outputHeight, FontProvider fonts, CacheLifetime? lifetime = null)
@@ -99,8 +125,10 @@ public sealed partial class PresentationRenderer : IDisposable
 
     public void Resize(int width, int height)
     {
-        Viewport = Viewport.Fit(LogicalWidth, LogicalHeight, width, height);
-        if (width == OutputWidth && height == OutputHeight) return;
+        var viewport = Viewport.Fit(LogicalWidth, LogicalHeight, width, height);
+        if (width == OutputWidth && height == OutputHeight && viewport == Viewport) return;
+        Viewport = viewport;
+        finalScene.Invalidate();
         ReleaseGameLayer(); ReleaseTargets();
         from = Raylib.LoadRenderTexture(width, height); to = Raylib.LoadRenderTexture(width, height); final = Raylib.LoadRenderTexture(width, height);
         if (!Raylib.IsRenderTextureValid(from) || !Raylib.IsRenderTextureValid(to) || !Raylib.IsRenderTextureValid(final)) throw new InvalidOperationException("Could not allocate render targets.");
@@ -116,6 +144,7 @@ public sealed partial class PresentationRenderer : IDisposable
     public void TransitionTo(PresentationList value, TransitionSettings transition, TimeSpan transitionDuration, TimeSpan now, PresentationList? outgoing = null)
     {
         if (transitionDuration < TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(transitionDuration));
+        finalScene.Invalidate();
         if (outgoing is not null && (effect == FlipEffect.None || now >= start + duration)) DrawSceneTo(from, outgoing);
         else { Raylib.BeginTextureMode(from); Raylib.ClearBackground(Color.Black); DrawTarget(final, 1); Raylib.EndTextureMode(); }
         ReleaseScreenBlur();
@@ -127,18 +156,39 @@ public sealed partial class PresentationRenderer : IDisposable
     public void Render(TimeSpan now, bool drawToWindow = true)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        DrawSceneTo(to, scene);
+        finalScene.Updated = effect != FlipEffect.None || finalScene.RenderedScene is not { } previous || !SceneVisuals.Equal(scene, previous);
+        if (!finalScene.Updated)
+        {
+            if (finalScene.HasText) text.TouchUsed(finalScene.PixelImages);
+        }
+        else RenderFinal(now);
+        if (drawToWindow) Present();
+    }
+
+    private void RenderFinal(TimeSpan now)
+    {
         float progress = effect == FlipEffect.None ? 1 : Math.Clamp((float)((now - start).TotalSeconds / duration.TotalSeconds), 0, 1);
         bool blur = effect is FlipEffect.BlurWhite or FlipEffect.BlurBlack;
+        finalScene.Invalidate();
+        if (progress >= 1)
+        {
+            // The transition shader returns nextImage unchanged at this endpoint.
+            text.TargetPixelImages = finalScene.PixelImages;
+            try { DrawSceneTo(final, scene); }
+            finally { text.TargetPixelImages = null; }
+            effect = FlipEffect.None;
+            if (blur) ReleaseScreenBlur();
+            finalScene.RenderedScene = SceneVisuals.Snapshot(scene, ref finalScene.HasText);
+            return;
+        }
+        DrawSceneTo(to, scene);
         int phase = -1;
-        if (progress < 1 && (blur || effect is FlipEffect.White or FlipEffect.Black))
+        if (blur || effect is FlipEffect.White or FlipEffect.Black)
             phase = (int)((Int128)Math.Max(0, (now - start).Ticks) * (blur ? 639 : 511) / duration.Ticks);
         Raylib.BeginTextureMode(final); Raylib.ClearBackground(Color.Black);
         ComposeTransition(from, to, new(0, 0, LogicalWidth, LogicalHeight), transitionSettings with { Effect = effect }, progress, (float)duration.TotalMilliseconds,
             phase, blur && phase >= 0 ? (phase < 320 ? blurredFrom.Texture : blurredTo.Texture) : default);
         Raylib.EndTextureMode();
-        if (progress >= 1) { effect = FlipEffect.None; if (blur) ReleaseScreenBlur(); }
-        if (drawToWindow) Present();
     }
 
     internal void Present()
@@ -232,6 +282,7 @@ public sealed partial class PresentationRenderer : IDisposable
     }
     private void DrawSceneTo(RenderTexture2D target, PresentationList value)
     {
+        DrawnSceneCount++;
         PrepareCinemaTransitions(value);
         Raylib.BeginTextureMode(target); Raylib.ClearBackground(Color.Black);
         Raylib.DrawRectangleRec(new(Viewport.X, Viewport.Y, Viewport.Width, Viewport.Height), ColorOf(value.Background) with { A = 255 });
@@ -252,7 +303,11 @@ public sealed partial class PresentationRenderer : IDisposable
         finally { Raylib.UnloadImage(image); }
     }
     public void SavePng(string path) { using var stream = File.Create(path); StandardImageCodec.WritePng(Capture(), stream); }
-    public void Invalidate(RgbaImage image) => textures.Invalidate(image);
+    public void Invalidate(RgbaImage image)
+    {
+        InvalidateSharedResources();
+        textures.Invalidate(image);
+    }
     private Rectangle OutputRect(RectF r) => new(Viewport.X + r.X * Viewport.Scale, Viewport.Y + r.Y * Viewport.Scale, r.Width * Viewport.Scale, r.Height * Viewport.Scale);
     private static Color ColorOf(TextColor c) => new(c.R, c.G, c.B, c.A);
     private static RectF Intersect(RectF a, RectF b) => new(Math.Max(a.X, b.X), Math.Max(a.Y, b.Y), Math.Min(a.X + a.Width, b.X + b.Width) - Math.Max(a.X, b.X), Math.Min(a.Y + a.Height, b.Y + b.Height) - Math.Max(a.Y, b.Y));

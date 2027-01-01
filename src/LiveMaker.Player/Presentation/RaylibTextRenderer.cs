@@ -19,6 +19,12 @@ internal sealed class RaylibTextRenderer(FontProvider fonts, TextureCache images
     private readonly List<Atlas> atlases = [];
     private readonly HashSet<object> live = new(ReferenceEqualityComparer.Instance);
     public HashSet<RgbaImage> PixelImages { get; } = new(ReferenceEqualityComparer.Instance);
+    internal HashSet<RgbaImage>? TargetPixelImages { get; set; }
+    internal void TouchUsed(HashSet<RgbaImage> pixelImages)
+    {
+        lastGlyphUse = lifetime.Now;
+        if (pixelImages.Count != 0) PixelImages.UnionWith(pixelImages);
+    }
     private long draws, uploads, evictions, activeWorkingSet, lastGlyphUse, atlasRevision, bytes;
     private bool resetPending, rebuilding, pagesChanged;
     public long BudgetBytes
@@ -27,18 +33,20 @@ internal sealed class RaylibTextRenderer(FontProvider fonts, TextureCache images
         set { if (field != value) resetPending = Statistics.Bytes > Math.Max(value, activeWorkingSet); field = value; }
     } = 16L * 1024 * 1024;
     public CacheStatistics Statistics => new(atlases.Count(a => a.Texture.Id != 0), atlases.Sum(a => (long)a.Texture.Width * a.Texture.Height * 4), draws, uploads, evictions, BudgetBytes, activeWorkingSet);
-    public void BeginFrame()
+    public bool BeginFrame()
     {
         PixelImages.Clear();
         fonts.BeginFrame();
         rebuilding = resetPending;
         if (resetPending) ResetPages();
+        return rebuilding || atlasRevision != fonts.AtlasRevision;
     }
-    public void TrimIdle()
+    public bool TrimIdle()
     {
-        if (atlases.Count == 0 || !lifetime.Expired(lifetime.Now, lastGlyphUse)) return;
+        if (atlases.Count == 0 || !lifetime.Expired(lifetime.Now, lastGlyphUse)) return false;
         activeWorkingSet = 0;
         ResetPages();
+        return true;
     }
     private void ResetPages()
     {
@@ -121,6 +129,7 @@ internal sealed class RaylibTextRenderer(FontProvider fonts, TextureCache images
                     if (glyph.Image is { } image)
                     {
                         PixelImages.Add(image);
+                        TargetPixelImages?.Add(image);
                         var glyphPosition = position + new Vector2(glyph.BearingX, pixel.Ascent - glyph.BearingY) * viewport.Scale;
                         void DrawPixel(Vector2 offset, TextColor tint) => Raylib.DrawTexturePro(images.Get(image), new(0, 0, image.Width, image.Height),
                             new(glyphPosition.X + offset.X, glyphPosition.Y + offset.Y, image.Width * viewport.Scale, image.Height * viewport.Scale), Vector2.Zero, 0,

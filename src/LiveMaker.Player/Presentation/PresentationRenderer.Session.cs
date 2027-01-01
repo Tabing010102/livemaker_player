@@ -18,6 +18,7 @@ public sealed partial class PresentationRenderer
         public TransitionSettings Settings = new(FlipEffect.None);
         public TimeSpan Start, Duration;
         public PresentationList Scene = new([]);
+        public FinalSceneCache Cache = new();
     }
     private GameTargets? clean;
 
@@ -27,6 +28,7 @@ public sealed partial class PresentationRenderer
         (blurredFrom, targets.BlurFrom) = (targets.BlurFrom, blurredFrom); (blurredTo, targets.BlurTo) = (targets.BlurTo, blurredTo);
         (effect, targets.Effect) = (targets.Effect, effect); (transitionSettings, targets.Settings) = (targets.Settings, transitionSettings);
         (start, targets.Start) = (targets.Start, start); (duration, targets.Duration) = (targets.Duration, duration); (scene, targets.Scene) = (targets.Scene, scene);
+        (finalScene, targets.Cache) = (targets.Cache, finalScene);
     }
 
     internal void SetGameLayer(PresentationList game, bool overlay, TransitionSettings? transition, TimeSpan length, TimeSpan at, PresentationList? outgoing)
@@ -60,7 +62,11 @@ public sealed partial class PresentationRenderer
         Exchange(clean); ReleaseTargets(); Exchange(clean); clean = null;
     }
     internal RgbaImage CaptureGameLayer() => CaptureTarget(clean?.Final ?? final);
-    internal void RestoreDisplayedFrame(RgbaImage image) => Upload(final, image);
+    internal void RestoreDisplayedFrame(RgbaImage image)
+    {
+        finalScene.Invalidate();
+        Upload(final, image);
+    }
     internal FrozenTransition? CaptureTransition()
     {
         if (clean is null) return CaptureHistory();
@@ -72,6 +78,7 @@ public sealed partial class PresentationRenderer
 
     internal void RestoreTransition(FrozenTransition state)
     {
+        finalScene.Invalidate();
         ReleaseScreenBlur();
         effect = state.Settings.Effect; transitionSettings = state.Settings;
         start = TimeSpan.FromTicks(state.StartTicks); duration = TimeSpan.FromTicks(state.DurationTicks);
