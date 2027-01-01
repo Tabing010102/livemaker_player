@@ -124,7 +124,7 @@ public sealed partial class LmVm
         var objects = Scene.Objects.ToDictionary(o => o.Order);
         SceneObject? Object(long? order) => order is { } id ? objects[id] : null;
         Scene.NextOrder = state.NextOrder;
-        foreach (var (id, key) in state.SiblingOrder) objects[id].SiblingNameOrderKey = key;
+        foreach (var (id, key) in state.SiblingOrder) Scene.RestoreSiblingKey(objects[id], key);
         foreach (var hover in state.Hover)
         {
             var control = objects[hover.Object].Control; control.Hovered = hover.Hovered; control.HoverPart = hover.HoverPart; control.PressedPart = hover.PressedPart;

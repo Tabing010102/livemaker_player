@@ -185,22 +185,32 @@ public sealed partial class LmVm
     {
         Input.UpdateRepeat(Now);
         if (focusedControl is not null && (!IsInputAvailable(focusedControl) || !focusedControl.Get(PropertyType.PR_HANDLEKEY).AsBool())) FocusControl("");
-        var candidates = Scene.DrawOrder().Where(o => IsInputAvailable(o) && o.Get(PropertyType.PR_HANDLEKEY).AsBool()).ToArray();
-        if (focusedControl is null)
+        bool tab = Input.KeysClicked.Contains(9);
+        if (focusedControl is null || tab)
         {
-            var target = candidates.LastOrDefault(o => o.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu or SceneObjectKind.Edit or SceneObjectKind.Memo)
-                ?? candidates.LastOrDefault();
-            if (target is not null) FocusControl(target.Name);
-        }
-        if (Input.KeysClicked.Contains(9) && candidates.Length > 0)
-        {
-            int index = Array.IndexOf(candidates, focusedControl);
-            FocusControl(candidates[(index + (Input.KeysDown.Contains(16) ? candidates.Length - 1 : 1)) % candidates.Length].Name);
+            // Only Tab needs every candidate. Automatic focus prefers the last text/menu control.
+            List<SceneObject>? candidates = tab ? [] : null;
+            SceneObject? last = null, preferred = null;
+            foreach (var candidate in Scene.DrawOrder())
+            {
+                if (!candidate.Get(PropertyType.PR_HANDLEKEY).AsBool() || !IsInputAvailable(candidate)) continue;
+                candidates?.Add(candidate);
+                last = candidate;
+                if (candidate.Kind is SceneObjectKind.Menu or SceneObjectKind.PreviewMenu or SceneObjectKind.Edit or SceneObjectKind.Memo)
+                    preferred = candidate;
+            }
+            if (focusedControl is null && (preferred ?? last) is { } target) FocusControl(target.Name);
+            if (candidates is { Count: > 0 } && focusedControl is not null)
+            {
+                int index = candidates.IndexOf(focusedControl);
+                FocusControl(candidates[(index + (Input.KeysDown.Contains(16) ? candidates.Count - 1 : 1)) % candidates.Count].Name);
+            }
         }
         if (FocusedControl is not { } item) return;
         if (Input.KeysClicked.Count > 0) QueueObjectEvent(item, PropertyType.PR_ONKEYDOWN, KeyParameters(Input.KeysClicked));
         if (Input.KeysReleased.Count > 0) QueueObjectEvent(item, PropertyType.PR_ONKEYUP, KeyParameters(Input.KeysReleased));
-        if (Input.KeysRepeated.Count > 0) QueueObjectEvent(item, PropertyType.PR_ONKEYREPEAT, KeyParameters(Input.KeysRepeated));
+        if (Input.KeysRepeated.Count == 0) return;
+        QueueObjectEvent(item, PropertyType.PR_ONKEYREPEAT, KeyParameters(Input.KeysRepeated));
         foreach (int key in Input.KeysRepeated.Order())
         {
             if (!IsInputAvailable(item)) break;

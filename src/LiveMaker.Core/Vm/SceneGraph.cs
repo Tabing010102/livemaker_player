@@ -63,6 +63,8 @@ public sealed class SceneObject
     internal byte[] NameOrderKey { get; private set; } = [];
     internal byte[] SiblingNameOrderKey { get; set; } = [];
     internal Action? PriorityChanged { get; set; }
+    internal bool Alive { get; set; }
+    internal int RegistrySlot { get; init; }
     public string Name { get => name; internal set { name = value; NameOrderKey = SceneNameOrder.Key(value); } }
     public SceneObjectKind Kind { get; }
     public long Order { get; internal set; }
@@ -138,7 +140,18 @@ public sealed class SceneGraph
 {
     public const string FrontSurface = "";
     public const string BackSurface = "\x01";
+    private sealed class Siblings
+    {
+        public readonly List<SceneObject> Items = [];
+        public SceneObject[]? Snapshot;
+    }
     private readonly Dictionary<string, SceneObject> objects = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Siblings> childrenByParent = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, SceneObject[]> drawOrders = new(StringComparer.OrdinalIgnoreCase);
+    // Cascading removal used to enumerate objects.Values, including slots reused after a deletion.
+    // Mirror Dictionary's LIFO slot reuse so callbacks see that same order, independent of painting.
+    private readonly Stack<int> freeSlots = [];
+    private SceneObject[]? orderedObjects;
     private long nextOrder;
     internal long NextOrder { get => nextOrder; set => nextOrder = value; }
     public IReadOnlyCollection<SceneObject> Objects => objects.Values;
@@ -148,31 +161,82 @@ public sealed class SceneGraph
     public SceneObject Create(string name, SceneObjectKind kind, string parent = "")
     {
         MakeNameAvailable(name, kind);
-        var item = new SceneObject(name, kind, nextOrder++);
+        parent = NormalizeRoot(parent);
+        CheckParent(name, parent);
+        var item = new SceneObject(name, kind, nextOrder++)
+        {
+            Alive = true, RegistrySlot = freeSlots.TryPop(out int slot) ? slot : objects.Count, Parent = parent
+        };
         item.PriorityChanged = () => RefreshSiblingNames(item.Parent);
-        objects.Add(name, item); Reparent(item, parent); return item;
+        objects.Add(name, item);
+        orderedObjects = null;
+        Attach(item);
+        Reparented?.Invoke(item);
+        return item;
     }
-    internal void RestoreOrder(SceneObject item, long order) { item.Order = order; nextOrder = Math.Max(nextOrder, order + 1); }
+    internal SceneObject[] OrderedObjects() => orderedObjects ??= objects.Values.OrderBy(o => o.Order).ToArray();
+    internal void RestoreOrder(SceneObject item, long order)
+    {
+        item.Order = order; nextOrder = Math.Max(nextOrder, order + 1);
+        orderedObjects = null;
+        Invalidate(childrenByParent[item.Parent]);
+    }
+    internal void RestoreSiblingKey(SceneObject item, byte[] key)
+    {
+        item.SiblingNameOrderKey = key;
+        Invalidate(childrenByParent[item.Parent]);
+    }
+    private void CheckParent(string name, string parent)
+    {
+        for (int depth = 0; ; depth++)
+        {
+            if (string.Equals(name, parent, StringComparison.OrdinalIgnoreCase) || depth > objects.Count)
+                throw new InvalidOperationException("Scene parent cycle.");
+            if (Find(parent) is not { } ancestor) return;
+            parent = ancestor.Parent;
+        }
+    }
     public void Reparent(SceneObject item, string parent)
     {
         parent = NormalizeRoot(parent);
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { item.Name };
-        var walk = parent;
-        while (Find(walk) is { } ancestor)
-        {
-            if (!seen.Add(walk)) throw new InvalidOperationException("Scene parent cycle.");
-            walk = ancestor.Parent;
-        }
+        CheckParent(item.Name, parent);
         var previous = item.Parent;
-        item.Parent = parent;
-        if (previous != parent || item.SiblingNameOrderKey.Length == 0) RefreshSiblingNames(parent);
+        if (previous != parent)
+        {
+            Detach(item);
+            item.Parent = parent;
+            Attach(item);
+        }
+        else if (item.SiblingNameOrderKey.Length == 0) RefreshSiblingNames(parent);
         Reparented?.Invoke(item);
         RemoveEmptyCabinet(previous);
+    }
+    private void Attach(SceneObject item)
+    {
+        if (!childrenByParent.TryGetValue(item.Parent, out var siblings)) childrenByParent[item.Parent] = siblings = new();
+        siblings.Items.Add(item);
+        RefreshSiblingNames(item.Parent);
+    }
+    private void Detach(SceneObject item)
+    {
+        var siblings = childrenByParent[item.Parent];
+        siblings.Items.Remove(item);
+        if (siblings.Items.Count == 0) childrenByParent.Remove(item.Parent);
+        Invalidate(siblings);
     }
     public bool Delete(string name)
     {
         if (!objects.Remove(name, out var item)) return false;
-        foreach (var child in objects.Values.Where(o => string.Equals(o.Parent, name, StringComparison.OrdinalIgnoreCase)).ToArray()) Delete(child.Name);
+        item.Alive = false; item.PriorityChanged = null;
+        freeSlots.Push(item.RegistrySlot);
+        orderedObjects = null;
+        Detach(item);
+        if (childrenByParent.TryGetValue(name, out var children))
+        {
+            var removing = children.Items.ToArray();
+            Array.Sort(removing, static (a, b) => a.RegistrySlot.CompareTo(b.RegistrySlot));
+            foreach (var child in removing) Delete(child.Name);
+        }
         Removed?.Invoke(item); RemoveEmptyCabinet(item.Parent); return true;
     }
     public void Rename(SceneObject item, string name)
@@ -202,40 +266,95 @@ public sealed class SceneGraph
     }
     private void RenameCore(SceneObject item, string name)
     {
-        var children = Children(item.Name).ToArray(); objects.Remove(item.Name); item.Name = name; objects[name] = item;
-        foreach (var child in children) child.Parent = name;
+        string oldName = item.Name;
+        objects.Remove(oldName); item.Name = name; objects[name] = item;
+        drawOrders.Clear();
+        if (!childrenByParent.Remove(oldName, out var children)) return;
+        foreach (var child in children.Items) child.Parent = name;
+        if (childrenByParent.TryGetValue(name, out var waiting))
+        {
+            // A saved child may already refer to a parent that has not been registered yet.
+            waiting.Items.AddRange(children.Items);
+            waiting.Snapshot = null;
+        }
+        else childrenByParent.Add(name, children);
     }
-    public void Clear() { foreach (var name in objects.Keys.ToArray()) Delete(name); }
+    public void Clear()
+    {
+        foreach (var name in objects.Keys.ToArray()) Delete(name);
+        if (objects.Count == 0) childrenByParent.Clear();
+        drawOrders.Clear(); orderedObjects = null;
+    }
     private void RemoveEmptyCabinet(string name)
     {
-        if (Find(name) is { Kind: SceneObjectKind.Cabinet } && !objects.Values.Any(o => string.Equals(o.Parent, name, StringComparison.OrdinalIgnoreCase))) Delete(name);
+        if (Find(name) is { Kind: SceneObjectKind.Cabinet } && !childrenByParent.ContainsKey(name)) Delete(name);
     }
-    public IEnumerable<SceneObject> Children(string parent) => objects.Values.Where(o => string.Equals(o.Parent, NormalizeRoot(parent), StringComparison.OrdinalIgnoreCase))
-        .OrderBy(o => o.Get(PropertyType.PR_PRIORITY).AsInt()).ThenBy(o => o, SceneNameOrder.Objects);
+    private void Invalidate(Siblings siblings)
+    {
+        siblings.Snapshot = null;
+        drawOrders.Clear();
+    }
+    /// <summary>Borrowed snapshot. Do not modify the array; graph edits publish a new snapshot.</summary>
+    public SceneObject[] Children(string parent)
+    {
+        if (!childrenByParent.TryGetValue(NormalizeRoot(parent), out var siblings)) return [];
+        if (siblings.Snapshot is not null) return siblings.Snapshot;
+        var snapshot = siblings.Items.ToArray();
+        Array.Sort(snapshot, static (a, b) =>
+        {
+            int priority = a.Get(PropertyType.PR_PRIORITY).AsInt().CompareTo(b.Get(PropertyType.PR_PRIORITY).AsInt());
+            if (priority != 0) return priority;
+            int name = SceneNameOrder.Objects.Compare(a, b);
+            return name != 0 ? name : a.Order.CompareTo(b.Order);
+        });
+        return siblings.Snapshot = snapshot;
+    }
     // Native SetName itself does not sort. Append/reparent and a changed priority sort the
     // parent's whole TList (16C862/16C86F, 16A8FC); preserve the old position until then.
     private void RefreshSiblingNames(string parent)
     {
-        foreach (var sibling in objects.Values.Where(o => string.Equals(o.Parent, parent, StringComparison.OrdinalIgnoreCase)))
-            sibling.SiblingNameOrderKey = sibling.NameOrderKey;
+        var siblings = childrenByParent[parent];
+        foreach (var sibling in siblings.Items) sibling.SiblingNameOrderKey = sibling.NameOrderKey;
+        Invalidate(siblings);
     }
-    public IEnumerable<SceneObject> DrawOrder(string parent = "")
+    /// <summary>Borrowed depth-first snapshot; order is fixed even if a callback edits the tree.</summary>
+    public SceneObject[] DrawOrder(string parent = "")
     {
-        foreach (var child in Children(parent)) { yield return child; foreach (var nested in DrawOrder(child.Name)) yield return nested; }
+        parent = NormalizeRoot(parent);
+        if (drawOrders.TryGetValue(parent, out var snapshot)) return snapshot;
+        var roots = Children(parent);
+        if (roots.Length == 0) return roots;
+        var result = new List<SceneObject>(roots.Length);
+        AppendDrawOrder(result, roots);
+        return drawOrders[parent] = result.ToArray();
+    }
+    private void AppendDrawOrder(List<SceneObject> result, SceneObject[] children)
+    {
+        foreach (var child in children)
+        {
+            result.Add(child);
+            var nested = Children(child.Name);
+            if (nested.Length != 0) AppendDrawOrder(result, nested);
+        }
     }
     public bool InPrimary(SceneObject item)
     {
-        while (Find(item.Parent) is { } parent) item = parent;
+        while (item.Parent.Length != 0 && Find(item.Parent) is { } parent) item = parent;
         return NormalizeRoot(item.Parent).Length == 0;
     }
     public bool InCabinet(SceneObject item)
     {
-        while (true) { if (item.Kind == SceneObjectKind.Cabinet) return true; if (Find(item.Parent) is not { } parent) return false; item = parent; }
+        while (item.Kind != SceneObjectKind.Cabinet)
+        {
+            if (item.Parent.Length == 0 || Find(item.Parent) is not { } parent) return false;
+            item = parent;
+        }
+        return true;
     }
     public (int X, int Y) Position(SceneObject item)
     {
         var x = item.Get(PropertyType.PR_LEFT).AsInt() + item.Get(PropertyType.PR_PLUSX).AsInt(); var y = item.Get(PropertyType.PR_TOP).AsInt() + item.Get(PropertyType.PR_PLUSY).AsInt();
-        while (Find(item.Parent) is { } parent) { x += parent.Get(PropertyType.PR_LEFT).AsInt() + parent.Get(PropertyType.PR_PLUSX).AsInt(); y += parent.Get(PropertyType.PR_TOP).AsInt() + parent.Get(PropertyType.PR_PLUSY).AsInt(); item = parent; }
+        while (item.Parent.Length != 0 && Find(item.Parent) is { } parent) { x += parent.Get(PropertyType.PR_LEFT).AsInt() + parent.Get(PropertyType.PR_PLUSX).AsInt(); y += parent.Get(PropertyType.PR_TOP).AsInt() + parent.Get(PropertyType.PR_PLUSY).AsInt(); item = parent; }
         return (x, y);
     }
     public static string NormalizeRoot(string parent) => parent == "FRONTSURFACE" ? FrontSurface : parent == "BACKSURFACE" ? BackSurface : parent;

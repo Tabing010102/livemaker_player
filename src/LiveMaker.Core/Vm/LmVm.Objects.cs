@@ -360,20 +360,24 @@ public sealed partial class LmVm
     }
     private void UpdateObjects()
     {
-        foreach (var stopped in mediaStops.Where(p => p.Value <= Now && (Scene.Find(p.Key) is not { } item || !Scene.InCabinet(item))).Select(p => p.Key).ToArray()) { Scene.Delete(stopped); mediaStops.Remove(stopped); }
-        foreach (var item in Scene.Objects.OrderBy(o => o.Order).ToArray())
+        if (mediaStops.Count != 0)
         {
-            if (Scene.Find(item.Name) != item) continue;
+            var stopped = mediaStops.Where(p => p.Value <= Now && (Scene.Find(p.Key) is not { } item || !Scene.InCabinet(item)))
+                .Select(p => p.Key).ToArray();
+            foreach (var name in stopped) { Scene.Delete(name); mediaStops.Remove(name); }
+        }
+        foreach (var item in Scene.OrderedObjects())
+        {
+            if (!item.Alive) continue;
             UpdateImageAnimation(item);
-            if (Scene.Find(item.Name) != item) continue;
+            if (!item.Alive) continue;
             UpdateVisual(item);
-            if (Scene.Find(item.Name) != item) continue;
+            if (!item.Alive) continue;
             if (item.Kind != SceneObjectKind.Button) UpdateCinema(item);
             UpdatePreviewSelection(item);
-            if (Scene.Find(item.Name) != item) continue;
-            if (Scene.InCabinet(item)) continue;
+            if (!item.Alive || Scene.InCabinet(item)) continue;
             UpdateControl(item);
-            if (Scene.Find(item.Name) != item) continue;
+            if (!item.Alive) continue;
             if (!item.Get(PropertyType.PR_PAUSED).AsBool())
             {
                 if (item.Kind == SceneObjectKind.Timer && Now >= item.NextTimerTick)

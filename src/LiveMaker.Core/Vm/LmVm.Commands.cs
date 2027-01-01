@@ -237,6 +237,6 @@ public sealed partial class LmVm
                 }
             }
         }
-        if (!Scene.Children(name).Any()) Scene.Delete(name);
+        if (Scene.Children(name).Length == 0) Scene.Delete(name);
     }
 }

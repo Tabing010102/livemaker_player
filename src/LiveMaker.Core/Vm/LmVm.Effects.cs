@@ -24,10 +24,9 @@ public sealed partial class LmVm
 
     private void UpdatePropertyMotions(long deltaMs)
     {
-        foreach (var item in Scene.Objects.Where(o => o.PropertyMotion is not null).OrderBy(o => o.Order).ToArray())
+        foreach (var item in Scene.OrderedObjects())
         {
-            var motion = item.PropertyMotion!;
-            if (Scene.Find(item.Name) != item) continue;
+            if (!item.Alive || item.PropertyMotion is not { } motion) continue;
             if (motion.Initialized && (motion.Target is null || Scene.Find(motion.Target.Name) != motion.Target)) { Scene.Delete(item.Name); continue; }
             if (item.Get(PropertyType.PR_PAUSED).AsBool() || Scene.InCabinet(item)) continue;
             if (!motion.Initialized)
