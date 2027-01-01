@@ -5,7 +5,7 @@ public static class GamePath
 {
     public static string Normalize(string path) => LogicalSpelling(NormalizeSegments(path));
 
-    internal static string LogicalSpelling(string path) => OperatingSystem.IsMacOS() ? path.Normalize() : path;
+    internal static string LogicalSpelling(string path) => OperatingSystem.IsMacOS() && !System.Text.Ascii.IsValid(path) ? path.Normalize() : path;
 
     private static string NormalizeSegments(string path)
     {
@@ -88,8 +88,11 @@ public static class GamePath
     }
     internal static void CheckExistingLink(string path)
     {
-        if ((File.Exists(path) || Directory.Exists(path)) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
-            throw new IOException($"Game paths cannot traverse symbolic links: {path}");
+        if (File.Exists(path) || Directory.Exists(path)) CheckLink(path, (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0);
+    }
+    internal static void CheckLink(string path, bool isLink)
+    {
+        if (isLink) throw new IOException($"Game paths cannot traverse symbolic links: {path}");
     }
 }
 

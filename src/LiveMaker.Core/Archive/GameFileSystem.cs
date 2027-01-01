@@ -104,7 +104,7 @@ public sealed partial class GameFileSystem : IDisposable
     {
         var full = System.IO.Path.GetFullPath(physicalPath);
         if (!File.Exists(full)) throw new FileNotFoundException("Selected file does not exist.", full);
-        selectedFiles[full] = full; return full;
+        selectedFiles[full] = full; mountGeneration++; return full;
     }
 
     public IReadOnlyList<string> EnumerateResourcePaths() => ResourcePathNames().Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -130,14 +130,15 @@ public sealed partial class GameFileSystem : IDisposable
         string? package = language is null ? null : LanguageDirectory(language);
         var directory = package is null ? null : File.Exists(Path.Combine(package, "assets.json")) && !File.Exists(Path.Combine(package, "manifest.json")) && !Directory.Exists(Path.Combine(package, "files"))
             ? Path.GetFullPath(package) : GamePath.GetContainedPath(package, "files");
+        var index = directory is null ? null : new MediaOverrideIndex(directory);
+        var manifest = ReadMediaManifest(language is null ? null : Path.GetDirectoryName(directory));
         Language = language; TranslationFilesDirectory = directory;
-        translationMediaIndex = directory is null ? null : new MediaOverrideIndex(directory);
-        translationMediaManifest = ReadMediaManifest(language is null ? null : Path.GetDirectoryName(directory));
-        translations.Clear(); archiveHints.Clear(); physicalHints.Clear(); translationMount = new(); TranslationRevision++; MediaRevision++;
+        translationMediaIndex = index; translationMediaManifest = manifest;
+        translations.Clear(); mountGeneration++; translationMount = new(); TranslationRevision++; MediaRevision++;
     }
 
     public void MountSaveResources(Func<string, byte[]?> read, Action<string, byte[]> write)
-    { readSave = read; writeSave = write; lookupSave = null; saveMount = new(); }
+    { readSave = read; writeSave = write; lookupSave = null; saveMount = new(); mountGeneration++; }
     internal void MountSaveResources(Func<string, SaveResource?> lookup, Func<string, byte[]?> read, Action<string, byte[]> write)
     { MountSaveResources(read, write); lookupSave = lookup; }
     internal Dictionary<string, byte[]> CaptureMemory() => memory.ToDictionary(p => p.Key, p => p.Value.View.ToArray(), StringComparer.OrdinalIgnoreCase);
@@ -146,10 +147,11 @@ public sealed partial class GameFileSystem : IDisposable
     {
         memory.Clear();
         foreach (var (name, bytes) in snapshot) memory[name] = new(bytes.ToArray());
+        memoryGeneration++;
     }
     public void SetTranslationOverride(string reference, byte[] data)
     {
-        translations[GamePath.Normalize(reference)] = new(data.ToArray()); archiveHints.Clear(); physicalHints.Clear(); TranslationRevision++;
+        translations[GamePath.Normalize(reference)] = new(data.ToArray()); mountGeneration++; TranslationRevision++;
     }
 
     public string MountAssetPack(string directory)
@@ -167,7 +169,8 @@ public sealed partial class GameFileSystem : IDisposable
         string id = Path.GetFileName(Path.TrimEndingDirectorySeparator(root));
         for (int n = 2; assetPacks.Any(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase)); n++) id = Path.GetFileName(root) + "#" + n;
         var mount = new AssetPackMount(id, root, files, manifest);
-        assetPacks.Add(mount); assetIndexes.Add((mount, new MediaOverrideIndex(files))); archiveHints.Clear(); physicalHints.Clear(); MediaRevision++;
+        var index = new MediaOverrideIndex(files);
+        assetPacks.Add(mount); assetIndexes.Add((mount, index)); mountGeneration++; MediaRevision++;
         return id;
     }
 
@@ -175,20 +178,21 @@ public sealed partial class GameFileSystem : IDisposable
     {
         int index = assetPacks.FindIndex(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase));
         if (index < 0) return false;
-        assetPacks.RemoveAt(index); assetIndexes.RemoveAt(index); archiveHints.Clear(); physicalHints.Clear(); MediaRevision++; return true;
+        assetPacks.RemoveAt(index); assetIndexes.RemoveAt(index); mountGeneration++; MediaRevision++; return true;
     }
 
     public void ClearAssetPacks()
     {
         if (assetPacks.Count == 0) return;
-        assetPacks.Clear(); assetIndexes.Clear(); archiveHints.Clear(); physicalHints.Clear(); MediaRevision++;
+        assetPacks.Clear(); assetIndexes.Clear(); mountGeneration++; MediaRevision++;
     }
 
     public void ReloadAssetPacks()
     {
-        for (int i = 0; i < assetIndexes.Count; i++) assetIndexes[i] = (assetIndexes[i].Mount, new MediaOverrideIndex(assetIndexes[i].Mount.FilesDirectory));
+        var indexes = assetPacks.Select(p => (p, new MediaOverrideIndex(p.FilesDirectory))).ToArray();
         translationMediaIndex = TranslationFilesDirectory is null ? null : new MediaOverrideIndex(TranslationFilesDirectory);
-        archiveHints.Clear(); physicalHints.Clear(); MediaRevision++;
+        assetIndexes.Clear(); assetIndexes.AddRange(indexes);
+        mountGeneration++; MediaRevision++;
     }
 
     public MediaFitMode GetMediaFit(string reference)
@@ -196,21 +200,20 @@ public sealed partial class GameFileSystem : IDisposable
         string path = GamePath.ParseReference(reference).Path;
         if (MediaOverrideIndex.Category(Path.GetExtension(path)) is { } category)
             foreach (var (mount, index) in assetIndexes)
-                if (index.TryResolve(path, category, out _)) return mount.Manifest.Overrides.GetValueOrDefault(path, mount.Manifest.DefaultFit);
+                if (index.TryResolveNormalized(path, category, out _)) return mount.Manifest.Overrides.GetValueOrDefault(path, mount.Manifest.DefaultFit);
         return translationMediaManifest.Overrides.GetValueOrDefault(path, translationMediaManifest.DefaultFit);
     }
 
     public bool IsMediaOverride(string reference) => Resolve(reference) is { Layer: GameFileLayer.Translation or GameFileLayer.AssetPack };
 
-    public ResolvedGameFile? ResolveOriginal(string reference)
+    public ResolvedGameFile? ResolveOriginal(string reference) => ResolveOriginal(reference, null);
+    internal ResolvedGameFile? ResolveOriginal(string reference, ReadBatch? batch)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        var parsed = GamePath.ParseReference(reference);
-        var (prefix, path) = SplitPrefix(parsed.Path);
-        if (prefix is not "") return null;
-        foreach (var candidate in Candidates(path))
-            if (FindPhysical(GameDirectory, [candidate], parsed.Label, GameFileLayer.Loose, excluded: ExcludedDirectories) is { } physical) return physical;
-        foreach (var candidate in Candidates(path))
+        var parsed = ParseRequest(reference, batch is not null);
+        if (parsed.Prefix is not "") return null;
+        if (FindPhysical(GameDirectory, parsed.Candidates, parsed.Label, GameFileLayer.Loose, batch: batch, excluded: ExcludedDirectories) is { } physical) return physical;
+        foreach (var candidate in parsed.Candidates)
             if (Archive?.FindEntry(candidate) is { } entry) return new(entry.Name, parsed.Label, GameFileLayer.Archive, ArchiveEntry: entry);
         return null;
     }
@@ -248,9 +251,8 @@ public sealed partial class GameFileSystem : IDisposable
         ObjectDisposedException.ThrowIf(disposed, this);
         if (selectedFiles.TryGetValue(reference, out var selected))
             return File.Exists(selected) ? new(reference, null, GameFileLayer.Loose, selected) : null;
-        var parsed = GamePath.ParseReference(reference);
-        var (prefix, path) = SplitPrefix(parsed.Path);
-        var candidates = Candidates(path).ToArray();
+        var parsed = ParseRequest(reference, batch is not null);
+        var (prefix, path, _, candidates, media) = parsed;
         if (prefix == "mem:")
         {
             foreach (var candidate in candidates)
@@ -272,13 +274,21 @@ public sealed partial class GameFileSystem : IDisposable
         }
         foreach (var candidate in candidates)
             if (translations.TryGetValue(candidate, out var data)) return new(candidate, parsed.Label, GameFileLayer.Translation) { Data = data };
-        if (prefix == "" && MediaOverrideIndex.Category(Path.GetExtension(path)) is { } category)
+        if (media is { } category)
         {
-            foreach (var (mount, index) in assetIndexes)
-                if (index.TryResolve(path, category, out var replacement))
-                    return new(replacement.Relative, parsed.Label, GameFileLayer.AssetPack, replacement.Physical) { IsFrameSequence = replacement.Frames };
-            if (translationMediaIndex?.TryResolve(path, category, out var translated) == true)
-                return new(translated.Relative, parsed.Label, GameFileLayer.Translation, translated.Physical) { IsFrameSequence = translated.Frames };
+            foreach (var (_, index) in assetIndexes)
+                if (Indexed(index, GameFileLayer.AssetPack) is { } replacement) return replacement;
+            if (translationMediaIndex is { } translation && Indexed(translation, GameFileLayer.Translation) is { } translated) return translated;
+
+            ResolvedGameFile? Indexed(MediaOverrideIndex index, GameFileLayer layer)
+            {
+                if (!index.TryResolveNormalized(path, category, out var match)) return null;
+                if (batch is null) return new(match.Relative, parsed.Label, layer, match.Physical) { IsFrameSequence = match.Frames };
+                // An index chooses spelling and extension priority, never authority to traverse a stale path.
+                if (layer == GameFileLayer.Translation && !path.Equals(match.Relative, StringComparison.OrdinalIgnoreCase) &&
+                    batch.Find(index.Root, path, parsed.Label, layer) is { } exact) return exact;
+                return batch.Find(index.Root, match.Relative, parsed.Label, layer, indexed: true, frames: match.Frames);
+            }
         }
         var physical = FindPhysical(TranslationFilesDirectory, candidates, parsed.Label, GameFileLayer.Translation, batch: batch) ??
             FindPhysical(GameDirectory, candidates, parsed.Label, GameFileLayer.Loose, batch: batch, excluded: ExcludedDirectories);
@@ -354,14 +364,14 @@ public sealed partial class GameFileSystem : IDisposable
         }
         if (prefix == "mem:")
         {
-            memory[path] = new(data.ToArray());
+            memory[path] = new(data.ToArray()); memoryGeneration++;
             return;
         }
         if (prefix != "save:")
         {
             throw new UnauthorizedAccessException("Game files are read-only. Use mem: or save: for player-owned data.");
         }
-        if (writeSave is not null) { writeSave(prefix + path, data.ToArray()); return; }
+        if (writeSave is not null) { writeSave(prefix + path, data.ToArray()); mountGeneration++; return; }
         if (SaveDirectory == null)
         {
             throw new InvalidOperationException("No player save directory has been mounted.");
@@ -369,6 +379,7 @@ public sealed partial class GameFileSystem : IDisposable
         var target = ResolvePhysicalPath(SaveDirectory, path, allowMissing: true)!;
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(target)!);
         File.WriteAllBytes(target, data.ToArray());
+        mountGeneration++;
     }
 
     public bool RemoveMemoryFile(string path)
@@ -380,7 +391,9 @@ public sealed partial class GameFileSystem : IDisposable
         {
             throw new ArgumentException("Expected a mem: resource without a label.", nameof(path));
         }
-        return memory.TryRemove(relative, out _);
+        if (!memory.TryRemove(relative, out _)) return false;
+        memoryGeneration++;
+        return true;
     }
 
     public void Dispose()
@@ -393,7 +406,7 @@ public sealed partial class GameFileSystem : IDisposable
         }
     }
 
-    private static ResolvedGameFile? FindPhysical(string? root, IEnumerable<string> candidates,
+    private static ResolvedGameFile? FindPhysical(string? root, string[] candidates,
         string? label, GameFileLayer layer, string prefix = "", ReadBatch? batch = null, string[]? excluded = null)
     {
         if (root == null)
@@ -402,7 +415,12 @@ public sealed partial class GameFileSystem : IDisposable
         }
         foreach (var candidate in candidates)
         {
-            var path = ResolvePhysicalPath(root, candidate, batch: batch);
+            if (batch is not null)
+            {
+                if (batch.Find(root, candidate, label, layer, prefix) is { } result) return result;
+                continue;
+            }
+            var path = ResolvePhysicalPath(root, candidate);
             if (path != null)
             {
                 if (excluded is not null && IsExcluded(path, excluded)) continue;
@@ -413,7 +431,7 @@ public sealed partial class GameFileSystem : IDisposable
         return null;
     }
 
-    private static string? ResolvePhysicalPath(string root, string relative, bool allowMissing = false, ReadBatch? batch = null)
+    private static string? ResolvePhysicalPath(string root, string relative, bool allowMissing = false)
     {
         var normalized = GamePath.Normalize(relative);
         if (normalized.Length == 0)
@@ -424,14 +442,13 @@ public sealed partial class GameFileSystem : IDisposable
         var current = root;
         foreach (var segment in normalized.Split('\\'))
         {
-            var match = batch is null ? MatchSegment(current, segment, relative) : batch.Match(current, segment, relative);
+            var match = MatchSegment(current, segment, relative);
             if (match is null && !allowMissing)
             {
                 return null;
             }
             current = match ?? System.IO.Path.Combine(current, segment);
-            if (batch is null) CheckContainedPath(root, current);
-            else batch.CheckContainedPath(root, current);
+            CheckContainedPath(root, current);
         }
         return allowMissing || File.Exists(current) ? current : null;
     }
@@ -460,7 +477,14 @@ public sealed partial class GameFileSystem : IDisposable
         }
     }
 
-    private static bool IsExcluded(string path, IReadOnlyCollection<string> excluded) => excluded.Any(ex => IsSameOrChild(ex, path));
+    // Both inputs are already absolute: mount construction canonicalizes the exclusions and
+    // the enumerator supplies the physical spelling. Check the boundary without rebuilding paths.
+    private static bool IsExcluded(string path, string[] excluded)
+    {
+        foreach (var root in excluded)
+            if (path.StartsWith(root, PathComparison) && (path.Length == root.Length || path[root.Length] == Path.DirectorySeparatorChar)) return true;
+        return false;
+    }
 
     private static bool IsSameOrChild(string root, string path)
     {

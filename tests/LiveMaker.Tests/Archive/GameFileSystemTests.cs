@@ -7,6 +7,182 @@ namespace LiveMaker.Tests.Archive;
 public sealed class GameFileSystemTests
 {
     [Fact]
+    public void SharedTranslationPrefixesUseOneListingPerDirectoryAndRefreshAtTheNextFrame()
+    {
+        using var temp = new ArchiveTemporaryDirectory();
+        string game = Directory.CreateDirectory(temp.File("game")).FullName;
+        const string parts = @"グラフィック\部品", characters = @"グラフィック\キャラ";
+        using (var writer = new VfWriter(Path.Combine(game, "Game.dat")))
+        {
+            for (int i = 0; i < 40; i++)
+            {
+                writer.Add($@"{parts}\{i}.gal", [1]);
+                writer.Add($@"{characters}\{i}.gal", [2]);
+            }
+            writer.Write();
+        }
+        string folder = Directory.CreateDirectory(Path.Combine(game, "translations", "fr", "files", "グラフィック", "部品")).FullName;
+        string original = Path.Combine(folder, "override.PNG");
+        File.WriteAllBytes(original, [1]);
+        using var files = GameFileSystem.Open(game, "fr");
+        using var outer = files.BeginReadBatch();
+        for (int i = 0; i < 40; i++)
+        {
+            Assert.Equal(GameFileLayer.Archive, outer.Resolve($@"{parts}\{i}.gal")!.Layer);
+            Assert.Equal(GameFileLayer.Archive, outer.Resolve($@"{characters}\{i}.gal")!.Layer);
+        }
+        Assert.Equal(4, outer.DirectoryCount); // game, files, files/グラフィック and its 部品 child
+        string icon = parts + @"\override.gal", first = parts + @"\0.gal";
+        var resolved = outer.Resolve(icon)!;
+        Assert.Equal(GameFileLayer.Translation, resolved.Layer);
+        var expected = files.VersionOf(resolved);
+        File.WriteAllBytes(original, [1, 2, 3]);
+        Assert.Equal(expected, outer.VersionOf(resolved)); // length and ticks came from the listing
+        File.WriteAllBytes(Path.Combine(folder, "0.jpg"), [3]);
+        File.WriteAllBytes(Path.Combine(folder, "override.gal"), [4]);
+        var inner = files.BeginReadBatch();
+        Assert.Equal(GameFileLayer.Translation, inner.Resolve(first)!.Layer);
+        Assert.Equal(new byte[] { 4 }, files.ReadAllBytes(inner.Resolve(icon)!));
+        Assert.Equal(GameFileLayer.Archive, outer.Resolve(first)!.Layer);
+        inner.Dispose();
+        File.Delete(Path.Combine(folder, "override.gal"));
+        File.Delete(Path.Combine(folder, "0.jpg"));
+        using var reused = files.BeginReadBatch();
+        inner.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => inner.Resolve(first));
+        Assert.Throws<ObjectDisposedException>(() => inner.VersionOf(resolved));
+        Assert.Equal(GameFileLayer.Archive, reused.Resolve(first)!.Layer);
+        Assert.Equal(3L, reused.VersionOf(reused.Resolve(icon)!)!.Value.Length);
+        File.Delete(original);
+        Assert.Null(files.BeginReadBatch().Resolve(icon));
+    }
+
+    [Fact]
+    public void WritesAndMountsInvalidateActiveBatchesWithoutDiscardingDirectoriesForMemoryWrites()
+    {
+        using var temp = new ArchiveTemporaryDirectory();
+        string game = Directory.CreateDirectory(temp.File("game")).FullName;
+        string save = Path.Combine(game, "saves"), data = Path.Combine(game, "player");
+        foreach (var dir in new[] { data, Path.Combine(game, "lmplayer_data") })
+            File.WriteAllBytes(Path.Combine(Directory.CreateDirectory(dir).FullName, "a.txt"), [9]);
+        using var files = GameFileSystem.Open(game, saveDirectory: save, dataDirectory: data);
+        using var batch = files.BeginReadBatch();
+        Assert.Null(batch.Resolve("player/a.txt")); Assert.Null(batch.Resolve("lmplayer_data/a.txt"));
+        Assert.Throws<ArgumentException>(() => batch.Resolve("../outside"));
+        Assert.Null(batch.Resolve("mem:pic.gal")); Assert.Null(batch.Resolve("save:pic.gal"));
+        int listed = batch.DirectoryCount;
+        files.WriteAllBytes("mem:pic.png", [1]);
+        Assert.Equal(listed, batch.DirectoryCount);
+        var old = batch.Resolve("mem:pic.gal")!;
+        files.WriteAllBytes("mem:pic.png", [2]);
+        Assert.NotEqual(batch.VersionOf(old), batch.VersionOf(batch.Resolve("mem:pic.gal")!));
+        var memory = files.CaptureMemory();
+        Assert.True(files.RemoveMemoryFile("mem:pic.png")); Assert.Null(batch.Resolve("mem:pic.gal"));
+        files.RestoreMemory(memory); Assert.NotNull(batch.Resolve("mem:pic.gal"));
+        Assert.Equal(listed, batch.DirectoryCount);
+        files.WriteAllBytes("save:pic.png", [1]);
+        var saved = batch.Resolve("save:pic.gal")!;
+        Assert.True(batch.VersionOf(saved)!.Value.CompareContent);
+        files.WriteAllBytes("save:pic.gal", [2, 3]);
+        Assert.Equal(2L, batch.VersionOf(batch.Resolve("save:pic.gal")!)!.Value.Length);
+        Assert.Null(batch.Resolve("saves/pic.gal"));
+        files.MountSaveResources(_ => [4], (_, _) => { });
+        Assert.Equal(new byte[] { 4 }, files.ReadAllBytes(batch.Resolve("save:pic.gal")!));
+        Assert.Null(batch.Resolve("pic.gal"));
+        var pack = Directory.CreateDirectory(temp.File("pack")).FullName;
+        File.WriteAllBytes(Path.Combine(pack, "pic.png"), [1]);
+        string id = files.MountAssetPack(pack);
+        Assert.Equal(GameFileLayer.AssetPack, batch.Resolve("pic.gal")!.Layer);
+        File.WriteAllBytes(Path.Combine(pack, "pic.gal"), [2]); files.ReloadAssetPacks();
+        Assert.Equal("pic.gal", batch.Resolve("pic.gal")!.Path);
+        Assert.True(files.UnmountAssetPack(id)); Assert.Null(batch.Resolve("pic.gal"));
+        files.MountAssetPack(pack); files.SetTranslationOverride("pic.gal", [3]);
+        Assert.Equal(GameFileLayer.Translation, batch.Resolve("pic.gal")!.Layer);
+        files.SetLanguage(null); Assert.Equal(GameFileLayer.AssetPack, batch.Resolve("pic.gal")!.Layer);
+        files.ClearAssetPacks(); Assert.Null(batch.Resolve("pic.gal"));
+        string selected = files.MountSelectedFile(Path.Combine(pack, "pic.png"));
+        Assert.Equal(selected, batch.Resolve(selected)!.PhysicalPath);
+    }
+
+    [Fact]
+    public void IndexedNestedLinksAndLinkedRootsAreNeverTrustedAfterAnError()
+    {
+        using var temp = new ArchiveTemporaryDirectory();
+        string folder = Directory.CreateDirectory(temp.File(Path.Combine("translations", "fr", "files", "Ui", "Nested"))).FullName;
+        File.WriteAllBytes(Path.Combine(folder, "icon.png"), [1]);
+        using var files = GameFileSystem.Open(temp.Path, "fr");
+        foreach (string target in new[] { folder, files.TranslationFilesDirectory! })
+        {
+            string moved = temp.File("moved");
+            Directory.Move(target, moved);
+            CreateLink(target, moved);
+            try
+            {
+                using var batch = files.BeginReadBatch();
+                foreach (string name in new[] { "icon", "icon", "sibling", "another" })
+                    Assert.StartsWith("Game paths cannot traverse symbolic links: ",
+                        Assert.Throws<IOException>(() => batch.Resolve($"Ui/Nested/{name}.gal")).Message, StringComparison.Ordinal);
+            }
+            finally { Directory.Delete(target); Directory.Move(moved, target); }
+        }
+    }
+
+    private static void CreateLink(string link, string target)
+    {
+        try { Directory.CreateSymbolicLink(link, target); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            if (!OperatingSystem.IsWindows()) Assert.Skip("Requires symbolic link privileges.");
+            // NTFS junctions exercise the same ReparsePoint checks without developer mode.
+            var start = new System.Diagnostics.ProcessStartInfo("cmd.exe", "/d /c mklink /J \"%TEST_LINK%\" \"%TEST_TARGET%\"")
+                { CreateNoWindow = true, UseShellExecute = false };
+            start.Environment["TEST_LINK"] = link; start.Environment["TEST_TARGET"] = target;
+            using var process = System.Diagnostics.Process.Start(start)!;
+            process.WaitForExit();
+            if (process.ExitCode != 0) Assert.Skip("Requires directory link support.");
+        }
+    }
+
+    [Fact]
+    public void AmbiguityOnlyFailsTheRequestedNameIncludingIndexedOverrides()
+    {
+        using var temp = new ArchiveTemporaryDirectory();
+        string folder = Directory.CreateDirectory(temp.File(Path.Combine("translations", "fr", "files"))).FullName;
+        File.WriteAllBytes(Path.Combine(folder, "one.png"), [1]);
+        string twin = Path.Combine(folder, "ONE.PNG");
+        if (File.Exists(twin)) Assert.Skip("Requires a case-sensitive directory.");
+        File.WriteAllBytes(twin, [2]); File.WriteAllBytes(Path.Combine(folder, "other.png"), [3]);
+        using var files = GameFileSystem.Open(temp.Path, "fr"); using var batch = files.BeginReadBatch();
+        Assert.NotNull(batch.Resolve("other.gal"));
+        Assert.StartsWith("Ambiguous case-insensitive game path: ", Assert.Throws<IOException>(() => batch.Resolve("one.gal")).Message, StringComparison.Ordinal);
+        Assert.Throws<IOException>(() => batch.Resolve("ONE.png"));
+    }
+
+    [Fact]
+    public void MediaStemsPreserveExactSpellingFallbackPriorityAndFrameDirectoryNames()
+    {
+        using var temp = new ArchiveTemporaryDirectory();
+        string folder = Directory.CreateDirectory(temp.File("Ui")).FullName;
+        foreach (string name in new[] { "Icon.JPG", "ICON.PnG", "icon.WeBp", "Film.GIF", "Film.WEBP", "Song.OGG", "Song.WAV" })
+            File.WriteAllBytes(Path.Combine(folder, name), [1]);
+        foreach (string name in new[] { "Icon.gal.frames", "First.GAL.frames", "Second.frames", "Third.png.frames" })
+            File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(folder, name)).FullName, "frames.json"), "{}");
+        var index = new MediaOverrideIndex(temp.Path);
+        Assert.True(index.TryResolve("./Ui/icoN.Jpg:tag", MediaCategory.Image, out var exact));
+        Assert.Equal(@"Ui\icoN.Jpg", exact.Relative);
+        Assert.True(index.TryResolve("ui/icon.gal", MediaCategory.Image, out var image));
+        Assert.Equal(@"UI\ICON.png", image.Relative); Assert.False(image.Frames);
+        Assert.True(index.TryResolve("ui/song.mid", MediaCategory.Audio, out var audio)); Assert.Equal(@"UI\SONG.wav", audio.Relative);
+        Assert.True(index.TryResolve("ui/film.mp4", MediaCategory.Video, out var video)); Assert.Equal(@"UI\FILM.gif", video.Relative);
+        foreach (var (stem, spelling) in new[] { ("first", @"UI\FIRST.gal.frames"), ("second", @"UI\SECOND.frames"), ("third", @"Ui\Third.png.frames") })
+        {
+            Assert.True(index.TryResolve($"ui/{stem}.gal", MediaCategory.Image, out var frames));
+            Assert.True(frames.Frames); Assert.Equal(spelling, frames.Relative);
+        }
+        Assert.False(index.TryResolve("ui/icon.wav", MediaCategory.Audio, out _));
+    }
+
+    [Fact]
     public void MacTranslationOverridesResolveDecomposedKana()
     {
         if (!OperatingSystem.IsMacOS()) Assert.Skip("macOS disk spelling");
@@ -43,8 +219,7 @@ public sealed class GameFileSystemTests
             File.WriteAllBytes(twin, [3]); Assert.Throws<IOException>(() => files.BeginReadBatch().Resolve(requested)); File.Delete(twin);
         }
         Directory.Move(dir, temp.File("moved"));
-        try { Directory.CreateSymbolicLink(dir, temp.File("moved")); }
-        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { return; } // link privilege is optional
+        CreateLink(dir, temp.File("moved"));
         try
         {
             var batch = files.BeginReadBatch(); Assert.Throws<IOException>(() => batch.Resolve(requested)); Assert.Throws<IOException>(() => batch.Resolve(requested));

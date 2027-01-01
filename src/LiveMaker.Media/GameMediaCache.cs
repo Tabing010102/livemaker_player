@@ -88,13 +88,31 @@ public sealed class GameMediaCache
     public sealed class BuildReads : IDisposable
     {
         private readonly GameMediaCache owner;
-        private readonly GameFileSystem.ReadBatch? previous;
+        private readonly GameFileSystem.ReadBatch reads;
+        private readonly bool ownsReads;
+        private Dictionary<GameFileSystem, GameFileSystem.ReadBatch>? other;
+        private bool disposed;
         internal BuildReads(GameMediaCache owner)
         {
-            this.owner = owner; previous = owner.activeReads; owner.activeReads = owner.files.BeginReadBatch();
+            this.owner = owner;
+            ownsReads = owner.activeReads is null;
+            reads = owner.activeReads ??= owner.files.BeginReadBatch();
         }
-        public GameFileSystem.ReadBatch? For(GameFileSystem? files) => ReferenceEquals(files, owner.files) ? owner.activeReads : files?.BeginReadBatch();
-        public void Dispose() => owner.activeReads = previous;
+        public GameFileSystem.ReadBatch? For(GameFileSystem? files)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (files is null) return null;
+            if (ReferenceEquals(files, owner.files)) return reads;
+            other ??= [];
+            return other.TryGetValue(files, out var batch) ? batch : other[files] = files.BeginReadBatch();
+        }
+        public void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+            if (other is not null) foreach (var batch in other.Values) batch.Dispose();
+            if (ownsReads) { owner.activeReads = null; reads.Dispose(); }
+        }
     }
     public BuildReads BeginBuild() => new(this);
     public RgbaImage? TransitionMask(string source)

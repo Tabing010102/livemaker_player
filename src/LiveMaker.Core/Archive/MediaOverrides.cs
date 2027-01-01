@@ -67,8 +67,9 @@ public sealed class MediaOverrideIndex
     private static readonly string[] AudioExtensions = [".wav", ".ogg", ".mp3", ".flac", ".aac", ".m4a", ".opus", ".wma", ".mid"];
     private static readonly string[] VideoExtensions = [".mp4", ".webm", ".mkv", ".mov", ".avi", ".wmv", ".mpg", ".mpeg", ".ogv", ".gif", ".webp"];
     private readonly Dictionary<string, string> exact = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<(string Directory, string Stem, MediaCategory Category), string> stems = [];
-    private readonly Dictionary<(string Directory, string Stem, MediaCategory Category), string> frameDirectories = [];
+    private readonly record struct Match(string Relative, string Physical, int Priority = 0);
+    private readonly Dictionary<MediaCategory, Dictionary<string, Match>> stems = [];
+    private readonly Dictionary<MediaCategory, Dictionary<string, Match>> frameDirectories = [];
     public string Root { get; }
 
     public MediaOverrideIndex(string root)
@@ -82,6 +83,9 @@ public sealed class MediaOverrideIndex
             if (Category(Path.GetExtension(path)) is not { } category) continue;
             exact[relative] = path;
             AddStem(relative, path, category);
+            // GIF and WebP are images, but also accepted at the end of the video fallback list.
+            if (category == MediaCategory.Image && Priority(relative, MediaCategory.Video) >= 0)
+                AddStem(relative, path, MediaCategory.Video);
         }
         foreach (var path in Directory.EnumerateDirectories(Root, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }))
         {
@@ -89,33 +93,27 @@ public sealed class MediaOverrideIndex
             string relative = GamePath.Normalize(Path.GetRelativePath(Root, path));
             string withoutFrames = relative[..^7];
             if (Category(Path.GetExtension(withoutFrames)) is not { } category) category = MediaCategory.Image;
-            string directory = KeyPart(Path.GetDirectoryName(withoutFrames)?.Replace('/', '\\') ?? "");
-            string stem = KeyPart(Path.GetFileNameWithoutExtension(withoutFrames));
-            frameDirectories[(directory, stem, category)] = path;
+            string stem = Stem(withoutFrames).ToString().ToUpperInvariant();
+            var suffix = relative.AsSpan(stem.Length);
+            string spelling = suffix.Equals(".gal.frames", StringComparison.OrdinalIgnoreCase) ? stem + ".gal.frames" :
+                suffix.Equals(".frames", StringComparison.OrdinalIgnoreCase) ? stem + ".frames" : relative;
+            Map(frameDirectories, category)[stem] = new(spelling, path);
         }
     }
 
     public bool TryResolve(string requested, MediaCategory category, out (string Relative, string Physical, bool Frames) result)
+        => TryResolveNormalized(GamePath.ParseReference(requested).Path, category, out result);
+
+    internal bool TryResolveNormalized(string path, MediaCategory category, out (string Relative, string Physical, bool Frames) result)
     {
-        string path = GamePath.ParseReference(requested).Path;
         if (exact.TryGetValue(path, out var physical) && Category(Path.GetExtension(path)) == category)
         { result = (path, physical, false); return true; }
-        string directory = KeyPart(Path.GetDirectoryName(path)?.Replace('/', '\\') ?? "");
-        string stem = KeyPart(Path.GetFileNameWithoutExtension(path));
-        foreach (var extension in Extensions(category))
-        {
-            string relative = string.IsNullOrEmpty(directory) ? stem + extension : directory + "\\" + stem + extension;
-            if (exact.TryGetValue(relative, out physical)) { result = (relative, physical, false); return true; }
-        }
-        foreach (var suffix in new[] { ".gal.frames", ".frames" })
-        {
-            string key = string.IsNullOrEmpty(directory) ? stem + suffix : directory + "\\" + stem + suffix;
-            if (frameDirectories.TryGetValue((directory, stem, category), out physical) &&
-                string.Equals(GamePath.Normalize(Path.GetRelativePath(Root, physical)), key, StringComparison.OrdinalIgnoreCase))
-            { result = (key, physical, true); return true; }
-        }
-        if (frameDirectories.TryGetValue((directory, stem, category), out physical))
-        { result = (GamePath.Normalize(Path.GetRelativePath(Root, physical)), physical, true); return true; }
+        var stem = Stem(path);
+        if (stems.TryGetValue(category, out var files) && files.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(stem, out var match))
+        { result = (match.Relative, match.Physical, false); return true; }
+        if (frameDirectories.Count > 0 && frameDirectories.TryGetValue(category, out var frames) &&
+            frames.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(stem, out match))
+        { result = (match.Relative, match.Physical, true); return true; }
         result = default; return false;
     }
 
@@ -136,16 +134,20 @@ public sealed class MediaOverrideIndex
     };
     private void AddStem(string relative, string physical, MediaCategory category)
     {
-        string directory = KeyPart(Path.GetDirectoryName(relative)?.Replace('/', '\\') ?? "");
-        string stem = KeyPart(Path.GetFileNameWithoutExtension(relative));
-        var key = (directory, stem, category);
-        if (!stems.ContainsKey(key)) stems[key] = physical;
-        else
-        {
-            var current = Path.GetExtension(stems[key]);
-            if (Array.IndexOf(Extensions(category), Path.GetExtension(physical)) < Array.IndexOf(Extensions(category), current)) stems[key] = physical;
-        }
+        var files = Map(stems, category);
+        string key = Stem(relative).ToString().ToUpperInvariant();
+        int rank = Priority(relative, category);
+        if (!files.TryGetValue(key, out var current) || rank <= current.Priority)
+            files[key] = new(key + Extensions(category)[rank], physical, rank);
     }
 
-    private static string KeyPart(string value) => value.ToUpperInvariant();
+    private static int Priority(string path, MediaCategory category) => Array.IndexOf(Extensions(category), Path.GetExtension(path).ToLowerInvariant());
+    private static Dictionary<string, Match> Map(Dictionary<MediaCategory, Dictionary<string, Match>> index, MediaCategory category) =>
+        index.TryGetValue(category, out var map) ? map : index[category] = new(StringComparer.OrdinalIgnoreCase);
+
+    private static ReadOnlySpan<char> Stem(string path)
+    {
+        int dot = path.LastIndexOf('.');
+        return dot > path.LastIndexOf('\\') ? path.AsSpan(0, dot) : path.AsSpan();
+    }
 }
